@@ -10,7 +10,7 @@ type EmptyBlockRule struct{}
 func (r *EmptyBlockRule) Name() string { return "empty-block" }
 
 func (r *EmptyBlockRule) Check(prog *ast.Program, report func(Diagnostic)) {
-	for node := range ast.Preorder(prog) {
+	for node := range preorder(prog) {
 		switch n := node.(type) {
 		case *ast.FuncStmt:
 			if len(n.Body) == 0 {

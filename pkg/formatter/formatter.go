@@ -7,6 +7,7 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // Config holds formatter settings.
@@ -141,6 +142,8 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 	}
 
 	clauses, contractBraces := contractLayout(toks)
+	invConds := invariantLayout(toks)
+	typeClauseLayout(toks, clauses)
 	tuples := tupleSpaces(toks)
 	prevClause := false // the token before was a requires/ensures keyword
 
@@ -275,11 +278,17 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			writeNewline()
 		}
 
+		// The condition of an invariant is a line of its own, one step in from
+		// the line that names the loop.
+		if invConds[i] && !lineStart {
+			writeNewline()
+		}
+
 		// Start of a new logical line: write indent
 		if lineStart {
 			blankCount = 0
 			writeIndent()
-			if tok.Type == token.PIPE {
+			if tok.Type == token.PIPE || invConds[i] {
 				// A line that opens with |=| carries on the line above it rather
 				// than starting a statement of its own, and is written one step
 				// in to say so. Given back at the margin, a chain read as a
@@ -630,6 +639,51 @@ func startsAClause(toks []token.Token, k int) bool {
 		return true
 	}
 	return true
+}
+
+// invariantLayout finds the first token of the condition of each invariant
+// of a Go loop, `invariant lib.sum at "lib/lib.go:12"` and the condition after
+// it, on the next line or on the same one.
+func invariantLayout(toks []token.Token) map[int]bool {
+	conds := map[int]bool{}
+	want := []token.TokenType{token.IDENT, token.IDENT, token.DOT, token.IDENT, token.IDENT, token.STRING}
+	for i := range toks {
+		if i > 0 && toks[i-1].Type != token.NEWLINE {
+			continue
+		}
+		if i+len(want) >= len(toks) || toks[i].Literal != "invariant" || toks[i+4].Literal != "at" {
+			continue
+		}
+		match := true
+		for k, ty := range want {
+			match = match && toks[i+k].Type == ty
+		}
+		if !match {
+			continue
+		}
+		j := i + len(want)
+		for j < len(toks) && toks[j].Type == token.NEWLINE {
+			j++
+		}
+		if j < len(toks) && toks[j].Type != token.EOF && toks[j].Type != token.COMMENT {
+			conds[j] = true
+		}
+	}
+	return conds
+}
+
+// typeClauseLayout adds to clauses the clause words of the file's types, which
+// are laid out as those of a function are.
+func typeClauseLayout(toks []token.Token, clauses map[int]bool) {
+	words := map[token.Position]bool{}
+	for _, pos := range whisker.TypeClauseWords(slices.Values(toks)) {
+		words[pos] = true
+	}
+	for i, t := range toks {
+		if isClauseWord(t) && words[t.Pos] {
+			clauses[i] = true
+		}
+	}
 }
 
 // contractLayout finds, in each function signature that has contract

@@ -348,6 +348,7 @@ func topLevelSpace(s string) bool {
 // goTranslate writes every registered Go function, or says why it cannot be.
 func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]string) {
 	e.goLoops = map[string][]string{}
+	e.openLoops = map[string]bool{}
 	// A call registers what it calls, which goPackages registered already.
 	for i := 0; i < len(e.goOrder); i++ {
 		g := e.goOrder[i]
@@ -364,6 +365,9 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 		for _, l := range loops {
 			bodies[l.name] = l.b
 			e.goLoops[g.name] = append(e.goLoops[g.name], l.name)
+			if l.b.recursive && l.b.measure == "" {
+				e.openLoops[l.name] = true
+			}
 		}
 	}
 	// A function of a package whose name another has too was written under
@@ -406,6 +410,7 @@ type goTranslator struct {
 	names   map[string]bool
 	scope   []param
 	loops   map[*goreader.For]*goLoopDef
+	whiles  map[*goreader.While]*goLoopDef
 	order   []*goLoopDef
 	// numbered is how many loops have been given a name; a translator of a
 	// loop's body keeps loops, order and numbered in its function's (root).
@@ -482,6 +487,8 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 		case *goreader.For:
 			into[goIdent(s.Var)] = true
 			goNames(s.Body, into)
+		case *goreader.While:
+			goNames(s.Body, into)
 		}
 	}
 }
@@ -551,7 +558,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		rest := list[i+1:]
 		switch s := s.(type) {
 		case *goreader.Return:
-			if t.loop != nil && len(t.loop.accs) > 0 {
+			if t.loop != nil && len(t.loop.accs) > 0 && !t.loop.sum && !t.loop.direct {
 				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
 			}
 			x, err := t.returned(s)
@@ -559,7 +566,17 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 				return "", err
 			}
 			if t.loop != nil {
-				// A return in a search ends the loop with what it returns.
+				// A return in a search ends the loop with what it returns,
+				// and so does one in a loop with only a condition that also
+				// carries variables (gowhile.go).
+				switch {
+				case t.loop.sum:
+					return t.pure(t.st.take(), "Sum.inl "+atom(x)), nil
+				case t.loop.direct:
+					// The loop ends only where it returns, with what the
+					// function returns.
+					return t.pure(t.st.take(), x), nil
+				}
 				return t.pure(t.st.take(), "some "+atom(x)), nil
 			}
 			return t.pure(t.st.take(), x), nil
@@ -636,6 +653,8 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			return out, nil
 		case *goreader.For:
 			return t.forLoop(s, rest)
+		case *goreader.While:
+			return t.whileLoop(s, rest)
 		case *goreader.Continue:
 			// A continue ends the iteration: the next one starts from what
 			// the loop carries here, and the statements after it are not

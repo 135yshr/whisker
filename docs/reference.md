@@ -29,6 +29,7 @@ Ordinary names everywhere except where this table says.
 | `struct` | After `type Name`: a struct or sum type | `type User struct { name String }` |
 | `interface` | After `type Name`: retired, an error that says what to write instead | --- |
 | `effect` | Before `fn`: a function that has side effects | `effect fn show(x Int) { print(x) }` |
+| `requires` | After a signature or a struct's body: a [contract](#contracts) clause | `requires x > 0` |
 | `go` | After `import`: a Go package | `import go "strings"` |
 | `comparable`, `ordered` | After a type parameter's name: its constraint | `fn maxOf[T ordered](a T, b T) T { ... }` |
 
@@ -449,6 +450,7 @@ type Nickname = String            // alias: the same type as string
 type UserId Int                   // new type: distinct from int
 id := UserId(42)
 print(id.value)                   // 42
+ids := map([1, 2], UserId)        // the constructor is a function, as a struct's is
 
 type Point struct {
   x Int
@@ -565,7 +567,7 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 it. See [Go packages](spec.md#importing-a-go-package).
 
 A pure `fn` may call a Go function of the program's own module that Whisker
-reads completely (strings, structs, methods, and loops that search or fold, one inside another too, with `break` and `continue`, are read; slices,
+reads completely (strings, structs, methods, and loops that search or fold, one inside another too, with `break` and `continue`, are read, and so are `for cond { ... }` and `for { ... }` outside any loop, which `verify` asks to end: a measure that falls at each iteration is looked for (`b - a` for `a < b`, in the condition or in an `if` of the body, an integer it carries, the length of a slice it carries), and where none is shown to, `unknown` names the loop, `the loop of lib.Spin at lib/lib.go:33 ends`; what such a loop leaves on an input the solver does not know is proved from an invariant the program declares of it, `invariant lib.countPos at "lib/lib.go:5"` and a condition of the variables in scope there by their Go names on the line below, which is proved to hold before the loop and to be kept by an iteration (see [the specification](spec.md#an-invariant-of-a-go-loop)); slices,
 maps, floating point and calls outside the module are not, among other things);
 a sentinel error of the module, `var ErrX = errors.New("…")`, is the `String`
 `pkg.errX`, its message. `whisker verify` expands such a call into what the Go function
@@ -615,6 +617,29 @@ condition that depends on input from outside is not a contract: check it and giv
 where it comes in, and guard what is inside with the contract. A test
 looks at a violation with `assertViolates(fn() { ... })`, which passes when the
 call breaks a contract and returns the report.
+
+A struct takes `requires` clauses too, over its fields, after its body. They
+hold of every value of the type: each call of the constructor, the constructor
+used as a function, and each record update checks them. A value that is read or
+passed on is not checked again.
+
+```whisker
+type Range struct { lo Int, hi Int }
+  requires lo <= hi
+
+r := Range(1, 2)
+print({ r | lo: 3 })     // contract violated: Range requires lo <= hi
+```
+
+A sum type, a new type and an alias take no clauses, and a type takes no
+`ensures`. A clause may not make a value of its own type. `whisker verify`
+proves that what pure functions make meets the clauses, and reports a line for
+each such type (see the [specification](spec.md#types-with-clauses)); what
+effect functions, tests and the top level make is checked when it runs, not
+proved, and a generic function that makes one leaves the type unknown. A generic
+type that no verified function uses is reported as skipped.
+`whisker export lean` and `whisker prove` do not read a type's clauses yet, and
+skip a function that takes or makes such a value.
 
 A clause may name the requirement it stands for with a string and a colon
 before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
@@ -674,18 +699,21 @@ expression whose type the checker does not know where Lean needs it (`d[k]` hand
 the function, with the reason. A function
 that can stop (a division by what may be `0`, an overflow, an index out of
 range, an `Int` that does not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
-one that can) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's
+one that can, a call of a function with a `requires`) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's
 Lean library, which the file imports: see below), with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
-its `requires` allows. A Go loop that `verify` reads is a definition of its own
+its `requires` allows. A call of a function with a `requires` checks it first and
+gives `.error .contract` where it does not hold, so `fn f(n Int) Int { g(n) }`
+is proved only when every input `f` takes is one `g` allows. A theorem that
+rests on the `ensures` of a function called is written only where that
+function's theorems are. A Go loop that `verify` reads is a definition of its own
 (`lib.F.loop1`), recursive on its index and then carrying its termination proof, so
 `prove` asks for none (a loop whose body always returns is not recursive and needs
 none): a search gives what its body returns, a fold the
 variables it assigns, and a loop inside a loop is a definition of its own too
 (`lib.F.loop2`); a `continue` is the call for the next index, and a `break` the
-loop's end (`none` of a search, the variables of a fold). A range over the runes of a string, which `verify` reads,
-is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
+loop's end (`none` of a search, the variables of a fold). A range over the runes of a string is not written yet: the function is skipped with the reason. A loop with only a condition, or none, is a definition that takes what its body reads and the variables it carries, and calls itself with what an iteration leaves in them (`lib.Halve.loop1 n c`); it is written with no termination proof, which `prove` asks for (`### termination lib.Halve.loop1`), as Lean must be shown that it ends on every input. Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
 `xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
 maps with the same entries are equal; writing to a nil map gives `.error .nil`. A Go function of several
@@ -821,7 +849,7 @@ fn exampleHello() {
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
 | `whisker verify [-strict] [-timeout d] [-seed n] [files/patterns...]` | Prove the contracts of pure functions, and the `propXxx` properties (those of `foo_test.wsk` with `foo.wsk`), with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does. A call of a Go function of the module that is read completely is expanded into what it does, and the report lists the Go functions read (`reads Go: calc.Max (calc/calc.go:4)`). Each such Go function is run compiled on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`, and compared with its model; a counterexample through Go is reported only when a run in Go breaks on it |
-| `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision (a contract clause, or a property or an assertion of one, removed or changed), Go the proofs read that is no longer pure or depends on a new Go package, and a proof file removed (`foo.lean` beside `foo.wsk`) while its file still has a contract |
+| `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision (a contract clause, of a function or of a type, a property or an assertion of one, or an invariant of a Go loop, removed or changed), Go the proofs read that is no longer pure or depends on a new Go package, and a proof file removed (`foo.lean` beside `foo.wsk`) while its file still has a contract |
 | `whisker check [-since <rev>] [-timeout d] [-no-lean] [-allow-empty] [files/patterns...]` | Run `verify -strict`, `guard` with `-since`, and `prove -check foo.lean foo.wsk` for each file with a proof file beside it: the CI gate. With `-since`, each theorem that reads a definition changed since the revision is named (`foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`). A proof file with no Lean on the `PATH` fails, unless `-no-lean` skips the Lean proofs. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4, and each property as a theorem that no input fails it (`export lean foo_test.wsk` reads `foo.wsk` with it; see the spec, "Proving properties"). A call of a function of `strings`, `unicode` or `unicode/utf8` that `verify` models, and each builtin of strings (`upper`, `split`, `join`, `replace`, `indexOf`, `slice`, `pad`, ...), is a call of a Lean model of what Go or the runtime runs, in Whisker's Lean library, which the file then imports (`import Whisker.Std`), with the lemmas it can be proved with (`strings.Join_Split` proves `join(split(s, sep), sep) == s`); a call of `regexp`, `encoding/json` or `time` skips its function |
 | `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` or a generic function reported as skipped (see [Go packages](#go-packages)) |

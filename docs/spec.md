@@ -81,11 +81,13 @@ everywhere else:
 | `interface` | after `type Name` | retired: an error that says what to write instead |
 | `effect` | before `fn` (and in a function type or lambda) | a function with side effects |
 | `requires`, `ensures` | after a function's signature, before its body | a precondition, a postcondition |
+| `requires` | after a struct's body | a clause every value of the type meets ([Clauses of a type](#clauses-of-a-type)) |
 | `result` | inside an `ensures` clause | the value the function returns |
 | `go` | directly after `import` | the path names a Go package |
+| `invariant`, `at` | at the start of a line of the top level, `invariant pkg.fn at "file:line"` | an [invariant of a Go loop](#an-invariant-of-a-go-loop) |
 | `comparable`, `ordered` | after a type parameter's name, in `[T ...]` | a [constraint](#generics) on the type parameter |
 
-`struct := 2`, `effect := 3`, `requires := 4` and `go := 5` are valid bindings.
+`struct := 2`, `effect := 3`, `requires := 4`, `go := 5` and `invariant := 6` are valid bindings.
 
 ### Predeclared Identifiers
 
@@ -743,6 +745,23 @@ f := upper
 print(f("hi"))                  // HI
 g := lower
 print(g())                    // a defect: lower takes 1 argument, got 0
+```
+
+**What a built-in passes to a function.** A built-in that calls the function it
+is given (`map`, `parMap`, `filter`, `find`, `flatMap`, `each`, `fold`,
+`decodeMap` to `decodeMap8`, `decodeAndThen`) holds that function to what a
+call written out is held to: `map(xs, f)` is refused when `f(x)` would be, for
+an element `x` of `xs`. `fold` passes the start value and an element, then what
+the function answered and the next element. A value whose type is not known
+(`Dynamic`, or the elements of an empty list) is accepted, and so is any value
+for a lambda parameter written without a type. This applies where the built-in
+is called by its name, not through a binding that holds it.
+
+```whisker
+fn size(s String) Int { len(s) }
+
+print(map(["ab"], size))        // [2]
+print(map([1], size))           // error: Argument 1 of size, which map calls: expected String but got Int
 ```
 
 **Names.** Which declaration a name reaches is settled where it is written. A
@@ -1424,9 +1443,13 @@ and `effect fn(Int) Int` one with effects. A pure function fits an `effect fn`
 type, because nothing is lost by calling it where effects are allowed; a
 function with effects does not fit a pure type. That holds inside a type too:
 a `List[effect fn() Int]` does not fit `List[fn() Int]`, nor a function that
-returns a function with effects `fn() fn() Int`. A list written out, and an `if`
+returns a function with effects `fn() fn() Int`. For a parameter of a function
+type it is the other way round: a function that takes a pure function
+`fn(fn() Int) Int` does not fit `fn(effect fn() Int) Int`, since it would be
+given a function with effects. A list written out, and an `if`
 or a `match` that picks one of several values, has effects wherever any of its
-elements or branches has them.
+elements or branches has them; a function in it may be given one with effects
+only where all of them take one.
 
 ```whisker
 effect fn run(f effect fn(Int) Int, x Int) { print(f(x)) }
@@ -1455,6 +1478,26 @@ print(map(names, fn(n) { print(n)
   n }))                                          // allowed at the top level
 ```
 
+What a builtin passes to the function it is given (an element of a list, the
+accumulator of `fold`, what a decoder read) has to fit that function's parameter
+as an argument of a call written out does. So in a pure function, an `effect fn`
+and at the top level alike:
+
+```whisker
+effect fn loud(n Int) Int { print(n)
+  n }
+
+fn take(g fn(Int) Int) Int { g(7) }
+
+// map([loud], take)
+//   error: Argument 1 of take, which map calls: expected fn(Int) Int but got effect fn(Int) Int (...)
+```
+
+A callback whose parameter is an `effect fn` type takes it. A lambda whose
+parameter has no type takes the element's, so calling it is an effect of the
+lambda. What `append`, `put`, `unwrapOr` and `fold` give back has the effects of
+everything that goes into it.
+
 `parMap`, `par2`, `par3`, `par4`, `par5`, `par6`, `par7` and `par8` are the
 exception: they run the functions they are given on several goroutines, where
 effects would happen in no fixed order, so they take only functions shown to be
@@ -1477,19 +1520,20 @@ effects`). Since this is checked where they are called, they can only be called:
 bound to a name or handed to a function, they are an error (`par2 can only be
 called, not used as a value`).
 
-Calling a value whose type is not known (the gradual `any`) is not checked:
-nothing can be said about it, and refusing it would make every program that
-mixes typed and untyped code unwritable. It is the one place a pure function
-can reach an effect.
+A value whose type is not known (the gradual `any`) is not checked, whether it
+is called or passed where a function is wanted: nothing can be said about it,
+and refusing it would make every program that mixes typed and untyped code
+unwritable. Neither is a call of a method of a Go value. They are where a pure
+function can reach an effect.
 
-`whisker verify -strict` closes that place, on the principle that what cannot
+`whisker verify -strict` closes those places, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or
 a method of a Go value (other than a method of your module that is read
 completely, see [Go functions that are pure](#go-functions-that-are-pure)),
 counts as an effect: a pure function or a contract
 clause that does it is an error, and a lambda that does it is a lambda with
 effects. A value of no known type, or a builtin that has effects, may not be
-passed, bound, returned or stored (as a field, or an element of a `List` or
+passed (by a builtin to the function it calls as well), bound, returned or stored (as a field, or an element of a `List` or
 `Dict` written out) where a pure function type is wanted, or a type that holds one (a `List`,
 an `Option`, a tuple, a struct with a function field). So is a value whose
 type is only partly unknown (a `List[Dynamic]`, a tuple with a `Dynamic` member)
@@ -1608,6 +1652,70 @@ the line needs. The `values` field holds the whole value, as it is.
 A clause that is itself an error (a function it called failed and the clause
 used `?`) is an ordinary error, passed on as it is.
 
+##### Clauses of a type
+
+A struct may say what holds of every value of it, with any number of `requires`
+clauses after its body, on lines of their own or on the line of the closing
+brace. A clause names the fields, and may carry a
+[requirement ID](#requirement-ids).
+
+```whisker
+fn ordered(lo Int, hi Int) Bool { lo <= hi }
+
+type Range struct { lo Int, hi Int }
+  requires ordered(lo, hi)
+  requires "RANGE-2": hi < 1000
+```
+
+Everything that makes a value of the type checks the clauses, in the order
+written:
+
+- a call of the constructor, `Range(1, 2)`, also written in a pipe;
+- the constructor used as a function value, `map(xs, Point)`, also when it is
+  applied to some of its arguments first;
+- a [record update](#record-update), `{ r | lo: 3 }`: all the fields it names are
+  replaced, and then the new value is checked once;
+- a Go program that hands a value to a [package](#a-go-package) written from the
+  file.
+
+A value that is read, matched or passed on is not checked again.
+
+A clause of a type is a promise about every value of it, so
+[`whisker guard`](#verify) reports one that was removed or changed.
+
+A clause that does not hold is the same defect as a function's `requires` that
+does not hold. In its report the `kind` is `requires`, the `function` is the
+name of the type, and the `values` are the fields the clause names. The
+`position` is the name of the constructor where a call of it is written, the
+`{` of an update, and, for a call through a function value, the statement it is
+made from.
+
+A clause is a `Bool` with no effects, under the rules of a function's
+`requires`: it may not use `?` or `result`. It may not make a value of its own
+type, itself or through the functions it calls, also those a top-level binding
+holds, since checking that value would run the clause again. A function that
+comes in a field of the value is not looked into: a clause that calls one which
+makes a value of the type runs without end. A type with clauses is declared at
+the top level.
+
+Only a struct takes clauses, not a sum type, a new type or an alias, and it
+takes no `ensures`. Since `requires` is also an ordinary name, a line after a
+struct that begins with it is read as a clause unless it is a binding or an
+assignment (`requires := 4`). In a file that declares a function or a binding
+called `requires`, a line that begins with `requires` followed by `(`, `[`, `.`
+or `|>`, or that holds nothing else, uses that name instead. Each file is read
+by itself for this, so a binding in `foo.wsk` does not count in `foo_test.wsk`.
+
+Generated inputs of `whisker test` are values that meet the clauses. A property
+or a contract for which nearly no value does is reported as `SKIP`.
+`whisker verify` proves that what pure functions make meets the clauses (see
+[Types with clauses](#types-with-clauses)). `whisker export lean` and `whisker
+prove` do not read a type's clauses yet: they skip a function that takes or
+makes a value of such a type. They also write no theorem of a function whose
+call can run a clause that makes one, its own or that of a function it calls;
+where the body makes none, the definition is still written, but not that of a function that
+calls one whose `requires` makes such a value.
+
 ##### Requirement IDs
 
 A clause may name the requirement it stands for: a string literal and a colon
@@ -1674,8 +1782,8 @@ fn clamp(x Int, lo Int, hi Int) Int
   expression did not as information, not as a loosening:
   `main.wsk: clamp: requires lo <= hi: requirement ID changed from "CLAMP-1" to
   "CLAMP-4"`, and `requirement ID "CLAMP-1" added` or
-  `requirement ID "CLAMP-1" removed, the clause kept`. Of a function it reads
-  as renamed, these follow the `renamed to` line, under the new name. A
+  `requirement ID "CLAMP-1" removed, the clause kept`. Of a function or a type
+  it reads as renamed, these follow the `renamed to` line, under the new name. A
   clause removed or changed is reported as before, with its ID:
   `requires removed or changed: "CLAMP-1": lo <= hi`.
 - `whisker fmt` keeps the ID, written `"ID": ` before the expression.
@@ -1952,9 +2060,22 @@ Three tools use contracts:
   string, a slice or an array out of range, a `make` of a length out of range,
   a write to a nil map, and a Go pointer that is handed to Whisker nil. A call
   of a function that can
-  stop can stop too. `Whisker.Defect` is an `inductive` with one constructor
-  for each kind of defect: `divByZero`, `overflow`, `index`, `nil`, `shift` and
-  `panic`. It is declared by Whisker's Lean library, which the file imports
+  stop can stop too. So can a call of a function that has a `requires`: the call
+  checks the clauses on its arguments and gives `.error .contract` where one
+  does not hold, as the program stops there. The arguments are worked out
+  first, then the clauses in the order written, then the function called. The
+  clauses are written once, as a definition named after the function
+  (`half.requires`, a `Bool`, or an `Except` where a clause can stop;
+  `half.requires_` where a type is named `half`), and the check is around what
+  follows the call (`if !(half.requires n) then .error .contract else do`), so
+  that the proof that a recursive function ends has that it passed. The
+  function called is written as before: it does not check its own `requires`,
+  which are the hypotheses of its theorems. A function handed over as a value,
+  as in `map(xs, half)`, checks them on each value it is given, and so does a
+  call in a contract clause. A function that calls one whose `requires` cannot
+  be written is skipped. `Whisker.Defect` is an `inductive` with one
+  constructor for each kind of defect: `divByZero`, `overflow`, `index`, `nil`,
+  `shift` and `panic`, and `contract` for a `requires` a call breaks. It is declared by Whisker's Lean library, which the file imports
   (see [Whisker's Lean library](#whiskers-lean-library)); a file that cannot
   import the library declares it at the top of the file, after the namespace
   (`Defect_` where a Go package the program calls is named `Defect`). Each place gives `.error`
@@ -2008,7 +2129,12 @@ Three tools use contracts:
   it: `match half x y with | .ok result => (result <= x) | .error _ => False`.
   So a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
-  gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
+  gives `.error`. The `ensures` of a function called is not checked at the call,
+  as its own theorem states that it holds: so a theorem of a function that
+  reaches one with an `ensures`, through any number of calls, is written only
+  when every theorem of that `ensures` is, and is else left out as `skipped:
+  name's contract (it rests on the ensures of f, of which no theorem is
+  written)`. It shows what it says only once those are proved too. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
   `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, and each `String` shorter
   than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)`, and each `List` shorter than
@@ -2138,7 +2264,9 @@ Three tools use contracts:
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
   A literal that writes a key twice, which does not build, skips its function
-  too.
+  too. So is one whose `match` has a literal or range pattern of the other kind
+  of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it matches nothing,
+  where Lean would read the number in the type of what is matched.
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -2303,9 +2431,45 @@ Three tools use contracts:
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
-  not written yet; a loop `verify` does not read at all (`for cond { }`,
-  `break` with a label) leaves the Go function not pure, and the program does not check,
+  not written yet; a loop `verify` does not read at all
+  (`for i := 0; ; i++`, `break` with a label) leaves the Go function not pure, and the program does not check,
   with the reason `verify` gives.
+
+  A loop with only a condition, `for cond { ... }`, is a definition of its
+  own too, named and numbered as the others are, that takes the variables of
+  the function its body reads, then those it carries, and calls itself with
+  what an iteration leaves in them; it has no counter:
+
+  ```lean
+  def lib.Halve.loop1 (n : Int64) (c : Int64) : Int64 × Int64 :=
+    if n > 0 then
+      let n : Int64 := n / 2
+      let c : Int64 := c + 1
+      lib.Halve.loop1 n c
+    else
+      (n, c)
+  ```
+
+  It gives what it carries where its body does not return, `some` of what
+  the body returns or `none` where it carries nothing, and where it does
+  both, `Sum.inl` of what the body returns and `Sum.inr` of what it carries
+  where it ends, which the function matches on (`match __v1 with | Sum.inl r
+  => pure r | Sum.inr i => ...`). A loop without a condition, `for { ...
+  }`, is one whose condition is `true`; where it does not `break`, it ends
+  only where it returns, and gives what the function returns. A loop inside
+  either is not written yet (`a loop inside a loop with only a condition is
+  not written yet`). Nothing bounds how many times such a loop runs, so it is
+  written with no termination proof under it, as a recursive function is:
+  the measure `verify` finds holds on the inputs a program gives, and with
+  its invariant, but a Lean definition ends on every input, and `export lean`
+  does not run Lean to see that a clause it would write is taken. `prove`
+  asks for the proof (`### termination lib.Halve.loop1`), which the tactic
+  `whisker` closes where the measure is plain arithmetic of the variables:
+
+  ```lean
+  termination_by n.toInt.toNat
+  decreasing_by all_goals whisker [Int64.toInt_div]
+  ```
 
   A Go function of several results gives their product (`Int64 × Int64`), and
   a `return` the tuple of its values (`(q, r)`): named results start at their
@@ -2419,7 +2583,13 @@ proofs.lean)` when the proof is one of the file of `-o` (see [The proof
 file](#the-proof-file)), `refused:` when a counterexample shows it false (see
 [A theorem the program breaks](#a-theorem-the-program-breaks)), and `failed:`
 with the tries when it did not, followed by what Lean said of its proof in the
-last try and what was found of its function. What was wrong with the last
+last try and what was found of its function. A theorem whose proof Lean takes
+is `failed:` too while a theorem it rests on, that of an `ensures` of a
+function it calls (another one of its own, where the function calls itself), is not proved: `failed: top_ensures_1 (it rests on
+post_ensures_1, which is not proved)`. Its proof is kept. Where the function
+called is in the file a test file tests, whose contracts are proved with that
+file, a note says so, with `-check` too: `note: top_ensures_1 rests on the
+ensures of post, which this does not prove: whisker prove foo.wsk does`. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2453,13 +2623,15 @@ took no proof, nothing is written.
 
 The theorem of a function that can stop states that it gives `.ok` (see
 [Contracts](#contracts)), so a proof Lean takes also shows that the function
-does not stop on any input its `requires` allows: `x / y` of `Int`s with
+does not stop on any input its `requires` allows, at a `requires` of a
+function it calls neither: `x / y` of `Int`s with
 `requires y > 0` is proved, and with no `requires` on `y` no proof is taken,
 nor with `requires y != 0`, since the smallest `Int` divided by `-1`
 overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
 proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
 result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
-that `n - 1` does not overflow and that the recursion ends.
+that `n - 1` does not overflow, that the call keeps the `requires`, and that
+the recursion ends.
 
 A proof is about the model, so before the AI is asked, the model is held to
 the program: each definition the file writes is evaluated in Lean and run
@@ -2472,8 +2644,10 @@ neither is given). Where Go returns, Lean must give the same value, `.ok` of it
 for a definition that gives an Except. Where Go stops on a defect, Lean must
 give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
 negative shift count, `.nil`, `.index` for an index or a slice out of range,
-or `.panic`. An input the function's `requires` refuses, one on which it stops
-on a contract (a call's `requires`, or its own `ensures`), one that runs Go out
+`.panic`, or `.contract` for a `requires` that does not hold where a function is
+called. An input the function's `requires` refuses, one on which it stops on an
+`ensures`, or in the clauses of one, or while it works out its own `requires`,
+one that runs Go out
 of its 64 MB of stack, and one Go does not end on within 2 seconds are left
 out, and counted. When the two agree on every input compared, a line on
 standard error says how many were, and the AI is asked:
@@ -2559,8 +2733,8 @@ function z3 does not prove is tried on generated inputs, from the seed of the
 comparison. A theorem is refused when a run broke on its function's
 counterexample, and what the run broke is what the theorem states: its own
 `ensures` clause, or, for a function that can stop, a defect in its body or
-in a function the body calls, since each of its theorems states that it gives
-`.ok`. A clause that can stop itself, as one that divides by a parameter can,
+in a function the body calls, or a `requires` that a call breaks, since each of
+its theorems states that it gives `.ok`. A clause that can stop itself, as one that divides by a parameter can,
 is stated to give `.ok true`, so a defect in that clause refutes its theorem
 too. A defect in another clause refutes neither. When the function could
 have stopped in more than one of these places, the body and a clause or two
@@ -2569,7 +2743,11 @@ clauses, the counterexample is run again to find where: the body with no
 each clause that can stop on its own. So it is for a counterexample the trial
 found, whose input is written as Whisker expressions to run it again. Where
 that cannot be found, as for an input with a value that no expression writes,
-a defect refutes none of them, and the AI is asked. Every run is of the
+a defect refutes none of them, and the AI is asked. A run that stops while it
+works out the `requires` of the function itself, on a division or on a
+`requires` that a call there breaks, refutes nothing either, since the theorem
+says nothing of that input: where a clause could stop, the clauses are run
+alone on the input to find out. Every run is of the
 program `export lean` read, not of the file as it is when the run is made, so
 a file saved again while `prove` runs does not change what a counterexample is
 of. The Go files cannot be kept that way: when a file a build reads, of the
@@ -2597,7 +2775,7 @@ is not found or cannot be run, Lean cannot be run, or the file cannot be
 written, the `refused:` lines come before the error.
 
 A counterexample that breaks only what the theorem does not state, another
-`ensures` clause of the function (a defect in it as well), or the `requires`
+`ensures` clause of the function (a defect in it as well), or the `ensures`
 of a function it calls, which the model does not check, refuses nothing. The AI is asked for that
 theorem, as it is for one whose function z3 proves or leaves `unknown`, or
 that no run broke. A theorem the AI does not prove is reported with what was
@@ -2720,9 +2898,10 @@ The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination
 <definition>` for a `termination_by` or `decreasing_by` clause under a
 recursive definition, and `### lemmas` for theorems of its own, put ahead of
-the theorems to prove. The definition of a Go loop carries its own
-termination proof, so the AI is not asked for one, and a section that gives
-one is turned away. The definitions and the statements are written by
+the theorems to prove. The definition of a Go loop over an index carries its
+own termination proof, so the AI is not asked for one, and a section that
+gives one is turned away; that of a loop with only a condition, or none,
+carries none, and the AI is asked for one as for a recursive function. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
 uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means
@@ -2941,6 +3120,16 @@ it started, is not read, and neither is any other top-level binding; a function
 that names one is skipped as before. A parameter or a local of the same name
 hides the constant. `whisker guard` compares clauses as text, so it does not
 notice a constant used in a clause being given another value.
+
+An integer literal is an `Int` and one with `u` is a `UInt`, as in a run,
+whatever stands beside it. Where the checker does not know a type, as of
+`unwrapOr(o, 1)` with `o Option[UInt]` or of a value of a dict literal, a literal
+of the other kind can stand where a run stops on it (`unwrapOr(o, 1) + 1u`), so a
+function that has one is skipped, with the literal named. So is one where such a
+value is returned as, or passed for, another type than it is, or where the arms
+of a `match` give an `Int` on one path and a `UInt` on another. A literal or range
+pattern of the other kind matches nothing, and is read so. A literal that
+`assertEq` compares takes the kind of the other side, as the two print alike.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
@@ -3238,7 +3427,13 @@ zero, a `requires` of a named function) is a question for every element: for
 with the accumulator the fold has reached there, not any number, so a sum of
 bounded elements over a short list is proved not to overflow, and a sum of
 arbitrary ones is disproved. What `f` learns on the way (a divisor that is not
-zero) is not carried to the code after the call. The solver has no induction, so
+zero) is not carried to the code after the call. A `map`, `filter` or `fold` in
+the function given to another sees the element, and the accumulator, of the ones
+around it. What is left open once, as whether a slice of Go is nil where the
+model does not know, would be the same for every element, so a function that
+asks it is refused. A filter of the bytes or runes of a string by a function
+that depends on what is around it is told no more than any other filter. The
+solver has no induction, so
 a fact that rests on one (`fold(xs, 0, fn(a, x) { a + 1 }) <= len(xs)`, or that
 every element of `filter(xs, p)` satisfies `p`) is `unknown` for a list it does
 not know; a function that cannot fail needs none. A function given to them that
@@ -3268,6 +3463,26 @@ builtin.
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
+
+A function whose `requires` no input meets is `unknown`, not `proved`: no input
+breaks its contract, but nothing was shown of anything. So is one with a
+parameter whose type has [clauses](#types-with-clauses) that no value meets. The
+report names the clauses, after their requirement IDs when they have them:
+
+```text
+unknown: f (no input meets requires x > 10 and CLAMP-2 (requires x < 5), so there is nothing to prove of it)
+```
+
+It names the clauses that conflict. Where one of them can stop the program, as a
+division or an addition that can overflow can, it names them all. A `match` is
+not written out, so its line is given. All of this shares one more `-timeout`,
+and the clauses not yet told apart when it runs out are named too.
+
+Nothing is tried on generated inputs, since there is none. A call of such a
+function that a run could make breaks its `requires`, so it is a counterexample.
+A function that calls it where no run gets to is `unknown`, as for any callee
+that is not proved. Where z3 cannot tell whether an input exists, the function
+stays `proved`.
 
 Without the `requires` clause, the `abs` above is disproved:
 
@@ -3473,11 +3688,155 @@ then `unknown`, which fails as any `unknown` does.
 
 A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
-contract, and the [properties](#proving-properties); with it, every pure
-function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
+contract or make a value of a type with clauses, and the
+[properties](#proving-properties); with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+
+##### Types with clauses
+
+`verify` proves the [clauses of a type](#clauses-of-a-type) where a pure
+function makes a value, and assumes them where a value is read.
+
+```whisker
+type Event struct { owner String }
+
+fn known(events Dict[Event], users Dict[Bool], id String) Bool {
+  match get(events, id) {
+    Some(event) => match get(users, event.owner) {
+      Some(_) => true,
+      None => false
+    },
+    None => true
+  }
+}
+
+fn ownersKnown(events Dict[Event], users Dict[Bool]) Bool {
+  filter(keys(events), fn(id) { !known(events, users, id) }) == []
+}
+
+type Store struct { events Dict[Event], users Dict[Bool] }
+  requires ownersKnown(events, users)
+
+fn addUser(s Store, id String) Store {
+  { s | users: put(s.users, id, true) }
+}
+
+fn addEvent(s Store, id String, owner String) Store {
+  match get(s.users, owner) {
+    Some(_) => ({ s | events: put(s.events, id, Event(owner)) }),
+    None => s
+  }
+}
+
+fn removeEvent(s Store, id String) Store {
+  { s | events: remove(s.events, id) }
+}
+
+fn ownsNothing(events Dict[Event], user String) Bool {
+  filter(keys(events), fn(id) {
+    match get(events, id) {
+      Some(event) => event.owner == user,
+      None => false
+    }
+  }) == []
+}
+
+fn removeUserIfUnused(s Store, id String) Store {
+  if ownsNothing(s.events, id) {
+    { s | users: remove(s.users, id) }
+  } else {
+    s
+  }
+}
+
+fn removeUser(s Store, id String) Store {
+  { s | users: remove(s.users, id) }
+}
+```
+
+`verify` prints, and exits with status 1 (the input it shows depends on the
+version of z3):
+
+```text
+proved: addUser
+proved: addEvent
+proved: removeEvent
+proved: removeUserIfUnused
+counterexample: removeUser (s = Store{events: {"!3!": Event{owner: "!3!"}, "!5!": Event{owner: "!8!"}, "!8!": Event{owner: "!1!"}}, users: {"!1!": false, "!3!": false, "!5!": false, "!8!": true}}, id = "!3!")
+  breaks: the update { s | users: remove(s.users, id) } satisfies requires ownersKnown(events, users) of Store
+unknown: type Store (removeUser, which makes one, has a counterexample)
+```
+
+- **Making a value** is something to prove, one question for each clause in
+  the order written, at a call of the constructor, a call through a binding of
+  it, a pipe and a record update. It is named `the call Range(a, b) satisfies
+  requires lo <= hi of Range` or `the update { r | lo: 3 } satisfies requires
+  lo <= hi of Range`, after the clause's requirement ID when it has one. So
+  `verify` also verifies each pure function that makes such a value, with or
+  without a contract. A function that names a top-level binding holding the
+  constructor, or a function that makes a value, is one of them: such a
+  binding is not translated, so the function is `skipped` and its type is not
+  proved. The function that gave the binding what it holds is read for this,
+  and so is what it names. Where the program hands Go a function, a function
+  that names what Go hands back that may be one is one of them too, for every
+  type. A name such as `testRange` marks a test in a
+  [test file](#tests) only.
+- **Reading a value** gives its clauses: a parameter, a field, an element, a
+  dict value, a binding of a pattern, the result of a call. They are assumed
+  only on the path where the value is there, and after the point where it is
+  made, so a value read back from where the same function put it does not
+  prove its own clauses.
+- **The clauses themselves** must not stop for any values of the fields, each
+  one assuming those before it, as for a function's `requires`. A function
+  that makes or reads a value of a type rests on this, as on a callee: it is
+  `unknown` when the clauses are not proved safe, and `skipped` when they
+  cannot be translated.
+- **A counterexample** is reported only when the values in it can be made. An
+  input of the solver's that holds a value that breaks its clauses, in a part
+  the function does not read, is not shown: the answer is then another input,
+  `proved` or `unknown`. An input that a run is to confirm is a counterexample
+  only when a run can make its arguments.
+- `filter(keys(d), p) == []` says that `p` holds of no key of the dict `d`,
+  also with the sides swapped, and `!=` says that it holds of one. This is the
+  only use of `keys` that is translated. `p` is a function that asks about one
+  key: one that uses `map`, `filter` or `fold` itself is not translated.
+
+After the functions, a line for each type with clauses:
+
+| Line | Meaning | Exit status |
+|------|---------|-------------|
+| `proved: type T`, then `made in f, g` | the clauses do not stop, and each pure function that makes a `T` is proved | 0 |
+| `proved: type T`, then `no pure function of its file makes one` | only that the clauses do not stop | 0 |
+| `counterexample: type T` | a clause stops the program for some values | 1 |
+| `unknown: type T` | a pure function that makes one is not proved, or the clauses are not, or no value meets them | 1 |
+| `unknown: type T (f, which makes one, is skipped)` | the same, where the function is `skipped` | 0, or 1 with `-strict` |
+| `skipped: type T` | the clauses cannot be translated | 0, or 1 with `-strict` |
+
+A type whose clauses no value meets, say `a > 0` and `a < 0`, is `unknown`
+(`no value meets requires a > 0 and requires a < 0, so there is nothing to
+prove of it`). A function that takes a `List` of them may still be `proved`,
+of the empty list.
+
+A line `checked when it runs, not proved:` under a type names the other places
+that make one: `effect fn`s, the tests of a test file and the top level.
+Nothing is proved of them, and they do not change the exit status. A generic
+function is pure and is not translated, so one that makes a `T` leaves the type
+`unknown`, as any skipped function does; so do the clauses of a generic type
+that makes a `T` and that nothing verified uses. A generic type is verified at
+the types the functions use it at. One that nothing verified uses has no type to
+be verified at: its line is `skipped`, whatever makes it.
+
+The lines of a type are printed with the file that declares it, and speak of the
+functions of that file. When a function of its test file (see below) makes one
+and is not proved, a further `unknown: type T` line says so.
+
+What is not translated here: a generic type's constructor used as a value, a
+constructor applied to some of its arguments, a field of an element of a dict
+written `d[k].lo` (call a function with `d[k]` instead), and a clause that uses
+`map`, `filter` or `fold` inside a function given to the `filter` of
+`keys(d)`.
 
 ##### Proving properties
 
@@ -3560,7 +3919,7 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
 - A property is left out, as `skipped: propName (reason)`, when the model would
   not do what the run does: it uses or reaches a `Float` or a `Rune`; it
   reaches a function with a contract through another function, or hands one over
-  as a value (a definition in Lean does not check the contracts of what it
+  as a value (a definition in Lean does not check the `ensures` of what it
   calls); it binds a name that such a contract calls a function by; `assertEq`
   compares values that are not of one type; a `match` stands
   as a statement; its program imports Go; or it does what no function is written
@@ -3583,7 +3942,7 @@ directory or `./...` it is. A test file named on the command line is read with
 Under `-strict`, so in `whisker check`, a property that is not proved fails,
 `unknown` and `skipped` too.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), or an `import go` added. A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is not. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
@@ -4127,7 +4486,12 @@ What is read:
   starts from what the variables it carries hold there; a `break` ends the
   loop, a fold with the variables as they are there and a search having found
   nothing. Both are of the innermost loop; a `break` in a `switch`, which
-  leaves the `switch`, is not read;
+  leaves the `switch`, is not read. A loop with only a condition,
+  `for cond { ... }`, is read outside any loop: its body runs while `cond`
+  holds (a loop with none, `for { ... }`, is read so too, as `for true { ...
+  }`, which only a `return`, a panic or a `break` ends), each iteration from what the one before left in the variables
+  declared outside it that it assigns, and may `return`, `break` and
+  `continue`;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -4200,8 +4564,8 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop of another form
-(`for cond {}`, `for {}`, `for i := 0; ; i++`, `break` or `continue` with
-a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
+(`for i := 0; ; i++`, a loop with only a condition or none inside a loop,
+`break` or `continue` with a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
@@ -4640,7 +5004,7 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
 A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes the
@@ -4760,7 +5124,56 @@ solver gives up on the quantifiers that say what such a loop is when a string
 is in them, so the comparison with Go, which has the input in hand, says the
 loop at each index of the input instead, and a proof that holds is made as for
 any loop, while a broken one, whose counterexample the solver cannot build, is
-`unknown`. The loop is said once, so it is not said for each
+`unknown`.
+
+A loop with only a condition (`for n > 0 { n /= 2; c++ }`) is a fold over the
+count of its iterations, which nothing bounds: each variable it carries is a
+function of the count, and the loop halts at the first count where the
+iteration returns, panics or breaks, `cond` failing among them. What the
+body asks is asked at every count up to that one. That the loop ends is an
+obligation of its own: a measure that falls at every iteration that runs on
+to another is looked for among simple ones, `b - a` for a condition `a < b`
+(`a <= b`, and `a - b` for `a > b`, both for `a != b`, in a conjunction too),
+each integer the loop carries, and the length of each slice or string it
+carries, and the solver shows that one of them falls. The comparisons in the
+conditions of the body's `if`s give both differences too, so that `if i >=
+len(xs) { return -1 }` gives `len(xs) - i`. Each is a fixed-width
+integer, which cannot fall for ever in its order: a difference and an unsigned
+integer fall as unsigned numbers, a signed integer and a length as signed
+ones, so `n--` down to a negative bound is a measure too. Where it cannot, the loop may not end, and what rests on it is not
+proved: the answer is `unknown`, naming the loop (`the loop of lib.Spin at
+lib/lib.go:33 ends`, with `it may not end` where the solver found an
+iteration that falls by none of them). Each obligation after the loop may
+assume that it ends, so a counterexample is a run that ends. Without an
+[invariant](#an-invariant-of-a-go-loop) the solver knows nothing of the
+variables after a loop over an input it does not know, so a fact about them
+is `unknown`; on an input it can work out (`lib.halve(8)`, `lib.find([5, 7,
+9], 7)`), the loop is run through and the fact is proved. A loop with no
+condition, `for { ... }`, is one whose condition is `true`: it is worked out,
+asked to end and given an invariant in the same way, its measure coming from
+the `if`s that `return` or `break`:
+
+```go
+func Index(xs []int, v int) int {
+	i := 0
+	for { // ends: len(xs) - i falls at each iteration that runs on
+		if i >= len(xs) {
+			return -1
+		}
+		if xs[i] == v {
+			return i
+		}
+		i++
+	}
+}
+```
+
+A loop inside a loop with only a condition is
+not supported yet (`a loop inside a loop with only a condition (in lib.F) is
+not supported yet`). The comparison with Go runs such a loop as it runs the
+others.
+
+The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not
@@ -4843,6 +5256,76 @@ deep, fewer when they branch, and compares only the inputs within that,
 running Go on those alone.
 
 Generics, channels, and functions taking functions are not reached this way.
+
+##### An invariant of a Go loop
+
+What a loop with only a condition, or with none, leaves is known, on an input the solver does
+not know, from an **invariant**: a condition that holds every time the loop's
+condition is tested. It is written in the program, at the top level, not in
+the Go source, which stays as it is:
+
+```whisker
+import go "example.com/app/lib"
+
+invariant lib.countPos at "lib/lib.go:5"
+  c >= 0 && c <= i && i >= 0 && i <= len(xs)
+
+fn positives(xs List[Int]) Int
+  ensures result >= 0 && result <= len(xs)
+{
+  lib.countPos(xs)
+}
+```
+
+```go
+func CountPos(xs []int) int {
+	c, i := 0, 0
+	for i < len(xs) { // lib/lib.go:5
+		if xs[i] > 0 {
+			c++
+		}
+		i++
+	}
+	return c
+}
+```
+
+`invariant` names the function as a call of it is written (`lib.countPos`),
+and `at` the file, relative to the module's root, and the line where the
+loop's `for` is. The condition, on the lines below it, is a pure `Bool` of the
+variables in scope there, the parameters among them, by their Go names, each
+the Whisker value of its type that the bridge makes (see [Importing a Go
+package](#importing-a-go-package)); a function's contract-free calls may be in it, as in
+a clause. A line where no loop with only a condition or none of the function
+starts is an error (`invariant lib.countPos at "lib/lib.go:6": no loop with
+only a condition or none (for cond { ... } or for { ... }) of lib.CountPos
+starts at lib/lib.go:6`), so an
+edit of the Go file that moves the loop has the program say so where it is
+checked; so are a condition that is not a `Bool`, a name not in scope there,
+and a second invariant of the same loop (write both in one, joined with
+`&&`). The words mean something only there: `invariant` is an ordinary name
+everywhere else. An invariant does nothing when the program runs, and `whisker
+export lean` does not write it.
+
+The invariant is not trusted, but proved with the function, as two
+obligations of their own: that it holds before the loop (`the invariant of
+the loop of lib.CountPos at lib/lib.go:5 (...) holds before it`), broken with
+a counterexample as any other; and that an iteration from a state it holds
+of, which runs on to another, leaves a state it holds of (`... is kept by an
+iteration`). Where that is not shown, the answer is `unknown`, with `it is not
+kept`: the state the iteration starts from may be one no run reaches, so it is
+no counterexample, and an invariant that says more may be kept where a weaker
+one is not (`c == 0 && i >= 0` is not kept by `CountPos`, though it holds
+before the loop).
+
+With an invariant, the loop is asked to end from the states it holds of, what
+the body asks is asked of those states as well as of the run, and what holds
+after the loop is asked of any state it holds of where the loop halts. Where
+that is not shown, it is asked of the run as it is, as without an invariant,
+so a counterexample is still an input the loop runs on: a weak invariant costs
+a proof, not a wrong answer. `whisker guard` reports an invariant that was
+removed or written otherwise (see [Guard](#guard)). The comparison with Go
+does not read invariants.
 
 ##### What a proof rests on
 
@@ -4957,7 +5440,8 @@ receiver whose type it does not know keeps the run-time check.
 TypeDecl      = "type" identifier [ TypeParams ] ( AliasDecl | NewTypeDecl | StructDecl ) .
 AliasDecl     = "=" TypeExpr newline .
 NewTypeDecl   = TypeExpr newline .
-StructDecl    = "struct" "{" ( { Field [ "," ] newline } | { Variant [ "," ] newline } ) "}" .
+StructDecl    = "struct" "{" ( { Field [ "," ] newline } | { Variant [ "," ] newline } ) "}" { TypeClause } .
+TypeClause    = [ newline ] "requires" [ string ":" ] Expr .
 Field         = identifier TypeExpr .
 Variant       = identifier [ "=" ( [ "-" ] integer | string ) | "(" [ VariantField { "," VariantField } ] ")" ] .
 VariantField  = identifier [ TypeExpr ] .
@@ -4984,7 +5468,9 @@ print(name + " chan")           // Tama chan
 A new type is not interchangeable with the type it is made from: passing an
 `Age` where an `Int` is wanted is a compile error. `Age(3)` makes one, and
 `.value` reads the value inside. Two new types made from the same type are
-still different types (see [equality](#unary-and-binary-expressions)).
+still different types (see [equality](#unary-and-binary-expressions)). The
+constructor is a function, so it can be bound and passed to another function,
+as in `map(xs, Age)`.
 
 ```whisker
 type UserId Int
@@ -5004,6 +5490,12 @@ type Point struct {
 p := Point(3, 7)
 print(p.x)          // 3
 ```
+
+The constructor is a function, so it can be bound, passed to another function
+and applied to some of its arguments first, as in `map(xs, Box)`.
+
+A struct may be followed by `requires` clauses, which every value of it meets
+(see [Clauses of a type](#clauses-of-a-type)). A sum type takes none.
 
 #### Sum Types
 
@@ -5605,8 +6097,9 @@ value except `false`, `()`, zero, `""`, an empty list or dict
 ## Program Structure
 
 A Whisker program is a single `.wsk` file holding a sequence of top-level
-statements: imports, type declarations, functions, bindings and
-expression statements. There is no `main` function: the top-level statements
+statements: imports, type declarations, functions, bindings,
+expression statements and [invariants of Go loops](#an-invariant-of-a-go-loop),
+which say something to `whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements
 run in order, from the top of the file. Functions and types may be used above
 the line that declares them; a top-level binding may be read by a function
 above it, but has its value only once its line has run (see

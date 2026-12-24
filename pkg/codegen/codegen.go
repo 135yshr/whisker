@@ -18,6 +18,9 @@ import (
 
 // Generator produces Go source code from a Whisker AST.
 type Generator struct {
+	// markCalls is set for the program GenerateCalls writes, whose contracted
+	// functions say where their contracts are checked (see markClauses).
+	markCalls bool
 	// pipeCalls holds the type of the call a pipe stands for: the call is made
 	// up by the generator, so the checker has no type for it.
 	pipeCalls map[*ast.CallExpr]types.Type
@@ -51,6 +54,7 @@ type Generator struct {
 	typeInfo          *checker.TypeInfo
 	currentReturnType types.Type // return type of the function currently being generated
 	structDefs        map[string]*ast.StructStmt
+	clauseTypes       map[string]*ast.StructStmt // the structs of structDefs that have requires clauses
 	newTypeDefs       map[string]*ast.NewTypeStmt
 	aliasToPackage    map[string]string // alias → real package name
 	packageToAlias    map[string]string // real package name → alias
@@ -208,15 +212,10 @@ func (g *Generator) enterNativeScope() func() {
 	return func() { g.nativeVars = prev }
 }
 
-// heldAsValue reports whether name is a variable the enclosing typed function
-// keeps in a rt.Value rather than a native Go type.
-//
-// It answers false outside a typed function body, where nothing is tracked and
-// the question does not arise.
+// heldAsValue reports whether name is a variable kept in a rt.Value rather
+// than a native Go type. Only a typed function holds any natively: at the top
+// level, where nothing is tracked, every variable is a rt.Value.
 func (g *Generator) heldAsValue(name string) bool {
-	if g.nativeVars == nil {
-		return false
-	}
 	_, native := g.nativeVars[name]
 	return !native
 }
@@ -356,6 +355,7 @@ func (g *Generator) Generate(prog *ast.Program) (string, error) {
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	g.genTypeChecks(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -438,6 +438,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	prefixes := g.prefixes()
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	g.genTypeChecks(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -1096,8 +1097,12 @@ func (g *Generator) boundValue(s *ast.VarStmt) string {
 // The playground reads the name at the copy, so this keeps the backends alike
 // (#288). Reading its type is a defect on the placeholder and nothing on
 // anything else.
+//
+// A name that is not a variable's, such as a function's, is always there, so it
+// is not read. In `k := k` the name would be the new k by then, not the
+// function a value was made of.
 func (g *Generator) readSpilled(s *ast.VarStmt) string {
-	if _, ok := s.Value.(*ast.Ident); !ok {
+	if ident, ok := s.Value.(*ast.Ident); !ok || !g.isVariableRef(ident) {
 		return ""
 	}
 	return fmt.Sprintf("\n_ = (%s).Type()", g.genExpr(s.Value))
@@ -1226,9 +1231,9 @@ func (g *Generator) genTypedExpr(expr ast.Expr) string {
 		}
 		return "false"
 	case *ast.Ident:
-		// A variant named rather than called is a value built where it is
-		// written, never a Go variable.
-		if g.isVariantRef(e) {
+		// A function or a variant named rather than called is a value built
+		// where it is written, never a Go variable.
+		if _, named := g.namedFunc(e); named || g.isVariantRef(e) || g.isCtorRef(e) {
 			return g.genIdent(e)
 		}
 		// Wanted as a native Go value, but stored boxed — unwrap it.
@@ -1668,8 +1673,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
-			ident.Name, strings.Join(args, ", "))
+		return genNewType(ident.Name, strings.Join(args, ", "))
 	}
 
 	// Typed user-defined functions (only for fully native signatures). The name
@@ -1716,8 +1720,11 @@ func (g *Generator) genDispatchedCall(e *ast.CallExpr) string {
 // nativeArg is a, an argument of a function that takes want as a native Go
 // value. A Go named type read as a number or text (time.Duration, a Go error
 // held as its message) is held boxed, and is handed on as what it is read as.
+// So is a value of a type the checker does not know, as of what a dict holds,
+// where one of another type than want stops the program.
 func (g *Generator) nativeArg(a ast.Expr, want types.Type) string {
-	if t := g.getExprType(a); t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
+	t := g.getExprType(a)
+	if t == nil || types.IsAny(t) || numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
 		return unboxToNative(g.boxValue(a), want)
 	}
 	return g.genTypedExpr(a)
@@ -1727,7 +1734,7 @@ func (g *Generator) boxValue(expr ast.Expr) string {
 	// The inferred type says what a value is, not how it is stored. A lambda
 	// parameter is a rt.Value even where the checker knows its type, so
 	// boxing on the type alone would wrap it a second time.
-	if ident, ok := expr.(*ast.Ident); ok && g.heldAsValue(ident.Name) && !g.isVariantRef(ident) {
+	if ident, ok := expr.(*ast.Ident); ok && g.heldAsValue(ident.Name) && g.isVariableRef(ident) {
 		return goIdent(ident.Name)
 	}
 	t := g.getExprType(expr)
@@ -1923,6 +1930,7 @@ func (g *Generator) estimateEndPos(stmt ast.Stmt) (line, col int) {
 
 func (g *Generator) collectStructDefs(prog *ast.Program) {
 	g.structDefs = make(map[string]*ast.StructStmt)
+	g.clauseTypes = make(map[string]*ast.StructStmt)
 	g.newTypeDefs = make(map[string]*ast.NewTypeStmt)
 	g.variantSum = make(map[string]string)
 	g.typeDecls = make(map[string]ast.Stmt)
@@ -1945,6 +1953,9 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 				continue
 			}
 			g.structDefs[ks.Name] = ks
+			if len(ks.Requires) > 0 {
+				g.clauseTypes[ks.Name] = ks
+			}
 		}
 		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
 			g.newTypeDefs[cs.Name] = cs
@@ -1954,7 +1965,8 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt:
+		// An invariant is for verify: it runs as nothing.
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {
@@ -2169,7 +2181,23 @@ func (g *Generator) genIdent(e *ast.Ident) string {
 	if g.isVariantRef(e) {
 		return g.genVariantValue(e.Name)
 	}
+	if g.isCtorRef(e) {
+		return g.genCtorValue(e.Name)
+	}
 	return goIdent(e.Name)
+}
+
+// isVariableRef reports whether an identifier reads a variable where it is
+// written, rather than naming a constructor, a function or a builtin, which
+// genIdent builds a value of.
+func (g *Generator) isVariableRef(e *ast.Ident) bool {
+	if _, ok := g.namedFunc(e); ok {
+		return false
+	}
+	if g.typeInfo != nil && g.typeInfo.BuiltinRefs[e] {
+		return false
+	}
+	return !g.isVariantRef(e) && !g.isCtorRef(e)
 }
 
 // isVariantRef reports whether an identifier names a variant's constructor
@@ -2338,11 +2366,10 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 			return fmt.Sprintf("%s(%s)", b.Go, argStr)
 		}
 		if ks, ok := g.structDefs[ident.Name]; ok {
-			return g.genConstruct(ks, argStr)
+			return g.genConstructCall(ident, ks, argStr)
 		}
 		if _, ok := g.newTypeDefs[ident.Name]; ok {
-			return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
-				ident.Name, argStr)
+			return genNewType(ident.Name, argStr)
 		}
 		return g.genCallOfBoundName(ident, e.Args, args, argStr)
 	}
@@ -2689,7 +2716,13 @@ func (g *Generator) genUpdate(e *ast.UpdateExpr) string {
 		names[i] = fmt.Sprintf("%q", f.Name)
 		vals[i] = g.genExpr(f.Value)
 	}
-	return fmt.Sprintf("rt.UpdateStruct(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
+	code := fmt.Sprintf("rt.UpdateStruct(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
+	if len(g.clauseTypes) > 0 {
+		// Every field is replaced by now, and the whole new value is checked
+		// once.
+		return fmt.Sprintf("%s(%q, %s)", updateCheck, e.Token.Pos.String(), code)
+	}
+	return code
 }
 
 func (g *Generator) genIndex(e *ast.IndexExpr) string {

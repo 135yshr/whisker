@@ -70,6 +70,17 @@ type TypeInfo struct {
 	// reach a variant's constructor: None as a value, or Some handed on as a
 	// function. A backend builds the value there instead of reading a variable.
 	VariantRefs map[*ast.Ident]bool
+	// LocalRefs holds the identifier occurrences whose name is bound inside a
+	// body where they are written (a parameter, a field in a type's clause, a
+	// local), and so is no top-level binding of that name.
+	LocalRefs map[*ast.Ident]bool
+	// CtorRefs holds the identifier occurrences, in value position, that reach
+	// a struct's constructor: the function that builds a value, handed on.
+	CtorRefs map[*ast.Ident]bool
+	// ClauseTypes are the structs with requires clauses, by name: a value of
+	// one is checked where it is made, which what reads a program other than
+	// to run it has to know.
+	ClauseTypes map[string]bool
 	// GoConsts holds the members read off a Go package that are constants
 	// there, not variables. Both can have the same type (a big constant and a
 	// *uint64 variable are UInts), and a backend reads them differently: an
@@ -102,6 +113,9 @@ type TypeInfo struct {
 	// with a sentinel error of the module: they compare the Go errors with
 	// errors.Is, not their messages.
 	GoErrorIs map[*ast.BinaryExpr]bool
+	// GoInvariants holds the invariants of Go loops the checker settled, with
+	// the function each names and the variables in scope at its loop.
+	GoInvariants map[*ast.InvariantStmt]GoInvariant
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -123,6 +137,9 @@ func NewTypeInfo() *TypeInfo {
 		SumTypes:       make(map[string]types.SumType),
 		VariantSum:     make(map[string]string),
 		VariantRefs:    make(map[*ast.Ident]bool),
+		LocalRefs:      make(map[*ast.Ident]bool),
+		CtorRefs:       make(map[*ast.Ident]bool),
+		ClauseTypes:    make(map[string]bool),
 		GoConsts:       make(map[*ast.MemberExpr]bool),
 		GoConversions:  make(map[*ast.CallExpr]bool),
 		AliasTypes:     make(map[string]types.AliasType),
@@ -134,6 +151,7 @@ func NewTypeInfo() *TypeInfo {
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
+		GoInvariants:   make(map[*ast.InvariantStmt]GoInvariant),
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
@@ -214,6 +232,8 @@ type Checker struct {
 	// topStmt is the statement of the top level being checked, while it is
 	// not a function.
 	topStmt ast.Stmt
+	// topTypes are the struct declarations written at the top level.
+	topTypes map[*ast.StructStmt]bool
 	// lambdaEffects holds, for each lambda inferred to have effects, the
 	// first thing in its body that gave it them, for the message about where
 	// it flows.
@@ -354,6 +374,17 @@ func (c *Checker) declaredInOuterScope(name string) bool {
 	return false
 }
 
+// noteLocalRef records an identifier whose name is bound inside a body where
+// it is written.
+func (c *Checker) noteLocalRef(e *ast.Ident) {
+	for i := len(c.scopes) - 1; i >= 1; i-- {
+		if _, ok := c.scopes[i][e.Name]; ok {
+			c.info.LocalRefs[e] = true
+			return
+		}
+	}
+}
+
 // reachesTopLevelFunc reports whether a name still reaches the top-level
 // function of that name here.
 //
@@ -411,6 +442,7 @@ func (c *Checker) reachesConstructor(name string) bool {
 // from a builtin or a constructor, so that neither backend answers it from its
 // own table.
 func (c *Checker) noteCallResolution(ident *ast.Ident) {
+	c.noteLocalRef(ident)
 	shadowable := builtins.Known(ident.Name)
 	if !shadowable {
 		_, isStruct := c.info.StructTypes[ident.Name]
@@ -875,6 +907,12 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	}
 
 	// Third pass: check all statements
+	c.topTypes = make(map[*ast.StructStmt]bool)
+	for _, stmt := range prog.Stmts {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
+			c.topTypes[ks] = true
+		}
+	}
 	for _, stmt := range prog.Stmts {
 		c.topStmt = stmt
 		if _, isFunc := stmt.(*ast.FuncStmt); isFunc {
@@ -887,6 +925,8 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			c.markTailCalls(fn, fn.Body)
 		}
 	}
+
+	c.checkClauseCycles(prog)
 
 	if c.parCalled {
 		c.checkParStrictly(prog)
@@ -1194,8 +1234,12 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		c.rejectUnused(s.Expr, c.inferExpr(s.Expr))
 	case *ast.FetchStmt:
 		c.checkFetchStmt(s)
+	case *ast.InvariantStmt:
+		c.checkInvariantStmt(s)
 	case *ast.StructStmt:
-		// already registered in first pass
+		// The type was registered in the first pass; its clauses are read here,
+		// as a function written here would be.
+		c.checkTypeClauses(s)
 	case *ast.AliasStmt:
 		// already registered in first pass
 	case *ast.NewTypeStmt:
@@ -1494,6 +1538,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.UnitLit:
 		return types.UnitType{}
 	case *ast.Ident:
+		c.noteLocalRef(e)
 		if !c.known(e.Name) {
 			switch {
 			case e.Name == "_":
@@ -1534,6 +1579,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 				ps[i] = types.Erase(f.Type)
 			}
 			return types.FuncType{Params: ps, Return: st}
+		}
+		if ft, ok := c.constructorValue(e); ok {
+			return ft
 		}
 		return c.lookup(e.Name)
 	case *ast.UnaryExpr:
@@ -1992,7 +2040,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		recv = c.inferValue(callee.Object)
 	}
 	fieldRefused := false
-	for i, arg := range e.Args {
+	for _, i := range c.argOrder(e, builtin) {
+		arg := e.Args[i]
 		if isOutParam(arg) {
 			// _ is where a Go function writes its result, so it is an argument
 			// of nothing else. It has no value of its own to infer.
@@ -2009,6 +2058,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		if gc != nil {
 			c.hintLambda(gc, e, i, arg)
+			c.trimDecoderHint(builtin, arg)
 		}
 		c.inferExpr(arg)
 		if gc != nil {
@@ -2040,13 +2090,14 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			}
 			c.noteCallbackEffects(e, ident.Name)
 			c.checkParMapArg(e, ident.Name)
+			c.checkPassedValues(e, ident.Name)
 			if ident.Name == "unwrapOr" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t
 				}
 			}
 			if gc != nil {
-				return gc.inst.Return
+				return c.keptEffects(ident.Name, gc.inst.Return, args)
 			}
 			switch ident.Name {
 			case "toFloat":
@@ -2058,9 +2109,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			case "truncate":
 				return c.truncatedFrom(e, args)
 			case "toUInt":
-				return c.reboundFrom(e, args, types.IntType{}, types.UIntType{}, "an Int")
+				return c.reboundFrom(e, args, "toUInt", types.UIntType{})
 			case "toInt":
-				return c.reboundFrom(e, args, types.UIntType{}, types.IntType{}, "a UInt")
+				return c.reboundFrom(e, args, "toInt", types.IntType{})
 			case "toString":
 				return types.StringType{}
 			case "len":
@@ -2074,15 +2125,15 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			case "toBytes":
 				return types.ListType{Elem: types.IntType{}}
 			case "toRunes":
-				c.takesArg(e, args, types.StringType{}, "a String")
+				c.takesArg(e, args, "toRunes")
 				return types.ListType{Elem: types.RuneType{}}
 			case "runeToInt":
-				c.takesArg(e, args, types.RuneType{}, "a Rune")
+				c.takesArg(e, args, "runeToInt")
 				return types.IntType{}
 			case "intToRune":
-				return c.reboundFrom(e, args, types.IntType{}, types.RuneType{}, "an Int")
+				return c.reboundFrom(e, args, "intToRune", types.RuneType{})
 			case "runesToString":
-				c.takesArg(e, args, types.ListType{Elem: types.RuneType{}}, "a List[Rune]")
+				c.takesArg(e, args, "runesToString")
 				return types.StringType{}
 			case "join":
 				return types.StringType{}

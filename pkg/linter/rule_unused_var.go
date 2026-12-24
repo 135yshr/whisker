@@ -128,12 +128,27 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 		for _, b := range ast.PatternBindings(s.Pattern) {
 			c.define(b.Name, b.Token.Pos)
 		}
+	case *ast.StructStmt:
+		// What a type's clauses name is used by them. The fields are its
+		// parameters, not names to report.
+		c.pushScope()
+		for _, f := range s.Fields {
+			c.define(f.Name, s.Token.Pos)
+			c.markUsed(f.Name)
+		}
+		for _, e := range s.Requires {
+			c.checkExpr(e)
+		}
+		c.popScope()
 	case *ast.FuncStmt:
 		c.pushScope()
 		// Parameters are not checked for unused (caller provides them)
 		for _, p := range s.Params {
 			c.define(p.Name, s.Token.Pos)
 			c.markUsed(p.Name)
+		}
+		for _, clause := range clauses(s) {
+			c.checkExpr(clause)
 		}
 		for _, stmt := range s.Body {
 			c.checkStmt(stmt)
@@ -225,6 +240,9 @@ func (c *unusedChecker) checkExpr(expr ast.Expr) {
 		c.checkExpr(e.Right)
 	case *ast.TryExpr:
 		c.checkExpr(e.X)
+		if e.Map != nil {
+			c.checkExpr(e.Map)
+		}
 	case *ast.MatchExpr:
 		c.checkExpr(e.Subject)
 		if e.Try != nil {

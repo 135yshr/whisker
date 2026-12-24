@@ -19,6 +19,7 @@ func (g *Generator) GenerateCalls(prog *ast.Program, targets []string) (code str
 	for _, name := range targets {
 		want[name] = true
 	}
+	g.markCalls = true
 	if _, err = g.Generate(prog); err != nil {
 		return "", nil, err
 	}
@@ -47,8 +48,8 @@ func (g *Generator) GenerateCalls(prog *ast.Program, targets []string) (code str
 			notServed[fn.Name] = why
 			continue
 		}
-		served = append(served, fmt.Sprintf("rt_testing.CallTarget{Name: %q, Params: %s, TypeNames: %s, Fn: func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t}}",
-			fn.Name, quoteStrings(params), quoteStrings(typeNames), g.boxedCall(fn)))
+		served = append(served, fmt.Sprintf("rt_testing.CallTarget{Name: %q, Params: %s, TypeNames: %s, Guarded: %t, Fn: func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t}}",
+			fn.Name, quoteStrings(params), quoteStrings(typeNames), len(fn.Requires) > 0, g.boxedCall(fn)))
 	}
 	if len(served) > 0 {
 		g.ensureImport("testing")
@@ -58,4 +59,23 @@ func (g *Generator) GenerateCalls(prog *ast.Program, targets []string) (code str
 		g.topLevel = append(g.topLevel, "rt_testing.ServeCalls(\n\t"+strings.Join(served, ",\n\t")+")")
 	}
 	return g.emit(), notServed, nil
+}
+
+// markClauses answers the lines that go around the contract checks of fn in
+// the program GenerateCalls writes, and "" in any other: entered after its
+// requires, and begin and end around its ensures. ServeCalls tells from them
+// where a call stopped.
+func (g *Generator) markClauses(fn *ast.FuncStmt) (entered, begin, end string) {
+	if !g.markCalls {
+		return "", "", ""
+	}
+	if len(fn.Requires) > 0 {
+		g.ensureImport("testing")
+		entered = fmt.Sprintf("\trt_testing.Entered(%q)\n", fn.Name)
+	}
+	if len(fn.Ensures) > 0 {
+		g.ensureImport("testing")
+		begin, end = "\trt_testing.EnsuresBegin()\n", "\trt_testing.EnsuresEnd()\n"
+	}
+	return entered, begin, end
 }

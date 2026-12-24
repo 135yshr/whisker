@@ -396,8 +396,11 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 			out = append(out, fmt.Sprintf("%s: %s: was pure, now %s", file, name, eff))
 		}
 	}
+	lostTypes, typeNotes := guardTypes(file, oldProg, newProg)
+	out, notes = append(out, lostTypes...), append(notes, typeNotes...)
 	lost, renamed := guardProperties(file, oldFns, order, newFns, newOrder)
 	out, notes = append(out, lost...), append(notes, renamed...)
+	out = append(out, guardInvariants(file, oldProg, newProg)...)
 	had := map[string]bool{}
 	for _, p := range guardGoImports(oldProg) {
 		had[p] = true
@@ -494,6 +497,36 @@ func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, o
 		m[name] = fn
 		collectFuncs(fn.Body, name+".", m, order)
 	}
+}
+
+// guardInvariants lists each invariant of a Go loop that the old program
+// declares and the new one does not have as it was: removed, or written
+// otherwise. What a run of verify takes on trust of a loop is what its
+// invariant says, so a change is reported whether it loosens it or not, as a
+// contract clause is; an invariant that moved with its loop (see
+// ast.InvariantStmt.At) is one removed and another added.
+func guardInvariants(file string, oldProg, newProg *ast.Program) []string {
+	now := map[string]string{}
+	for _, s := range newProg.Stmts {
+		if inv, ok := s.(*ast.InvariantStmt); ok {
+			now[inv.Target()+" "+inv.At] = ast.ExprStringSpelled(inv.Cond)
+		}
+	}
+	var out []string
+	for _, s := range oldProg.Stmts {
+		inv, ok := s.(*ast.InvariantStmt)
+		if !ok {
+			continue
+		}
+		was := ast.ExprStringSpelled(inv.Cond)
+		switch cond, kept := now[inv.Target()+" "+inv.At]; {
+		case !kept:
+			out = append(out, fmt.Sprintf("%s: invariant %s at %q removed: %s", file, inv.Target(), inv.At, was))
+		case cond != was:
+			out = append(out, fmt.Sprintf("%s: invariant %s at %q changed: %s, now %s", file, inv.Target(), inv.At, was, cond))
+		}
+	}
+	return out
 }
 
 // guardGoImports answers the Go packages the program imports, in order.

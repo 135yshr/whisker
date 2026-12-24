@@ -166,18 +166,39 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 		}
 	}
 	r := NewRand(seed)
-	for i := range count {
-		args := make([]rt.Value, len(gens))
-		for j, g := range gens {
-			// Each argument starts at its own edge, so the edge phase pairs
-			// different edge values rather than the same one with itself.
-			args[j] = g.Generate(r, i+j)
+	// An input is dropped only when a type's clauses could not be met in it, so
+	// with no such type every attempt is a case.
+	cases, attempts := 0, 0
+	refusedBy := map[string]int{}
+	for cases < count && attempts < count*attemptsPerCase {
+		i := attempts
+		attempts++
+		args, unmet, broken := drawInput(func() []rt.Value {
+			args := make([]rt.Value, len(gens))
+			for j, g := range gens {
+				// Each argument starts at its own edge, so the edge phase pairs
+				// different edge values rather than the same one with itself.
+				args[j] = g.Generate(r, i+j)
+			}
+			return args
+		})
+		if broken != nil {
+			return recordProp(name, false, fmt.Sprintf("an input could not be made\n    %s\n    seed: %d", indentLines(broken.Msg, "    "), seed))
 		}
+		if unmet != "" {
+			refusedBy[unmet]++
+			continue
+		}
+		cases++
 		if f := prop(args); f != nil {
-			return fail(args, f, i+1, false)
+			return fail(args, f, cases, false)
 		}
 	}
-	return recordProp(name, true, fmt.Sprintf("(%d cases)", count))
+	if cases < count && (attempts-cases)*discardDen >= attempts*discardNum {
+		return recordSkip(name, fmt.Sprintf("too few valid inputs: only %d of %d generated satisfied requires, so the property was not tried; most were refused by requires %s",
+			cases, attempts, mostRefusing(refusedBy)))
+	}
+	return recordProp(name, true, fmt.Sprintf("(%d cases)", cases))
 }
 
 // indentLines puts indent at the start of every line of s but the first, which

@@ -1,3 +1,89 @@
+# [v0.138.7](https://github.com/135yshr/whisker/compare/v0.138.6...v0.138.7) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`d1ae411`](https://github.com/135yshr/whisker/commit/d1ae411)  fix: a function takes some of its arguments from variables at the top level (#290) (Issues: [`#290`](https://github.com/135yshr/whisker/issues/290))
+
+# [v0.138.6](https://github.com/135yshr/whisker/compare/v0.138.5...v0.138.6) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`d079f75`](https://github.com/135yshr/whisker/commit/d079f75)  fix: a function can be bound to a name inside a function of Ints (#287) (Issues: [`#287`](https://github.com/135yshr/whisker/issues/287) [`#287`](https://github.com/135yshr/whisker/issues/287))
+- [`49002ee`](https://github.com/135yshr/whisker/commit/49002ee)  fix: the playground checks an argument before it works out the next (#286) (Issues: [`#286`](https://github.com/135yshr/whisker/issues/286))
+
+# [v0.138.5](https://github.com/135yshr/whisker/compare/v0.138.4...v0.138.5) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`27af649`](https://github.com/135yshr/whisker/commit/27af649)  fix: a value taken out of a dict can be passed to a typed parameter (#286) (Issues: [`#286`](https://github.com/135yshr/whisker/issues/286) [`#286`](https://github.com/135yshr/whisker/issues/286))
+
+# [v0.138.4](https://github.com/135yshr/whisker/compare/v0.138.3...v0.138.4) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`17684a1`](https://github.com/135yshr/whisker/commit/17684a1)  fix: verify does not prove what no input meets (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+- [`11018c9`](https://github.com/135yshr/whisker/commit/11018c9)  fix: verify asks whether there is an input in one timeout, and says so past a skipped callee (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+- [`5cb4035`](https://github.com/135yshr/whisker/commit/5cb4035)  fix: the proofs of the lemmas of encoding/json share that timeout too (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+
+# [v0.138.3](https://github.com/135yshr/whisker/compare/v0.138.2...v0.138.3) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`5fd9ae2`](https://github.com/135yshr/whisker/commit/5fd9ae2)  fix: verify reads an integer literal as the kind a run keeps it (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+- [`779b8f1`](https://github.com/135yshr/whisker/commit/779b8f1)  fix: export lean skips a match with a pattern of the other kind of integer (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+- [`f9c45b9`](https://github.com/135yshr/whisker/commit/f9c45b9)  fix: verify refuses a UInt where an Int is declared, and the reverse (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+
+# [v0.138.2](https://github.com/135yshr/whisker/compare/v0.138.1...v0.138.2) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`6cd7dbe`](https://github.com/135yshr/whisker/commit/6cd7dbe)  fix: check refuses a callback that cannot take what a builtin passes to it (#277) (Issues: [`#277`](https://github.com/135yshr/whisker/issues/277))
+
+# [v0.138.1](https://github.com/135yshr/whisker/compare/v0.138.0...v0.138.1) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`7ffe599`](https://github.com/135yshr/whisker/commit/7ffe599)  fix: verify sees each element in a builtin inside another (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+- [`e5c9b19`](https://github.com/135yshr/whisker/commit/e5c9b19)  fix: verify asks of the keys of a dict in a function given to a builtin (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+- [`63b4ae9`](https://github.com/135yshr/whisker/commit/63b4ae9)  fix: verify reads a function of runes in a function given to filter (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+
+# [v0.138.0](https://github.com/135yshr/whisker/compare/v0.137.2...v0.138.0) (2026-12-23)
+
+## ✨ New Features
+- [`8e21dc1`](https://github.com/135yshr/whisker/commit/8e21dc1)  feat: the parser reads requires clauses on a struct type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`4e91e2d`](https://github.com/135yshr/whisker/commit/4e91e2d)  feat: the checker holds type clauses to the rules of a precondition (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`a18014d`](https://github.com/135yshr/whisker/commit/a18014d)  feat: every value of a struct type meets its requires clauses (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c69e635`](https://github.com/135yshr/whisker/commit/c69e635)  feat: fmt and lint read type clauses (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`22766a3`](https://github.com/135yshr/whisker/commit/22766a3)  feat: guard compares the clauses of a type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`af7e968`](https://github.com/135yshr/whisker/commit/af7e968)  feat: verify proves the requires clauses of a type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+
+## 🐛 Bug Fixes
+- [`fb530a5`](https://github.com/135yshr/whisker/commit/fb530a5)  fix: verify and export lean refuse a type with clauses until they read them (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c367beb`](https://github.com/135yshr/whisker/commit/c367beb)  fix: a new type&#x27;s constructor named rather than called is a function 
+- [`f4c3ec3`](https://github.com/135yshr/whisker/commit/f4c3ec3)  fix: export lean writes no theorem of a caller that runs a type clause (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`f2bdccc`](https://github.com/135yshr/whisker/commit/f2bdccc)  fix: guard reads a contract over a type with clauses without stopping (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`e41c3b2`](https://github.com/135yshr/whisker/commit/e41c3b2)  fix: find a type&#x27;s clause that makes its own type through more of what it calls (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`25210ad`](https://github.com/135yshr/whisker/commit/25210ad)  fix: build a constructor or function handed on in a typed function (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`e28abe6`](https://github.com/135yshr/whisker/commit/e28abe6)  fix: see typed and destructured bindings of requires (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`2f9edbc`](https://github.com/135yshr/whisker/commit/2f9edbc)  fix: keep fields named reduce or fold in a type&#x27;s clause (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`da2ba2f`](https://github.com/135yshr/whisker/commit/da2ba2f)  fix: keep failures met in a type&#x27;s clauses apart from refusals (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`a987021`](https://github.com/135yshr/whisker/commit/a987021)  fix: read a renamed type that gained a clause as a rename in guard (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c86448a`](https://github.com/135yshr/whisker/commit/c86448a)  fix: keep the solver&#x27;s input when it cannot be shown to be one a program makes (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`7e3b8f4`](https://github.com/135yshr/whisker/commit/7e3b8f4)  fix: never call a type proved while a maker of it is left out (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`ddaeaff`](https://github.com/135yshr/whisker/commit/ddaeaff)  fix: word a comment of Makes as Whisker does (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`de19ef0`](https://github.com/135yshr/whisker/commit/de19ef0)  fix: follow each destructured name into its own component in the clause check (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`bb78178`](https://github.com/135yshr/whisker/commit/bb78178)  fix: count what a binding got from a function or from Go as a maker (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`5ac7062`](https://github.com/135yshr/whisker/commit/5ac7062)  fix: report no counterexample on arguments that cannot be made (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+
+# [v0.137.2](https://github.com/135yshr/whisker/compare/v0.137.1...v0.137.2) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`61f70cb`](https://github.com/135yshr/whisker/commit/61f70cb)  fix: a call that breaks a requires stops in the Lean model (#265) (Issues: [`#265`](https://github.com/135yshr/whisker/issues/265))
+- [`579359a`](https://github.com/135yshr/whisker/commit/579359a)  fix: prove says what a theorem rests on, and refuses none on a stop in its own requires (#265) (Issues: [`#265`](https://github.com/135yshr/whisker/issues/265))
+
+# [v0.137.1](https://github.com/135yshr/whisker/compare/v0.137.0...v0.137.1) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`4039e56`](https://github.com/135yshr/whisker/commit/4039e56)  fix: map holds what it passes to its callback to the callback&#x27;s type (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`391559f`](https://github.com/135yshr/whisker/commit/391559f)  fix: lint reads contract clauses (#267) (Issues: [`#267`](https://github.com/135yshr/whisker/issues/267))
+- [`8d36ccc`](https://github.com/135yshr/whisker/commit/8d36ccc)  fix: a function joined from several takes an effect only where all of them do (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`1bc9600`](https://github.com/135yshr/whisker/commit/1bc9600)  fix: a decoder&#x27;s lambda is told of functions held in struct and variant fields (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`3c16f99`](https://github.com/135yshr/whisker/commit/3c16f99)  fix: strict mode refuses an unknown value a builtin passes to a callback that wants a pure function (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`4e94006`](https://github.com/135yshr/whisker/commit/4e94006)  fix: lint reads the function after ? (#267) (Issues: [`#267`](https://github.com/135yshr/whisker/issues/267))
+
 # [v0.137.0](https://github.com/135yshr/whisker/compare/v0.136.0...v0.137.0) (2026-12-23)
 
 ## ✨ New Features

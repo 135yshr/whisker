@@ -30,6 +30,8 @@ import (
 //   - the builtins that call the function they are given (map, filter, fold,
 //     flatMap, decodeMap, decodeAndThen) take that function's effect: with a pure function the call is
 //     pure, with one that has effects the call has effects itself;
+//   - what such a builtin passes to that function has to fit its parameters,
+//     as the argument of a call written out does (see checkPassedValues);
 //   - the top level and the tests are where effects happen, so both may
 //     call whatever they like;
 //   - a contract clause is a pure place.
@@ -433,6 +435,308 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 	}
 }
 
+// passedValue is what a builtin passes to its callback: its type, and where it
+// is written out in the call (the items of a list, the initial value of fold)
+// the expressions it is.
+type passedValue struct {
+	typ       types.Type
+	isWritten bool
+	written   []ast.Expr
+}
+
+// checkPassedValues holds what a builtin passes to its callback to what an
+// argument of a call written out is held to: map(xs, f) is refused when f(x)
+// would be, for the type of x (see checkPassedTypes) or for a function with
+// effects given where a pure one is wanted; in strict mode, one that cannot be
+// shown to have none as well. It reads the callback's type, so it does not
+// matter what expression the callback is; one of no known type is left as it
+// is.
+func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
+	args := c.callArgs(e)
+	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
+		return
+	}
+	typeOf := func(i int) types.Type {
+		if t := c.typeOf(args[i]); t != nil {
+			return types.Peel(t)
+		}
+		return nil
+	}
+	elem := func(i int) passedValue {
+		if lit, ok := args[i].(*ast.ListLit); ok {
+			if t, ok := typeOf(i).(types.ListType); ok {
+				return passedValue{typ: t.Elem, isWritten: true, written: lit.Items}
+			}
+		}
+		switch t := typeOf(i).(type) {
+		case types.ListType:
+			if !decoderMapper(name) {
+				return passedValue{typ: t.Elem}
+			}
+		case types.DecoderType:
+			if decoderMapper(name) {
+				return passedValue{typ: t.Elem}
+			}
+		case types.AnyType:
+			return passedValue{typ: t}
+		}
+		return passedValue{}
+	}
+	// passed holds, for each parameter of the callback, the values the builtin
+	// passes to it.
+	var fn int
+	var passed [][]passedValue
+	switch name {
+	case "map", "parMap", "filter", "find", "each", "flatMap":
+		fn, passed = 1, [][]passedValue{{elem(0)}}
+	case "fold":
+		// The accumulator is the initial value, then what the callback gave
+		// back the last time.
+		fn, passed = 2, [][]passedValue{{{typ: typeOf(1), isWritten: true, written: args[1:2]}}, {elem(0)}}
+		if ft, ok := typeOf(2).(types.FuncType); ok {
+			passed[0] = append(passed[0], passedValue{typ: ft.Return})
+		}
+	default:
+		if !decoderMapper(name) {
+			return
+		}
+		for i := 1; i < len(args); i++ {
+			passed = append(passed, []passedValue{elem(i)})
+		}
+	}
+	callee := "the function"
+	switch args[fn].(type) {
+	case *ast.Ident, *ast.MemberExpr:
+		callee = c.argText(args[fn])
+	}
+	if id, ok := args[fn].(*ast.Ident); ok && c.info.BuiltinRefs[id] {
+		// A builtin named has no function type to read, only what a call of
+		// it is held to.
+		c.checkPassedToBuiltin(id, name, passed[0][0].typ)
+		return
+	}
+	ft, ok := typeOf(fn).(types.FuncType)
+	if !ok {
+		return
+	}
+	if !c.checkPassedTypes(args[fn], name, callee, ft, passed) {
+		// One mistake, one error.
+		return
+	}
+	for i := range min(len(ft.Params), len(passed)) {
+		slot := fmt.Sprintf("Argument %d of %s, which %s calls", i+1, callee, name)
+		want := ft.Params[i]
+		for _, got := range passed[i] {
+			if !c.effectsFit(want, got.typ) {
+				c.addError(e.Token.Pos, "%s: expected %s but got %s%s",
+					slot, c.typeName(want), c.typeName(got.typ), c.fitNote(want, got.typ))
+				break
+			}
+			if !c.strict {
+				continue
+			}
+			for _, w := range got.written {
+				c.checkUnknownFuncSlot(slot, "parameter", w, want)
+			}
+			if !got.isWritten && c.hidesPureFunc(want, got.typ) {
+				c.taintAll(want)
+				c.addError(e.Token.Pos, "%s: what it is given has no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
+					slot, c.typeName(want))
+				break
+			}
+		}
+	}
+}
+
+// checkPassedTypes refuses a value a builtin passes to its callback that the
+// parameter it goes to does not take, by the rule a direct call is checked by
+// (see argMisfits), and reports whether all of them fit. fold calls its
+// function again with what it answered, so that is held to the first parameter
+// too. A generic function is instantiated afresh for each of the two calls, as
+// for two calls written out. A parameter a lambda writes no type for has none
+// of its own: what the checker takes it for is a guess from the other
+// arguments, and refuses nothing.
+func (c *Checker) checkPassedTypes(fn ast.Expr, name, callee string, ft types.FuncType, passed [][]passedValue) bool {
+	ft, isCtor := c.constructorCallback(fn, ft)
+	lam, _ := fn.(*ast.LambdaExpr)
+	// call checks the first n of a call of the callback with arguments of the
+	// types given, and answers what it gives back.
+	call := func(given []types.Type, n int, note string) (types.Type, bool) {
+		params, result, unmet := c.instantiateFor(ft, given)
+		for i := range min(len(params), n) {
+			if lam != nil && i < len(lam.Params) && lam.Params[i].TypeAnn == nil {
+				continue
+			}
+			want := params[i]
+			if isCtor {
+				want = types.Unwrap(want)
+			}
+			if c.argMisfits(want, given[i]) {
+				c.addError(fn.Pos(), "Argument %d of %s, which %s calls: expected %s but got %s%s%s",
+					i+1, callee, name, c.typeName(want), c.typeName(given[i]), note, c.fitNote(want, given[i]))
+				return nil, false
+			}
+		}
+		if unmet != "" {
+			c.addError(fn.Pos(), "%s, which %s calls: %s", callee, name, unmet)
+			return nil, false
+		}
+		return result, true
+	}
+	given := make([]types.Type, len(passed))
+	for i, values := range passed {
+		given[i] = values[0].typ
+	}
+	result, ok := call(given, len(given), "")
+	if !ok || name != "fold" || result == nil || len(ft.Params) != 2 {
+		return ok
+	}
+	given[0] = result
+	_, ok = call(given, 1, ", which it answered the time before")
+	return ok
+}
+
+// argMisfits reports whether a call written out refuses a value of type got for
+// a parameter of type want, leaving effects aside: those are compared, and
+// reported, on their own (see effectsFit). A value or a parameter of no known
+// type refuses nothing.
+func (c *Checker) argMisfits(want, got types.Type) bool {
+	if want == nil || got == nil {
+		return false
+	}
+	if isGoErrorParam(want) {
+		return isString(got) && !types.IsGoError(got)
+	}
+	return !types.IsAny(got) && !types.IsAny(want) && (types.MakesGoError(want, got) || !want.Equals(got))
+}
+
+// constructorCallback is the signature of a callback that names the constructor
+// of a struct or a variant, and reports whether fn does: a generic one, which
+// as a value has its parameters erased, is checked by the signature a call of
+// it is.
+func (c *Checker) constructorCallback(fn ast.Expr, ft types.FuncType) (types.FuncType, bool) {
+	id, ok := fn.(*ast.Ident)
+	if !ok || (!c.info.VariantRefs[id] && !c.info.CtorRefs[id]) {
+		return ft, false
+	}
+	kt, ok := c.info.StructTypes[id.Name]
+	if !ok {
+		return ft, false
+	}
+	if len(kt.Params) > 0 {
+		return c.constructorSig(kt), true
+	}
+	return ft, true
+}
+
+// instantiateFor is the signature of ft for a call with arguments of the types
+// given: its parameters, its result, and what is wrong where a type parameter is
+// bound to a type its constraint does not allow.
+func (c *Checker) instantiateFor(ft types.FuncType, given []types.Type) (params []types.Type, result types.Type, unmet string) {
+	if len(ft.TypeParams) == 0 {
+		return ft.Params, ft.Return, ""
+	}
+	vars, m := map[int]bool{}, map[int]types.Type{}
+	for _, v := range ft.TypeParams {
+		vars[v.ID] = true
+	}
+	for i := range min(len(ft.Params), len(given)) {
+		if given[i] != nil {
+			types.Bind(ft.Params[i], given[i], vars, m)
+		}
+	}
+	params = make([]types.Type, len(ft.Params))
+	for i, p := range ft.Params {
+		params[i] = types.Instantiate(p, ft.TypeParams, m)
+	}
+	result = types.Instantiate(ft.Return, ft.TypeParams, m)
+	for _, v := range ft.TypeParams {
+		bound, ok := m[v.ID]
+		if v.Constraint != "" && ok && !types.IsAny(bound) && !satisfies(v.Constraint, bound) {
+			unmet = fmt.Sprintf("%s must be %s, but %s is not", v.Name, v.Constraint, c.typeName(bound))
+			break
+		}
+	}
+	return params, result, unmet
+}
+
+// checkPassedToBuiltin is checkPassedTypes for a builtin given by name as the
+// callback: it takes what a call of it written out takes.
+func (c *Checker) checkPassedToBuiltin(fn *ast.Ident, name string, got types.Type) {
+	if want, ok := builtinTakes(fn.Name, got); !ok {
+		c.addError(fn.Pos(), "Argument 1 of %s, which %s calls: %s takes %s, but it is given %s",
+			fn.Name, name, fn.Name, want, c.typeName(types.Unwrap(got)))
+	}
+}
+
+// keptEffects is the result of a builtin, with the effects of what goes into
+// it. The generic signature takes the type of a parameter from the first
+// argument that has it, which says nothing of the effects of a later one.
+func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) types.Type {
+	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
+		return result
+	}
+	switch name {
+	case "append":
+		return joinEffects(result, types.ListType{Elem: c.typeOf(args[1])})
+	case "put":
+		return joinEffects(result, types.MapType{Val: c.typeOf(args[2])})
+	case "unwrapOr":
+		return joinEffects(result, c.typeOf(args[1]))
+	case "fold":
+		if ft, ok := types.Unwrap(c.typeOf(args[2])).(types.FuncType); ok {
+			return joinEffects(result, ft.Return)
+		}
+	}
+	return result
+}
+
+// decoderMapper reports whether the builtin calls its first argument with what
+// the decoders after it read.
+func decoderMapper(builtin string) bool {
+	return builtin == "decodeAndThen" || strings.HasPrefix(builtin, "decodeMap")
+}
+
+// argOrder is the order in which the arguments of a call are inferred: as they
+// are written, except that a lambda a decoder builtin calls comes after the
+// decoders, so that it can be told what they read.
+func (c *Checker) argOrder(e *ast.CallExpr, builtin string) []int {
+	order := make([]int, len(e.Args))
+	for i := range order {
+		order[i] = i
+	}
+	if decoderMapper(builtin) && len(order) > 1 && c.pipedArgs(e) == 0 {
+		if _, ok := e.Args[0].(*ast.LambdaExpr); ok {
+			order = append(order[1:], 0)
+		}
+	}
+	return order
+}
+
+// trimDecoderHint keeps, of what a decoder builtin tells a lambda to expect,
+// only the types that hold a function: a call of one may be an effect of the
+// lambda, and what it is given has to fit it. The other parameters stay of
+// unknown type.
+func (c *Checker) trimDecoderHint(builtin string, arg ast.Expr) {
+	lam, ok := arg.(*ast.LambdaExpr)
+	if !ok || !decoderMapper(builtin) {
+		return
+	}
+	hint, ok := c.lambdaHint[lam]
+	if !ok {
+		return
+	}
+	params := make([]types.Type, len(hint.Params))
+	for i, p := range hint.Params {
+		params[i] = types.AnyType{}
+		if c.containsFunc(p, anyFunc, map[string]bool{}) {
+			params[i] = p
+		}
+	}
+	hint.Params = params
+	c.lambdaHint[lam] = hint
+}
+
 // parWords are the builtins that run functions on several goroutines: parMap,
 // whose function is the last argument, and par2 to par8, whose arguments are
 // all functions.
@@ -507,47 +811,56 @@ func (c *Checker) effectNote(dst, src types.FuncType) string {
 }
 
 // containsPureFunc reports whether t is, or holds anywhere inside it, a
-// function type that has no effects: a list or dict of them, a type argument,
+// function type that has no effects (see containsFunc).
+func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
+	return c.containsFunc(t, func(ft types.FuncType) bool { return !ft.Effect }, seen)
+}
+
+// anyFunc picks every function type, for containsFunc.
+func anyFunc(types.FuncType) bool { return true }
+
+// containsFunc reports whether t is, or holds anywhere inside it, a function
+// type that pick picks: a list or dict of them, a type argument,
 // a tuple member, a field of a struct or a variant, or the parameters or result
 // of a function type. Type variables and unknown types hold nothing. seen
 // guards a recursive type: the type arguments of a struct, a sum or a newtype are
 // always looked at (they are finite), but its fields and variants are expanded
 // once per declaration name, not per instantiation, since a generic type can
 // instantiate itself with ever larger arguments (Nest[T] holding
-// List[Nest[List[T]]]). A pure function introduced through a type argument is
+// List[Nest[List[T]]]). A function introduced through a type argument is
 // found through the arguments.
-func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
+func (c *Checker) containsFunc(t types.Type, pick func(types.FuncType) bool, seen map[string]bool) bool {
 	switch tt := c.completeType(types.Unwrap(t)).(type) {
 	case types.FuncType:
-		if !tt.Effect {
+		if pick(tt) {
 			return true
 		}
 		for _, p := range tt.Params {
-			if c.containsPureFunc(p, seen) {
+			if c.containsFunc(p, pick, seen) {
 				return true
 			}
 		}
-		return tt.Return != nil && c.containsPureFunc(tt.Return, seen)
+		return tt.Return != nil && c.containsFunc(tt.Return, pick, seen)
 	case types.ListType:
-		return c.containsPureFunc(tt.Elem, seen)
+		return c.containsFunc(tt.Elem, pick, seen)
 	case types.MapType:
-		return c.containsPureFunc(tt.Val, seen)
+		return c.containsFunc(tt.Val, pick, seen)
 	case types.DecoderType:
-		return c.containsPureFunc(tt.Elem, seen)
+		return c.containsFunc(tt.Elem, pick, seen)
 	case types.TupleType:
 		for _, e := range tt.Elems {
-			if c.containsPureFunc(e, seen) {
+			if c.containsFunc(e, pick, seen) {
 				return true
 			}
 		}
 	case types.NewType:
 		if !seen["newtype "+tt.Name] {
 			seen["newtype "+tt.Name] = true
-			return c.containsPureFunc(tt.Underlying, seen)
+			return c.containsFunc(tt.Underlying, pick, seen)
 		}
 	case types.StructType:
 		for _, a := range tt.Args {
-			if c.containsPureFunc(a, seen) {
+			if c.containsFunc(a, pick, seen) {
 				return true
 			}
 		}
@@ -556,13 +869,13 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 		}
 		seen["struct "+tt.Name] = true
 		for _, f := range tt.Fields {
-			if c.containsPureFunc(f.Type, seen) {
+			if c.containsFunc(f.Type, pick, seen) {
 				return true
 			}
 		}
 	case types.SumType:
 		for _, a := range tt.Args {
-			if c.containsPureFunc(a, seen) {
+			if c.containsFunc(a, pick, seen) {
 				return true
 			}
 		}
@@ -572,7 +885,7 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 		seen["sum "+tt.Name] = true
 		for _, v := range tt.Variants {
 			for _, f := range v.Fields {
-				if c.containsPureFunc(f.Type, seen) {
+				if c.containsFunc(f.Type, pick, seen) {
 					return true
 				}
 			}

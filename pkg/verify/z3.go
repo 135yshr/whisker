@@ -56,6 +56,13 @@ type Report struct {
 	// point, which no rune literal writes: each is a placeholder rune literal
 	// in Args, mapped to the Rune it stands for. A run replaces them.
 	Runes map[rune]rune
+	// NoInput says, of an unknown, that no input meets the requires and the
+	// clauses of the parameters' types, so nothing was there to prove. What
+	// Detail says of that rests on what the requires read alone.
+	NoInput bool
+	// ClauseArgs says that a parameter is, or holds, a value of a type with
+	// requires clauses, which the arguments of Args may not be able to make.
+	ClauseArgs bool
 }
 
 // DefaultTimeout is how long the solver is given for each obligation.
@@ -86,7 +93,19 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		timeout = DefaultTimeout
 	}
 	rep, err := run(v, z3, timeout)
+	if err == nil && rep.Status == Proved {
+		var x *Verification
+		var detail string
+		if x, detail, err = v.noInput(z3, timeout); x != nil && err == nil {
+			rep = Report{Func: v.Func, Status: Unknown, Detail: detail, NoInput: true}
+			// What the body reads says nothing of whether there is an input,
+			// so v rests only on what its requires do.
+			v.Calls, v.Group, v.Types, v.Lemmas = x.Calls, x.Group, x.Types, x.Lemmas
+			v.ReadsGo, v.GoFuncs, v.Unicode = x.ReadsGo, x.GoFuncs, x.Unicode
+		}
+	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
+	rep.ClauseArgs = v.takesClauses()
 	return rep, err
 }
 
@@ -95,7 +114,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
 	}
-	failed, err := v.jsonFailed(z3, timeout)
+	failed, err := v.jsonFailed(context.Background(), z3, timeout)
 	if err != nil {
 		return Report{}, err
 	}
@@ -129,6 +148,33 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		if byteWise && verdict == "sat" && model == nil {
 			return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 				Detail: "the solver found a violation, but not for strings whose bytes are what Go reads of them, so this may not be a real counterexample"}, nil
+		}
+		if o.Kind == endsKind && verdict != "unsat" {
+			// That a loop ends is not shown: it may not end, which is no
+			// counterexample, and what rests on it is not proved. Another
+			// obligation may still be broken by a real input, one on which
+			// the loop ends.
+			if rep.Status == Proved {
+				detail := fmt.Sprintf("it may not end: no measure tried falls at every iteration (the difference of the sides of a comparison in its condition, an integer it carries, the length of a slice or string it carries), so what rests on %s is not proved", o.Description[len("the "):])
+				if verdict != "sat" {
+					detail = fmt.Sprintf("the solver did not show it ends within %s, so what rests on it is not proved", timeout)
+				}
+				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
+			}
+			continue
+		}
+		if o.Kind == keptKind && verdict != "unsat" {
+			// That an iteration keeps the invariant is not shown: the state
+			// it starts from may be one no run reaches, so it is no
+			// counterexample, and what rests on the invariant is not proved.
+			if rep.Status == Proved {
+				detail := "it is not kept: an iteration from a state it holds of, that runs on to another, may leave a state it does not hold of; a stronger invariant may be kept"
+				if verdict != "sat" {
+					detail = fmt.Sprintf("the solver did not show it is kept within %s", timeout)
+				}
+				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
+			}
+			continue
 		}
 		switch verdict {
 		case "unsat":
@@ -176,6 +222,28 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				continue
 			}
 			inGo := traced(o.traces, model)
+			// Parameters that hold values of types with clauses take only
+			// what a program can make.
+			checked := v.takesClauses()
+			if checked {
+				answer, found, at := v.checkInput(z3, o, model, timeout)
+				switch answer {
+				case inputProved:
+					continue
+				case inputReal:
+					model, inGo = found, at
+				default:
+					if rep.Status == Proved {
+						// The input is kept for a run of the function to decide.
+						args, raw, runes := modelArgs(v.Params, model)
+						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+							Detail: fmt.Sprintf("the solver found %s, but it could not be shown that a program can make this input and breaks on it, so this may not be a real counterexample",
+								formatModel(v.Params, model)),
+							Args: args, Raw: raw, Runes: runes}
+					}
+					continue
+				}
+			}
 			// A lemma's ensures stands in for what a Go function that calls
 			// itself returns: a model that does not read it is a real input,
 			// whatever the lemmas say.
@@ -192,8 +260,8 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			if o.rests && v.Induction != "" {
 				reliesOn = append(reliesOn, v.Func)
 			}
-			if len(reliesOn) > 0 {
-				confirmed, ok := v.confirm(z3, o, model, timeout)
+			if len(reliesOn) > 0 && !checked {
+				confirmed, ok := v.confirm(z3, o, model, timeout, nil)
 				if !ok {
 					// The solver was given what the callees promise, not what
 					// they do, so the input it found may make a callee do
@@ -295,6 +363,30 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if strings.Contains(script, exactDecl+"\n") {
+		// A loop with an invariant is said twice (see goWhile): from the
+		// invariant alone, which the solver decides where it cannot run the
+		// loop through, and as the run is, which is asked only where the
+		// first is not unsat, so that a counterexample is a run.
+		if v, r, e := askScript(parent, z3, assumeLast(script, not(exactSym)), timeout); e == nil && v == "unsat" {
+			return v, r, nil
+		}
+		script = assumeLast(script, exactSym)
+	}
+	return askScript(parent, z3, script, timeout)
+}
+
+// assumeLast puts the assertion of term before the last check-sat of script.
+func assumeLast(script, term string) string {
+	i := strings.LastIndex(script, "(check-sat)\n")
+	if i < 0 {
+		return script
+	}
+	return script[:i] + "(assert " + term + ")\n" + script[i:]
+}
+
+// askScript is askIn of a script whose loops are said one way.
+func askScript(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	if !intImageWanted(script) {
 		return askLemmas(parent, z3, script, timeout)
 	}

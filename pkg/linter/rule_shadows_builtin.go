@@ -97,9 +97,16 @@ func (s *shadowChecker) checkStmt(stmt ast.Stmt) {
 			s.note(b.Name, b.Token.Pos, "binding")
 		}
 		s.checkExpr(n.Value)
+	case *ast.StructStmt:
+		for _, e := range n.Requires {
+			s.checkExpr(e)
+		}
 	case *ast.FuncStmt:
 		s.note(n.Name, n.Token.Pos, "function")
 		s.checkParams(n.Params)
+		for _, clause := range clauses(n) {
+			s.checkExpr(clause)
+		}
 		s.checkBlock(n.Body)
 	case *ast.IfStmt:
 		s.checkExpr(n.Condition)
@@ -153,6 +160,9 @@ func (s *shadowChecker) checkExpr(expr ast.Expr) {
 		s.checkExpr(e.Right)
 	case *ast.TryExpr:
 		s.checkExpr(e.X)
+		if e.Map != nil {
+			s.checkExpr(e.Map)
+		}
 	case *ast.MatchExpr:
 		s.checkExpr(e.Subject)
 		if e.Try != nil {

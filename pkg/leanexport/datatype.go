@@ -75,6 +75,12 @@ func init() {
 // inductive that holds itself is the Lean follow-up of #187.
 const reasonRecursive = "it contains itself, and a recursive type is left to the Lean follow-up of #187"
 
+// reasonRunsTypeClause is said of a theorem left out though everything it is
+// written with can be said: a clause of a function it calls, which is no part
+// of that function's definition, makes a value of a type with clauses, and can
+// stop on them.
+const reasonRunsTypeClause = "it runs a clause that makes a value of a type with requires clauses, which export lean does not read yet"
+
 // dataKey answers the declared type a type of the checker's names, with its
 // type arguments: a variant's struct is its sum's. ok is false for any other
 // type.
@@ -127,6 +133,11 @@ func (e *exporter) dataWhy(d *dataType) string {
 	shown := prelude.Shared(d.key)
 	if !prelude.IsInternal(d.key) && (leanCoreNames[d.key] || d.key == e.lang) {
 		return fmt.Sprintf("the type %s is not written: it has the name of a type of Lean's that the file uses", shown)
+	}
+	// TYPE CLAUSES: a structure written without the type's requires clauses
+	// would have values the program cannot make, so it is not written.
+	if e.info.ClauseTypes[d.key] {
+		return fmt.Sprintf("the type %s is not written: it has requires clauses, which export lean does not read yet", shown)
 	}
 	if e.reaches(d.key, d.key) {
 		return fmt.Sprintf("the type %s is not written: %s", shown, reasonRecursive)

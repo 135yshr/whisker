@@ -1,0 +1,37 @@
+// A new type's constructor named rather than called is the function that
+// builds a value, as a struct's is.
+
+type Meters Int
+type Name String
+type Scores List[Int]
+type Id Int
+
+fn metres(m Meters) Int { m.value }
+
+fn build(f fn(Int) Meters, n Int) Meters { f(n) }
+
+// Passed to map, and unwrapped.
+ms := map([1, 2], Meters)
+print(ms)
+print(map(ms, metres))
+
+// Bound to a name and called.
+make := Meters
+print(make(3).value)
+
+// Handed to a function of the program.
+print(build(Meters, 4).value)
+
+// In a pipe, handed to a step and as the step.
+print([5, 6] |> map(Meters) |> map(metres))
+print(7 |> Meters)
+
+// Over a String and over a List.
+print(map(["a", "b"], Name))
+lists := map([[1, 2], [3]], Scores)
+print(lists)
+print(map(lists, fn(s Scores) { len(s.value) }))
+
+// What comes out is matched as any value of the type is.
+print(match make(8) { Meters(n) => n })
+

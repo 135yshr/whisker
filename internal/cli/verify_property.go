@@ -3,8 +3,10 @@ package cli
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +82,11 @@ type verification struct {
 
 	status, verified           int
 	refused, refusedProperties bool
+	// info is what the checker knows of the program being verified, prog.
+	info *checker.TypeInfo
+	prog *ast.Program
+	// inTestFile reports whether a statement of prog is one of a test file.
+	inTestFile func(ast.Stmt) bool
 }
 
 // program is what verify reads at once: a file, or a file and its test file.
@@ -91,6 +98,17 @@ type program struct {
 	// test is the test file read with source, nil when there is none.
 	test []byte
 	prog *ast.Program
+	// inTestFile reports whether a statement of prog is one of a test file.
+	inTestFile func(ast.Stmt) bool
+}
+
+// typeReport says how a type with requires clauses is reported.
+type typeReport struct {
+	// makers answers whether what a statement makes of the type is reported
+	// here; nil for every statement.
+	makers func(ast.Stmt) bool
+	// onlyUnproved prints nothing where all of those are proved.
+	onlyUnproved bool
 }
 
 // unit verifies one file and, after it, the properties of its test file. The
@@ -113,7 +131,10 @@ func (v *verification) unit(u verifyUnit) error {
 		if isTestFile(u.source) {
 			opts = append(opts, checker.WithTestFile())
 		}
-		ok, verr := v.verify(program{path: u.source, source: source, prog: prog}, v.target, opts...)
+		every := func(*ast.StructStmt) typeReport { return typeReport{} }
+		inTestFile := func(ast.Stmt) bool { return isTestFile(u.source) }
+		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile}
+		ok, verr := v.verify(p, v.target, every, opts...)
 		if verr != nil || !ok {
 			return verr
 		}
@@ -151,14 +172,31 @@ func (v *verification) unit(u verifyUnit) error {
 	// What was proved of the file alone is proved again where a property rests
 	// on it: a name the test file declares, that of a builtin say, is what the
 	// functions of the file call too.
-	_, err = v.verify(program{path: u.test, source: source, test: test, prog: prog}, target, checker.WithTestFile())
+	// The types of the file itself are reported with it, but for what the test
+	// file, or a property proved here, makes of them: that is reported here,
+	// when it is not proved.
+	types := func(ks *ast.StructStmt) typeReport {
+		if !fromSource[ks] {
+			return typeReport{}
+		}
+		here := func(s ast.Stmt) bool {
+			fn, isFunc := s.(*ast.FuncStmt)
+			return !fromSource[s] || isFunc && target(fn)
+		}
+		return typeReport{makers: here, onlyUnproved: true}
+	}
+	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] }
+	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile}
+	_, err = v.verify(p, target, types, checker.WithTestFile())
 	return err
 }
 
 // target reports whether fn is one of what verify proves: a property, or a
-// pure function with a contract, or with -strict any pure function.
+// pure function with a contract or that makes a value of a type with requires
+// clauses, or with -strict any pure function.
 func (v *verification) target(fn *ast.FuncStmt) bool {
-	return verify.IsProperty(fn) || !fn.Effect && (v.strict || hasContract(fn))
+	return verify.IsProperty(fn) || !fn.Effect && (v.strict || hasContract(fn) ||
+		!v.runByTests(fn) && len(verify.Makes(v.prog, v.info, fn)) > 0)
 }
 
 // fail reports an error of a file that cannot be verified.
@@ -167,9 +205,10 @@ func (v *verification) fail(err error) {
 	v.status = 1
 }
 
-// verify proves the functions of p that target answers, and reports them. ok
-// is false when p does not check. The error is one that stops the whole run.
-func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, opts ...checker.Option) (ok bool, err error) {
+// verify proves the functions of p that target answers, and reports them and
+// the types with requires clauses, each as reported says. ok is false when p
+// does not check. The error is one that stops the whole run.
+func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, reported func(*ast.StructStmt) typeReport, opts ...checker.Option) (ok bool, err error) {
 	if v.strict {
 		opts = append(opts, checker.WithStrict())
 	}
@@ -195,6 +234,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, opts .
 		v.status = 1
 		return false, nil
 	}
+	v.info, v.prog, v.inTestFile = info, p.prog, p.inTestFile
 	var order, functions []*ast.FuncStmt
 	for _, stmt := range p.prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
@@ -228,8 +268,20 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, opts .
 			return false, err
 		}
 	}
+	// A requirement ID may be that of a clause of a type.
+	named := slices.Clone(order)
+	for _, stmt := range p.prog.Stmts {
+		if ks, isStruct := stmt.(*ast.StructStmt); isStruct && len(ks.Requires) > 0 {
+			named = append(named, ks.ClauseFunc())
+		}
+	}
 	for _, fn := range order {
-		v.print(fn, order, outcomes[fn.Name])
+		v.print(fn, named, outcomes[fn.Name])
+	}
+	for _, stmt := range p.prog.Stmts {
+		if ks, isStruct := stmt.(*ast.StructStmt); isStruct && len(ks.Requires) > 0 {
+			v.reportType(ks, named, outcomes, reported(ks))
+		}
 	}
 	return true, nil
 }
@@ -240,6 +292,145 @@ func label(fn *ast.FuncStmt) string {
 		return "property " + fn.Name
 	}
 	return fn.Name
+}
+
+// runByTests reports whether fn is a function `whisker test` runs that verify
+// does not prove: a test, a fuzz target or an example. Those are names of a
+// test file only: elsewhere a function of such a name is like any other.
+func (v *verification) runByTests(fn *ast.FuncStmt) bool {
+	if !v.inTestFile(fn) {
+		return false
+	}
+	p := dialect.Whisker.Prefixes
+	for _, prefix := range []string{p.Test, p.Fuzz, p.Output} {
+		if prefix != "" && dialect.HasPrefix(fn.Name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// reportType reports what became of ks, a struct with requires clauses: its
+// clauses by themselves, and then the pure functions that make a value of it,
+// which all have to be proved. What else makes one is checked only when it
+// runs, and is named as such.
+func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, outcomes map[string]*outcome, how typeReport) {
+	stdout := v.stdout
+	ofType := func(name string) []*outcome {
+		var out []*outcome
+		for _, key := range slices.Sorted(maps.Keys(outcomes)) {
+			if o := outcomes[key]; o.typ != nil && o.typ.Name == name {
+				out = append(out, o)
+			}
+		}
+		return out
+	}
+	var makers, atRun []string
+	// failed and skipped are the first maker that is not proved.
+	failed, skipped := "", ""
+	maker := func(name, called string, of ...*outcome) {
+		makers = append(makers, name)
+		if len(of) == 0 {
+			// The clauses of a generic type that nothing verified uses are
+			// proved at no type.
+			skipped = orElse(skipped, called+", which makes one, is skipped")
+		}
+		for _, o := range of {
+			switch {
+			case o == nil || o.err != nil:
+				failed = orElse(failed, called+", which makes one, is not proved")
+			case o.skipped != "":
+				skipped = orElse(skipped, called+", which makes one, is skipped")
+			case o.rep.Status == verify.Counterexample:
+				failed = orElse(failed, called+", which makes one, has a counterexample")
+			case o.rep.Status != verify.Proved:
+				failed = orElse(failed, called+", which makes one, is not proved")
+			}
+		}
+	}
+	for _, stmt := range v.prog.Stmts {
+		if how.makers != nil && !how.makers(stmt) || !slices.Contains(verify.Makes(v.prog, v.info, stmt), ks.Name) {
+			// A clause of another type may make one.
+			continue
+		}
+		switch s := stmt.(type) {
+		case *ast.FuncStmt:
+			switch {
+			case s.Effect || v.runByTests(s):
+				atRun = append(atRun, s.Name)
+			default:
+				maker(s.Name, s.Name, outcomes[s.Name])
+			}
+		case *ast.StructStmt:
+			if len(s.Requires) > 0 {
+				maker("the clauses of "+s.Name, "a clause of "+s.Name, ofType(s.Name)...)
+			}
+		default:
+			atRun = append(atRun, fmt.Sprintf("the top level (line %d)", s.Pos().Line))
+		}
+	}
+
+	label := "type " + ks.Name
+	own := ofType(ks.Name)
+	if how.onlyUnproved {
+		// The clauses themselves are reported with their own file.
+		if failed == "" && skipped == "" {
+			return
+		}
+		own = nil
+	}
+	v.verified++
+	first := func(match func(*outcome) bool) *outcome {
+		if i := slices.IndexFunc(own, match); i >= 0 {
+			return own[i]
+		}
+		return nil
+	}
+	skip := func(why string) {
+		fmt.Fprintf(stdout, "skipped: %s (%s)\n", label, why)
+		if v.strict {
+			v.status, v.refused = 1, true
+		}
+	}
+	stopped := first(func(o *outcome) bool { return o.skipped == "" && o.rep.Status == verify.Counterexample })
+	unproved := first(func(o *outcome) bool { return o.skipped == "" && o.rep.Status != verify.Proved })
+	untranslated := first(func(o *outcome) bool { return o.skipped != "" })
+	broke := first(func(o *outcome) bool { return o.err != nil })
+	switch {
+	case broke != nil:
+		v.fail(broke.err)
+	case stopped != nil:
+		lines := counterexampleLines(ks.ClauseFunc(), named, stopped)
+		lines[0] = fmt.Sprintf("counterexample: %s (%s)", label, stopped.rep.Detail)
+		fmt.Fprintln(stdout, strings.Join(lines, "\n  "))
+		v.status = 1
+	case unproved != nil:
+		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label, unproved.rep.Detail)
+		v.status = 1
+	case untranslated != nil:
+		skip(untranslated.skipped)
+	case len(own) == 0 && !how.onlyUnproved:
+		skip("it is generic, and nothing verified makes or reads a value of it to prove its clauses at")
+	case failed != "":
+		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label, failed)
+		v.status = 1
+	case skipped != "":
+		// As a skipped function: not proved, and a failure under -strict.
+		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label, skipped)
+		if v.strict {
+			v.status, v.refused = 1, true
+		}
+	default:
+		fmt.Fprintf(stdout, "proved: %s\n", label)
+		if len(makers) == 0 {
+			fmt.Fprintln(stdout, "  no pure function of its file makes one: only that its clauses do not stop is proved")
+		} else {
+			fmt.Fprintf(stdout, "  made in %s\n", strings.Join(makers, ", "))
+		}
+	}
+	if len(atRun) > 0 {
+		fmt.Fprintf(stdout, "  checked when it runs, not proved: %s\n", strings.Join(atRun, ", "))
+	}
 }
 
 // print reports what became of fn, one of order.
@@ -330,6 +521,12 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 				unconfirmed(fmt.Sprintf("the property holds when %s is run, so it is not reported as a counterexample", call))
 			}
 		default:
+			if why := cannotMakeProperty(p, fn.Name, o); why != "" {
+				if found {
+					unconfirmed(fmt.Sprintf("the arguments of %s cannot be made (%s), so it is not reported as a counterexample", call, why))
+				}
+				continue
+			}
 			if candidate {
 				detail := make([]string, len(shown))
 				for i, param := range fn.Params {
@@ -341,4 +538,12 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 			o.run = firstLine(said)
 		}
 	}
+}
+
+// orElse is a, or b when a is empty.
+func orElse(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
 }

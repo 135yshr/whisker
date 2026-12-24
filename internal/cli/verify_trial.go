@@ -47,6 +47,11 @@ func runCandidates(path string, source []byte, order []*ast.FuncStmt, outcomes m
 		if own && strings.HasPrefix(clause, "requires ") || !own && broken != "" && strings.HasPrefix(clause, "ensures ") {
 			continue
 		}
+		// An input that cannot be made, as one that breaks a clause of its
+		// type, is one the function is never given.
+		if cannotMake(path, source, fn.Name, o) != "" {
+			continue
+		}
 		// What breaks is what the run broke, whatever the solver named: the
 		// function's own clause, the requires of a callee it did not satisfy,
 		// or a defect.
@@ -97,7 +102,8 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && o.rep.Status != verify.Unknown) {
+		// Where there is no input, a trial has none to try.
+		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
 			continue
 		}
 		fns = append(fns, fn.Name)

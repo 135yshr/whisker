@@ -27,6 +27,19 @@ import (
 // stopped before the property was run, or a run that took longer than
 // RunCallTimeout.
 func (c *Compiler) RunProperty(srcPath string, source, test []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return c.runProperty(srcPath, source, test, fn, false, args, raw, runes)
+}
+
+// RunPropertyArguments is RunProperty with nothing in the property's body: ""
+// is answered when the arguments can be made. When they cannot, as where one
+// breaks a clause of its type, what stopped their making or an error is.
+func (c *Compiler) RunPropertyArguments(srcPath string, source, test []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return c.runProperty(srcPath, source, test, fn, true, args, raw, runes)
+}
+
+// runProperty is RunProperty, with the property's body and clauses taken out
+// when empty is set.
+func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, empty bool, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
@@ -48,6 +61,14 @@ func (c *Compiler) RunProperty(srcPath string, source, test []byte, fn string, a
 			[]string{prefixes.Test, prefixes.Prop, prefixes.Fuzz, prefixes.Output},
 			func(prefix string) bool { return dialect.HasPrefix(f.Name, prefix) })
 	})
+	if empty {
+		for _, s := range prog.Stmts {
+			if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {
+				f.Body, f.ReturnType, f.Requires, f.Ensures = nil, nil, nil, nil
+				f.RequiresIDs, f.EnsuresIDs = nil, nil
+			}
+		}
+	}
 	// The arguments are checked as those of a call, which gives them their
 	// types; the call itself is taken out again before the program is made.
 	call, err := c.parse(fmt.Sprintf("_ := %s(%s)\n", fn, strings.Join(args, ", ")), name)

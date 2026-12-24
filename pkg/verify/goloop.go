@@ -620,7 +620,7 @@ func breaks(stmts []goreader.Stmt) bool {
 func holdsLoop(stmts []goreader.Stmt) bool {
 	for _, s := range stmts {
 		switch s := s.(type) {
-		case *goreader.For:
+		case *goreader.For, *goreader.While:
 			return true
 		case *goreader.If:
 			if holdsLoop(s.Then) || holdsLoop(s.Else) {

@@ -113,6 +113,14 @@ type Verification struct {
 	prog *ast.Program
 	info *checker.TypeInfo
 	fn   *ast.FuncStmt
+	// Types are the structs with requires clauses the function makes or reads
+	// a value of. The proof rests on their clauses stopping on no value (see
+	// TranslateClauses), as it rests on a callee's proof.
+	Types []ClauseType
+	// paramSorts are the sorts of Params, and clauseOf is set when what is
+	// verified is the clauses of a type, of that sort.
+	paramSorts []sort
+	clauseOf   *sort
 	// dictKeys are the keys the function reads or writes a dict under, as terms.
 	dictKeys []string
 	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
@@ -267,11 +275,12 @@ func (s sort) findsDict(seen map[*dataSort]bool) bool {
 	return slices.ContainsFunc(s.elems, func(e sort) bool { return e.findsDict(seen) })
 }
 
-// dictsDiffer reports whether got is not of the sort want, where either holds a
-// dict. The checker does not hold what a dict holds to its type, so a value
-// that stands where another sort of dict is declared is one to refuse.
-func dictsDiffer(got, want sort) bool {
-	return (got.holdsDict() || want.holdsDict()) && !got.equal(want)
+// sortsDiffer reports whether got is not of the sort want. The checker does not
+// know the type of every value, as of what a dict literal holds, so one can
+// stand where another sort is declared, an Int for a UInt, which the solver
+// would take for the other: it is one to refuse.
+func sortsDiffer(got, want sort) bool {
+	return !got.equal(want)
 }
 
 // hasGoStruct reports whether a value of the sort holds a Go struct of the
@@ -536,6 +545,11 @@ type val struct {
 	term  string
 	sort  sort
 	elems []val
+	// made is set on a value of a struct or a sum type that is made right
+	// here, and exists is, of one read out of a list or a dict, the condition
+	// under which it is there, "" for one that always is (see typeclause.go).
+	made   bool
+	exists string
 	// param names the parameter the value is, when it is one.
 	param string
 	// suffixOf names the parameter this value is a proper part of: the rest
@@ -567,6 +581,9 @@ type fnVal struct {
 	env scope
 	// named is a top-level pure function, applied by its contract as a call is.
 	named *ast.FuncStmt
+	// ctor is the type of a struct with requires clauses whose constructor is
+	// used as a function.
+	ctor *sort
 	// uf is the symbol of a function-typed parameter, declared as an
 	// uninterpreted function of params to ret: it is pure, so the same
 	// arguments give the same result, and nothing else is known of it.
@@ -628,10 +645,16 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
+	// printed is set while a literal that assertEq compares is translated:
+	// what is compared is what each side prints, which is the same for 1 and
+	// 1u, so the literal takes the sort of the other side.
+	printed bool
 	// requiresOnly translates the requires clauses alone, into one obligation
 	// whose models are the inputs that satisfy them (see Inputs).
 	requiresOnly bool
-	prog         map[string]*ast.FuncStmt
+	// reqTerms are then the terms of the clauses.
+	reqTerms []string
+	prog     map[string]*ast.FuncStmt
 	// property is set where fn is a property, whose assertions are its
 	// obligations (see property.go).
 	property bool
@@ -723,6 +746,13 @@ type translator struct {
 	// translated: their body is said once, for every element, so a Go loop,
 	// whose symbols are global, is refused there (see goFor).
 	perElement int
+	// enclosing are the parameters of those functions, the outermost first,
+	// openMark is where the definitions of the outermost start, and
+	// boundConsts are the constants that stand as such parameters or for some
+	// index (see builtins.go).
+	enclosing   []lamParam
+	openMark    int
+	boundConsts map[string]bool
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -836,6 +866,9 @@ type translator struct {
 	// expanded, and goDeep the path condition of the paths cut there.
 	goUnroll int
 	goDeep   string
+	// goModel is set where a Go function is translated alone, for the
+	// comparison with Go to evaluate (see modelGo).
+	goModel bool
 	// goPassed are the Go panics met outside a loop, each as the fact that
 	// it does not happen where it is met (see goObligation).
 	goPassed []string
@@ -848,6 +881,20 @@ type translator struct {
 	// direct are the calls of t.calls made directly, not through a lemma
 	// (see byLemmas).
 	direct []string
+	// clauseOf is set when fn is the clauses of a struct, of this sort (see
+	// TranslateClauses), and inputs are the values of structs with clauses
+	// that the parameters hold, whose clauses are said (see checkInput).
+	clauseOf *sort
+	inputs   []inputValue
+	// types are the structs with clauses a value of which is made or read,
+	// facts where the clauses of one were said, and factOpen and factDepth
+	// bound the clauses read while others are said.
+	types     []ClauseType
+	facts     map[string]saidFact
+	factOpen  map[string]bool
+	factDepth int
+	// paramSorts are the sorts of the parameters as param declared them.
+	paramSorts []sort
 	// lemmaClauses counts the lemma requires and ensures being translated
 	// (see clauses).
 	lemmaClauses int
@@ -1221,7 +1268,7 @@ func (t *translator) define(base string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort, isNil: isNil, goErr: v.goErr}
+	return val{term: name, sort: v.sort, isNil: isNil, goErr: v.goErr, exists: v.exists}
 }
 
 // defineAs defines a value under the symbol given, or for a tuple under the
@@ -1242,7 +1289,7 @@ func (t *translator) defineAs(name string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort, goErr: v.goErr}
+	return val{term: name, sort: v.sort, goErr: v.goErr, exists: v.exists}
 }
 
 // ite chooses between two values of one sort, element by element for a tuple.
@@ -1279,8 +1326,31 @@ func eq(a, b val) string {
 	return fmt.Sprintf("(= %s %s)", a.term, b.term)
 }
 
+// finishVerification writes what the translator met into v.
+func (t *translator) finishVerification(v *Verification) {
+	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
+	if t.unicode {
+		v.Unicode = unicodeVersion
+	}
+	v.Lemmas, v.direct = t.lemmasUsed, t.direct
+	v.treeInduction = t.treeInduction
+	if t.proving != nil && t.provingOpen {
+		v.Induction, v.Measure = t.proving.Qualified, t.measureName
+	}
+	v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
+	v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
+	v.regexpSamples = t.regexpSamples
+	if set := t.jsonLemmas(); set != nil {
+		v.jsonSide = set.proofs
+	}
+}
+
 func (t *translator) translate() (*Verification, error) {
 	fn := t.fn
+	if t.clauseOf != nil {
+		return t.translateClauses()
+	}
 	if fn.Effect {
 		return nil, unsup("it has side effects, so it is not a pure function")
 	}
@@ -1307,23 +1377,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() {
-		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-		if t.unicode {
-			v.Unicode = unicodeVersion
-		}
-		v.Lemmas, v.direct = t.lemmasUsed, t.direct
-		v.treeInduction = t.treeInduction
-		if t.proving != nil && t.provingOpen {
-			v.Induction, v.Measure = t.proving.Qualified, t.measureName
-		}
-		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
-		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
-		v.regexpSamples = t.regexpSamples
-		if set := t.jsonLemmas(); set != nil {
-			v.jsonSide = set.proofs
-		}
-	}()
+	defer t.finishVerification(v)
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
@@ -1360,6 +1414,10 @@ func (t *translator) translate() (*Verification, error) {
 		t.params = append(t.params, pv)
 	}
 
+	if err := t.sayInputs(); err != nil {
+		return nil, err
+	}
+
 	// The clauses are read first, in the scope of the parameters alone.
 	// A division in a clause is as much a failure at run time as one in the
 	// body, so it is an obligation too. A requires clause is evaluated before
@@ -1379,8 +1437,7 @@ func (t *translator) translate() (*Verification, error) {
 		for i, r := range requires {
 			terms[i] = r.term
 		}
-		head := t.head(fn.Name, "requires", terms, t.reached)
-		v.Obligations = []Obligation{{Kind: "requires", Description: "requires", Script: finish(head, "true"), head: head, goal: "true"}}
+		t.requiresObligation(v, terms)
 		return v, nil
 	}
 
@@ -1402,7 +1459,7 @@ func (t *translator) translate() (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dictsDiffer(body.sort, ret) {
+	if sortsDiffer(body.sort, ret) {
 		return nil, unsup("its result is of another type than the one it declares")
 	}
 	result := t.forgetOrigin(t.defineAs("result", body))
@@ -1436,6 +1493,14 @@ func (t *translator) translate() (*Verification, error) {
 	}
 	t.obligations(v, reqTerms)
 	return v, nil
+}
+
+// requiresObligation writes the one obligation of a translation of the
+// requires clauses alone, terms: what meets them all is what satisfies it.
+func (t *translator) requiresObligation(v *Verification, terms []string) {
+	t.reqTerms = terms
+	head := t.head(t.fn.Name, "requires", terms, t.reached)
+	v.Obligations = []Obligation{{Kind: "requires", Description: "requires", Script: finish(head, "true"), head: head, goal: "true"}}
 }
 
 // obligations writes the obligations met while the function was read, after
@@ -1482,6 +1547,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 	p := readAs(s)
 	p.Name, p.Sym, p.Path = progName, name, path
 	*params = append(*params, p)
+	t.paramSorts = append(t.paramSorts, s)
 	return val{term: name, sort: s}
 }
 
@@ -1705,7 +1771,7 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 			if err != nil {
 				return val{}, err
 			}
-			if dictsDiffer(then.sort, other.sort) {
+			if sortsDiffer(then.sort, other.sort) {
 				return val{}, unsup("the branches of an if give values of different types")
 			}
 			return ite(cond.term, then, other), nil
@@ -1929,18 +1995,56 @@ func (t *translator) litSort(e ast.Expr, hint *sort) sort {
 	return sort{bits: 64, signed: true}
 }
 
+// ownLitSort is litSort for a literal that is translated. In a run an integer
+// literal is an Int and one with u a UInt, whatever stands beside it, and the
+// two are never mixed. The checker refuses the mixture where it knows the
+// types, so one that gets here is of a type it does not know (the result of
+// unwrapOr with a literal default, for one), and a run stops on it. A narrower
+// sort is of a value of Go's, whose width does not tell the kind (a uint of 32
+// bits is a UInt, a uint32 an Int), so it is left as it is.
+func (t *translator) ownLitSort(e ast.Expr, hint *sort, unsigned bool) (sort, error) {
+	s := t.litSort(e, hint)
+	if otherKind(s, unsigned) && !t.printed {
+		is, wanted := "an Int", "a UInt"
+		if unsigned {
+			is, wanted = "a UInt", "an Int"
+		}
+		return sort{}, unsup("the literal %s is %s in a run, and %s is wanted where it stands: the checker does not know the type there, and a run does not turn one into the other", ast.ExprString(e), is, wanted)
+	}
+	return s, nil
+}
+
 // expr translates an expression. hint is the sort a literal takes when it
-// stands by itself, as an untyped constant does beside a typed value.
+// stands by itself, as an untyped constant does beside a typed value. A value
+// of a struct with clauses that was not made here meets them (see read).
 func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
+	v, err := t.exprTerm(e, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	if err := t.read(v); err != nil {
+		return val{}, err
+	}
+	return v, nil
+}
+
+// exprTerm is expr without what reading the value says.
+func (t *translator) exprTerm(e ast.Expr, env scope, hint *sort) (val, error) {
 	if t.property && constantFloat(e) {
 		return val{}, unsup("%s is constant Float arithmetic, which a run may work out otherwise than the solver does", ast.ExprString(e))
 	}
 	switch e := e.(type) {
 	case *ast.IntLit:
-		s := t.litSort(e, hint)
+		s, err := t.ownLitSort(e, hint, false)
+		if err != nil {
+			return val{}, err
+		}
 		return val{term: bvLit(e.Value, s), sort: s}, nil
 	case *ast.UIntLit:
-		s := t.litSort(e, hint)
+		s, err := t.ownLitSort(e, hint, true)
+		if err != nil {
+			return val{}, err
+		}
 		return val{term: bvLit(int64(e.Value), s), sort: s}, nil
 	case *ast.RuneLit:
 		return val{term: bvLit(int64(e.Value), runeSort), sort: runeSort}, nil
@@ -1958,7 +2062,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 			return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
 		}
 		if !ok {
-			if t.info.FuncRefs[e] {
+			if t.info.FuncRefs[e] || t.info.CtorRefs[e] && t.info.ClauseTypes[e.Name] {
 				return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
 			}
 			if cv, found, err := t.ident(e, hint); found || err != nil {
@@ -1970,7 +2074,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.UnaryExpr:
 		if e.Op == token.MINUS {
 			if lit, ok := e.Right.(*ast.IntLit); ok {
-				s := t.litSort(lit, hint)
+				s, err := t.ownLitSort(e, hint, false)
+				if err != nil {
+					return val{}, err
+				}
 				return val{term: bvLit(-lit.Value, s), sort: s}, nil
 			}
 			r, err := t.expr(e.Right, env, hint)
@@ -2302,6 +2409,9 @@ func (t *translator) list(e *ast.ListLit, env scope, hint *sort) (val, error) {
 }
 
 func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, error) {
+	if v, ok, err := t.noKeys(e, env); ok || err != nil {
+		return v, err
+	}
 	switch e.Op {
 	case token.AND, token.OR:
 		l, err := t.expr(e.Left, env, &boolSort)
@@ -2649,7 +2759,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		if why != "" {
 			return val{}, paramRefusal(callee.Name, p.Name, t.info.FuncTypes[callee.Name].Params[i], why)
 		}
-		if dictsDiffer(args[i].sort, ps) {
+		if sortsDiffer(args[i].sort, ps) {
 			return val{}, unsup("parameter %s of %s is given a value of another type", p.Name, callee.Name)
 		}
 	}
@@ -2751,6 +2861,10 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.apply(callee.Name+"_result", args, ret)
+	// The callee returns only where its requires holds.
+	if c := and(append([]string{falls}, holds...)...); c != "true" {
+		retVal.exists = c
+	}
 	cenv = cenv.with(resultKey, retVal)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -3424,7 +3538,9 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	// A tuple element is held in a datatype of its own: read it back as one
 	// value per element.
-	return held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term)), nil
+	elem := held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term))
+	elem.exists = and(orTrue(l.exists), fmt.Sprintf("(not %s)", out))
+	return elem, nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees
@@ -3454,7 +3570,7 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if err != nil {
 		return val{}, err
 	}
-	if dictsDiffer(body.sort, ret) {
+	if sortsDiffer(body.sort, ret) {
 		return val{}, unsup("the result of %s is of another type than the one it declares", callee.Name)
 	}
 	result := withoutGoErr(t.forgetOrigin(t.define(callee.Name+"_result", body)))
@@ -3555,6 +3671,21 @@ func fits(e ast.Expr, s sort) bool {
 	return v < int64(1)<<s.bits
 }
 
+// otherKind reports whether a literal, unsigned if it is written with u, is of
+// the other kind than a value of the sort s: an Int is signed and a UInt
+// unsigned, both of 64 bits.
+func otherKind(s sort, unsigned bool) bool {
+	return s.isInt() && s.bits == 64 && s.signed == unsigned
+}
+
+// otherKindPattern reports whether the pattern value e is an integer literal of
+// the other kind than what is matched. It does not match in a run, which goes on
+// to the next arm.
+func otherKindPattern(e ast.Expr, s sort) bool {
+	_, unsigned := e.(*ast.UIntLit)
+	return isLiteral(e) && otherKind(s, unsigned)
+}
+
 // pattern translates what a pattern asks of a value — the condition under which
 // it matches — and what it binds. A list pattern tests the constructors and
 // names what it takes off with the selectors: those are total, so a condition
@@ -3569,6 +3700,9 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		b.param = ""
 		return "true", []binding{{p.Name, b}}, nil
 	case *ast.LiteralPattern:
+		if otherKindPattern(p.Value, v.sort) {
+			return "false", nil, nil
+		}
 		if v.sort.holdsDict() {
 			// A variant with no fields (None) is asked which variant built
 			// the value; any other literal would compare the dicts.
@@ -3593,6 +3727,9 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 	case *ast.RangePattern:
 		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
 			return "", nil, unsup("a match range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
+		}
+		if otherKindPattern(p.Low, v.sort) || otherKindPattern(p.High, v.sort) {
+			return "false", nil, nil
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {
 			return "", nil, unsup("a match range %s..%s has a bound that does not fit the type of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High))
@@ -3637,7 +3774,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		cur := v.term
 		for _, el := range p.Elems {
 			conds = append(conds, isCons(s, cur))
-			c, bs, err := t.pattern(el, partOf(held(*s.elem, hd(s, cur)), v), env)
+			c, bs, err := t.subPattern(el, partOf(held(*s.elem, hd(s, cur)), v), env, v.exists, conds)
 			if err != nil {
 				return "", nil, err
 			}
@@ -3667,6 +3804,15 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		return and(conds...), append(binds, bs...), nil
 	}
 	return "", nil, unsup("a match pattern (%T) that is not a literal, a range, a list, a tuple or _ is not supported", p)
+}
+
+// subPattern is pattern of a part of a value: the part is there only where
+// the value is (exists) and what is matched so far (conds) holds.
+func (t *translator) subPattern(p ast.Pattern, v val, env scope, exists string, conds []string) (string, []binding, error) {
+	saved := t.pc
+	defer func() { t.pc = saved }()
+	t.pc = and(saved, orTrue(exists), and(conds...))
+	return t.pattern(p, v, env)
 }
 
 // match translates a match. An arm is reached only when no earlier one was.
@@ -3703,7 +3849,7 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 	}
 	out := arms[len(arms)-1].body
 	for _, a := range arms {
-		if dictsDiffer(a.body.sort, out.sort) {
+		if sortsDiffer(a.body.sort, out.sort) {
 			return val{}, unsup("the arms of a match give values of different types")
 		}
 	}

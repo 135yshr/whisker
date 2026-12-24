@@ -39,6 +39,11 @@ func parseTimeout(s string) (time.Duration, error) {
 // A skipped (not translated, so not proved) function with a contract is a
 // failure too under -strict; one without a contract is only reported.
 //
+// A struct with requires clauses is verified too: every pure function that
+// makes a value of it, with a contract or without, and then the type, which is
+// proved when its clauses stop on no value and every one of those functions
+// is proved (see reportType).
+//
 // A property, a propXxx function, is proved for every value of its parameters:
 // that none fails an assertion or stops the run (see verify.TranslateProperty).
 // The properties of foo_test.wsk are read with foo.wsk (see pairTests).
@@ -186,7 +191,13 @@ func withRequirementID(fn *ast.FuncStmt, order []*ast.FuncStmt, breaks string) s
 			return named(clauseID(fn, kind, clause))
 		}
 	}
-	if call, ok := strings.CutPrefix(breaks, "the call "); ok {
+	call, ok := strings.CutPrefix(breaks, "the call ")
+	for _, making := range []string{"the update ", "the value "} {
+		if !ok {
+			call, ok = strings.CutPrefix(breaks, making)
+		}
+	}
+	if ok {
 		if _, rest, ok := strings.Cut(call, " satisfies requires "); ok {
 			// A function's name has no space, so the last " of " is the one
 			// before it, whatever the clause says.
@@ -263,13 +274,22 @@ type outcome struct {
 	trial string
 	// found says that the counterexample was found by that trial.
 	found bool
+	// typ is set when the outcome is of the clauses of a type and not of a
+	// function.
+	typ *verify.ClauseType
 }
+
+// typeKey is where verifyAll keeps the outcome of the clauses of a type: a
+// name no function has.
+func typeKey(ct verify.ClauseType) string { return "type " + ct.Key }
 
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the
 // functions it calls on trust, so it only stands if theirs do: a function whose
 // callee was skipped, disproved, undecided, or is part of a cycle of such
-// assumptions is not reported as proved, but as unknown, saying which. The error
-// is one that stops the whole run.
+// assumptions is not reported as proved, but as unknown, saying which. A proof
+// that makes or reads a value of a type with requires clauses rests on the
+// clauses of the type in the same way, so each such type is verified too and
+// kept under typeKey. The error is one that stops the whole run.
 //
 // A proof that reads Go rests on the model of each Go function it reads, so
 // each is compared with Go compiled (cmp): a proof on a model that differs
@@ -289,6 +309,33 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	var fatal error
 	groups := mutualGroups(prog, info, byName)
 	var resolve func(fn *ast.FuncStmt) *outcome
+	var resolveType func(ct verify.ClauseType) *outcome
+	// restsOn looks at the types a proof that went through rests on: it
+	// answers why it is not taken, or why it is skipped.
+	restsOn := func(self string, types []verify.ClauseType) (reason, skip string) {
+		for _, ct := range types {
+			key := typeKey(ct)
+			switch {
+			case key == self:
+				continue
+			case visiting[key]:
+				return fmt.Sprintf("it and the clauses of %s each rest on the other", ct.Name), ""
+			}
+			c := resolveType(ct)
+			switch {
+			case c.skipped != "" && c.err == nil:
+				if skip == "" {
+					skip = fmt.Sprintf("it makes or reads a value of %s, whose requires clauses are skipped", ct.Name)
+				}
+			// A type no value of which can be made has clauses that stop on
+			// none, which is all that is rested on.
+			case c.err != nil || c.rep.Status != verify.Proved && !c.rep.NoInput:
+				return fmt.Sprintf("it relies on the clauses of %s, which are not proved", ct.Name), ""
+			}
+		}
+		return "", skip
+	}
+	var settle func(o *outcome, name, self string, v *verify.Verification)
 	// resolveGroup proves a group of mutually recursive functions together,
 	// each resting on the contracts of the others. It is proved only if every
 	// member is, and what the members call outside the group is: a member that
@@ -324,6 +371,11 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 		}
 		for i, v := range g.vs {
+			if outs[i].rep.NoInput {
+				// As alone: what shows it rests on contracts too.
+				settle(outs[i], v.Func, "", v)
+				continue
+			}
 			if outs[i].rep.Status != verify.Proved {
 				continue
 			}
@@ -346,6 +398,13 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 					case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 						reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
 					}
+				}
+			}
+			if reason == "" {
+				typeReason, typeSkip := restsOn("", v.Types)
+				reason = typeReason
+				if skip == "" {
+					skip = typeSkip
 				}
 			}
 			switch {
@@ -395,9 +454,17 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		cmp.unicodeOf(o, v.Unicode)
-		if o.rep.Status != verify.Proved {
+		// That there is no input rests on contracts too, so it is taken back
+		// as a proof is.
+		if o.rep.Status != verify.Proved && !o.rep.NoInput {
 			return o
 		}
+		settle(o, fn.Name, "", v)
+		return o
+	}
+	// settle takes back a proof of o, the outcome of name, that rests on what
+	// is not proved. self is the type whose clauses these are, if they are.
+	settle = func(o *outcome, name, self string, v *verify.Verification) {
 		// A callee in doubt makes the function unknown, whatever else it calls;
 		// only when none is, a skipped callee that promises nothing makes it
 		// skipped (see skippedCallee).
@@ -422,15 +489,72 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				}
 			}
 			if reason != "" {
-				o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, Detail: reason}
-				return o
+				o.rep = verify.Report{Func: name, Status: verify.Unknown, Detail: reason}
+				return
 			}
 		}
-		o.skipped = skip
+		reason, typeSkip := restsOn(self, v.Types)
+		if reason != "" {
+			o.rep = verify.Report{Func: name, Status: verify.Unknown, Detail: reason}
+			return
+		}
+		if skip == "" {
+			skip = typeSkip
+		}
+		// That there is no input rests on nothing a skipped callee or type
+		// says, since it says nothing, so it stands.
+		if !o.rep.NoInput {
+			o.skipped = skip
+		}
+	}
+	resolveType = func(ct verify.ClauseType) *outcome {
+		key := typeKey(ct)
+		if o, ok := done[key]; ok {
+			return o
+		}
+		visiting[key] = true
+		defer func() { visiting[key] = false }()
+		o := &outcome{typ: &ct}
+		done[key] = o
+		v, err := verify.TranslateClauses(prog, info, ct)
+		var unsupported *verify.Unsupported
+		switch {
+		case errors.As(err, &unsupported):
+			o.skipped = unsupported.Reason
+			return o
+		case err != nil:
+			o.err = err
+			return o
+		}
+		o.reads = v.ReadsGo
+		rep, err := verify.Run(v, z3, timeout)
+		if err != nil {
+			fatal = err
+			return o
+		}
+		o.rep = rep
+		if err = cmp.apply(o, v.GoFuncs); err != nil {
+			fatal = err
+			return o
+		}
+		cmp.unicodeOf(o, v.Unicode)
+		if o.rep.Status == verify.Proved || o.rep.NoInput {
+			settle(o, ct.Name, key, v)
+		}
 		return o
 	}
 	for _, fn := range order {
 		resolve(fn)
+	}
+	// Every type with clauses that is not generic is verified, used or not.
+	for _, stmt := range prog.Stmts {
+		if ks, ok := stmt.(*ast.StructStmt); ok && len(ks.Requires) > 0 {
+			if ct, why := verify.ClauseTypeNamed(info, ks.Name); why == "" {
+				resolveType(ct)
+			} else if len(ks.TypeParams) == 0 {
+				done["type "+ks.Name] = &outcome{typ: &ct, skipped: why}
+			}
+		}
 	}
 	return done, fatal
 }

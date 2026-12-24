@@ -397,8 +397,9 @@ func (interp *Interpreter) execStmt(stmt ast.Stmt, env *Environment) {
 			// and only then does the next turn begin.
 			call := s.Value.(*ast.CallExpr)
 			args := make([]rt.Value, len(call.Args))
+			params := interp.directParams(call.Fn)
 			for i, a := range call.Args {
-				args[i] = interp.evalExpr(a, env)
+				args[i] = heldArg(params, i, interp.evalExpr(a, env))
 			}
 			panic(tailCallSignal{Args: args})
 		}
@@ -547,6 +548,7 @@ func (interp *Interpreter) callUserFunc(fn *ast.FuncStmt, args []rt.Value, closu
 	var result rt.Value
 	for turn := true; turn; {
 		turn = false
+		interp.checkTypedArgs(fn, args)
 		// Each turn binds its arguments in an environment of its own, as a
 		// call would, so a lambda made on one turn keeps what it saw.
 		child := closure.Child()
@@ -677,36 +679,85 @@ func (interp *Interpreter) violated(kind string, fn *ast.FuncStmt, e ast.Expr, p
 // no matching arm, say, answers unit, which an `int` function cannot return.
 // A value that is not of that type is a defect, as it is there.
 func (interp *Interpreter) checkTypedReturn(fn *ast.FuncStmt, result rt.Value) rt.Value {
-	if interp.typeInfo == nil {
-		return result
+	if ft, ok := interp.typedSig(fn); ok {
+		return heldTo(ft.Return, result)
 	}
-	// Only a top-level function has a typed signature in the compiled program; a
-	// nested one is a boxed closure, and FuncTypes knows just the top-level
-	// declarations — a nested `pick` must not be held to the outer `pick`'s type.
-	if !interp.topLevelFuncs[fn] {
-		return result
+	return result
+}
+
+// checkTypedArgs holds the arguments of a fully native-typed function to the
+// types it declares, as the compiled program does when it unboxes one the
+// checker does not know the type of, such as a value a dict holds. One of
+// another type is a defect whether or not the function reads it.
+func (interp *Interpreter) checkTypedArgs(fn *ast.FuncStmt, args []rt.Value) {
+	ft, ok := interp.typedSig(fn)
+	if !ok {
+		return
+	}
+	for i, p := range ft.Params {
+		if i < len(args) {
+			heldTo(p, args[i])
+		}
+	}
+}
+
+// directParams is the types that a call written with callee holds its arguments
+// to one by one, each before the next is worked out, as the compiled program
+// does: those of a top-level function of native types that callee names. It is
+// nil for any other call. One through a name that a binding holds works out
+// every argument first, and it is the function that holds them to their types.
+func (interp *Interpreter) directParams(callee ast.Expr) []types.Type {
+	ident, ok := callee.(*ast.Ident)
+	if !ok || interp.typeInfo == nil || !interp.typeInfo.FuncRefs[ident] {
+		return nil
+	}
+	ft, ok := interp.typeInfo.FuncTypes[ident.Name]
+	if !ok || !nativeSig(ft) {
+		return nil
+	}
+	return ft.Params
+}
+
+// heldArg is v, argument i of a call that holds its arguments to params.
+func heldArg(params []types.Type, i int, v rt.Value) rt.Value {
+	if i < len(params) {
+		return heldTo(params[i], v)
+	}
+	return v
+}
+
+// typedSig is the signature of fn when the compiled program keeps its
+// parameters and its result as native Go values. Only a top-level function has
+// one there; a nested one is a boxed closure, and FuncTypes knows just the
+// top-level declarations: a nested `pick` must not be held to the outer
+// `pick`'s type.
+func (interp *Interpreter) typedSig(fn *ast.FuncStmt) (types.FuncType, bool) {
+	if interp.typeInfo == nil || !interp.topLevelFuncs[fn] {
+		return types.FuncType{}, false
 	}
 	ft, ok := interp.typeInfo.FuncTypes[fn.Name]
-	if !ok || !nativeSig(ft) {
-		return result
-	}
+	return ft, ok && nativeSig(ft)
+}
+
+// heldTo is v when it is of the native type t, and a defect when it is not.
+func heldTo(t types.Type, v rt.Value) rt.Value {
 	var f *rt.Failure
-	switch types.Unwrap(ft.Return).(type) {
+	switch types.Unwrap(t).(type) {
 	case types.IntType:
-		_, f = rt.TryAsInt(result)
+		_, f = rt.TryAsInt(v)
 	case types.UIntType:
-		_, f = rt.TryAsUInt(result)
+		_, f = rt.TryAsUInt(v)
 	case types.FloatType:
-		_, f = rt.TryAsFloat(result)
+		_, f = rt.TryAsFloat(v)
 	case types.StringType:
-		_, f = rt.TryAsString(result)
+		_, f = rt.TryAsString(v)
 	case types.BoolType:
-		_, f = rt.TryAsBool(result)
+		_, f = rt.TryAsBool(v)
 	}
 	if f != nil {
 		return rt.Defectf("%s", f.Msg())
 	}
-	return result
+	return v
 }
 
 func nativeSig(ft types.FuncType) bool {
@@ -767,6 +818,14 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 		if interp.typeInfo != nil && interp.typeInfo.BuiltinRefs[e] {
 			if fn, ok := interp.builtinValue(e.Name); ok {
 				return fn
+			}
+		}
+		if interp.typeInfo != nil && interp.typeInfo.CtorRefs[e] {
+			if ks, ok := interp.structDefs[e.Name]; ok {
+				return interp.ctorValue(ks)
+			}
+			if _, ok := interp.newTypeDefs[e.Name]; ok {
+				return newTypeValue(e.Name)
 			}
 		}
 		if !env.Has(e.Name) {
@@ -989,8 +1048,9 @@ func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value 
 
 	// Evaluate arguments
 	args := make([]rt.Value, len(e.Args))
+	params := interp.directParams(e.Fn)
 	for i, a := range e.Args {
-		args[i] = interp.evalExpr(a, env)
+		args[i] = heldArg(params, i, interp.evalExpr(a, env))
 	}
 
 	// A bare name here is resolved in one place, the same place a bare name
@@ -1027,6 +1087,12 @@ func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value 
 // statement it is in.
 func (interp *Interpreter) noteSite(ident *ast.Ident, nargs int) {
 	if fn, has := interp.funcDefs[ident.Name]; has && len(fn.Requires) > 0 && nargs >= len(fn.Params) {
+		rt.NoteSite(ident.Pos().String())
+	}
+	// So is a constructor of a type with clauses, which checks them as a
+	// function does its preconditions.
+	if ks, has := interp.structDefs[ident.Name]; has && len(ks.Requires) > 0 &&
+		(interp.typeInfo == nil || !interp.typeInfo.TakenByBinding[ident]) {
 		rt.NoteSite(ident.Pos().String())
 	}
 }
@@ -1225,7 +1291,14 @@ func (interp *Interpreter) evalUpdate(e *ast.UpdateExpr, env *Environment) rt.Va
 		names[i] = f.Name
 		vals[i] = interp.evalExpr(f.Value, env)
 	}
-	return rt.UpdateStruct(base, names, vals...)
+	v := rt.UpdateStruct(base, names, vals...)
+	// Every field is replaced by now, and the whole new value is checked once.
+	if s, ok := v.(*rt.Struct); ok {
+		if ks, ok := interp.structDefs[s.TypeName]; ok && len(ks.Requires) > 0 {
+			interp.checkClauses(ks, s, e.Token.Pos.String())
+		}
+	}
+	return v
 }
 
 func (interp *Interpreter) evalIndex(e *ast.IndexExpr, env *Environment) rt.Value {
@@ -1281,7 +1354,8 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 	// x |=| f(y) → f(x, y)
 	if call, ok := e.Right.(*ast.CallExpr); ok {
 		args := make([]rt.Value, 0, len(call.Args)+1)
-		args = append(args, left)
+		params := interp.directParams(call.Fn)
+		args = append(args, heldArg(params, 0, left))
 		member, _ := call.Fn.(*ast.MemberExpr)
 		pkg, goPkg := interp.goPackageOfMember(member)
 		for _, a := range call.Args {
@@ -1290,7 +1364,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 				args = append(args, rt.Out())
 				continue
 			}
-			args = append(args, interp.evalExpr(a, env))
+			args = append(args, heldArg(params, len(args), interp.evalExpr(a, env)))
 		}
 		if goPkg {
 			return interp.goRunes(interp.callGoMember(member, pkg, args), e, member)
@@ -1322,6 +1396,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 	// die with "undefined variable print", because a builtin lives in the call
 	// dispatch and never in the environment.
 	if ident, ok := e.Right.(*ast.Ident); ok {
+		left = heldArg(interp.directParams(ident), 0, left)
 		interp.noteSite(ident, 1)
 		return interp.evalCallByName(ident, []rt.Value{left}, env)
 	}
@@ -1536,7 +1611,40 @@ func (interp *Interpreter) construct(ks *ast.StructStmt, args []rt.Value) rt.Val
 	if sum, ok := interp.variantSum[ks.Name]; ok {
 		return rt.NewVariant(sum, ks.Name, fieldNames, args...)
 	}
-	return rt.NewStruct(ks.Name, fieldNames, args...)
+	v := rt.NewStruct(ks.Name, fieldNames, args...)
+	if len(ks.Requires) > 0 {
+		site := rt.TakeSite()
+		if s, ok := v.(*rt.Struct); ok {
+			interp.checkClauses(ks, s, site)
+		}
+	}
+	return v
+}
+
+// ctorValue is a struct's constructor named rather than called: the function
+// that builds a value.
+func (interp *Interpreter) ctorValue(ks *ast.StructStmt) rt.Value {
+	return rt.NewFuncWithArity(ks.Name, len(ks.Fields), func(args ...rt.Value) rt.Value {
+		return interp.construct(ks, args)
+	})
+}
+
+// newTypeValue is a new type's constructor named rather than called.
+func newTypeValue(name string) rt.Value {
+	return rt.NewFuncWithArity(name, 1, func(args ...rt.Value) rt.Value {
+		return rt.NewStruct(name, []string{"value"}, args...)
+	})
+}
+
+// checkClauses holds a value just made to the requires clauses of its type, the
+// fields bound under their names. One that does not hold is a defect, reported
+// at site.
+func (interp *Interpreter) checkClauses(ks *ast.StructStmt, v *rt.Struct, site string) {
+	env := interp.globals.Child()
+	for _, f := range ks.Fields {
+		env.Define(f.Name, v.GetField(f.Name))
+	}
+	interp.checkRequires(ks.ClauseFunc(), env, site)
 }
 
 // variantValue answers a variant named rather than called: one with no fields

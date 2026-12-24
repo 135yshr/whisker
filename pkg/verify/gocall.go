@@ -732,8 +732,16 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 			if done == "true" {
 				return flow(), nil
 			}
-		case *goreader.For:
-			ldone, lres, lenv, err := t.goFor(fr, s, cur)
+		case *goreader.For, *goreader.While:
+			var ldone string
+			var lres []val
+			var lenv map[string]val
+			var err error
+			if w, ok := s.(*goreader.While); ok {
+				ldone, lres, lenv, err = t.goWhile(fr, w, cur)
+			} else {
+				ldone, lres, lenv, err = t.goFor(fr, s.(*goreader.For), cur)
+			}
 			if err != nil {
 				return goFlow{}, err
 			}
