@@ -1,3 +1,8 @@
+# [v0.138.7](https://github.com/135yshr/whisker/compare/v0.138.6...v0.138.7) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`d1ae411`](https://github.com/135yshr/whisker/commit/d1ae411)  fix: a function takes some of its arguments from variables at the top level (#290) (Issues: [`#290`](https://github.com/135yshr/whisker/issues/290))
+
 # [v0.138.6](https://github.com/135yshr/whisker/compare/v0.138.5...v0.138.6) (2026-12-24)
 
 ## 🐛 Bug Fixes
