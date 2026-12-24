@@ -1,3 +1,10 @@
+# [v0.139.1](https://github.com/135yshr/whisker/compare/v0.139.0...v0.139.1) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`f71bbd4`](https://github.com/135yshr/whisker/commit/f71bbd4)  fix: hold what goes into a list or a dict to its element type (#263) (#295) (Issues: [`#263`](https://github.com/135yshr/whisker/issues/263) [`#295`](https://github.com/135yshr/whisker/issues/295) [`#263`](https://github.com/135yshr/whisker/issues/263))
+- [`f6a4a3c`](https://github.com/135yshr/whisker/commit/f6a4a3c)  fix: export lean writes an if that is a value (#269) (#297) (Issues: [`#269`](https://github.com/135yshr/whisker/issues/269) [`#297`](https://github.com/135yshr/whisker/issues/297) [`#269`](https://github.com/135yshr/whisker/issues/269))
+- [`dceb0d3`](https://github.com/135yshr/whisker/commit/dceb0d3)  fix: verify carries a Go slice&#x27;s nil flag through a loop (#280) (#298) (Issues: [`#280`](https://github.com/135yshr/whisker/issues/280) [`#298`](https://github.com/135yshr/whisker/issues/298) [`#280`](https://github.com/135yshr/whisker/issues/280))
+
 # [v0.139.0](https://github.com/135yshr/whisker/compare/v0.138.7...v0.139.0) (2026-12-24)
 
 ## ✨ New Features
