@@ -64,30 +64,40 @@ func HasVar(t Type) bool {
 // mapType applies f to each TypeVar in t, rebuilding the types around it. A
 // nil from f keeps the variable.
 func mapType(t Type, f func(TypeVar) Type) Type {
-	switch t := t.(type) {
-	case nil:
-		return nil
-	case TypeVar:
-		if r := f(t); r != nil {
+	if v, ok := t.(TypeVar); ok {
+		if r := f(v); r != nil {
 			return r
 		}
-		return t
+		return v
+	}
+	return mapParts(t, func(p Type) Type { return mapType(p, f) })
+}
+
+// Unalias takes the aliases off t and off every type it is made of, however
+// deep. An alias is the type it names, but the Equals of a struct or a newtype
+// does not see through one it is given. The fields of a struct or a sum, and
+// what a newtype is made from, are left as they are: those types are told apart
+// by name and type arguments.
+func Unalias(t Type) Type {
+	return mapParts(Unwrap(t), Unalias)
+}
+
+// mapParts rebuilds t with f applied to each type it is directly made of. A
+// type made of none is returned as it is.
+func mapParts(t Type, f func(Type) Type) Type {
+	switch t := t.(type) {
 	case ListType:
-		return ListType{Elem: mapType(t.Elem, f)}
+		return ListType{Elem: f(t.Elem)}
 	case MapType:
-		return MapType{Val: mapType(t.Val, f)}
+		return MapType{Val: f(t.Val)}
 	case DecoderType:
-		return DecoderType{Elem: mapType(t.Elem, f)}
+		return DecoderType{Elem: f(t.Elem)}
 	case TupleType:
 		return TupleType{Elems: mapTypes(t.Elems, f)}
 	case FuncType:
-		out := t
-		out.Params = make([]Type, len(t.Params))
-		for i, p := range t.Params {
-			out.Params[i] = mapType(p, f)
-		}
-		out.Return = mapType(t.Return, f)
-		return out
+		t.Params = mapTypes(t.Params, f)
+		t.Return = f(t.Return)
+		return t
 	case SumType:
 		t.Args = mapTypes(t.Args, f)
 		return t
@@ -95,19 +105,19 @@ func mapType(t Type, f func(TypeVar) Type) Type {
 		t.Args = mapTypes(t.Args, f)
 		return t
 	case AliasType:
-		t.Underlying = mapType(t.Underlying, f)
+		t.Underlying = f(t.Underlying)
 		return t
 	}
 	return t
 }
 
-func mapTypes(ts []Type, f func(TypeVar) Type) []Type {
+func mapTypes(ts []Type, f func(Type) Type) []Type {
 	if len(ts) == 0 {
 		return ts
 	}
 	out := make([]Type, len(ts))
 	for i, a := range ts {
-		out[i] = mapType(a, f)
+		out[i] = f(a)
 	}
 	return out
 }

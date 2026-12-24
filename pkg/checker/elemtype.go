@@ -27,7 +27,7 @@ func (c *Checker) checkDictValues(e ast.Expr, want types.Type) {
 			return
 		}
 		for i, v := range e.Vals {
-			if got := c.typeOf(v); bothKnown(m.Val, got) && !c.assignable(unaliased(m.Val), unaliased(got)) {
+			if got := c.typeOf(v); bothKnown(m.Val, got) && !c.assignable(types.Unalias(m.Val), types.Unalias(got)) {
 				c.addError(v.Pos(), "Dict key %s: expected %s but got %s%s",
 					ast.ExprString(e.Keys[i]), m.Val, got, c.fitNote(m.Val, got))
 				continue
@@ -112,20 +112,6 @@ func (c *Checker) checkBuiltDictValues(fn ast.Expr, args []ast.Expr, want types.
 	}
 }
 
-// unaliased is t with the aliases taken off it, and off the elements of a list
-// and the values of a dict in it. An alias is the type it names, but the Equals
-// of a struct or a newtype does not see through one it is given.
-func unaliased(t types.Type) types.Type {
-	switch u := types.Unwrap(t).(type) {
-	case types.ListType:
-		return types.ListType{Elem: unaliased(u.Elem)}
-	case types.MapType:
-		return types.MapType{Val: unaliased(u.Val)}
-	default:
-		return u
-	}
-}
-
 // bothKnown reports whether the type wanted and the type given are both known,
 // so that one can be held to the other.
 func bothKnown(want, got types.Type) bool {
@@ -156,7 +142,7 @@ func (c *Checker) checkElemArg(name string, args []ast.Expr) {
 		return
 	}
 	// Not assignable, which would refuse effects too.
-	if got := c.typeOf(args[at]); bothKnown(want, got) && (types.MakesGoError(want, got) || !unaliased(want).Equals(unaliased(got))) {
+	if got := c.typeOf(args[at]); bothKnown(want, got) && (types.MakesGoError(want, got) || !types.Unalias(want).Equals(types.Unalias(got))) {
 		c.addError(args[at].Pos(), "Argument %d: expected %s but got %s%s", at+1, want, got, c.fitNote(want, got))
 		return
 	}

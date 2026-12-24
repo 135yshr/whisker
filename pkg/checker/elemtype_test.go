@@ -86,6 +86,17 @@ func TestAnAliasOfAValueTypeGoesIntoAListOrADict(t *testing.T) {
 		"dict literal":       "fn f(x Alias) Dict[Box] { {\"a\": x} }\n",
 		"newtype":            "effect fn f(xs List[ID], d Dict[ID], x Key) Dict[ID] {\n  print(append(xs, x))\n  e Dict[ID] := {\"a\": x}\n  print(e)\n  put(d, \"a\", x)\n}\n",
 		"a list of an alias": "effect fn f(xs List[List[Box]], d Dict[Dict[Box]], x List[Alias], y Dict[Alias]) Dict[List[Box]] {\n  print(append(xs, x))\n  print(put(d, \"a\", y))\n  {\"a\": x}\n}\n",
+		"a tuple":            "fn f(xs List[(List[Box], Int)], x (List[Alias], Int)) List[(List[Box], Int)] { append(xs, x) }\n",
+		"a tuple, put":       "fn f(d Dict[(Dict[Box], Int)], x (Dict[Alias], Int)) Dict[(Dict[Box], Int)] { put(d, \"a\", x) }\n",
+		"a tuple, dict":      "fn f(x (List[Alias], Int)) Dict[(List[Box], Int)] { {\"a\": x} }\n",
+		"a function":         "fn f(xs List[fn(List[Box]) List[Box]], x fn(List[Alias]) List[Alias]) List[fn(List[Box]) List[Box]] { append(xs, x) }\n",
+		"a function, put":    "fn f(d Dict[fn(List[Box]) Int], x fn(List[Alias]) Int) Dict[fn(List[Box]) Int] { put(d, \"a\", x) }\n",
+		"a function, dict":   "fn f(x fn() List[Alias]) Dict[fn() List[Box]] { {\"a\": x} }\n",
+		"an Option":          "fn f(xs List[Option[List[Box]]], x Option[List[Alias]]) List[Option[List[Box]]] { append(xs, x) }\n",
+		"a Result, put":      "fn f(d Dict[Result[Int, List[Box]]], x Result[Int, List[Alias]]) Dict[Result[Int, List[Box]]] { put(d, \"a\", x) }\n",
+		"an Option, dict":    "fn f(x Option[List[Alias]]) Dict[Option[List[Box]]] { {\"a\": x} }\n",
+		"a generic struct":   "type Pair[T] struct { v T }\nfn f(xs List[Pair[List[Box]]], x Pair[List[Alias]]) List[Pair[List[Box]]] { append(xs, x) }\n",
+		"a decoder":          "fn f(xs List[Decoder[List[Box]]], x Decoder[List[Alias]]) List[Decoder[List[Box]]] { append(xs, x) }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := wskErrs(t, decls+src); got != "" {
@@ -99,10 +110,13 @@ func TestAnAliasDoesNotMakeTwoValueTypesOne(t *testing.T) {
 	t.Parallel()
 	const decls = "type Box struct { n Int }\ntype Bag struct { n Int }\ntype Alias = Bag\ntype ID Int\ntype No Int\ntype Key = No\n"
 	for name, tc := range map[string]struct{ src, want string }{
-		"append":       {"fn f(xs List[Box], x Alias) List[Box] { append(xs, x) }\n", "Argument 2: expected Box but got"},
-		"put":          {"fn f(d Dict[ID], x Key) Dict[ID] { put(d, \"a\", x) }\n", "Argument 3: expected ID but got"},
-		"dict literal": {"fn f(x Alias) Dict[Box] { {\"a\": x} }\n", "Dict key \"a\": expected Box but got"},
-		"nested":       {"fn f(xs List[List[Box]], x List[Alias]) List[List[Box]] { append(xs, x) }\n", "Argument 2: expected List[Box] but got"},
+		"append":        {"fn f(xs List[Box], x Alias) List[Box] { append(xs, x) }\n", "Argument 2: expected Box but got"},
+		"put":           {"fn f(d Dict[ID], x Key) Dict[ID] { put(d, \"a\", x) }\n", "Argument 3: expected ID but got"},
+		"dict literal":  {"fn f(x Alias) Dict[Box] { {\"a\": x} }\n", "Dict key \"a\": expected Box but got"},
+		"nested":        {"fn f(xs List[List[Box]], x List[Alias]) List[List[Box]] { append(xs, x) }\n", "Argument 2: expected List[Box] but got"},
+		"in a tuple":    {"fn f(xs List[(List[Box], Int)], x (List[Alias], Int)) List[(List[Box], Int)] { append(xs, x) }\n", "Argument 2: expected (List[Box], Int) but got"},
+		"in a function": {"fn f(xs List[fn(List[Box]) Int], x fn(List[Alias]) Int) List[fn(List[Box]) Int] { append(xs, x) }\n", "Argument 2: expected fn(List[Box]) Int but got"},
+		"in an Option":  {"fn f(x Option[List[Alias]]) Dict[Option[List[Box]]] { {\"a\": x} }\n", "Dict key \"a\": expected Option[List[Box]] but got"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := wskErrs(t, decls+tc.src)
