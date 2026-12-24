@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"context"
 	"os/exec"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestAJSONLemmaNotProvedIsLeftOut(t *testing.T) {
 		{key: "b.head", deps: []string{"a.head"}, script: held},
 		{key: "b.read", deps: []string{"a.head", "a.read"}, script: held},
 	}}
-	failed, err := v.jsonFailed(z3, 10*time.Second)
+	failed, err := v.jsonFailed(context.Background(), z3, 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -114,7 +114,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
 	}
-	failed, err := v.jsonFailed(z3, timeout)
+	failed, err := v.jsonFailed(context.Background(), z3, timeout)
 	if err != nil {
 		return Report{}, err
 	}
