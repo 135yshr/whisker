@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -557,11 +558,8 @@ func askOnce(parent context.Context, z3, script string, timeout time.Duration) (
 	// solver that does not.
 	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, z3, fmt.Sprintf("-t:%d", timeout.Milliseconds()), "-in")
-	cmd.Stdin = strings.NewReader(script)
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	runErr := cmd.Run()
+	runErr := runSolver(ctx, z3, fmt.Sprintf("-t:%d", timeout.Milliseconds()), script, &out)
 	text := out.String()
 	first, rest, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	first = strings.TrimSpace(first)
@@ -572,10 +570,37 @@ func askOnce(parent context.Context, z3, script string, timeout time.Duration) (
 	if ctx.Err() != nil {
 		return "timeout", "", nil
 	}
+	if strings.TrimSpace(text) == "" && runErr != nil {
+		// Nothing was written, so the run error is the only word on why the
+		// solver gave no answer, for one that it could not be started.
+		return "", "", fmt.Errorf("error: z3 could not run: %v", runErr)
+	}
 	if runErr != nil || strings.Contains(text, "error") {
 		return "", "", fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
 	}
 	return "unknown", "", nil
+}
+
+// busyRetries is how many times the solver is started while its file is busy.
+const busyRetries = 10
+
+// runSolver runs z3 with args on script, writing what it prints to out. A
+// solver file that is busy (ETXTBSY) is started again after a short wait: it
+// is busy while a command forked by a parallel test or goroutine still holds
+// the descriptor the file was written through. exec has not started the
+// solver then, so the retry is harmless.
+func runSolver(ctx context.Context, z3, arg, script string, out *bytes.Buffer) error {
+	for attempt := 1; ; attempt++ {
+		out.Reset()
+		cmd := exec.CommandContext(ctx, z3, arg, "-in")
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Stdout, cmd.Stderr = out, out
+		err := cmd.Run()
+		if !errors.Is(err, syscall.ETXTBSY) || attempt >= busyRetries || ctx.Err() != nil {
+			return err
+		}
+		time.Sleep(time.Duration(attempt) * 10 * time.Millisecond)
+	}
 }
 
 // finiteModel asks again for an input that breaks the obligation with every
