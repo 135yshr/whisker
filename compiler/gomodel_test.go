@@ -64,6 +64,7 @@ func Wipe(s Store) error { return s.Purge() }
 `
 
 const shopModel = `import go "example.com/app/shop"
+import go "time"
 
 type Shelf struct {
   items Dict[shop.Item],
@@ -132,12 +133,19 @@ match gone {
 print(found)
 (_, described) := shop.describe(shelf)
 print(described)
+
+fn told() (Rune, String, time.Duration) {
+  (_, r) := shop.describe(shelf)
+  r
+}
+
+print(told())
 `)
 	out, err := buildAndRunFile(t, offlineGo(t), path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	want := "Ok(())\n{a: [claimed, kim]}\nErr(not yours)\n{}\ntrue\ntrue\n(z, items!!, 6)\n"
+	want := "Ok(())\n{a: [claimed, kim]}\nErr(not yours)\n{}\ntrue\ntrue\n(z, items!!, 6)\n(z, items!!, 6)\n"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}

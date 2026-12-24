@@ -595,7 +595,7 @@ model counter.Counter for Tally   // Counter is Get() int and Add(n int) error
   get = tallyGet                  // fn(Tally) (Tally, Int)
   add = tallyAdd                  // fn(Tally, Int) (Tally, Result[Unit, error])
 
-(after, r) := counter.bump(Tally(1), 2)  // in an effect fn or a test
+(after, r) := counter.bump(Tally(1), 2)  // pure when verify reads the Go of bump
 ```
 
 A Go function that takes the interface is given the model's state in its place

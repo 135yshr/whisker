@@ -152,6 +152,35 @@ fn propMissing(id String) {
 	}
 }
 
+func TestVerifyRefusesACallThroughAnInterfaceWithNoModel(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	path := goApp(t, `import go "example.com/app/bank"
+
+fn read() Int
+  ensures result == 0
+{
+  bank.read(bank.newZero())
+}
+`)
+	writeGuardFile(t, filepath.Dir(path), "bank/bank.go", `package bank
+
+type Counter interface{ Get() int }
+
+type Zero struct{}
+
+func (Zero) Get() int { return 0 }
+
+func NewZero() Zero { return Zero{} }
+
+func Read(c Counter) int { return c.Get() }
+`)
+	out, errs, code := verifyIn(t, path)
+	if code == 0 || !strings.Contains(out+errs, "interfaces are not read") {
+		t.Errorf("code %d\n%s\n%s", code, out, errs)
+	}
+}
+
 // What a model does not say, and what the reader does not follow, is refused
 // with its reason.
 func TestVerifyRefusesWhatAModelDoesNotCover(t *testing.T) {

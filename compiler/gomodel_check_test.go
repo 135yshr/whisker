@@ -59,7 +59,7 @@ func TestModelIsCheckedAgainstTheInterface(t *testing.T) {
 		{"two modeled", good + "effect fn f() { x := bank.both(Tally(0), Tally(0))\n  print(1) }\n", "takes 2 interfaces that have a model"},
 		{"held as a value", good + "effect fn f() { g := bank.bump\n  print(1) }\n", "bank.bump takes bank.Counter, which has a model, so it can only be called, not held as a value"},
 		{"wrong state", good + "effect fn f() { x := bank.bump(3, 1)\n  print(1) }\n", "bank.bump argument 1: expected Tally, the state of the model of bank.Counter, but got Int"},
-		{"pure caller", good + "fn f() Int { (t, r) := bank.bump(Tally(0), 1)\n  t.total }\n", "function f is pure, so it cannot call bank.bump"},
+		{"pure caller of Go that is read", good + "fn f() Int { (t, r) := bank.bump(Tally(0), 1)\n  t.total }\n", ""},
 		{"without a model", "effect fn f() { x := bank.bump(Tally(0), 1)\n  print(1) }\n", "Unknown type error"},
 		{"string as Go error", good + "fn bad(t Tally, n Int) (Tally, Result[Unit, error]) { (t, Err(\"no\")) }\n", "expected (Tally, Result[Unit, error])"},
 	}

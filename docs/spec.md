@@ -5501,7 +5501,7 @@ it. An `Err` a model answers has to hold a Go error, such as a sentinel
 interface goes, and answers `(the state afterwards, what the call answers)`. So
 the type of `counter.bump` in a program with this model is
 `(Tally, Int) (Tally, Result[Int, error])`. Without a model it is what it always
-was. The call is a call of Go like any other, with side effects. The function
+was. The call is a call of Go like any other: it has side effects unless `verify` reads the Go function completely, and then a pure function, and so a contract, may call it. The function
 passes `Bump` a Go value that implements `Counter` by calling the model
 functions, each call replacing the state the next one is given; the state
 answered is the one when the function returned. Such a function can only be
