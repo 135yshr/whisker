@@ -3464,6 +3464,23 @@ builtin.
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
+A function whose `requires` no input meets is `unknown`, not `proved`: no input
+breaks its contract, but nothing was shown of anything. So is one with a
+parameter whose type has [clauses](#types-with-clauses) that no value meets. The
+report names the clauses, after their requirement IDs when they have them:
+
+```text
+unknown: f (no input meets requires x > 10 and CLAMP-2 (requires x < 5), so there is nothing to prove of it)
+```
+
+It names the clauses that conflict. Where one of them can stop the program, as a
+division or an addition that can overflow can, it names them all. A `match` is
+not written out, so its line is given. Nothing is tried on generated inputs,
+since there is none. A call of such a function that a run could make breaks its
+`requires`, so it is a counterexample. A function that calls it where no run
+gets to is `unknown`, as for any callee that is not proved. Where z3 cannot tell
+whether an input exists, the function stays `proved`.
+
 Without the `requires` clause, the `abs` above is disproved:
 
 ```text
@@ -3790,9 +3807,14 @@ After the functions, a line for each type with clauses:
 | `proved: type T`, then `made in f, g` | the clauses do not stop, and each pure function that makes a `T` is proved | 0 |
 | `proved: type T`, then `no pure function of its file makes one` | only that the clauses do not stop | 0 |
 | `counterexample: type T` | a clause stops the program for some values | 1 |
-| `unknown: type T` | a pure function that makes one is not proved, or the clauses are not | 1 |
+| `unknown: type T` | a pure function that makes one is not proved, or the clauses are not, or no value meets them | 1 |
 | `unknown: type T (f, which makes one, is skipped)` | the same, where the function is `skipped` | 0, or 1 with `-strict` |
 | `skipped: type T` | the clauses cannot be translated | 0, or 1 with `-strict` |
+
+A type whose clauses no value meets, say `a > 0` and `a < 0`, is `unknown`
+(`no value meets requires a > 0 and requires a < 0, so there is nothing to
+prove of it`). A function that takes a `List` of them may still be `proved`,
+of the empty list.
 
 A line `checked when it runs, not proved:` under a type names the other places
 that make one: `effect fn`s, the tests of a test file and the top level.
