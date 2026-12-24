@@ -689,6 +689,13 @@ func modelLayout(toks []token.Token) map[int]bool {
 			toks[i+1].Type != token.IDENT || toks[i+2].Type != token.DOT {
 			continue
 		}
+		// `model url.URL := u` binds a name (see the parser's atModel).
+		if i+4 < len(toks) {
+			switch toks[i+4].Type {
+			case token.DEFINE, token.ASSIGN, token.LBRACKET:
+				continue
+			}
+		}
 		j := i + 3
 		for j < len(toks) && !ends(toks[j]) {
 			j++

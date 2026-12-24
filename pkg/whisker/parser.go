@@ -932,9 +932,18 @@ func (p *Parser) parseInvariantStmt() ast.Stmt {
 
 // atModel reports whether a model of a Go interface starts here: the word
 // model and a type of a package, `model media.Store`. model is a contextual
-// word, so `model := 1` binds a name.
+// word, so `model := 1` binds a name, and so does `model url.URL := u`.
 func (p *Parser) atModel() bool {
-	return p.curWord("model") && p.peek().Type == token.IDENT && p.peekAt(2).Type == token.DOT
+	if !p.curWord("model") || p.peek().Type != token.IDENT || p.peekAt(2).Type != token.DOT {
+		return false
+	}
+	// What follows the type of a binding: := (or = written for it), or the
+	// type's arguments.
+	switch p.peekAt(4).Type {
+	case token.DEFINE, token.ASSIGN, token.LBRACKET:
+		return false
+	}
+	return true
 }
 
 // parseModelStmt reads a model of a Go interface:

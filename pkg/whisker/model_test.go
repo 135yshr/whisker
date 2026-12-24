@@ -27,6 +27,17 @@ func TestParseModel(t *testing.T) {
 	}
 }
 
+// model is a contextual word, so it can name a binding of a type of a package.
+func TestParseABindingNamedModel(t *testing.T) {
+	prog, errs := whisker.New(lexer.New("model url.URL := u\n", "main.wsk").Tokens()).Parse()
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if v, ok := prog.Stmts[0].(*ast.VarStmt); !ok || v.Name != "model" {
+		t.Fatalf("got %#v", prog.Stmts[0])
+	}
+}
+
 func TestParseModelErrors(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"model bank.Counter\n  get = g\n", "expected for and the type of the model's state"},
