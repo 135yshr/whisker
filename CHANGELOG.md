@@ -1,3 +1,8 @@
+# [v0.140.3](https://github.com/135yshr/whisker/compare/v0.140.2...v0.140.3) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`01d96a2`](https://github.com/135yshr/whisker/commit/01d96a2)  fix: verify reads an append to a parameter (#280) (#307) (Issues: [`#280`](https://github.com/135yshr/whisker/issues/280) [`#307`](https://github.com/135yshr/whisker/issues/307) [`#280`](https://github.com/135yshr/whisker/issues/280))
+
 # [v0.140.2](https://github.com/135yshr/whisker/compare/v0.140.1...v0.140.2) (2026-12-24)
 
 ## 🐛 Bug Fixes
