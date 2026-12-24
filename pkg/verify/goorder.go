@@ -42,7 +42,7 @@ type goOrdKey struct {
 // goOrdered reports whether gc moves e into a temporary where it meets it.
 func goOrdered(e goreader.Expr) bool {
 	switch e := e.(type) {
-	case *goreader.Call, *goreader.Std, *goreader.Len, *goreader.Make, *goreader.Append, *goreader.Slice, *goreader.Runes:
+	case *goreader.Call, *goreader.IfaceCall, *goreader.Std, *goreader.Len, *goreader.Make, *goreader.Append, *goreader.Slice, *goreader.Runes:
 		return true
 	case *goreader.Binary:
 		return e.Op == "&&" || e.Op == "||"
@@ -80,6 +80,8 @@ func goKids(e goreader.Expr) []goreader.Expr {
 	case *goreader.RunesString:
 		return []goreader.Expr{e.X}
 	case *goreader.Call:
+		return e.Args
+	case *goreader.IfaceCall:
 		return e.Args
 	case *goreader.Std:
 		return e.Args

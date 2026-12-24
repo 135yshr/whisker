@@ -87,6 +87,13 @@ type GoInterfaces interface {
 	Interface(path, name string) (*GoInterface, error)
 }
 
+// GoModelReader is what a GoPackages may also offer: it is told that an
+// interface has a model, so that a function that takes it is read.
+type GoModelReader interface {
+	// ModelInterface is given the Key of a GoInterface.
+	ModelInterface(key string)
+}
+
 // GoInterface is an interface of a Go package, as much of it as a model and
 // the Go that implements it need.
 type GoInterface struct {

@@ -125,6 +125,9 @@ func (t *fn) lit(e ast.Expr, tv types.TypeAndValue) Expr {
 func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
+		if _, ok := t.ifaces[obj]; ok {
+			t.reject(e.Pos(), "an interface that has a model is only called, or handed to a function that takes it")
+		}
 		if t.writes && obj == t.recv {
 			// What the receiver points at (see recvUses).
 			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
@@ -510,6 +513,12 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		}
 		if sel, ok := t.p.info.Selections[f]; ok && sel.Kind() == types.MethodVal {
 			if _, isIface := sel.Recv().Underlying().(*types.Interface); isIface {
+				if v, ok := t.ifaceRef(f.X); ok {
+					if t.noCalls {
+						t.reject(e.Pos(), "a call through an interface in the bound of a loop is not read")
+					}
+					return t.ifaceCall(e, v, sel.Obj().(*types.Func))
+				}
 				t.reject(e.Pos(), "a call through an interface is not read")
 			}
 			if len(sel.Index()) > 1 {
@@ -650,7 +659,16 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		}
 		args = append(args, x)
 	}
+	handed := map[int]string{}
 	for i, a := range e.Args {
+		if v, ok := t.ifaceRef(a); ok {
+			if t.loop != nil {
+				t.reject(a.Pos(), "handing an interface on in a loop is not read")
+			}
+			handed[len(args)] = v.T.Key
+			args = append(args, v)
+			continue
+		}
 		if isNil(t.p.info, a) && i < sig.Params().Len() && (!sig.Variadic() || i != sig.Params().Len()-1) {
 			// nil is read as the parameter's type says.
 			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(i).Type())))
@@ -675,6 +693,12 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		callee = res.f
 		if res.low < len(t.r.stack) {
 			t.cycle(res.low)
+		}
+	}
+	for i, key := range handed {
+		// A call of a function being read is refused at its own end.
+		if i < len(callee.Params) && callee.Params[i].Type.Key != key {
+			t.reject(e.Pos(), "handing an interface on as another type is not read")
 		}
 	}
 	if callee.Recursive && t.loop != nil {

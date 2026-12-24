@@ -71,6 +71,9 @@ type Config struct {
 // Reader reads functions of the packages of one module. It reads and checks a
 // package once, and a function once. It is safe for concurrent use.
 type Reader struct {
+	// modeled are the interfaces that have a model (see Model).
+	modeled map[string]bool
+
 	cfg Config
 	fs  *token.FileSet
 	// sizes and word are the target's: word is the width of int in bits, 0 when

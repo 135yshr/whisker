@@ -47,7 +47,9 @@ func (t *fn) forStmt(s *ast.ForStmt) Stmt {
 	}
 	// The bounds are read before the loop's variable is named.
 	from := t.expr(init.Rhs[0])
+	t.noCalls = true
 	to := t.expr(cond.Y)
+	t.noCalls = false
 	loop, assigned := t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body, nil)
 	// Go reads the bound again before each iteration, where it is read once:
 	// a body that assigns what it reads would change it.
@@ -88,6 +90,10 @@ func (t *fn) whileStmt(s *ast.ForStmt) *While {
 func (t *fn) visible(pos token.Pos) []Visible {
 	inner := map[string]*types.Var{}
 	for v := range t.names {
+		if _, isIface := t.ifaces[v]; isIface {
+			// No invariant names an interface.
+			continue
+		}
 		scope := v.Parent()
 		if v.Pos() >= pos || scope == nil || !scope.Contains(pos) {
 			continue

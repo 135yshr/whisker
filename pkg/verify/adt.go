@@ -446,7 +446,7 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 	if len(e.Args) != len(vr.fields) {
 		return val{}, true, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
-	args, err := t.fieldValues(e.Args, vr, env)
+	args, errs, err := t.fieldValues(e.Args, vr, env)
 	if err != nil {
 		return val{}, true, err
 	}
@@ -455,25 +455,37 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 		fields[i] = val{term: a, sort: vr.fields[i].sort}
 	}
 	v, err = t.made(val{term: vr.build(args), sort: s}, fields, "the call "+ast.ExprString(shown))
+	if t.hasModels() && s.data.base == prelude.Result {
+		// Which Go error the Result holds: none for an Ok.
+		switch {
+		case vr.name == prelude.Ok:
+			t.usesStrings = true
+			t.need(errorSort)
+			v.goErr = nilError
+		case len(errs) == 1:
+			v.goErr = errs[0]
+		}
+	}
 	return v, true, err
 }
 
 // fieldValues translates the expressions given for the fields of a variant, in
-// the order the variant has them.
-func (t *translator) fieldValues(exprs []ast.Expr, vr variantSort, env scope) ([]string, error) {
-	terms := make([]string, len(exprs))
+// the order the variant has them. goErrs is which Go error each holds, where
+// that is known.
+func (t *translator) fieldValues(exprs []ast.Expr, vr variantSort, env scope) (terms, goErrs []string, err error) {
+	terms, goErrs = make([]string, len(exprs)), make([]string, len(exprs))
 	for i, a := range exprs {
 		fs := vr.fields[i].sort
 		av, err := t.expr(a, env, &fs)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !av.sort.equal(fs) {
-			return nil, unsup("the field %s of %s is given a value of another type", vr.fields[i].name, vr.show)
+			return nil, nil, unsup("the field %s of %s is given a value of another type", vr.fields[i].name, vr.show)
 		}
-		terms[i] = av.term
+		terms[i], goErrs[i] = av.term, av.goErr
 	}
-	return terms, nil
+	return terms, goErrs, nil
 }
 
 // unwrapOr translates unwrapOr(x, fallback) of an Option or a Result: the value

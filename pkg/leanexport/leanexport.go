@@ -178,6 +178,8 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				properties = append(properties, s)
 			case len(s.TypeParams) > 0:
 				declared = append(declared, Skipped{s.Name, reasonGeneric})
+			case !s.Effect && e.info.UsesModel(s) != nil:
+				declared = append(declared, Skipped{s.Name, modelReason(e.info.UsesModel(s))})
 			case !s.Effect:
 				order = append(order, s)
 				declared = append(declared, Skipped{Func: s.Name})

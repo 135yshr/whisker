@@ -293,7 +293,7 @@ func declarationsOf(prog *ast.Program) []ast.Stmt {
 	var kept []ast.Stmt
 	for _, s := range prog.Stmts {
 		switch s := s.(type) {
-		case *ast.FetchStmt, *ast.FuncStmt, *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+		case *ast.FetchStmt, *ast.FuncStmt, *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.ModelStmt:
 			kept = append(kept, s)
 		case *ast.VarStmt:
 			if s.Name != "_" && plainValue(s.Value) {

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -259,6 +261,11 @@ type outcome struct {
 	skipped string // the reason, when the function is out of scope
 	err     error
 	// reads names the Go functions the proof expanded (verify.ReadsGo), and
+	// models names the models of Go interfaces the proof rests on, its own
+	// and, after shareModels, those of what it calls; calls are the
+	// functions whose contracts or bodies it took.
+	models []string
+	calls  []string
 	// lemmas, induction and measure what it rests on of a Go function that
 	// calls itself (verify.Report), whatever becomes of the report.
 	reads              []string
@@ -349,7 +356,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
-			outs[i] = &outcome{reads: v.ReadsGo, v: v}
+			outs[i] = &outcome{reads: v.ReadsGo, v: v, models: v.Models, calls: v.Calls}
 			done[v.Func] = outs[i]
 			visiting[v.Func] = true
 		}
@@ -454,6 +461,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.rep = rep
+		o.reads, o.models, o.calls = v.ReadsGo, v.Models, v.Calls
 		o.lemmas, o.induction, o.measure = rep.Lemmas, rep.Induction, rep.Measure
 		if err = cmp.apply(o, v.GoFuncs); err != nil {
 			fatal = err
@@ -532,13 +540,13 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.err = err
 			return o
 		}
-		o.reads = v.ReadsGo
 		rep, err := verify.Run(v, z3, timeout)
 		if err != nil {
 			fatal = err
 			return o
 		}
 		o.rep = rep
+		o.reads, o.models, o.calls = v.ReadsGo, v.Models, v.Calls
 		if err = cmp.apply(o, v.GoFuncs); err != nil {
 			fatal = err
 			return o
@@ -562,7 +570,38 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 		}
 	}
+	shareModels(done)
 	return done, fatal
+}
+
+// shareModels gives each outcome the models its callees' outcomes rest on: a
+// proof that takes a callee's contract rests on what that was proved on.
+func shareModels(done map[string]*outcome) {
+	for changed := true; changed; {
+		changed = false
+		for _, name := range slices.Sorted(maps.Keys(done)) {
+			o := done[name]
+			for _, callee := range o.calls {
+				c, ok := done[callee]
+				if !ok {
+					continue
+				}
+				for _, m := range c.models {
+					if !slices.Contains(o.models, m) {
+						o.models = append(slices.Clone(o.models), m)
+						changed = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// printModels says which models a proof rests on, each on a line.
+func printModels(stdout io.Writer, models []string) {
+	for _, m := range models {
+		fmt.Fprintf(stdout, "  rests on model: %s; no implementation is checked against it\n", m)
+	}
 }
 
 // group is a set of mutually recursive functions translated to be proved

@@ -102,6 +102,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			// so v rests only on what its requires do.
 			v.Calls, v.Group, v.Types, v.Lemmas = x.Calls, x.Group, x.Types, x.Lemmas
 			v.ReadsGo, v.GoFuncs, v.Unicode = x.ReadsGo, x.GoFuncs, x.Unicode
+			v.Models = x.Models
 		}
 	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure

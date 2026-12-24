@@ -78,6 +78,10 @@ func (c *Checker) checkModel(s *ast.ModelStmt) {
 	}
 	model := &GoModel{Stmt: s, Interface: iface, State: state, Funcs: map[string]string{}}
 	c.info.GoModels[iface.Key] = model
+	if reader, ok := c.goPackages.(types.GoModelReader); ok {
+		// A function that takes the interface may now be read, and so be pure.
+		reader.ModelInterface(iface.Key)
+	}
 	names := make([]string, len(iface.Methods))
 	byName := map[string]types.GoMethod{}
 	for i, m := range iface.Methods {

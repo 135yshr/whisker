@@ -195,6 +195,9 @@ func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) (pur
 	if !found || sel.Kind != types.GoMethodMember || sel.Func == nil {
 		return false, ""
 	}
+	if len(c.modeledParams(sel.Func)) > 0 {
+		return false, "a method that takes an interface that has a model is not read"
+	}
 	name := owner.Name + "." + sel.Name
 	if pure, why := purity.Pure(owner.Pkg, name); !pure {
 		return false, why
