@@ -656,6 +656,13 @@ func (c *Checker) addError(pos token.Position, format string, args ...any) {
 	msg := builtinSumRE.ReplaceAllStringFunc(fmt.Sprintf(format, args...), func(m string) string {
 		return strings.TrimPrefix(m, prelude.Prefix)
 	})
+	c.addMessage(pos, msg)
+}
+
+// addMessage records a message as it is, for one that quotes what the program
+// wrote: addError would take `__Some` in a string for the internal name of
+// Some and drop its underscores.
+func (c *Checker) addMessage(pos token.Position, msg string) {
 	// A signature is resolved once to record it and again to check its body, so
 	// the same mistake in it would be reported twice.
 	for _, e := range c.errors {
@@ -1658,12 +1665,20 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.UpdateExpr:
 		return c.inferUpdate(e)
 	case *ast.MapLit:
+		written := map[string]bool{}
 		for _, k := range e.Keys {
 			// A dict is keyed by string literals. Anything else was accepted
 			// here and then dropped while generating code, so `{1: "a"}` built
 			// an empty dict rather than saying it could not be built.
-			if _, ok := k.(*ast.StringLit); !ok {
+			if lit, ok := k.(*ast.StringLit); !ok {
 				c.addError(e.Token.Pos, "Dict keys must be string literals")
+			} else {
+				// The value is the key with its escapes read, so two
+				// spellings of one key are found too.
+				if written[lit.Value] {
+					c.addMessage(lit.Pos(), fmt.Sprintf("key %q is written twice", lit.Value))
+				}
+				written[lit.Value] = true
 			}
 			c.inferExpr(k)
 		}

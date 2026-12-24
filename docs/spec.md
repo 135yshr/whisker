@@ -662,7 +662,10 @@ a dict when the next token is `}` or a string followed by `:`; otherwise an
 expression is read, and a `|` after it makes the braces an update.
 
 `true` and `false` are the predeclared constants. A name evaluates to
-the value it is bound to. A dict's keys are string literals.
+the value it is bound to. A dict's keys are string literals, and a literal
+writes each of its keys once: `{"a": 1, "a": 2}` is a compile error
+(`key "a" is written twice`). Keys are compared once their escapes are read, so
+a tab typed as it is and `\t` spell the same key.
 
 `()` is the unit value: what a call with nothing to say answers with (`print`, `each`, a function with no result type, a block that ends in a binding, an `if` without an `else`). It is the only value of the type `Unit`. There is no `nil`: writing it is a compile error that points at `None` (an `Option`, for a missing value) and `()`.
 
@@ -2263,10 +2266,10 @@ Three tools use contracts:
   it, and the function is skipped, with the expression named, where it is not
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
-  A literal that writes a key twice, which does not build, skips its function
-  too. So is one whose `match` has a literal or range pattern of the other kind
-  of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it matches nothing,
-  where Lean would read the number in the type of what is matched.
+  A function is also skipped whose `match` has a literal or range pattern of the
+  other kind of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it
+  matches nothing, where Lean would read the number in the type of what is
+  matched.
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
