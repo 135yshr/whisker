@@ -707,12 +707,14 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -778,6 +780,7 @@ var (
 	errorType = reflect.TypeFor[error]()
 	timeType  = reflect.TypeFor[time.Time]()
 	locType   = reflect.TypeFor[*time.Location]()
+	ctxType   = reflect.TypeFor[context.Context]()
 )
 
 // unixToInternal is the seconds from January 1 of year 1 to the Unix epoch:
@@ -1162,11 +1165,21 @@ func write(v reflect.Value) (string, error) {
 
 func call(fn reflect.Value, args []string) (line string) {
 	t := fn.Type()
+	// A context is given to a function that takes one, and is no argument: it
+	// comes first, or after the receiver of a method.
+	at := slices.IndexFunc(slices.Collect(t.Ins()), func(p reflect.Type) bool { return p == ctxType })
+	if at >= 0 && at <= len(args) {
+		args = slices.Insert(args, at, "")
+	}
 	if len(args) != t.NumIn() {
 		return fmt.Sprintf("error %d arguments for %d parameters", len(args), t.NumIn())
 	}
 	in := make([]reflect.Value, len(args))
 	for i, a := range args {
+		if i == at {
+			in[i] = reflect.ValueOf(context.Background())
+			continue
+		}
 		v := reflect.New(t.In(i)).Elem()
 		rest, err := parse(v, a)
 		if err != nil {

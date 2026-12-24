@@ -155,6 +155,11 @@ type Func struct {
 	At        Pos
 	Params    []Param
 	Results   []Param
+	// Context is set for a function whose first parameter is a
+	// context.Context, which Params leaves out: the function only hands it on,
+	// to a function read the same way or to a method of an interface with a
+	// model, so nothing it does depends on it.
+	Context bool
 	// Body is what the function does. It ends in a Return or a Panic on
 	// every path, as Go requires.
 	Body []Stmt

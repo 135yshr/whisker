@@ -71,9 +71,7 @@ func (t *fn) ifaceCall(e *ast.CallExpr, recv *Var, m *types.Func) *IfaceCall {
 	if len(params) > 0 && isContextType(params[0].Type()) {
 		// A model is not given the context: it is passed over only where
 		// writing it runs nothing that could matter.
-		if !t.plainContext(args[0]) {
-			t.reject(args[0].Pos(), "a context handed to a method of an interface is read only as context.Background() or context.TODO()")
-		}
+		t.contextArg(args[0])
 		params, args = params[1:], args[1:]
 	}
 	call := &IfaceCall{Recv: recv, Method: m.Name(), At: t.pos(e.Pos())}
@@ -104,6 +102,14 @@ func (t *fn) ifaceCall(e *ast.CallExpr, recv *Var, m *types.Func) *IfaceCall {
 func isContextType(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
+}
+
+// contextArg refuses the context e handed to a call where it is not one that
+// is only handed on.
+func (t *fn) contextArg(e ast.Expr) {
+	if !t.plainContext(e) && (t.ctx == nil || t.usedVar(e) != t.ctx) {
+		t.reject(e.Pos(), "a context handed to a call is read only as the context the function is given, context.Background() or context.TODO()")
+	}
 }
 
 // plainContext reports whether e is context.Background() or context.TODO().

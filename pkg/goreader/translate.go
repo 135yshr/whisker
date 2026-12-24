@@ -67,6 +67,9 @@ type fn struct {
 	// of a loop, which Go works out again at each iteration.
 	ifaces  map[*types.Var]Type
 	noCalls bool
+	// ctx is the parameter that is a context (see Func.Context), nil when the
+	// function has none.
+	ctx *types.Var
 	// own are the slices and maps the function writes to or appends to, which
 	// share their elements with nothing (see checkWrites).
 	own map[*types.Var]bool
@@ -187,6 +190,11 @@ func (t *fn) signature() {
 		}
 	}
 	for v := range sig.Params().Variables() {
+		if v == sig.Params().At(0) && isContextType(v.Type()) {
+			t.ctx = v
+			t.f.Context = true
+			continue
+		}
 		if ty, ok := t.r.modeledType(v.Type()); ok {
 			t.ifaceParam(v, ty)
 			continue

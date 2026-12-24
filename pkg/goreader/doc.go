@@ -64,6 +64,8 @@
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. It is the one package variable that is read.
 //     Each has an ID of its own, so two with the same message are told apart.
+//   - a context.Context that is the first parameter, only to hand it on as the
+//     first argument of a call that is read (Func.Context).
 //   - calls: functions and methods of the same module, in any of its packages,
 //     read in turn rather than assumed. A function is read only if everything
 //     it calls is. A call of a function still being read is recursion: the

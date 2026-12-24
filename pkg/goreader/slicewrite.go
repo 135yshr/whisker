@@ -177,6 +177,9 @@ func (t *fn) appended(v *types.Var) {
 		i++
 	}
 	for p := range sig.Params().Variables() {
+		if p == t.ctx {
+			continue
+		}
 		if p == v {
 			t.f.Params[i].Appended = true
 		}

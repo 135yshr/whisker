@@ -128,6 +128,9 @@ func (t *fn) ident(e *ast.Ident) Expr {
 		if _, ok := t.ifaces[obj]; ok {
 			t.reject(e.Pos(), "an interface that has a model is only called, or handed to a function that takes it")
 		}
+		if t.ctx != nil && obj == t.ctx {
+			t.reject(e.Pos(), "a context is read only where it is handed on as the first argument of a call")
+		}
 		if t.writes && obj == t.recv {
 			// What the receiver points at (see recvUses).
 			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
@@ -661,7 +664,13 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		args = append(args, x)
 	}
 	handed := map[int]string{}
-	for i, a := range e.Args {
+	given, first := e.Args, 0
+	if sig.Params().Len() > 0 && isContextType(sig.Params().At(0).Type()) {
+		// The callee only hands it on (see Func.Context).
+		t.contextArg(given[0])
+		given, first = given[1:], 1
+	}
+	for i, a := range given {
 		if v, ok := t.ifaceRef(a); ok {
 			if t.loop != nil {
 				t.reject(a.Pos(), "handing an interface on in a loop is not read")
@@ -675,9 +684,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			args = append(args, v)
 			continue
 		}
-		if isNil(t.p.info, a) && i < sig.Params().Len() && (!sig.Variadic() || i != sig.Params().Len()-1) {
+		if p := i + first; isNil(t.p.info, a) && p < sig.Params().Len() && (!sig.Variadic() || p != sig.Params().Len()-1) {
 			// nil is read as the parameter's type says.
-			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(i).Type())))
+			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(p).Type())))
 			continue
 		}
 		args = append(args, t.expr(a))
@@ -707,8 +716,8 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			t.reject(e.Pos(), "handing an interface on as another type is not read")
 		}
 	}
-	for i, a := range e.Args {
-		if p := i + len(args) - len(e.Args); p < len(callee.Params) && callee.Params[p].Appended && !t.ownSlice(e.Args, i) {
+	for i, a := range given {
+		if p := i + len(args) - len(given); p < len(callee.Params) && callee.Params[p].Appended && !t.ownSlice(given, i) {
 			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}

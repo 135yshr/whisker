@@ -4645,6 +4645,11 @@ What is read:
   a list of its length; a list handed to an array parameter has to be of that
   length, which is an obligation, as the bridge refuses any other, and a
   struct or a list that holds an array is not handed to Go;
+- a `context.Context` that is the first parameter, only where it is handed on as
+  it is, as the first argument of a call that is read (`load(ctx, id)`), as are
+  `context.Background()` and `context.TODO()`; what a context says (`ctx.Err()`,
+  `ctx.Value(k)`) and a context made from another are not read. Nothing is asked
+  of it, and Whisker does not pass it, as in any call;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -5610,8 +5615,8 @@ skipped, which `-strict` fails:
   and takes one;
 - using the interface other than by calling a method or handing it on (stored,
   compared, type asserted or returned);
-- a context handed to a method that is not `context.Background()` or
-  `context.TODO()`, and an `error` handed to a method;
+- a context handed to a method that is not the context the function is given,
+  `context.Background()` or `context.TODO()`, and an `error` handed to a method;
 - an `Err` whose Go error is not known, when Go then uses it: write it with a
   sentinel `pkg.errX` or with the error a Go call gave;
 - a method of a Go value that takes a modeled interface.
