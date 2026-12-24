@@ -1,3 +1,8 @@
+# [v0.140.1](https://github.com/135yshr/whisker/compare/v0.140.0...v0.140.1) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`8000d5f`](https://github.com/135yshr/whisker/commit/8000d5f)  fix: a fuzz target builds whatever a program may use (#301) (#306) (Issues: [`#301`](https://github.com/135yshr/whisker/issues/301) [`#306`](https://github.com/135yshr/whisker/issues/306) [`#301`](https://github.com/135yshr/whisker/issues/301))
+
 # [v0.140.0](https://github.com/135yshr/whisker/compare/v0.139.3...v0.140.0) (2026-12-24)
 
 ## ✨ New Features
