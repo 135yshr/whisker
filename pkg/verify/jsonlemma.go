@@ -653,8 +653,8 @@ var jsonProved sync.Map
 
 // jsonFailed are the keys of the lemmas of v whose proofs fail, or rest on
 // one that fails. The proofs are put to the solver at once, and each is put
-// once for each solver.
-func (v *Verification) jsonFailed(z3 string, timeout time.Duration) (map[string]bool, error) {
+// once for each solver. Those not answered when ctx is done count as failed.
+func (v *Verification) jsonFailed(ctx context.Context, z3 string, timeout time.Duration) (map[string]bool, error) {
 	if len(v.jsonSide) == 0 {
 		return nil, nil
 	}
@@ -673,7 +673,10 @@ func (v *Verification) jsonFailed(z3 string, timeout time.Duration) (map[string]
 				held[i] = h.(bool)
 				return
 			}
-			verdict, _, err := askOnce(context.Background(), z3, p.script, timeout)
+			if ctx.Err() != nil {
+				return
+			}
+			verdict, _, err := askOnce(ctx, z3, p.script, timeout)
 			if err != nil {
 				errs[i] = err
 				return

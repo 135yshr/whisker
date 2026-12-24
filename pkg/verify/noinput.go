@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,7 +25,8 @@ func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification,
 	if v.fn == nil || v.property || len(v.fn.Requires) == 0 && !v.takesClauses() {
 		return nil, "", nil
 	}
-	deadline := time.Now().Add(timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	// The values of types with clauses that a model's parameters hold, in a
 	// list, a dict or a variant too, are known to meet them: with that said,
 	// the solver is asked for another input, as checkInput does.
@@ -36,23 +38,16 @@ func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification,
 		if err != nil {
 			return nil, "", nil
 		}
-		left := time.Until(deadline)
-		if left <= 0 {
-			break
-		}
-		failed, err := x.jsonFailed(z3, left)
+		failed, err := x.jsonFailed(ctx, z3, timeout)
 		if err != nil {
 			return nil, "", err
 		}
-		if left = time.Until(deadline); left <= 0 {
-			break
-		}
-		verdict, model, _, err := solve(z3, dropJSONLemmas(x.Obligations[0].Script, failed), x.Params, x.bytesArgs, left)
+		verdict, model, _, err := solveIn(ctx, z3, dropJSONLemmas(x.Obligations[0].Script, failed), x.Params, x.bytesArgs, timeout)
 		if err != nil {
 			return nil, "", err
 		}
 		if verdict == "unsat" {
-			detail, err := x.unmet(t, z3, failed, deadline)
+			detail, err := x.unmet(ctx, t, z3, failed, timeout)
 			return x, detail, err
 		}
 		if verdict != "sat" || !v.takesClauses() || !x.inputValues(model, &known) {
@@ -69,15 +64,14 @@ func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification,
 // would not without any one of them: each is left out in turn, and stays out
 // while the rest are still unsatisfiable. A clause that can stop says, to the
 // ones after it, that it did not, so leaving one out would not take back all
-// it says, and they are all named. So are those not left out by the deadline.
-func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, deadline time.Time) (string, error) {
+// it says, and they are all named. So are those not left out when ctx is done.
+func (v *Verification) unmet(ctx context.Context, t *translator, z3 string, failed map[string]bool, timeout time.Duration) (string, error) {
 	kept := make([]int, len(t.reqTerms))
 	for i := range kept {
 		kept[i] = i
 	}
 	unsat := func(clauses []int, reached []string) (bool, error) {
-		left := time.Until(deadline)
-		if left <= 0 {
+		if ctx.Err() != nil {
 			return false, nil
 		}
 		terms := make([]string, len(clauses))
@@ -85,7 +79,7 @@ func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, d
 			terms[i] = t.reqTerms[c]
 		}
 		script := finish(t.head(t.fn.Name, "requires", terms, reached), "true")
-		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, left)
+		verdict, _, _, err := solveIn(ctx, z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, timeout)
 		return verdict == "unsat", err
 	}
 	if len(t.pendings) == 0 {
