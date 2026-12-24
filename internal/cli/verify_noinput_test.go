@@ -53,6 +53,19 @@ func TestVerifyWhereThereIsNoInput(t *testing.T) {
 			code: 1,
 			want: []string{"counterexample: bad (", "unknown: f (it relies on the contract of bad, which is not proved)\n"},
 		},
+		// A skipped callee says nothing, so that there is no input stands.
+		"a skipped callee": {
+			src: "fn odd(n Int) Int { len(keys({\"a\": n})) }\n" +
+				"fn f(n Int) Int\n  requires n > n\n  requires odd(n) > 0\n  ensures result == 999\n{ n }\n",
+			code: 1,
+			want: []string{"unknown: f (no input meets requires n > n, so there is nothing to prove of it)\n"},
+		},
+		"a type that calls one": {
+			src: "fn odd(n Int) Int { len(keys({\"a\": n})) }\n" +
+				"type T struct { a Int }\n  requires a > a\n  requires odd(a) > 0\n",
+			code: 1,
+			want: []string{"unknown: type T (no value meets requires a > a, so there is nothing to prove of it)\n"},
+		},
 		"a group": {
 			src: "fn isEven(n Int) Bool\n  requires n > 10 && n < 5\n{\n  if n == 0 { true } else { isOdd(n - 1) }\n}\n" +
 				"fn isOdd(n Int) Bool\n  requires n >= 0 && n < 100\n{\n  if n == 0 { false } else { isEven(n - 1) }\n}\n",

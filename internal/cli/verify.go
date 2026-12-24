@@ -501,7 +501,11 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		if skip == "" {
 			skip = typeSkip
 		}
-		o.skipped = skip
+		// That there is no input rests on nothing a skipped callee or type
+		// says, since it says nothing, so it stands.
+		if !o.rep.NoInput {
+			o.skipped = skip
+		}
 	}
 	resolveType = func(ct verify.ClauseType) *outcome {
 		key := typeKey(ct)
