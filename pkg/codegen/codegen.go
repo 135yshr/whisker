@@ -1102,8 +1102,12 @@ func (g *Generator) boundValue(s *ast.VarStmt) string {
 // The playground reads the name at the copy, so this keeps the backends alike
 // (#288). Reading its type is a defect on the placeholder and nothing on
 // anything else.
+//
+// A name that is not a variable's, such as a function's, is always there, so it
+// is not read. In `k := k` the name would be the new k by then, not the
+// function a value was made of.
 func (g *Generator) readSpilled(s *ast.VarStmt) string {
-	if _, ok := s.Value.(*ast.Ident); !ok {
+	if ident, ok := s.Value.(*ast.Ident); !ok || !g.isVariableRef(ident) {
 		return ""
 	}
 	return fmt.Sprintf("\n_ = (%s).Type()", g.genExpr(s.Value))
@@ -1232,9 +1236,9 @@ func (g *Generator) genTypedExpr(expr ast.Expr) string {
 		}
 		return "false"
 	case *ast.Ident:
-		// A variant named rather than called is a value built where it is
-		// written, never a Go variable.
-		if g.isVariantRef(e) || g.isCtorRef(e) {
+		// A function or a variant named rather than called is a value built
+		// where it is written, never a Go variable.
+		if _, named := g.namedFunc(e); named || g.isVariantRef(e) || g.isCtorRef(e) {
 			return g.genIdent(e)
 		}
 		// Wanted as a native Go value, but stored boxed — unwrap it.
