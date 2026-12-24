@@ -33,6 +33,19 @@ func TestPlaygroundCallsGo(t *testing.T) {
 	}
 }
 
+// A dict literal that writes a key twice is refused before anything runs, as
+// it is by `whisker check`.
+func TestPlaygroundRefusesADictKeyWrittenTwice(t *testing.T) {
+	t.Parallel()
+	r := play(t, "print(\"before\")\nprint({\"a\": 1, \"a\": 2})\n")
+	if r.Output != "" {
+		t.Errorf("printed %q before refusing", r.Output)
+	}
+	if want := `playground.wsk:2:16: error: key "a" is written twice`; !strings.Contains(r.Error, want) {
+		t.Errorf("error %q lacks %q", r.Error, want)
+	}
+}
+
 // A package it does not carry is refused before anything runs, with the list
 // of those it does and how to run the program with the command line.
 func TestPlaygroundRefusesOtherGoPackages(t *testing.T) {

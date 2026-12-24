@@ -1658,12 +1658,20 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.UpdateExpr:
 		return c.inferUpdate(e)
 	case *ast.MapLit:
+		written := map[string]bool{}
 		for _, k := range e.Keys {
 			// A dict is keyed by string literals. Anything else was accepted
 			// here and then dropped while generating code, so `{1: "a"}` built
 			// an empty dict rather than saying it could not be built.
-			if _, ok := k.(*ast.StringLit); !ok {
+			if lit, ok := k.(*ast.StringLit); !ok {
 				c.addError(e.Token.Pos, "Dict keys must be string literals")
+			} else {
+				// The value is the key with its escapes read, so two
+				// spellings of one key are found too.
+				if written[lit.Value] {
+					c.addError(lit.Pos(), "key %q is written twice", lit.Value)
+				}
+				written[lit.Value] = true
 			}
 			c.inferExpr(k)
 		}
