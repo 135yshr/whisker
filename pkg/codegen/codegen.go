@@ -345,17 +345,28 @@ func (g *Generator) EnableCoverage(filename string) {
 	g.coverFilename = filename
 }
 
-// Generate produces Go source code from a Program AST.
-func (g *Generator) Generate(prog *ast.Program) (string, error) {
+// prepare does what every generator of a whole program does before it writes
+// any statement: it refuses what cannot be written, settles the names of Go
+// members, collects the declarations the statements refer to (the built-in
+// Option and Result among them) and writes the checks of the struct types.
+func (g *Generator) prepare(prog *ast.Program) error {
 	if err := g.checkGoImportShadowing(prog); err != nil {
-		return "", err
+		return err
 	}
 	if err := g.resolveGoMembers(prog); err != nil {
-		return "", err
+		return err
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
 	g.genTypeChecks(prog)
+	return nil
+}
+
+// Generate produces Go source code from a Program AST.
+func (g *Generator) Generate(prog *ast.Program) (string, error) {
+	if err := g.prepare(prog); err != nil {
+		return "", err
+	}
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -429,16 +440,10 @@ func isGeneratedName(name string) bool {
 // It auto-imports the testing package and wraps test functions with Run/Report
 // and the output-comparing functions (exampleXxx) with Example.
 func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
-	if err := g.checkGoImportShadowing(prog); err != nil {
-		return "", err
-	}
-	if err := g.resolveGoMembers(prog); err != nil {
+	if err := g.prepare(prog); err != nil {
 		return "", err
 	}
 	prefixes := g.prefixes()
-	g.collectStructDefs(prog)
-	g.collectContracted(prog)
-	g.genTypeChecks(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:

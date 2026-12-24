@@ -6,8 +6,9 @@ const kwPrefix = "rt_kw_"
 
 // goReserved holds the names Go would reject — or misread — as the name of a
 // variable, function or parameter, plus the identifiers the generated program
-// itself relies on (`main`, `init`, the `rt` runtime alias and `fmt`, which a
-// package written by export go imports). A Whisker program may use any of
+// itself relies on (`main`, `init`, the `rt` runtime alias, `fmt`, which a
+// package written by export go imports, and `testing`, which the file of the
+// fuzz targets imports). A Whisker program may use any of
 // them freely, so they are renamed on the way out.
 //
 // The names Go predeclares are among them: generated code calls make, len
@@ -19,7 +20,7 @@ var goReserved = map[string]bool{
 	"func": true, "go": true, "goto": true, "if": true, "import": true,
 	"interface": true, "map": true, "package": true, "range": true, "return": true,
 	"select": true, "struct": true, "switch": true, "type": true, "var": true,
-	"_": true, "main": true, "init": true, "rt": true, "fmt": true,
+	"_": true, "main": true, "init": true, "rt": true, "fmt": true, "testing": true,
 
 	// Go's universe scope: types, constants, nil and the builtin functions.
 	"any": true, "bool": true, "byte": true, "comparable": true,

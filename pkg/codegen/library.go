@@ -75,15 +75,9 @@ const maxTuple = 8
 // GeneratePackage writes prog as a Go package that exports its pure top-level
 // functions.
 func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Package, error) {
-	if err := g.checkGoImportShadowing(prog); err != nil {
+	if err := g.prepare(prog); err != nil {
 		return nil, err
 	}
-	if err := g.resolveGoMembers(prog); err != nil {
-		return nil, err
-	}
-	g.collectStructDefs(prog)
-	g.collectContracted(prog)
-	g.genTypeChecks(prog)
 
 	pkg := &Package{}
 	// skipped holds what is left out by the statement it is, so that it is
