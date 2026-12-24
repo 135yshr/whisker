@@ -5204,6 +5204,12 @@ func Index(xs []int, v int) int {
 }
 ```
 
+Whether a slice a loop carries is nil is carried beside it, in this loop and in
+a `range` or index loop, so `json.Marshal` after the loop writes `[]` or `null`
+as Go does. Where no iteration changes it (`xs = xs[1:]`, or an `append` to a
+slice that is not nil), it is known after a loop over an input the solver does
+not know too.
+
 A loop inside a loop with only a condition is
 not supported yet (`a loop inside a loop with only a condition (in lib.F) is
 not supported yet`). The comparison with Go runs such a loop as it runs the

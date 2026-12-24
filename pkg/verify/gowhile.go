@@ -91,14 +91,21 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	j := t.declare(goVar(fr.f, "loop.at"), is)
 	body := maps.Clone(env)
 	accs := make([]val, len(s.Accs))
-	accSyms := make([]string, len(s.Accs))
-	open := []val{j}
 	for i, name := range s.Accs {
 		accs[i] = t.declare(goVar(fr.f, "loop."+name), inits[i].sort)
-		accSyms[i] = accs[i].term
-		body[name] = accs[i]
-		open = append(open, accs[i])
 	}
+	// From here on, inits and accs hold the nil flags too, after the variables
+	// (see carryNil), and names names them all.
+	inits, accs, slots := t.carryNil(fr, s.Accs, inits, accs, goNest{})
+	names := carriedNames(s.Accs, slots)
+	accSyms := make([]string, len(accs))
+	for i, a := range accs {
+		accSyms[i] = a.term
+	}
+	for i, name := range s.Accs {
+		body[name] = accs[i]
+	}
+	open := append([]val{j}, accs...)
 	// An iteration is reached where none before it halted: the body is
 	// translated with a symbol of its own for that, live, which each
 	// obligation and fact of the body binds once what halted is defined.
@@ -163,7 +170,8 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		app = func(fn, at string, _ []string) string { return fmt.Sprintf("(%s %s)", fn, at) }
 	}
 	halts := fun("loop.halts", boolSort, or(flow.done, flow.brk))
-	nexts := make([]string, len(s.Accs))
+	nexts := make([]string, len(s.Accs), len(accs))
+	left := make([]val, len(s.Accs))
 	for i, name := range s.Accs {
 		v, ok := end[name]
 		if !ok {
@@ -175,14 +183,25 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 			return "", nil, nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
 		}
 		nexts[i] = fun("loop."+name+".next", v.sort, v.term)
+		left[i] = v
+	}
+	// steady is set on a nil flag no iteration changes (see keptFlag).
+	steady := make([]bool, len(accs))
+	for _, i := range slots {
+		at := len(nexts)
+		v := t.nilNext(fr, s.Accs[i], left[i], j, goNest{})
+		if steady[at] = t.keptFlag(defMark, v.term, accs[at].term, inits[at].term); steady[at] {
+			v = inits[at]
+		}
+		nexts = append(nexts, fun("loop."+s.Accs[i]+".nil.next", boolSort, v.term))
 	}
 
 	zero := bvLit(0, is)
 	k := t.fresh("k")
 	prev := fmt.Sprintf("(bvsub %s %s)", k, bvLit(1, is))
 	broke := t.fresh(goVar(fr.f, "loop.halted"))
-	uptos := make([]string, len(s.Accs))
-	for i, name := range s.Accs {
+	uptos := make([]string, len(accs))
+	for i, name := range names {
 		uptos[i] = t.fresh(goVar(fr.f, "loop."+name+".upto"))
 	}
 	stateAt := func(at string) []string {
@@ -194,9 +213,13 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	}
 	heads := []string{fmt.Sprintf("(%s ((%s %s)) Bool)", broke, k, is.smt())}
 	bodies := []string{fmt.Sprintf("(ite (= %s %s) false (or (%s %s) %s))", k, zero, broke, prev, app(halts, prev, stateAt(prev)))}
-	for i := range s.Accs {
+	for i := range accs {
 		heads = append(heads, fmt.Sprintf("(%s ((%s %s)) %s)", uptos[i], k, is.smt(), inits[i].sort.smt()))
-		bodies = append(bodies, fmt.Sprintf("(ite (= %s %s) %s (ite (%s %s) (%s %s) %s))", k, zero, inits[i].term, broke, prev, uptos[i], prev, app(nexts[i], prev, stateAt(prev))))
+		step := fmt.Sprintf("(ite (= %s %s) %s (ite (%s %s) (%s %s) %s))", k, zero, inits[i].term, broke, prev, uptos[i], prev, app(nexts[i], prev, stateAt(prev)))
+		if steady[i] {
+			step = inits[i].term
+		}
+		bodies = append(bodies, step)
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
 	// first takes, besides the count, a symbol it never reads, from: the
@@ -232,7 +255,7 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	if inv != nil {
 		halt = t.declare(goVar(fr.f, "loop.halt"), is).term
 		atHalt = make([]string, len(accs))
-		for i, name := range s.Accs {
+		for i, name := range names {
 			atHalt[i] = t.declare(goVar(fr.f, "loop."+name+".halt"), inits[i].sort).term
 		}
 	}
@@ -243,7 +266,12 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		done = t.define(goVar(fr.f, "loop.found"), val{term: found, sort: boolSort}).term
 		for i, r := range flow.results {
 			name := fun(fmt.Sprintf("loop.result%d", i+1), r.sort, r.term)
-			results = append(results, val{term: app(name, halt, atHalt), sort: r.sort})
+			out := val{term: app(name, halt, atHalt), sort: r.sort}
+			if r.isNil != "" {
+				flag := fun(fmt.Sprintf("loop.result%d.nil", i+1), boolSort, r.isNil)
+				out.isNil = app(flag, halt, atHalt)
+			}
+			results = append(results, out)
 		}
 	}
 
@@ -287,7 +315,7 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	// cannot run the loop through, and a counterexample is still a run.
 	isLive := fmt.Sprintf("(not (%s %s))", broke, j.term)
 	binds := []string{fmt.Sprintf("(%s %s)", j.term, k)}
-	for a := range s.Accs {
+	for a := range accs {
 		binds = append(binds, fmt.Sprintf("(%s (%s %s))", accs[a].term, uptos[a], k))
 	}
 	var anyAt string
@@ -295,7 +323,7 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	if inv != nil {
 		anyAt = t.declare(goVar(fr.f, "loop.any.at"), is).term
 		for i, a := range accs {
-			anyState = append(anyState, t.declare(goVar(fr.f, "loop.any."+s.Accs[i]), a.sort).term)
+			anyState = append(anyState, t.declare(goVar(fr.f, "loop.any."+names[i]), a.sort).term)
 		}
 	}
 	for i := pendMark; i < len(t.pendings); i++ {
@@ -319,9 +347,9 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		// A measure is asked to fall from a state the invariant holds of.
 		ofState = func(state []string) string { return and(of(state), invAt(state)) }
 	}
-	t.ends(fr, s, pc0, params.String(), defMark, bodyEnd, halts, nexts, accs, ms, app, ofState)
+	t.ends(fr, s, names, pc0, params.String(), defMark, bodyEnd, halts, nexts, accs, ms, app, ofState)
 	if inv != nil {
-		t.invariantObligations(fr, s, inv, pc0, inits, accs, halts, nexts, app, invAt, of)
+		t.invariantObligations(fr, s, names, inv, pc0, inits, accs, halts, nexts, app, invAt, of)
 	}
 	// Where the loop is reached, it ends: asserted after the obligation that
 	// it does, which may not rest on it. With an invariant, the iteration at
@@ -355,6 +383,18 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		}
 		after[name] = val{term: term, sort: inits[i].sort}
 	}
+	for k, i := range slots {
+		at := len(s.Accs) + k
+		v := after[s.Accs[i]]
+		v.isNil = fmt.Sprintf("(%s %s)", uptos[at], hi)
+		if inv != nil {
+			v.isNil = app(nexts[at], halt, atHalt)
+		}
+		if steady[at] {
+			v.isNil = inits[at].term
+		}
+		after[s.Accs[i]] = v
+	}
 	return done, results, after, nil
 }
 
@@ -368,7 +408,7 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 //
 // What of says of a state, which holds of any, is said of each state and the
 // state after it.
-func (t *translator) ends(fr *goFrame, s *goreader.While, pc0, params string, defMark, bodyEnd int, halts string, nexts []string, accs []val, ms []measure, app func(fn, at string, state []string) string, of func(state []string) string) {
+func (t *translator) ends(fr *goFrame, s *goreader.While, names []string, pc0, params string, defMark, bodyEnd int, halts string, nexts []string, accs []val, ms []measure, app func(fn, at string, state []string) string, of func(state []string) string) {
 	if t.inContract {
 		return
 	}
@@ -384,7 +424,7 @@ func (t *translator) ends(fr *goFrame, s *goreader.While, pc0, params string, de
 	for _, m := range tried {
 		state := make([]string, len(accs))
 		for i, a := range accs {
-			state[i] = t.declare(goVar(fr.f, "loop.state."+s.Accs[i]), a.sort).term
+			state[i] = t.declare(goVar(fr.f, "loop.state."+names[i]), a.sort).term
 		}
 		next := make([]string, len(accs))
 		for i := range accs {

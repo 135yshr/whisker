@@ -132,7 +132,7 @@ func freeNames(e ast.Expr) []string {
 // state of the loop, holds before the loop, of what the variables hold there
 // (inits), and that an iteration from a state it holds of that runs on to
 // another keeps it. of says what holds of any state (see goWhile).
-func (t *translator) invariantObligations(fr *goFrame, s *goreader.While, inv *ast.InvariantStmt, pc0 string, inits, accs []val, halts string, nexts []string, app func(fn, at string, state []string) string, at, of func(state []string) string) {
+func (t *translator) invariantObligations(fr *goFrame, s *goreader.While, names []string, inv *ast.InvariantStmt, pc0 string, inits, accs []val, halts string, nexts []string, app func(fn, at string, state []string) string, at, of func(state []string) string) {
 	if t.inContract {
 		return
 	}
@@ -149,7 +149,7 @@ func (t *translator) invariantObligations(fr *goFrame, s *goreader.While, inv *a
 	zero := bvLit(0, whileSort)
 	state := make([]string, len(accs))
 	for i, a := range accs {
-		state[i] = t.declare(goVar(fr.f, "loop.kept."+s.Accs[i]), a.sort).term
+		state[i] = t.declare(goVar(fr.f, "loop.kept."+names[i]), a.sort).term
 	}
 	next := make([]string, len(accs))
 	for i := range accs {

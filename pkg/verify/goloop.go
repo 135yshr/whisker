@@ -253,7 +253,13 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 	for i, r := range flow.results {
 		name := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d", i+1)))
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(defMark, r.term)))
-		results = append(results, val{term: fmt.Sprintf("(%s %s)", name, first.term), sort: r.sort})
+		out := val{term: fmt.Sprintf("(%s %s)", name, first.term), sort: r.sort}
+		if r.isNil != "" {
+			flag := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d.nil", i+1)))
+			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", flag, param, t.letIn(defMark, r.isNil)))
+			out.isNil = fmt.Sprintf("(%s %s)", flag, first.term)
+		}
+		results = append(results, out)
 	}
 	t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark})
 	m := t.fresh("m")
@@ -315,11 +321,17 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		body[s.Var] = j
 	}
 	accs := make([]val, len(s.Accs))
-	open := []string{j.term}
 	for i, name := range s.Accs {
 		accs[i] = t.declare(goVar(fr.f, "loop."+name), inits[i].sort)
+	}
+	// From here on, inits and accs hold the nil flags too, after the variables.
+	inits, accs, slots := t.carryNil(fr, s.Accs, inits, accs, n)
+	for i, name := range s.Accs {
 		body[name] = accs[i]
-		open = append(open, accs[i].term)
+	}
+	open := []string{j.term}
+	for _, a := range accs {
+		open = append(open, a.term)
 	}
 	// An iteration after a break is not run: the body is translated with a
 	// symbol of its own for being reached, live, which each obligation and
@@ -346,14 +358,32 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	}
 	k := t.fresh("k")
 	prev := fmt.Sprintf("(bvsub %s %s)", k, bvLit(1, is))
-	uptos := make([]string, len(s.Accs))
+	nexts := make([]val, len(s.Accs), len(accs))
 	for i, name := range s.Accs {
+		v, ok := end[name]
+		if !ok || !v.sort.equal(inits[i].sort) {
+			return nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
+		}
+		nexts[i] = v
+	}
+	// steady is set on a nil flag no iteration changes (see keptFlag).
+	steady := make([]bool, len(accs))
+	for _, i := range slots {
+		at := len(nexts)
+		v := t.nilNext(fr, s.Accs[i], nexts[i], j, n)
+		if steady[at] = t.keptFlag(defMark, v.term, accs[at].term, inits[at].term); steady[at] {
+			v = inits[at]
+		}
+		nexts = append(nexts, v)
+	}
+	uptos := make([]string, len(accs))
+	for i, name := range carriedNames(s.Accs, slots) {
 		uptos[i] = t.fresh(goVar(fr.f, "loop."+name+".upto"))
 	}
 	// The body at k-1 is the step, with j and each variable bound to where
 	// the loop was at k-1.
 	binds := []string{fmt.Sprintf("(%s %s)", j.term, prev)}
-	for i := range s.Accs {
+	for i := range accs {
 		binds = append(binds, fmt.Sprintf("(%s (%s %s%s))", accs[i].term, uptos[i], prev, n.args))
 	}
 	// broke(k) holds where an iteration before k broke, after which each
@@ -365,17 +395,17 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		heads = append(heads, fmt.Sprintf("(%s ((%s %s)%s) Bool)", broke, k, is.smt(), n.params))
 		bodies = append(bodies, n.within(t, defMark, fmt.Sprintf("(ite (%s %s %s) false (or (%s %s%s) (let (%s) %s)))", le, k, lo.term, broke, prev, n.args, strings.Join(binds, " "), t.letIn(defMark, flow.brk))))
 	}
-	for i, name := range s.Accs {
-		v, ok := end[name]
-		if !ok || !v.sort.equal(inits[i].sort) {
-			return nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
-		}
+	for i, v := range nexts {
 		step := fmt.Sprintf("(let (%s) %s)", strings.Join(binds, " "), t.letIn(defMark, v.term))
 		if broke != "" {
 			step = fmt.Sprintf("(ite (%s %s%s) (%s %s%s) %s)", broke, prev, n.args, uptos[i], prev, n.args, step)
 		}
 		heads = append(heads, fmt.Sprintf("(%s ((%s %s)%s) %s)", uptos[i], k, is.smt(), n.params, v.sort.smt()))
-		bodies = append(bodies, n.within(t, defMark, fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step)))
+		body := fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step)
+		if steady[i] {
+			body = inits[i].term
+		}
+		bodies = append(bodies, n.within(t, defMark, body))
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
 	for i, name := range s.Accs {
@@ -398,7 +428,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	for i := pendMark; i < len(t.pendings); i++ {
 		p := &t.pendings[i]
 		goal := []string{p.goal}
-		for a := range s.Accs {
+		for a := range accs {
 			if t.dependsOn(p.goal, []string{accs[a].term}) {
 				goal = append(goal, fmt.Sprintf("(= %s (%s %s%s))", accs[a].term, uptos[a], j.term, n.args))
 			}
@@ -425,7 +455,103 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	for i, name := range s.Accs {
 		after[name] = val{term: fmt.Sprintf("(%s %s%s)", uptos[i], hi.term, n.args), sort: inits[i].sort}
 	}
+	for k, i := range slots {
+		v := after[s.Accs[i]]
+		at := len(s.Accs) + k
+		v.isNil = fmt.Sprintf("(%s %s%s)", uptos[at], hi.term, n.args)
+		if steady[at] {
+			v.isNil = inits[at].term
+		}
+		after[s.Accs[i]] = v
+	}
 	return after, nil
+}
+
+// A loop carries, of each slice among its variables, whether it is nil too
+// (val.isNil), a Bool beside the list and carried the same way: as it was
+// before the loop, then as each iteration leaves it. carryNil adds those to
+// inits and accs, after the variables names, gives each slice in accs its
+// flag's symbol as isNil, and answers in slots the variables that have one.
+// Where the flag is not known, before the loop or after an iteration, it is
+// left unconstrained (see unknownNil), never guessed.
+func (t *translator) carryNil(fr *goFrame, names []string, inits, accs []val, n goNest) (allInits, allAccs []val, slots []int) {
+	for i, name := range names {
+		if !inits[i].sort.isList() {
+			continue
+		}
+		before := inits[i].isNil
+		if before == "" {
+			before = t.unknownNil(fr, name, n.names, n.sorts)
+		}
+		flag := t.declare(goVar(fr.f, "loop."+name+".nil"), boolSort)
+		accs[i].isNil = flag.term
+		inits = append(inits, val{term: before, sort: boolSort})
+		accs = append(accs, flag)
+		slots = append(slots, i)
+	}
+	return inits, accs, slots
+}
+
+// carriedNames are the names of what a loop carries: its variables, then the
+// nil flags of those of slots.
+func carriedNames(names []string, slots []int) []string {
+	out := slices.Clone(names)
+	for _, i := range slots {
+		out = append(out, names[i]+".nil")
+	}
+	return out
+}
+
+// keptFlag reports whether a nil flag is what it was before the loop, init,
+// after any number of iterations: whatever the iteration leaves, next, is the
+// flag as it found it (flag) or init, on every branch of the body's
+// definitions (from mark on). The solver is then told so, as it cannot show
+// it by induction over a count it does not know.
+func (t *translator) keptFlag(mark int, next, flag, init string) bool {
+	defs := make(map[string]string, len(t.defRecs)-mark)
+	for _, d := range t.defRecs[mark:] {
+		defs[d.name] = d.term
+	}
+	seen := map[string]bool{}
+	var kept func(term string) bool
+	kept = func(term string) bool {
+		if term == flag || term == init || seen[term] {
+			return true
+		}
+		seen[term] = true
+		if d, ok := defs[term]; ok {
+			return kept(d)
+		}
+		args, ok := topArgs(term, "ite")
+		return ok && len(args) == 3 && kept(args[1]) && kept(args[2])
+	}
+	return kept(next)
+}
+
+// nilNext is what the iteration at j leaves in the nil flag of the slice name,
+// which it leaves as v.
+func (t *translator) nilNext(fr *goFrame, name string, v, j val, n goNest) val {
+	flag := v.isNil
+	if flag == "" {
+		flag = t.unknownNil(fr, name, append([]string{j.term}, n.names...), append([]sort{j.sort}, n.sorts...))
+	}
+	return val{term: flag, sort: boolSort}
+}
+
+// unknownNil is a nil flag of name that nothing is said of: a symbol, or,
+// where it may differ from one iteration to another, a function of syms, the
+// indexes and variables of the loops it is read in.
+func (t *translator) unknownNil(fr *goFrame, name string, syms []string, sorts []sort) string {
+	if len(syms) == 0 {
+		return t.declare(goVar(fr.f, "loop."+name+".anynil"), boolSort).term
+	}
+	fn := t.fresh(goVar(fr.f, "loop."+name+".anynil"))
+	of := make([]string, len(sorts))
+	for i, s := range sorts {
+		of[i] = s.smt()
+	}
+	t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) Bool)", fn, strings.Join(of, " ")))
+	return fmt.Sprintf("(%s %s)", fn, strings.Join(syms, " "))
 }
 
 // A loop inside a loop is said as one is, but of where the loops it is inside
@@ -566,7 +692,13 @@ func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string
 		for i, r := range flow.results {
 			name := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d", i+1)))
 			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(top, r.term)))
-			results = append(results, val{term: fmt.Sprintf("(%s %s%s)", name, at.term, n.args), sort: r.sort})
+			out := val{term: fmt.Sprintf("(%s %s%s)", name, at.term, n.args), sort: r.sort}
+			if r.isNil != "" {
+				flag := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d.nil", i+1)))
+				t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", flag, param, t.letIn(top, r.isNil)))
+				out.isNil = fmt.Sprintf("(%s %s%s)", flag, at.term, n.args)
+			}
+			results = append(results, out)
 		}
 		reached = fmt.Sprintf("(%s %s %s)", le, j.term, at.term)
 	}
