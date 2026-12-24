@@ -59,6 +59,31 @@ func TestAnIntLiteralIsNotReadAsAUInt(t *testing.T) {
 	}
 }
 
+// A value whose type the checker does not know, as of what a dict literal holds,
+// is refused where one of the other kind of integer is declared or stands beside
+// it: a run of each of these stops, but for the ones of two arms or branches,
+// which give an Int on one path and a UInt on the other.
+func TestAValueOfTheOtherKindOfIntegerIsRefused(t *testing.T) {
+	t.Parallel()
+	body := func(body string) string {
+		return "fn one(x UInt) UInt { 1u }\nfn f(n UInt) Bool\n  requires n == 1u\n  ensures result\n{\n  d := {\"a\": 1}\n  " + body + "\n}\n"
+	}
+	for name, c := range map[string][2]string{
+		"a returned value": {"fn f(n UInt) UInt\n  requires n == 1u\n  ensures result == 1u\n{\n  d := {\"a\": 1}\n  d[\"a\"]\n}\n",
+			"its result is of another type"},
+		"an argument": {body("one(d[\"a\"]) == 1u"), "parameter x of one is given a value of another type"},
+		"an arm of a match": {body("v := match n {\n    1u => d[\"a\"]\n    _ => n\n  }\n  v == n"),
+			"the arms of a match give values of different types"},
+		"a branch of an if": {body("v := if n == 1u { d[\"a\"] } else { n }\n  v == n"),
+			"the branches of an if give values of different types"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c[0], c[1])
+		})
+	}
+}
+
 // A pattern of the other kind of integer matches nothing in a run, which goes
 // on to the next arm: each of these returns false there.
 func TestAPatternOfTheOtherKindOfIntegerNeverMatches(t *testing.T) {
