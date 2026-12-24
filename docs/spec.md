@@ -2264,7 +2264,9 @@ Three tools use contracts:
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
   A literal that writes a key twice, which does not build, skips its function
-  too.
+  too. So is one whose `match` has a literal or range pattern of the other kind
+  of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it matches nothing,
+  where Lean would read the number in the type of what is matched.
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
