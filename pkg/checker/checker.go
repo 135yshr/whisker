@@ -656,6 +656,13 @@ func (c *Checker) addError(pos token.Position, format string, args ...any) {
 	msg := builtinSumRE.ReplaceAllStringFunc(fmt.Sprintf(format, args...), func(m string) string {
 		return strings.TrimPrefix(m, prelude.Prefix)
 	})
+	c.addMessage(pos, msg)
+}
+
+// addMessage records a message as it is, for one that quotes what the program
+// wrote: addError would take `__Some` in a string for the internal name of
+// Some and drop its underscores.
+func (c *Checker) addMessage(pos token.Position, msg string) {
 	// A signature is resolved once to record it and again to check its body, so
 	// the same mistake in it would be reported twice.
 	for _, e := range c.errors {
@@ -1305,6 +1312,7 @@ func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 			c.addError(s.Token.Pos, "Variable %s declared as %s but assigned %s%s", s.Name, declType, valType, c.fitNote(declType, valType))
 		}
 	}
+	c.checkDictValues(s.Value, declType)
 
 	c.checkUnknownFuncSlot("the binding "+s.Name, "binding", s.Value, declType)
 
@@ -1497,6 +1505,7 @@ func (c *Checker) checkReturnStmt(s *ast.ReturnStmt) {
 			c.addError(s.Token.Pos, "Return type mismatch: expected %s but got %s%s", c.currentReturnType, valType, c.fitNote(c.currentReturnType, valType))
 		}
 	}
+	c.checkDictValues(s.Value, c.currentReturnType)
 }
 
 func (c *Checker) checkIfStmt(s *ast.IfStmt) {
@@ -1658,12 +1667,20 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.UpdateExpr:
 		return c.inferUpdate(e)
 	case *ast.MapLit:
+		written := map[string]bool{}
 		for _, k := range e.Keys {
 			// A dict is keyed by string literals. Anything else was accepted
 			// here and then dropped while generating code, so `{1: "a"}` built
 			// an empty dict rather than saying it could not be built.
-			if _, ok := k.(*ast.StringLit); !ok {
+			if lit, ok := k.(*ast.StringLit); !ok {
 				c.addError(e.Token.Pos, "Dict keys must be string literals")
+			} else {
+				// The value is the key with its escapes read, so two
+				// spellings of one key are found too.
+				if written[lit.Value] {
+					c.addMessage(lit.Pos(), fmt.Sprintf("key %q is written twice", lit.Value))
+				}
+				written[lit.Value] = true
 			}
 			c.inferExpr(k)
 		}
@@ -2091,6 +2108,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			c.noteCallbackEffects(e, ident.Name)
 			c.checkParMapArg(e, ident.Name)
 			c.checkPassedValues(e, ident.Name)
+			c.checkElemArg(ident.Name, args)
 			if ident.Name == "unwrapOr" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t
@@ -2205,6 +2223,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 							ident.Name, ct.Underlying, argType)
 					}
 				}
+				c.checkDictValues(args[0], ct.Underlying)
 			}
 			return ct
 		}
@@ -2226,6 +2245,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 						c.addError(e.Token.Pos, "Field %s of %s expects %s but got %s%s",
 							kt.Fields[i].Name, ident.Name, ft, argType, c.fitNote(ft, argType))
 					}
+					c.checkDictValues(a, ft)
 				}
 			}
 			if gc != nil {
@@ -2407,6 +2427,7 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 		if argType != nil && !types.IsAny(argType) && !types.IsAny(ft.Params[i]) && !c.assignable(ft.Params[i], argType) {
 			c.addError(e.Token.Pos, "Argument %d: expected %s but got %s%s", i+1, ft.Params[i], argType, c.fitNote(ft.Params[i], argType))
 		}
+		c.checkDictValues(arg, ft.Params[i])
 	}
 	if len(args) < len(ft.Params) {
 		remainingParams := make([]types.Type, len(ft.Params)-len(args))

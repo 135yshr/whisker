@@ -331,6 +331,30 @@ keyed by strings). Written bare, `list` and `dict` hold values of no known type;
 a user-declared generic type written bare has arguments of no known type
 either. See [Generics](#generics).
 
+What goes into a list or a dict is held to the type of what it holds, where
+that type and the type of the value are both known:
+
+- `append(xs, v)` needs `v` to be of the element type of `xs`, and
+  `put(d, k, v)` needs `v` to be of the value type of `d`. The type of `xs` or
+  `d` may be declared or inferred: `append([1], "x")` is refused too.
+- A dict often holds a mixture, so a dict literal has no value type of its
+  own, and `d := {"a": 1, "b": "x"}` is accepted. Where a `Dict[V]` is declared
+  for it (a parameter, a field, a binding with a type, the result of a
+  function), each value written in it has to be a `V`.
+
+```whisker
+fn add(xs List[Int]) List[Int] {
+  append(xs, "x")
+}
+// error: Argument 2: expected Int but got String
+
+d Dict[Int] := {"a": 1, "b": "x"}
+// error: Dict key "b": expected Int but got String
+```
+
+A value of no known type is accepted, and so is a dict with no declared value
+type that is given where a `Dict[V]` is wanted.
+
 A function type is written the way a function's head is: `fn`, the parameter
 types in parentheses, and the result type. It can stand anywhere a type can, so
 a higher-order function can say what it takes and what it gives:
@@ -662,7 +686,10 @@ a dict when the next token is `}` or a string followed by `:`; otherwise an
 expression is read, and a `|` after it makes the braces an update.
 
 `true` and `false` are the predeclared constants. A name evaluates to
-the value it is bound to. A dict's keys are string literals.
+the value it is bound to. A dict's keys are string literals, and a literal
+writes each of its keys once: `{"a": 1, "a": 2}` is a compile error
+(`key "a" is written twice`). Keys are compared once their escapes are read, so
+a tab typed as it is and `\t` spell the same key.
 
 `()` is the unit value: what a call with nothing to say answers with (`print`, `each`, a function with no result type, a block that ends in a binding, an `if` without an `else`). It is the only value of the type `Unit`. There is no `nil`: writing it is a compile error that points at `None` (an `Option`, for a missing value) and `()`.
 
@@ -2089,17 +2116,17 @@ Three tools use contracts:
   yet, and its function is skipped. A function with none of these places, that
   calls none that has one, is written as before, returning its value.
 
-  An `if` with an `else` is written where a value is wanted as well as at the
-  end of a body: in a binding (`let y : Int := if x > 0 then x else 0`), as an
-  operand, as an argument, in a `match` arm and in a contract clause, `else if`
-  included. A branch, or a `match` arm, may be a block with bindings of its own
-  that ends in the value; each is a `let` inside it, not seen after it. A branch
-  that can stop gives its `.error` only where it is taken: the `if` is then
-  bound with `←`, with its branches in `Except`, so `if y > 0 { x / y } else {
-  0 }` gives `.ok 0` of a `y` of `0`. A block that gives a value and has in it
-  an `if` whose value is not used is not written yet, and its function is
-  skipped with that reason. A reason names the expression as the program writes
-  it, a lambda, a `match` and an `if` included.
+  An `if` with an `else` that gives a value, bound to a name, as the body of a
+  `match` arm, an operand, an argument or in a clause, `else if` included, is
+  Lean's `if c then a else b` (`let y : Int := if x > 0 then x else 0`). Where
+  something in a branch can stop, each branch is a term of an `Except`, so it
+  stops only where that branch is taken, and what the `if` gives is bound with
+  `←`. A branch may bind names before its value (`x := ...`, `(a, b) := ...`
+  and `_ := ...`), which are written as `let`s in that branch; a branch with
+  any other statement before its value skips its function, with a reason that
+  says so. A guard that is an `if` that can stop is not written, as no guard
+  that can stop is. Where a reason names an expression that has no short form,
+  it says which kind it is: `the expression (a block) is not supported`.
 
   Where two operands of one expression can stop, the definition stops on the
   one the compiled program stops on. In a Whisker function that is the first as
@@ -2268,17 +2295,17 @@ Three tools use contracts:
   no known type (a bare `Dict`), or are of a type that is not written, skips
   its function. A theorem bounds what a Dict parameter holds under its keys
   (`∀ e ∈ d, ...`); it assumes nothing of the number of its keys. The checker
-  does not know the type of `d[k]` or of the values of a literal, and does not
-  hold what `put` is given to the type of the Dict, where Lean's types would
-  convert a `UInt` to an `Int` without a word: so in a function that uses a
-  Dict, a value is written only where it is seen to be of the type wanted of
-  it, and the function is skipped, with the expression named, where it is not
+  does not know the type of `d[k]`, so it cannot hold one to the type of a
+  Dict it is put in, where Lean's types would convert a `UInt` to an `Int`
+  without a word: so in a function that uses a Dict, a value is written only
+  where it is seen to be of the type wanted of it, and
+  the function is skipped, with the expression named, where it is not
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
-  A literal that writes a key twice, which does not build, skips its function
-  too. So is one whose `match` has a literal or range pattern of the other kind
-  of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it matches nothing,
-  where Lean would read the number in the type of what is matched.
+  A function is also skipped whose `match` has a literal or range pattern of the
+  other kind of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it
+  matches nothing, where Lean would read the number in the type of what is
+  matched.
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -3345,7 +3372,8 @@ variant the value is and is translated. A dict is not translated as the value of
 another dict, inside the element of a list, or in a type that contains itself. A
 dict's values are any type that can be a parameter other than a tuple, a `Float`
 or a type that holds a dict. A value of another type than the dict holds, which
-the checker lets `put` take, is not translated. An empty dict literal is
+the checker lets through where it does not know the type of the value (as of
+`d[k]`), is not translated. An empty dict literal is
 translated where its type is known (as a result, an argument, or the first
 argument of `put`, which takes it from the value put) and refused elsewhere,
 since the checker does not know what it holds.
@@ -3495,6 +3523,39 @@ function that a run could make breaks its `requires`, so it is a counterexample.
 A function that calls it where no run gets to is `unknown`, as for any callee
 that is not proved. Where z3 cannot tell whether an input exists, the function
 stays `proved`.
+
+##### Branches no input reaches
+
+`verify` names each branch of a function it verifies, or of a property, that no
+input meeting the `requires` reaches, such as a rule written after a wider one:
+
+```whisker
+fn deadBranch(x Int) Int
+  ensures result >= 0
+{ if x > 10 { 1 } else if x > 20 { 2 } else { 3 } }
+```
+
+```text
+proved: deadBranch
+unreachable: a.wsk:3: else if x > 20 (no input reaches it)
+```
+
+The branches are the two sides of an `if` (`else after if c` names an `else`)
+and an arm of a `match` with a guard (`match guard g`). The line is information:
+it changes neither what the function is reported as nor the exit status, since a
+branch kept as a defence is no mistake. Under `-strict`, so in `whisker check`,
+it makes the exit status 1.
+
+For each branch z3 is asked once whether it is taken, with at most 2 seconds, or
+`-timeout` when that is less, and a branch it does not decide is not named. A
+branch inside one already named is not named again, and none is where no input
+meets the `requires`, which is reported as above. Where the function is not
+`proved`, what the functions it calls promise is not taken into account. Not
+asked about: the arms of a `match` without a guard (`whisker lint` reports the
+ones their patterns leave unreachable), the branches of a function written
+inside another or given to `map`, `filter` or `fold`, those of the functions
+called, Go functions included, those of the clauses of a type, and those of a
+function that is skipped or whose model of a Go function differs from Go.
 
 Without the `requires` clause, the `abs` above is disproved:
 
@@ -3704,7 +3765,7 @@ contract or make a value of a type with clauses, and the
 [properties](#proving-properties); with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
-`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. A [branch no input reaches](#branches-no-input-reaches) makes the exit status 1 too. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
 ##### Types with clauses
 
@@ -5179,6 +5240,12 @@ func Index(xs []int, v int) int {
 	}
 }
 ```
+
+Whether a slice a loop carries is nil is carried beside it, in this loop and in
+a `range` or index loop, so `json.Marshal` after the loop writes `[]` or `null`
+as Go does. Where no iteration changes it (`xs = xs[1:]`, or an `append` to a
+slice that is not nil), it is known after a loop over an input the solver does
+not know too.
 
 A loop inside a loop with only a condition is
 not supported yet (`a loop inside a loop with only a condition (in lib.F) is

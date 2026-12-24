@@ -1154,7 +1154,7 @@ func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, t
 // hands it over, and the results as the Whisker type they come back as (see
 // fromGoResults).
 func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, parent int) (term, typ string, bad *unsupported) {
-	written := quoted(e.Fn)
+	written := shown(e.Fn)
 	g := t.e.goByMember[m]
 	if g == nil || g.f == nil {
 		why := "it was not read"
@@ -1186,7 +1186,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		params = params[1:]
 	}
 	if len(e.Args) != len(params) {
-		return "", "", unsup("the call %s is not fully applied", quoted(e))
+		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
 	t.b.calls[g.key] = true
 	// Every argument is worked out before the bridge converts any.
@@ -1197,7 +1197,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 			return "", "", err
 		}
 		if t.untyped(a) {
-			return "", "", unsup("the type of %s, handed to %s, is not known", quoted(a), written)
+			return "", "", unsup("the type of %s, handed to %s, is not known", shown(a), written)
 		}
 		args[i].s, args[i].at = s, at
 	}
@@ -1262,7 +1262,7 @@ func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string,
 	}
 	s, known := t.e.goStructs[gt.Pkg+"."+gt.Name]
 	if !known || s.why != "" {
-		return "", "", unsup("the field %s of the Go type %s, which is not a struct a Go function written here was read with", quoted(e), gt.Name), true
+		return "", "", unsup("the field %s of the Go type %s, which is not a struct a Go function written here was read with", shown(e), gt.Name), true
 	}
 	var names []string
 	for _, f := range s.t.Fields {
@@ -1276,7 +1276,7 @@ func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string,
 		return "", "", unsup("the Go struct %s has no field %s", s.name, e.Member), true
 	}
 	if s.t.Fields[i].Type.Kind == goreader.SliceKind {
-		return "", "", unsup("the field %s is a Go slice: a nil one crosses to Whisker as (), which a List does not tell from an empty one", quoted(e)), true
+		return "", "", unsup("the field %s is a Go slice: a nil one crosses to Whisker as (), which a List does not tell from an empty one", shown(e)), true
 	}
 	obj, _, err := t.expr(e.Object, precAtom)
 	if err != nil {
@@ -1289,7 +1289,7 @@ func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string,
 	}
 	out, err := t.fromGo(obj+"."+goIdent(pick), s.t.Fields[i].Type, t.e.info.ExprTypes[e])
 	if err != nil {
-		return "", "", unsup("the field %s: %s", quoted(e), err.reason), true
+		return "", "", unsup("the field %s: %s", shown(e), err.reason), true
 	}
 	rt, _ := t.e.leanType(t.e.info.ExprTypes[e])
 	// Widened, the field is an application.

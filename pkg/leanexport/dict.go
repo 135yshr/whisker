@@ -153,7 +153,7 @@ func (t *fnTranslator) sink(x ast.Expr, got, want string) *unsupported {
 	if got = litType(x, got); got == "" || got == want {
 		return nil
 	}
-	return unsup("%s gives a value of the Lean type %s where %s is wanted, which the checker does not tell apart", quoted(x), got, want)
+	return unsup("%s gives a value of the Lean type %s where %s is wanted, which the checker does not tell apart", shown(x), got, want)
 }
 
 // polymorphic reports whether x is an empty value that Lean takes for the
@@ -189,7 +189,7 @@ func (t *fnTranslator) settle(e *ast.BinaryExpr, lt, rt string) (string, *unsupp
 		ok = l == "Int" || l == "Nat" || l == "Float"
 	}
 	if l != r || !ok {
-		return "", unsup("the operands of %s are not known to be of one type the operator takes", quoted(e))
+		return "", unsup("the operands of %s are not known to be of one type the operator takes", shown(e))
 	}
 	return l, nil
 }
@@ -198,7 +198,7 @@ func (t *fnTranslator) settle(e *ast.BinaryExpr, lt, rt string) (string, *unsupp
 // nil.
 func (t *fnTranslator) boolCond(x ast.Expr, typ string) *unsupported {
 	if t.untyped(x) && typ != "Bool" {
-		return unsup("the condition %s is not known to be a Bool", quoted(x))
+		return unsup("the condition %s is not known to be a Bool", shown(x))
 	}
 	return nil
 }
@@ -223,7 +223,7 @@ func (t *fnTranslator) agree(e *ast.BinaryExpr, lt, rt string) *unsupported {
 	}
 	l, r := litType(e.Left, lt), litType(e.Right, rt)
 	if l != "" && r != "" && l != r {
-		return unsup("the operands of %s are not known to be of one type", quoted(e))
+		return unsup("the operands of %s are not known to be of one type", shown(e))
 	}
 	return nil
 }
@@ -236,7 +236,7 @@ func (t *fnTranslator) slot(x ast.Expr, got string, ft types.Type) *unsupported 
 		want = ""
 	}
 	if t.untyped(x) && (want == "" || got == "" && !t.polymorphic(x, want)) {
-		return unsup("the type of %s, a field of a constructor, is not known", quoted(x))
+		return unsup("the type of %s, a field of a constructor, is not known", shown(x))
 	}
 	return t.sink(x, got, want)
 }
@@ -257,7 +257,7 @@ func (t *fnTranslator) patternsAgree(e *ast.MatchExpr, st string) *unsupported {
 		}
 		for _, x := range lits {
 			if st == "" || litType(x, t.typeOf(x)) != st {
-				return unsup("the pattern %s is not known to be of the type of what is matched", quoted(x))
+				return unsup("the pattern %s is not known to be of the type of what is matched", shown(x))
 			}
 		}
 	}
@@ -267,34 +267,23 @@ func (t *fnTranslator) patternsAgree(e *ast.MatchExpr, st string) *unsupported {
 // armsAgree says why the arms of a match do not give values of one type, or
 // nil: only in a function that uses a dict.
 func (t *fnTranslator) armsAgree(e *ast.MatchExpr, a *armBodies) *unsupported {
-	bodies := make([]ast.Expr, len(e.Arms))
-	for i, arm := range e.Arms {
-		bodies[i] = arm.Body
-	}
-	return t.valuesAgree("arms", e, bodies, a)
-}
-
-// valuesAgree says why the bodies of e, written as a, do not give values of
-// one type, or nil: only in a function that uses a dict. what is what the
-// reason calls the bodies.
-func (t *fnTranslator) valuesAgree(what string, e ast.Expr, bodies []ast.Expr, a *armBodies) *unsupported {
 	if !t.dicts {
 		return nil
 	}
 	of := ""
 	unknown := t.untyped(e)
 	for i, lit := range a.lits {
-		unknown = unknown || t.untyped(valueOf(bodies[i]))
+		unknown = unknown || t.untyped(e.Arms[i].Body)
 		if of == "" {
 			of = lit
 		}
 		if lit != "" && lit != of {
-			return unsup("the %s of %s are not of one type", what, quoted(e))
+			return unsup("the arms of %s are not of one type", shown(e))
 		}
 	}
 	for i, lit := range a.lits {
-		if unknown && lit == "" && !t.polymorphic(valueOf(bodies[i]), of) {
-			return unsup("the %s of %s are not known to be of one type", what, quoted(e))
+		if unknown && lit == "" && !t.polymorphic(e.Arms[i].Body, of) {
+			return unsup("the arms of %s are not known to be of one type", shown(e))
 		}
 	}
 	return nil
@@ -312,7 +301,7 @@ func (t *fnTranslator) dictOf(x ast.Expr) (term, elem string, bad *unsupported) 
 	}
 	elem = elemType(typ, t.e.dictType())
 	if elem == "" && typ != "" {
-		return "", "", unsup("%s is not known to be a Dict", quoted(x))
+		return "", "", unsup("%s is not known to be a Dict", shown(x))
 	}
 	return term, elem, nil
 }
@@ -324,7 +313,7 @@ func (t *fnTranslator) dictKey(x ast.Expr) (string, *unsupported) {
 		return "", err
 	}
 	if _, str := types.Unwrap(t.e.info.ExprTypes[x]).(types.StringType); typ != t.e.bytes && !str {
-		return "", unsup("the key %s is not known to be a String", quoted(x))
+		return "", unsup("the key %s is not known to be a String", shown(x))
 	}
 	return term, nil
 }
@@ -345,11 +334,11 @@ func (t *fnTranslator) dictValue(x ast.Expr, elem string) (term, typ string, bad
 	case got == "" && elem != "" && t.polymorphic(x, elem):
 		return term, elem, nil
 	case got == "":
-		return "", "", unsup("the type of %s, put into a Dict, is not known", quoted(x))
+		return "", "", unsup("the type of %s, put into a Dict, is not known", shown(x))
 	case elem == "":
 		return term, got, nil
 	case got != elem:
-		return "", "", unsup("%s gives a value of the Lean type %s where %s is wanted, so a Dict would hold values of more than one type", quoted(x), got, elem)
+		return "", "", unsup("%s gives a value of the Lean type %s where %s is wanted, so a Dict would hold values of more than one type", shown(x), got, elem)
 	}
 	return term, elem, nil
 }
@@ -366,7 +355,7 @@ func (t *fnTranslator) dictBuiltin(e *ast.CallExpr, builtin string, parent int) 
 	}
 	arity := map[string]int{"get": 2, "put": 3, "remove": 2}[builtin]
 	if len(e.Args) != arity {
-		return "", "", unsup("the call %s is not fully applied", quoted(e))
+		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
 	d, elem, err := t.dictOf(e.Args[0])
 	if err != nil {
@@ -384,7 +373,7 @@ func (t *fnTranslator) dictBuiltin(e *ast.CallExpr, builtin string, parent int) 
 		}
 		if elem == "" {
 			if d != t.e.dictType()+".empty" {
-				return "", "", unsup("the type of the values of the Dict %s is not known", quoted(e.Args[0]))
+				return "", "", unsup("the type of the values of the Dict %s is not known", shown(e.Args[0]))
 			}
 			parts[1] = t.emptyDict(vt)
 		}
@@ -392,7 +381,7 @@ func (t *fnTranslator) dictBuiltin(e *ast.CallExpr, builtin string, parent int) 
 		parts = append(parts, v)
 	}
 	if elem == "" {
-		return "", "", unsup("the type of the values of the Dict %s is not known", quoted(e.Args[0]))
+		return "", "", unsup("the type of the values of the Dict %s is not known", shown(e.Args[0]))
 	}
 	typ = t.e.dictType() + " " + atom(elem)
 	if builtin == "get" {
@@ -427,7 +416,7 @@ func (t *fnTranslator) mapLit(e *ast.MapLit, parent int) (term, typ string, bad 
 	for i, x := range e.Keys {
 		key, ok := x.(*ast.StringLit)
 		if !ok {
-			return "", "", unsup("the key %s of a Dict literal is not a string literal", quoted(x))
+			return "", "", unsup("the key %s of a Dict literal is not a string literal", shown(x))
 		}
 		if seen[key.Value] {
 			return "", "", unsup("the Dict literal writes the key %q twice", key.Value)

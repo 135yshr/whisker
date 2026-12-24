@@ -65,9 +65,6 @@ func defectDecl(n string, contract bool) string {
 type step struct {
 	cond, kind   string
 	name, typ, m string
-	// let is set for the binding of a value that a block used as a value makes
-	// (see ifvalue.go), written whole: it stops nothing.
-	let string
 }
 
 // steps gathers the steps of the expressions of one statement.
@@ -125,12 +122,6 @@ func (s *steps) run(m string) {
 	s.checks++
 	s.pre = append(s.pre, step{m: m})
 	s.n++
-}
-
-// let adds the binding of a value, written whole, to the steps of a block used
-// as a value.
-func (s *steps) let(decl string) {
-	s.pre = append(s.pre, step{let: decl})
 }
 
 // freshName makes up a name that nothing else in the definition has.
@@ -243,7 +234,7 @@ func (s *steps) take() []step {
 	}
 	made := map[string]bool{}
 	return slices.DeleteFunc(pre, func(st step) bool {
-		if st.m != "" || st.let != "" {
+		if st.m != "" {
 			return false
 		}
 		again := made[st.cond]
@@ -282,10 +273,6 @@ func (s *steps) aside(f func()) []step {
 func (s *steps) lines(pre []step) string {
 	var b strings.Builder
 	for _, st := range pre {
-		if st.let != "" {
-			b.WriteString(st.let + "\n")
-			continue
-		}
 		if st.m == "" {
 			if st.kind == contractKind {
 				b.WriteString(nestMark)
@@ -382,10 +369,6 @@ func (s *steps) wrap(pre []step, last string) string {
 	out := last
 	for i := len(pre) - 1; i >= 0; i-- {
 		st := pre[i]
-		if st.let != "" {
-			out = st.let + "; " + out
-			continue
-		}
 		if st.m == "" {
 			out = fmt.Sprintf("if %s then .error .%s else %s", st.cond, st.kind, out)
 			continue

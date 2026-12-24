@@ -678,6 +678,13 @@ func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) t
 	}
 	switch name {
 	case "append":
+		// A list of no known element type has none to join the effects to, so
+		// an appended function with effects says what the elements are.
+		if l, ok := types.Unwrap(result).(types.ListType); ok && types.IsAny(types.Unwrap(l.Elem)) {
+			if added := c.typeOf(args[1]); c.containsFunc(added, effectfulFunc, map[string]bool{}) {
+				return types.ListType{Elem: added}
+			}
+		}
 		return joinEffects(result, types.ListType{Elem: c.typeOf(args[1])})
 	case "put":
 		return joinEffects(result, types.MapType{Val: c.typeOf(args[2])})
@@ -690,6 +697,8 @@ func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) t
 	}
 	return result
 }
+
+func effectfulFunc(ft types.FuncType) bool { return ft.Effect }
 
 // decoderMapper reports whether the builtin calls its first argument with what
 // the decoders after it read.

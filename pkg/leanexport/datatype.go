@@ -799,7 +799,7 @@ func (t *fnTranslator) construct(e *ast.CallExpr, id *ast.Ident, parent int) (te
 		return "", "", unsup("%s", d.why), true
 	}
 	if len(e.Args) != len(d.variants[i].Fields) {
-		return "", "", unsup("the call %s is not fully applied", quoted(e)), true
+		return "", "", unsup("the call %s is not fully applied", shown(e)), true
 	}
 	parts := []string{t.e.ctorName(d, id.Name)}
 	var fields []types.StructFieldType
@@ -856,7 +856,7 @@ func (t *fnTranslator) field(e *ast.MemberExpr) (term, typ string, bad *unsuppor
 		return obj + "." + name(e.Member), typ, nil, true
 	}
 	if why != "" {
-		return "", "", unsup("the field %s: %s", quoted(e), why), true
+		return "", "", unsup("the field %s: %s", shown(e), why), true
 	}
 	binder := "__x"
 	for t.nameTaken(binder) {
@@ -876,7 +876,7 @@ func (t *fnTranslator) field(e *ast.MemberExpr) (term, typ string, bad *unsuppor
 			pat = append(pat, "_")
 		}
 		if !found {
-			return "", "", unsup("the field %s is not in every variant of %s", quoted(e), prelude.Shared(key)), true
+			return "", "", unsup("the field %s is not in every variant of %s", shown(e), prelude.Shared(key)), true
 		}
 		fmt.Fprintf(&b, " | %s => %s", strings.Join(pat, " "), binder)
 	}
@@ -890,14 +890,14 @@ func (t *fnTranslator) field(e *ast.MemberExpr) (term, typ string, bad *unsuppor
 func (t *fnTranslator) update(e *ast.UpdateExpr) (term, typ string, bad *unsupported) {
 	key, args, ok := t.e.dataKey(t.e.info.ExprTypes[e.Base])
 	if !ok {
-		return "", "", unsup("the update %s of a value whose type is not known is not supported", quoted(e))
+		return "", "", unsup("the update %s of a value whose type is not known is not supported", shown(e))
 	}
 	d := t.e.dataOf(key)
 	if d.why != "" {
 		return "", "", unsup("%s", d.why)
 	}
 	if d.kind == sumKind {
-		return "", "", unsup("the update %s of a sum type is not supported", quoted(e))
+		return "", "", unsup("the update %s of a sum type is not supported", shown(e))
 	}
 	base, _, err := t.expr(e.Base, precAtom)
 	if err != nil {

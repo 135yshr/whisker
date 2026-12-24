@@ -214,13 +214,27 @@ func (t *fnTranslator) propBlock(stmts []ast.Stmt) (string, *unsupported) {
 	}
 	switch s := stmt.(type) {
 	case *ast.VarStmt:
-		v, vt, err := t.binding(s)
+		v, vt, err := t.expr(s.Value, 0)
 		if err != nil {
 			return "", err
 		}
 		pre := t.st.take()
 		if s.Name == "_" {
 			return after(pre, done)
+		}
+		ty, written := t.e.info.BindingTypes[s]
+		if !written {
+			ty = t.e.info.ExprTypes[s.Value]
+		}
+		if ty != nil {
+			if lt, why := t.e.leanType(ty); why == "" {
+				if serr := t.sink(s.Value, vt, lt); serr != nil {
+					return "", serr
+				}
+				vt = lt
+			} else if vt == "" && !written && unknownArgs(ty) {
+				return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, shown(s.Value))
+			}
 		}
 		prev, had := t.vars[s.Name]
 		t.vars[s.Name] = vt
@@ -233,7 +247,11 @@ func (t *fnTranslator) propBlock(stmts []ast.Stmt) (string, *unsupported) {
 		if err != nil {
 			return "", err
 		}
-		return t.st.wrap(pre, letDecl(s.Name, vt, v)+"; "+next), nil
+		decl := name(s.Name)
+		if vt != "" {
+			decl += " : " + vt
+		}
+		return t.st.wrap(pre, fmt.Sprintf("let %s := %s; %s", decl, v, next)), nil
 	case *ast.IfStmt:
 		pre, m, err := t.propIf(s)
 		if err != nil {
@@ -340,7 +358,7 @@ func (t *fnTranslator) assertion(builtin string, call *ast.CallExpr) *unsupporte
 		n = 2
 	}
 	if len(call.Args) < n {
-		return unsup("the call %s is not fully applied", quoted(call))
+		return unsup("the call %s is not fully applied", shown(call))
 	}
 	var holds string
 	var err *unsupported
@@ -350,7 +368,7 @@ func (t *fnTranslator) assertion(builtin string, call *ast.CallExpr) *unsupporte
 		var typ string
 		holds, typ, err = t.expr(call.Args[0], 0)
 		if err == nil && typ != "Bool" {
-			err = unsup("the condition of %s is not a bool", quoted(call))
+			err = unsup("the condition of %s is not a bool", shown(call))
 		}
 		holds = fmt.Sprintf("(%s : Bool)", holds)
 		if builtin == "assertNot" {
@@ -380,13 +398,13 @@ func (t *fnTranslator) printedSame(call *ast.CallExpr) (string, *unsupported) {
 	left, right := call.Args[0], call.Args[1]
 	lt, rt := t.e.info.ExprTypes[left], t.e.info.ExprTypes[right]
 	if lt == nil || rt == nil || !lt.Equals(rt) {
-		return "", unsup("%s compares values that may not be of one type, which assertEq compares by what they print", quoted(call))
+		return "", unsup("%s compares values that may not be of one type, which assertEq compares by what they print", shown(call))
 	}
 	if _, fn := types.Unwrap(lt).(types.FuncType); fn {
-		return "", unsup("%s compares functions", quoted(call))
+		return "", unsup("%s compares functions", shown(call))
 	}
 	if _, why := t.e.leanType(lt); why != "" {
-		return "", unsup("%s compares values Lean cannot say: %s", quoted(call), why)
+		return "", unsup("%s compares values Lean cannot say: %s", shown(call), why)
 	}
 	same := &ast.BinaryExpr{Token: token.Token{Type: token.EQ}, Op: token.EQ, Left: left, Right: right}
 	term, _, err := t.expr(same, 0)
