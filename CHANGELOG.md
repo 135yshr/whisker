@@ -1,3 +1,10 @@
+# [v0.138.3](https://github.com/135yshr/whisker/compare/v0.138.2...v0.138.3) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`5fd9ae2`](https://github.com/135yshr/whisker/commit/5fd9ae2)  fix: verify reads an integer literal as the kind a run keeps it (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+- [`779b8f1`](https://github.com/135yshr/whisker/commit/779b8f1)  fix: export lean skips a match with a pattern of the other kind of integer (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+- [`f9c45b9`](https://github.com/135yshr/whisker/commit/f9c45b9)  fix: verify refuses a UInt where an Int is declared, and the reverse (#260) (Issues: [`#260`](https://github.com/135yshr/whisker/issues/260))
+
 # [v0.138.2](https://github.com/135yshr/whisker/compare/v0.138.1...v0.138.2) (2026-12-24)
 
 ## 🐛 Bug Fixes
