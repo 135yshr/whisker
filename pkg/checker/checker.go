@@ -656,6 +656,13 @@ func (c *Checker) addError(pos token.Position, format string, args ...any) {
 	msg := builtinSumRE.ReplaceAllStringFunc(fmt.Sprintf(format, args...), func(m string) string {
 		return strings.TrimPrefix(m, prelude.Prefix)
 	})
+	c.addMessage(pos, msg)
+}
+
+// addMessage records a message as it is, for one that quotes what the program
+// wrote: addError would take `__Some` in a string for the internal name of
+// Some and drop its underscores.
+func (c *Checker) addMessage(pos token.Position, msg string) {
 	// A signature is resolved once to record it and again to check its body, so
 	// the same mistake in it would be reported twice.
 	for _, e := range c.errors {
@@ -1669,7 +1676,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 				// The value is the key with its escapes read, so two
 				// spellings of one key are found too.
 				if written[lit.Value] {
-					c.addError(lit.Pos(), "key %q is written twice", lit.Value)
+					c.addMessage(lit.Pos(), fmt.Sprintf("key %q is written twice", lit.Value))
 				}
 				written[lit.Value] = true
 			}

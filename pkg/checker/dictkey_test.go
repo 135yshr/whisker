@@ -11,9 +11,10 @@ func TestDictLiteralThatWritesAKeyTwiceIsRefused(t *testing.T) {
 		"same spelling":   {"d := {\"a\": 1, \"a\": 2}\n", `t.wsk:1:15: error: key "a" is written twice`},
 		"on a later line": {"d := {\n  \"a\": 1,\n  \"b\": 2,\n  \"a\": 3,\n}\n", `t.wsk:4:3: error: key "a" is written twice`},
 		// A tab written as itself and written \t are one key.
-		"two spellings": {"d := {\"a\\tb\": 1, \"a\tb\": 2}\n", `key "a\tb" is written twice`},
-		"nested":        {"d := {\"x\": {\"a\": 1, \"a\": 2}}\n", `key "a" is written twice`},
-		"argument":      {"print({\"a\": 1, \"a\": 2})\n", `key "a" is written twice`},
+		"a key like an internal name": {"d := {\"__Some\": 1, \"__Some\": 2}\n", `key "__Some" is written twice`},
+		"two spellings":               {"d := {\"a\\tb\": 1, \"a\tb\": 2}\n", `key "a\tb" is written twice`},
+		"nested":                      {"d := {\"x\": {\"a\": 1, \"a\": 2}}\n", `key "a" is written twice`},
+		"argument":                    {"print({\"a\": 1, \"a\": 2})\n", `key "a" is written twice`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := wskErrs(t, tc.src)
