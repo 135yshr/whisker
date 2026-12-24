@@ -1,3 +1,9 @@
+# [v0.138.6](https://github.com/135yshr/whisker/compare/v0.138.5...v0.138.6) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`d079f75`](https://github.com/135yshr/whisker/commit/d079f75)  fix: a function can be bound to a name inside a function of Ints (#287) (Issues: [`#287`](https://github.com/135yshr/whisker/issues/287) [`#287`](https://github.com/135yshr/whisker/issues/287))
+- [`49002ee`](https://github.com/135yshr/whisker/commit/49002ee)  fix: the playground checks an argument before it works out the next (#286) (Issues: [`#286`](https://github.com/135yshr/whisker/issues/286))
+
 # [v0.138.5](https://github.com/135yshr/whisker/compare/v0.138.4...v0.138.5) (2026-12-24)
 
 ## 🐛 Bug Fixes
