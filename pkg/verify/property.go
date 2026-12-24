@@ -426,10 +426,14 @@ func (t *translator) propIf(s *ast.IfStmt, env scope) error {
 	saved := t.pc
 	defer func() { t.pc = saved }()
 	t.pc = and(saved, cond.term)
-	if err := t.propBlock(s.Body, env); err != nil {
+	leave := t.noteIf(s, true)
+	err = t.propBlock(s.Body, env)
+	leave()
+	if err != nil {
 		return err
 	}
 	t.pc = and(saved, fmt.Sprintf("(not %s)", cond.term))
+	defer t.noteIf(s, false)()
 	return t.propBlock(s.ElseBody, env)
 }
 

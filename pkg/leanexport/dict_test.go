@@ -163,7 +163,6 @@ fn sameOption(a Option[Dict[Int]]) Bool { a == None }
 fn mixed(u Dict[UInt]) Dict[Int] { {"a": 1, "b": u["a"]} }
 fn wrongLiteral(u Dict[UInt]) Int { take({"a": u["a"]}) }
 fn take(d Dict[Int]) Int { 1 }
-fn twice() Dict[Int] { {"a": 1, "a": 2} }
 fn wrongPut(d Dict[Int], u Dict[String]) Dict[Int] { put(d, "k", u["a"]) }
 fn floatPut(d Dict[Float], u Dict[Int]) Dict[Float] { put(d, "k", u["a"]) }
 fn untyped(d Dict) Int { 1 }
@@ -230,7 +229,6 @@ fn apart(d Dict[List[UInt]]) Int {
 		"sameOption":   "compares a Dict",
 		"mixed":        "more than one type",
 		"wrongLiteral": "Whisker.Dict Int",
-		"twice":        "twice",
 		"wrongPut":     "Int is wanted",
 		"floatPut":     "Float is wanted",
 		"untyped":      "value",

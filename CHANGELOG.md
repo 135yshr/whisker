@@ -1,3 +1,11 @@
+# [v0.139.0](https://github.com/135yshr/whisker/compare/v0.138.7...v0.139.0) (2026-12-24)
+
+## ✨ New Features
+- [`1656d40`](https://github.com/135yshr/whisker/commit/1656d40)  feat: verify reports a branch no input reaches (#271) (#296) (Issues: [`#271`](https://github.com/135yshr/whisker/issues/271) [`#296`](https://github.com/135yshr/whisker/issues/296) [`#271`](https://github.com/135yshr/whisker/issues/271))
+
+## 🐛 Bug Fixes
+- [`449e5b9`](https://github.com/135yshr/whisker/commit/449e5b9)  fix: refuse a dict literal that writes a key twice (#262) (#293) (Issues: [`#262`](https://github.com/135yshr/whisker/issues/262) [`#293`](https://github.com/135yshr/whisker/issues/293) [`#262`](https://github.com/135yshr/whisker/issues/262))
+
 # [v0.138.7](https://github.com/135yshr/whisker/compare/v0.138.6...v0.138.7) (2026-12-24)
 
 ## 🐛 Bug Fixes

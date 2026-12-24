@@ -686,7 +686,10 @@ a dict when the next token is `}` or a string followed by `:`; otherwise an
 expression is read, and a `|` after it makes the braces an update.
 
 `true` and `false` are the predeclared constants. A name evaluates to
-the value it is bound to. A dict's keys are string literals.
+the value it is bound to. A dict's keys are string literals, and a literal
+writes each of its keys once: `{"a": 1, "a": 2}` is a compile error
+(`key "a" is written twice`). Keys are compared once their escapes are read, so
+a tab typed as it is and `\t` spell the same key.
 
 `()` is the unit value: what a call with nothing to say answers with (`print`, `each`, a function with no result type, a block that ends in a binding, an `if` without an `else`). It is the only value of the type `Unit`. There is no `nil`: writing it is a compile error that points at `None` (an `Option`, for a missing value) and `()`.
 
@@ -2287,10 +2290,10 @@ Three tools use contracts:
   the function is skipped, with the expression named, where it is not
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
-  A literal that writes a key twice, which does not build, skips its function
-  too. So is one whose `match` has a literal or range pattern of the other kind
-  of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it matches nothing,
-  where Lean would read the number in the type of what is matched.
+  A function is also skipped whose `match` has a literal or range pattern of the
+  other kind of integer (`1` for a `UInt`, `1u` for an `Int`): in a run it
+  matches nothing, where Lean would read the number in the type of what is
+  matched.
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -3509,6 +3512,39 @@ A function that calls it where no run gets to is `unknown`, as for any callee
 that is not proved. Where z3 cannot tell whether an input exists, the function
 stays `proved`.
 
+##### Branches no input reaches
+
+`verify` names each branch of a function it verifies, or of a property, that no
+input meeting the `requires` reaches, such as a rule written after a wider one:
+
+```whisker
+fn deadBranch(x Int) Int
+  ensures result >= 0
+{ if x > 10 { 1 } else if x > 20 { 2 } else { 3 } }
+```
+
+```text
+proved: deadBranch
+unreachable: a.wsk:3: else if x > 20 (no input reaches it)
+```
+
+The branches are the two sides of an `if` (`else after if c` names an `else`)
+and an arm of a `match` with a guard (`match guard g`). The line is information:
+it changes neither what the function is reported as nor the exit status, since a
+branch kept as a defence is no mistake. Under `-strict`, so in `whisker check`,
+it makes the exit status 1.
+
+For each branch z3 is asked once whether it is taken, with at most 2 seconds, or
+`-timeout` when that is less, and a branch it does not decide is not named. A
+branch inside one already named is not named again, and none is where no input
+meets the `requires`, which is reported as above. Where the function is not
+`proved`, what the functions it calls promise is not taken into account. Not
+asked about: the arms of a `match` without a guard (`whisker lint` reports the
+ones their patterns leave unreachable), the branches of a function written
+inside another or given to `map`, `filter` or `fold`, those of the functions
+called, Go functions included, those of the clauses of a type, and those of a
+function that is skipped or whose model of a Go function differs from Go.
+
 Without the `requires` clause, the `abs` above is disproved:
 
 ```text
@@ -3717,7 +3753,7 @@ contract or make a value of a type with clauses, and the
 [properties](#proving-properties); with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
-`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. A [branch no input reaches](#branches-no-input-reaches) makes the exit status 1 too. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
 ##### Types with clauses
 
