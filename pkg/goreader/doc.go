@@ -49,7 +49,8 @@
 //     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
-//     shares its elements with nothing (see checkWrites); for arrays, len(a),
+//     shares its elements with nothing, and the append of a parameter too (see
+//     checkWrites); for arrays, len(a),
 //     a[i], [n]T{...}, the zero value, a range and a[i] = v (Update), an
 //     array being a value that assigning copies; for maps, map[string]T{...}
 //     with no constant key after one that is not a constant, and make
@@ -72,7 +73,7 @@
 //
 // Everything else is refused with a reason: other loops, a range over a string
 // that names its index (an offset in bytes), joining strings, conversions to
-// or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
+// or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
 // capacity (xs[i:j:k]), slicing or comparing an array, a range over a map,
 // writing to a map from outside or one that could be shared, clear, pointers to anything
