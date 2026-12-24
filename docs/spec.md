@@ -3979,7 +3979,7 @@ directory or `./...` it is. A test file named on the command line is read with
 Under `-strict`, so in `whisker check`, a property that is not proved fails,
 `unknown` and `skipped` too.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is not. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, a [model of a Go interface](#a-model-of-a-go-interface) added, removed or changed (another state type or method line, or a changed function or top-level binding that its functions use, directly or through others, whatever the new one asks: `main.wsk: model counter.Counter: tallyAdd changed, which proofs rest on`), or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is not. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
@@ -5401,6 +5401,9 @@ stands between the two. `verify` trusts, and does not prove:
   `time` (dates, durations and zones it supports, function by function, on
   dates that cross the edges of months, years and leap years). What a model
   leaves out is refused, never assumed.
+- **The models of your Go interfaces.** A [model of a Go
+  interface](#a-model-of-a-go-interface) is taken as it is written: no
+  implementation is checked against it. Each result that rests on one names it.
 
 Two things are outside every proof: what the solver is not asked (a function
 skipped, under `-strict` a failure), and whether the contract is the rule that
@@ -5514,11 +5517,54 @@ interface that is generic or has a method or type that is not exported. `export
 go` refuses a program whose functions write `error`, as it cannot hand a Go
 error out.
 
-`whisker run` and `whisker test` call Go with the model. **`whisker verify`,
-`check` and `export lean` do not read models yet**: a property or definition that
-uses one is skipped, with a reason that says so, and a later release reads them.
-Nothing checks an implementation against its model. The playground does not run a
-program with a model.
+`whisker run` and `whisker test` call Go with the model. The playground does not
+run a program with a model.
+
+**`verify` reads Go against the model.** A Go function whose parameter is a
+modeled interface is read like any other (see [Go functions that are
+pure](#go-functions-that-are-pure)): the model's state is a variable of the
+function, and each call of a method is a call of the model function, in Go's
+order, which replaces the state. The function may hand the interface on to
+another function of the module that takes it. A contract or a property about
+such a call is proved, or broken by a counterexample that a run confirms. The
+model function is expanded where it is called, so its `requires` is an
+obligation there and its `ensures` is not assumed; it has to verify itself too.
+Every result that rests on a model says so, and so does each caller that uses
+such a function's contract:
+
+```text
+proved: property propAddsOnlyOwnFile
+  reads Go: media.AddToList (media/media.go:18)
+  rests on model: media.Store for Shelf (main.wsk:8); no implementation is checked against it
+```
+
+Such a proof counts as proved, under `-strict` and in `check`. What `verify`
+does not follow is refused with its reason, and the property or function is
+skipped, which `-strict` fails:
+
+- a method the Go code calls that the model does not list;
+- a call through the interface in a loop, or in the bound of one;
+- a function that takes two interfaces that have a model, or that calls itself
+  and takes one;
+- using the interface other than by calling a method or handing it on (stored,
+  compared, type asserted or returned);
+- a context handed to a method that is not `context.Background()` or
+  `context.TODO()`, and an `error` handed to a method;
+- an `Err` whose Go error is not known, when Go then uses it: write it with a
+  sentinel `pkg.errX` or with the error a Go call gave;
+- a method of a Go value that takes a modeled interface.
+
+A call through an interface that has no model is refused as before. A Go function
+that takes a modeled interface is not compared with Go compiled on drawn inputs,
+as other Go functions that are read are (see [Verify](#verify)); a
+counterexample is still run before it is reported. `export lean` does not read
+models: it skips what uses one.
+
+**Nothing checks an implementation against its model**, so a proof says what the
+Go code does *if* every implementation behaves as the model says. A store that
+can fail needs a model that can fail (a flag in the state, say): a model that
+never fails proves nothing about the error paths. Concurrent calls, and one
+value changed behind the interface by another holder of it, are not modeled.
 
 #### Out-parameters: `_`
 
