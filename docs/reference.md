@@ -696,7 +696,9 @@ assumes each `Int` and `String` in their fields is in its range. A type that con
 library, with `get`, `put`, `remove`, `d[k]` (`.error .index` where the key is not there) and literals
 written; a comparison of dicts, `len` and `keys` of one, a `Dict` that goes to Go or comes from it, and an
 expression whose type the checker does not know where Lean needs it (`d[k]` handed to a builtin) skip
-the function, with the reason. A function
+the function, with the reason. An `if` with an `else` is written wherever a value is wanted (a binding, an
+operand, an argument, a `match` arm), its branches with bindings of their own or not, and a branch that can
+stop gives its `.error` only where it is taken. A function
 that can stop (a division by what may be `0`, an overflow, an index out of
 range, an `Int` that does not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
 one that can, a call of a function with a `requires`) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's

@@ -106,7 +106,7 @@ func (t *fnTranslator) goErrorOf(x ast.Expr) (string, *unsupported) {
 		}
 	}
 	if !types.IsHeldError(t.e.info.ExprTypes[x]) {
-		return "", unsup("%s is compared with a sentinel error, and is not a Go error held from a Go call, which is not written yet", ast.ExprString(x))
+		return "", unsup("%s is compared with a sentinel error, and is not a Go error held from a Go call, which is not written yet", quoted(x))
 	}
 	t.heldError = true
 	s, _, err := t.expr(x, precAtom)

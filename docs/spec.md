@@ -2089,6 +2089,18 @@ Three tools use contracts:
   yet, and its function is skipped. A function with none of these places, that
   calls none that has one, is written as before, returning its value.
 
+  An `if` with an `else` is written where a value is wanted as well as at the
+  end of a body: in a binding (`let y : Int := if x > 0 then x else 0`), as an
+  operand, as an argument, in a `match` arm and in a contract clause, `else if`
+  included. A branch, or a `match` arm, may be a block with bindings of its own
+  that ends in the value; each is a `let` inside it, not seen after it. A branch
+  that can stop gives its `.error` only where it is taken: the `if` is then
+  bound with `←`, with its branches in `Except`, so `if y > 0 { x / y } else {
+  0 }` gives `.ok 0` of a `y` of `0`. A block that gives a value and has in it
+  an `if` whose value is not used is not written yet, and its function is
+  skipped with that reason. A reason names the expression as the program writes
+  it, a lambda, a `match` and an `if` included.
+
   Where two operands of one expression can stop, the definition stops on the
   one the compiled program stops on. In a Whisker function that is the first as
   written, since each operation of the Go it compiles to is a call, and Go runs
