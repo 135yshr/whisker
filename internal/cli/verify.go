@@ -343,9 +343,10 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	}
 	var settle func(o *outcome, name, self string, v *verify.Verification)
 	// resolveGroup proves a group of mutually recursive functions together,
-	// each resting on the contracts of the others. It is proved only if every
-	// member is, and what the members call outside the group is: a member that
-	// held up on its own is reported unknown, naming the one that did not.
+	// each resting on the contracts of the others. A member is proved only if
+	// every member is, and so is everything each of them rests on outside the
+	// group: a member that held up on its own is reported unknown, naming the
+	// one that did not.
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
@@ -376,41 +377,68 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				unproved = v.Func
 			}
 		}
+		// What each member that held up rests on outside the group, asked of
+		// every member before any of them is decided.
+		reasons, skips := make([]string, len(g.vs)), make([]string, len(g.vs))
 		for i, v := range g.vs {
 			if outs[i].rep.NoInput {
 				// As alone: what shows it rests on contracts too.
 				settle(outs[i], v.Func, "", v)
 				continue
 			}
-			if outs[i].rep.Status != verify.Proved {
+			if outs[i].rep.Status != verify.Proved || unproved != "" {
 				continue
 			}
-			reason := ""
-			if unproved != "" {
-				reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", unproved)
-			}
-			skip := ""
 			for _, callee := range v.Calls {
-				if reason != "" {
+				if reasons[i] != "" {
 					break
 				}
 				if cf, ok := byName[callee]; ok {
 					c := resolve(cf)
 					switch {
 					case c.skipped != "" && c.err == nil && !promises(cf):
-						if skip == "" {
-							skip = skippedCallee(callee)
+						if skips[i] == "" {
+							skips[i] = skippedCallee(callee)
 						}
 					case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
-						reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
+						reasons[i] = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
 					}
 				}
 			}
-			if reason == "" {
+			if reasons[i] == "" {
 				typeReason, typeSkip := restsOn("", v.Types)
-				reason = typeReason
-				if skip == "" {
-					skip = typeSkip
+				reasons[i] = typeReason
+				if skips[i] == "" {
+					skips[i] = typeSkip
+				}
+			}
+		}
+		// doubt is the first member that is not proved: on its own, or else
+		// for what it rests on.
+		doubt := unproved
+		for i, v := range g.vs {
+			if doubt == "" && reasons[i] != "" {
+				doubt = v.Func
+			}
+		}
+		for i, v := range g.vs {
+			if outs[i].rep.Status != verify.Proved {
+				continue
+			}
+			reason, skip := reasons[i], skips[i]
+			if reason == "" && doubt != "" {
+				reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", doubt)
+			}
+			// A member skipped for what it calls leaves the others resting on
+			// it, as it would a caller outside the group.
+			for j, w := range g.vs {
+				if reason != "" || skips[i] != "" || skips[j] == "" {
+					continue
+				}
+				if promises(byName[w.Func]) {
+					reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", w.Func)
+				} else if skip == "" {
+					skip = fmt.Sprintf("it relies on %s, which is skipped", w.Func)
 				}
 			}
 			switch {

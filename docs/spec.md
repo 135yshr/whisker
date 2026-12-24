@@ -3232,7 +3232,12 @@ the measure. So
 are proved, with or without `ensures`. The group is proved only when every
 obligation of every member is: if any member fails or is undecided, none is
 reported `proved`; the members that held up are `unknown`, resting on the one
-that did not. A counterexample in a member rests on the contracts of the others,
+that did not. The same holds for what a member rests on outside the group, a
+function it calls or the clauses of a [type](#types-with-clauses) it makes or
+reads: where that is not proved, no member is. Where a member is skipped because
+it calls a function that is skipped and promises nothing, the others are skipped
+too if that member has no `ensures`, and `unknown` if it has one. A
+counterexample in a member rests on the contracts of the others,
 so it is `unknown` too, as for a callee, unless the group recurses on the parts
 of a struct or a sum type, where the others are opened to confirm it. A group
 that has no such measure (a
