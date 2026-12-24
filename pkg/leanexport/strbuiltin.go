@@ -42,7 +42,7 @@ var strBuiltins = map[string]strBuiltin{
 // strBuiltin writes a call of a string builtin.
 func (t *fnTranslator) strBuiltin(e *ast.CallExpr, sb strBuiltin, parent int) (term, typ string, bad *unsupported) {
 	if len(e.Args) != sb.arity {
-		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e))
+		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
 	if why := t.e.useModels(sb.model); why != "" {
 		return "", "", unsup("%s", why)

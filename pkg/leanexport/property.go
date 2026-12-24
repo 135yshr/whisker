@@ -233,7 +233,7 @@ func (t *fnTranslator) propBlock(stmts []ast.Stmt) (string, *unsupported) {
 				}
 				vt = lt
 			} else if vt == "" && !written && unknownArgs(ty) {
-				return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, ast.ExprString(s.Value))
+				return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, shown(s.Value))
 			}
 		}
 		prev, had := t.vars[s.Name]
@@ -358,7 +358,7 @@ func (t *fnTranslator) assertion(builtin string, call *ast.CallExpr) *unsupporte
 		n = 2
 	}
 	if len(call.Args) < n {
-		return unsup("the call %s is not fully applied", ast.ExprString(call))
+		return unsup("the call %s is not fully applied", shown(call))
 	}
 	var holds string
 	var err *unsupported
@@ -368,7 +368,7 @@ func (t *fnTranslator) assertion(builtin string, call *ast.CallExpr) *unsupporte
 		var typ string
 		holds, typ, err = t.expr(call.Args[0], 0)
 		if err == nil && typ != "Bool" {
-			err = unsup("the condition of %s is not a bool", ast.ExprString(call))
+			err = unsup("the condition of %s is not a bool", shown(call))
 		}
 		holds = fmt.Sprintf("(%s : Bool)", holds)
 		if builtin == "assertNot" {
@@ -398,13 +398,13 @@ func (t *fnTranslator) printedSame(call *ast.CallExpr) (string, *unsupported) {
 	left, right := call.Args[0], call.Args[1]
 	lt, rt := t.e.info.ExprTypes[left], t.e.info.ExprTypes[right]
 	if lt == nil || rt == nil || !lt.Equals(rt) {
-		return "", unsup("%s compares values that may not be of one type, which assertEq compares by what they print", ast.ExprString(call))
+		return "", unsup("%s compares values that may not be of one type, which assertEq compares by what they print", shown(call))
 	}
 	if _, fn := types.Unwrap(lt).(types.FuncType); fn {
-		return "", unsup("%s compares functions", ast.ExprString(call))
+		return "", unsup("%s compares functions", shown(call))
 	}
 	if _, why := t.e.leanType(lt); why != "" {
-		return "", unsup("%s compares values Lean cannot say: %s", ast.ExprString(call), why)
+		return "", unsup("%s compares values Lean cannot say: %s", shown(call), why)
 	}
 	same := &ast.BinaryExpr{Token: token.Token{Type: token.EQ}, Op: token.EQ, Left: left, Right: right}
 	term, _, err := t.expr(same, 0)

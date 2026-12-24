@@ -2089,6 +2089,18 @@ Three tools use contracts:
   yet, and its function is skipped. A function with none of these places, that
   calls none that has one, is written as before, returning its value.
 
+  An `if` with an `else` that gives a value, bound to a name, as the body of a
+  `match` arm, an operand, an argument or in a clause, `else if` included, is
+  Lean's `if c then a else b` (`let y : Int := if x > 0 then x else 0`). Where
+  something in a branch can stop, each branch is a term of an `Except`, so it
+  stops only where that branch is taken, and what the `if` gives is bound with
+  `←`. A branch may bind names before its value (`x := ...`, `(a, b) := ...`
+  and `_ := ...`), which are written as `let`s in that branch; a branch with
+  any other statement before its value skips its function, with a reason that
+  says so. A guard that is an `if` that can stop is not written, as no guard
+  that can stop is. Where a reason names an expression that has no short form,
+  it says which kind it is: `the expression (a block) is not supported`.
+
   Where two operands of one expression can stop, the definition stops on the
   one the compiled program stops on. In a Whisker function that is the first as
   written, since each operation of the Go it compiles to is a call, and Go runs
