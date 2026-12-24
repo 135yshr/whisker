@@ -1,3 +1,8 @@
+# [v0.140.2](https://github.com/135yshr/whisker/compare/v0.140.1...v0.140.2) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`6cd6b2a`](https://github.com/135yshr/whisker/commit/6cd6b2a)  fix: retry a busy z3 and name why it could not run (#302) (#304) (Issues: [`#302`](https://github.com/135yshr/whisker/issues/302) [`#304`](https://github.com/135yshr/whisker/issues/304) [`#302`](https://github.com/135yshr/whisker/issues/302))
+
 # [v0.140.1](https://github.com/135yshr/whisker/compare/v0.140.0...v0.140.1) (2026-12-24)
 
 ## 🐛 Bug Fixes
