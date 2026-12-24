@@ -22,6 +22,8 @@ func TestAnArgumentOfUnknownTypeIsHeldToTheParameters(t *testing.T) {
 		{"piped into a partial application", "fn k(x Int, y Int) Int { y }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  f := d[\"a\"] |> k\n  n\n}\nprint(g(1))\n", intGotString},
 		{"held at the top level", "fn k(x Int, y Int) Int { y }\nd := {\"a\": \"s\"}\nf := k(d[\"a\"])\nprint(7)\n", intGotString},
 		{"by way of a function value", "fn k(x Int, y Int) Int { y }\nd := {\"a\": \"s\"}\nh := k\nf := h(d[\"a\"])\nprint(f(1))\n", intGotString},
+		{"by way of a function bound to a name", "fn k(x Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  h := k\n  h(d[\"a\"])\n}\nprint(g(1))\n", intGotString},
+		{"by way of a partial application of one", "fn k(x Int, y Int) Int { y }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  h := k\n  f := h(d[\"a\"])\n  f(1)\n}\nprint(g(1))\n", intGotString},
 		{"in a callback", "fn k(x Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  len(map([d[\"a\"]], k))\n}\nprint(g(1))\n", intGotString},
 		{"in a tail call", "fn g(n Int, x Int) Int {\n  d := {\"a\": \"s\"}\n  if n == 0 { 7 } else { g(n - 1, d[\"a\"]) }\n}\nprint(g(1, 1))\n", intGotString},
 		{"before the contract", "fn k(x Int) Int\n  requires x > 0\n{ 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(d[\"a\"])\n}\nprint(g(1))\n", intGotString},
