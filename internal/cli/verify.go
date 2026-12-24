@@ -327,12 +327,15 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				if skip == "" {
 					skip = fmt.Sprintf("it makes or reads a value of %s, whose requires clauses are skipped", ct.Name)
 				}
-			case c.err != nil || c.rep.Status != verify.Proved:
+			// A type no value of which can be made has clauses that stop on
+			// none, which is all that is rested on.
+			case c.err != nil || c.rep.Status != verify.Proved && !c.rep.NoInput:
 				return fmt.Sprintf("it relies on the clauses of %s, which are not proved", ct.Name), ""
 			}
 		}
 		return "", skip
 	}
+	var settle func(o *outcome, name, self string, v *verify.Verification)
 	// resolveGroup proves a group of mutually recursive functions together,
 	// each resting on the contracts of the others. It is proved only if every
 	// member is, and what the members call outside the group is: a member that
@@ -368,6 +371,11 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 		}
 		for i, v := range g.vs {
+			if outs[i].rep.NoInput {
+				// As alone: what shows it rests on contracts too.
+				settle(outs[i], v.Func, "", v)
+				continue
+			}
 			if outs[i].rep.Status != verify.Proved {
 				continue
 			}
@@ -407,7 +415,6 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 		}
 	}
-	var settle func(o *outcome, name, self string, v *verify.Verification)
 	resolve = func(fn *ast.FuncStmt) *outcome {
 		if o, ok := done[fn.Name]; ok {
 			return o
@@ -447,7 +454,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		cmp.unicodeOf(o, v.Unicode)
-		if o.rep.Status != verify.Proved {
+		// That there is no input rests on contracts too, so it is taken back
+		// as a proof is.
+		if o.rep.Status != verify.Proved && !o.rep.NoInput {
 			return o
 		}
 		settle(o, fn.Name, "", v)
@@ -525,7 +534,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		cmp.unicodeOf(o, v.Unicode)
-		if o.rep.Status == verify.Proved {
+		if o.rep.Status == verify.Proved || o.rep.NoInput {
 			settle(o, ct.Name, key, v)
 		}
 		return o

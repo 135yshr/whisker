@@ -102,7 +102,8 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && o.rep.Status != verify.Unknown) {
+		// Where there is no input, a trial has none to try.
+		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
 			continue
 		}
 		fns = append(fns, fn.Name)
