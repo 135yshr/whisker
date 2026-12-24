@@ -1768,12 +1768,20 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 			if !isLeanLiteral(p.Value) {
 				simple = false
 			}
+			if st != "" && neverMatches(p.Value, st) {
+				return "", "", otherInt(p.Value, st)
+			}
 			if st != "" && !fitsLean(p.Value, st) {
 				return "", "", unsup("a match pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), st)
 			}
 		case *ast.WildcardPattern:
 		case *ast.RangePattern:
 			simple = false
+			for _, bound := range []ast.Expr{p.Low, p.High} {
+				if st != "" && neverMatches(bound, st) {
+					return "", "", otherInt(bound, st)
+				}
+			}
 			if st != "" && (!fitsLean(p.Low, st) || !fitsLean(p.High, st)) {
 				return "", "", unsup("a match range %s..%s has a bound that does not fit the type %s of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High), st)
 			}

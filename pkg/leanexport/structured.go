@@ -85,7 +85,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		if ty != nil {
 			lt, why := t.e.leanType(ty)
 			if why == "" && neverMatches(p.Value, lt) {
-				return "", nil, unsup("a pattern %s never matches a value of the type %s: an Int and a UInt are not mixed", ast.ExprString(p.Value), lt)
+				return "", nil, otherInt(p.Value, lt)
 			}
 			if why == "" && !fitsLean(p.Value, lt) {
 				return "", nil, unsup("a pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), lt)
@@ -145,6 +145,12 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		return s, binds, nil
 	}
 	return "", nil, unsup("a pattern (%T) inside a list or tuple pattern is not supported", p)
+}
+
+// otherInt says why a match with the pattern e is not written: see
+// neverMatches.
+func otherInt(e ast.Expr, typ string) *unsupported {
+	return unsup("a pattern %s never matches a value of the type %s: an Int and a UInt are not mixed", ast.ExprString(e), typ)
 }
 
 // neverMatches reports whether e is an integer literal of the other signedness
