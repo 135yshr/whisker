@@ -1,3 +1,8 @@
+# [v0.140.0](https://github.com/135yshr/whisker/compare/v0.139.3...v0.140.0) (2026-12-24)
+
+## ✨ New Features
+- [`c62eaaf`](https://github.com/135yshr/whisker/commit/c62eaaf)  feat: model a Go interface with Whisker functions, and verify Go against it (#247) (#299) (Issues: [`#247`](https://github.com/135yshr/whisker/issues/247) [`#299`](https://github.com/135yshr/whisker/issues/299) [`#247`](https://github.com/135yshr/whisker/issues/247) [`#292`](https://github.com/135yshr/whisker/issues/292))
+
 # [v0.139.3](https://github.com/135yshr/whisker/compare/v0.139.2...v0.139.3) (2026-12-24)
 
 ## 🐛 Bug Fixes
