@@ -84,7 +84,7 @@ func (t *translator) goSort(ty goreader.Type) sort {
 	case goreader.LocationKind:
 		t.useTime()
 		return locSort
-	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind, goreader.MapKind:
+	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind, goreader.MapKind, goreader.InterfaceKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
@@ -110,6 +110,8 @@ func (r *sortReader) goField(ty goreader.Type) sort {
 		return sort{elem: &el}
 	case goreader.PointerKind:
 		return r.goPtr(ty)
+	case goreader.InterfaceKind:
+		return r.goIface(ty)
 	case goreader.MapKind:
 		return r.goMap(ty)
 	case goreader.TimeKind:
@@ -144,13 +146,37 @@ func isGoPtr(s sort) bool {
 	return s.data != nil && strings.HasPrefix(s.data.same, "goptr:")
 }
 
-// ptrNil is the nil pointer of the pointer sort s.
+// goIface is the datatype of an interface that has a model: nil, or the model,
+// whose state is not in the value but in the call (see modelRun).
+func (r *sortReader) goIface(ty goreader.Type) sort {
+	same := "goiface:" + ty.Key
+	if s, ok := r.built[same]; ok {
+		return s
+	}
+	r.goStructs++
+	name := fmt.Sprintf("GoIface%d_%s", r.goStructs, symbolPart(ty.Go))
+	r.built[same] = sort{data: &dataSort{name: name, same: same, base: name, show: ty.Go, variants: []variantSort{
+		{name: "nil", show: "nil", ctor: name + "_nil"},
+		{name: "model", show: "the model of " + ty.Go, ctor: name + "_model"},
+	}}}
+	return r.built[same]
+}
+
+// isGoIface reports whether the sort is of an interface that has a model.
+func isGoIface(s sort) bool {
+	return s.data != nil && strings.HasPrefix(s.data.same, "goiface:")
+}
+
+// ifaceModel is the model as a value of the interface sort s.
+func ifaceModel(s sort) string { return s.data.variants[1].ctor }
+
+// ptrNil is the nil of the pointer or interface sort s.
 func ptrNil(s sort) string { return s.data.variants[0].ctor }
 
 // ptrTo is the pointer of the sort s to the value x.
 func ptrTo(s sort, x string) string { return s.data.variants[1].build([]string{x}) }
 
-// isNilPtr is whether the pointer x of the sort s is nil.
+// isNilPtr is whether x, of the pointer or interface sort s, is nil.
 func isNilPtr(s sort, x string) string {
 	return fmt.Sprintf("((_ is %s) %s)", ptrNil(s), x)
 }
@@ -251,7 +277,7 @@ func (t *translator) goZero(ty goreader.Type) val {
 		return val{term: term, sort: s, isNil: "false"}
 	case goreader.Error:
 		return val{term: nilError, sort: s}
-	case goreader.PointerKind:
+	case goreader.PointerKind, goreader.InterfaceKind:
 		return val{term: ptrNil(s), sort: s}
 	case goreader.MapKind:
 		return val{term: mapNil(s), sort: s}

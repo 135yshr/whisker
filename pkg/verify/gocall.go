@@ -44,10 +44,16 @@ type goTrace struct {
 // goCall expands the call e of the Go function m names, which the checker
 // found read completely.
 func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoMember, shown ast.Expr, env scope) (val, error) {
+	return t.goInvoke(e, nil, t.modelCallOf(m), member, shown, env)
+}
+
+// modelCallOf is the call with a model that m names the function of, nil when
+// it is none.
+func (t *translator) modelCallOf(m *ast.MemberExpr) *checker.GoModelCall {
 	if mc, uses := t.info.GoModelCalls[m]; uses {
-		return t.goInvoke(e, nil, &mc, member, shown, env)
+		return &mc
 	}
-	return t.goInvoke(e, nil, nil, member, shown, env)
+	return nil
 }
 
 // goMethodCall expands the call e of a method of a Go value of the user's
@@ -58,12 +64,14 @@ func (t *translator) goMethodCall(e *ast.CallExpr, m *ast.MemberExpr, member typ
 	if err != nil {
 		return val{}, err
 	}
-	return t.goInvoke(e, &recv, nil, member, shown, env)
+	return t.goInvoke(e, &recv, t.modelCallOf(m), member, shown, env)
 }
 
 // goInvoke expands the call e of the Go function or method member names, its
 // receiver recv when it is a method. mc is set where one argument is the state
-// of a model: the call then answers (the state afterwards, what it answers).
+// of a model, in the place of the interface or, where a struct holds that, as
+// an argument that Go is not given: the call then answers (the state
+// afterwards, what it answers).
 func (t *translator) goInvoke(e *ast.CallExpr, recv *val, mc *checker.GoModelCall, member types.GoMember, shown ast.Expr, env scope) (val, error) {
 	written := ast.ExprString(e.Fn)
 	src, ok := t.info.GoPackages.(GoSource)
@@ -86,7 +94,15 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, mc *checker.GoModelCal
 		}
 		results = results[:len(results)-1]
 	}
-	if len(e.Args)+first != len(f.Params) || len(sig.Params)+first != len(f.Params) || len(sig.Results) != len(results) {
+	// param is the position among the Go function's own parameters of the
+	// argument i.
+	param := func(i int) int {
+		if mc != nil && mc.Held && i > mc.Index {
+			i--
+		}
+		return i
+	}
+	if param(len(e.Args))+first != len(f.Params) || len(sig.Params)+first != len(f.Params) || len(sig.Results) != len(results) {
 		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	// A run evaluates every argument before the bridge narrows any to its Go
@@ -94,9 +110,11 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, mc *checker.GoModelCal
 	// is found not to fit.
 	evaluated := make([]val, len(e.Args))
 	for i, a := range e.Args {
-		ty := sig.Params[i].Type
+		var ty types.Type
 		if mc != nil && i == mc.Index {
 			ty = mc.Model.State
+		} else {
+			ty = sig.Params[param(i)].Type
 		}
 		ws, why := t.sortOf(types.Peel(ty))
 		if why != "" {
@@ -122,14 +140,22 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, mc *checker.GoModelCal
 	}
 	for i, a := range e.Args {
 		if mc != nil && i == mc.Index {
-			// The interface itself: the model stands for it.
+			if !mc.Held {
+				// The interface itself: the model stands for it.
+				s := t.goSort(f.Params[i+first].Type)
+				if !isGoIface(s) {
+					return val{}, unsup("parameter %d of %s is not read as an interface that has a model", i+1, written)
+				}
+				args[i+first] = val{term: ifaceModel(s), sort: s}
+			}
 			continue
 		}
-		gv, err := t.toGo(evaluated[i], f.Params[i+first], f, a)
+		at := param(i) + first
+		gv, err := t.toGo(evaluated[i], f.Params[at], f, a)
 		if err != nil {
 			return val{}, err
 		}
-		args[i+first] = gv
+		args[at] = gv
 	}
 	t.readsGo(f)
 	saved := t.modelRun
@@ -958,11 +984,6 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 	args := make([]val, len(c.Args))
 	err := t.goGroup(fr, env, c.Args, func() error {
 		for i, a := range c.Args {
-			if c.Func.Params[i].Type.Kind == goreader.InterfaceKind {
-				// The interface handed on: the model's state goes with the
-				// call whatever function makes it.
-				continue
-			}
 			v, err := t.goExpr(fr, a, env)
 			if err != nil {
 				return err
@@ -1242,7 +1263,7 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		if err != nil {
 			return val{}, err
 		}
-		if !isGoPtr(x.sort) {
+		if !isGoPtr(x.sort) && !isGoIface(x.sort) {
 			return val{}, unsup("%s: a comparison with nil of something that is not a pointer in %s", e.At, fr.f.Qualified)
 		}
 		return val{term: isNilPtr(x.sort, x.term), sort: boolSort}, nil

@@ -21,18 +21,43 @@ func (g *Generator) modelCall(member *ast.MemberExpr) (checker.GoModelCall, bool
 	return mc, ok
 }
 
+// answerShape is where what a call with a model answers, beside the state,
+// holds a Rune.
+func answerShape(t types.Type) string {
+	if t != nil {
+		if tt, ok := types.Unwrap(t).(types.TupleType); ok && len(tt.Elems) == 2 {
+			return types.RuneShape(tt.Elems[1])
+		}
+	}
+	return ""
+}
+
 // genModelCall emits the call of a Go function that takes a modeled interface:
 // the state at mc.Index is held by a Go value that implements the interface.
 func (g *Generator) genModelCall(mc checker.GoModelCall, pkg, wrote, member, argStr string, t types.Type) string {
-	name := g.declareModel(mc.Model)
-	shape := ""
-	if t != nil {
-		if tt, ok := types.Unwrap(t).(types.TupleType); ok && len(tt.Elems) == 2 {
-			shape = types.RuneShape(tt.Elems[1])
-		}
+	if mc.Held {
+		what := wrote + "." + member
+		call := fmt.Sprintf("rt.CallGo(%q, go_%s.%s, args...)", what, pkg, g.goMemberName(pkg, member))
+		return g.genHeldModelCall(mc, what, mc.Index, call, argStr, t)
 	}
+	name := g.declareModel(mc.Model)
+	shape := answerShape(t)
 	return fmt.Sprintf("func() rt.Value {\n\t__m := &%s{}\n\treturn rt.CallGoModel(%q, go_%s.%s, __m, &__m.state, %d, %q, %s)\n}()",
 		name, wrote+"."+member, pkg, g.goMemberName(pkg, member), mc.Index, shape, argStr)
+}
+
+// genHeldMethodCall emits the call of a method on objCode, a Go value, that is
+// given a struct that holds a modeled interface: its receiver, or an argument.
+func (g *Generator) genHeldMethodCall(mc checker.GoModelCall, objCode, member, argStr string, t types.Type) string {
+	call := fmt.Sprintf("rt.CallMember(args[0], %q, args[1:]...)", member)
+	return g.genHeldModelCall(mc, member, mc.Index+1, call, objCode+", "+argStr, t)
+}
+
+// genHeldModelCall emits call, made with the arguments argStr but for the one at
+// at, the state of a model that the struct before it holds.
+func (g *Generator) genHeldModelCall(mc checker.GoModelCall, what string, at int, call, argStr string, t types.Type) string {
+	return fmt.Sprintf("rt.CallHeldModel(%q, (*%s)(nil), %q, %d, %q, func(args []rt.Value) rt.Value { return %s }, %s)",
+		what, g.declareModel(mc.Model), mc.Model.Interface.Key, at, answerShape(t), call, argStr)
 }
 
 // declareModel declares, once, the Go type that implements the interface of

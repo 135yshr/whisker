@@ -19,6 +19,12 @@ import (
 // is stood in for the call, and nothing a contract says of it is taken on
 // trust; it is proved on its own, as any function called is.
 //
+// An interface may also be a field of a struct a constructor made. The value of
+// the field is only whether it is nil or the model (see goIface): the state is
+// an argument of the call of the method, never kept in the struct. The reader
+// refuses a function that is given two such interfaces, so every one that is
+// not nil in a call is the one the state is of.
+//
 // A Go error a model answers is the one its function put in Err, a sentinel or
 // an error a Go call gave, which Go code compares with a sentinel. So which Go
 // error a value holds (val.goErr) is followed through the model functions, and
@@ -73,7 +79,12 @@ func chooseGoErr(cond string, out *val, a, b val) {
 // answers what Go is given back.
 func (t *translator) ifaceValues(fr *goFrame, c *goreader.IfaceCall, env map[string]val) ([]val, error) {
 	args := make([]val, len(c.Args))
-	err := t.goGroup(fr, env, c.Args, func() error {
+	var recv val
+	err := t.goGroup(fr, env, goKids(c), func() error {
+		var err error
+		if recv, err = t.goExpr(fr, c.Recv, env); err != nil {
+			return err
+		}
 		for i, a := range c.Args {
 			v, err := t.goExpr(fr, a, env)
 			if err != nil {
@@ -86,6 +97,13 @@ func (t *translator) ifaceValues(fr *goFrame, c *goreader.IfaceCall, env map[str
 	if err != nil {
 		return nil, err
 	}
+	if !isGoIface(recv.sort) {
+		return nil, unsup("%s: %s calls %s of something that is not an interface that has a model", c.At, fr.f.Qualified, c.Method)
+	}
+	if recv.term != ifaceModel(recv.sort) {
+		// Go panics on a call of a nil interface, once it has the arguments.
+		t.goObligation("nil", fmt.Sprintf("the interface %s that %s is called on at %s is not nil (in %s)", c.Recv.Type().Go, c.Method, c.At, fr.f.Qualified), isNilPtr(recv.sort, recv.term))
+	}
 	return t.ifaceStep(fr, c, args)
 }
 
@@ -93,8 +111,8 @@ func (t *translator) ifaceValues(fr *goFrame, c *goreader.IfaceCall, env map[str
 // the Go values args.
 func (t *translator) ifaceStep(fr *goFrame, c *goreader.IfaceCall, args []val) ([]val, error) {
 	run := t.modelRun
-	if run == nil || run.model.Interface.Key != c.Recv.T.Key {
-		return nil, unsup("%s: %s calls %s of %s, whose model is not at hand here", c.At, fr.f.Qualified, c.Method, c.Recv.T.Go)
+	if run == nil || run.model.Interface.Key != c.Recv.Type().Key {
+		return nil, unsup("%s: %s calls %s of %s, whose model is not at hand here", c.At, fr.f.Qualified, c.Method, c.Recv.Type().Go)
 	}
 	target := run.model.Stmt.Target()
 	name, listed := run.model.Funcs[c.Method]
@@ -254,20 +272,12 @@ func (t *translator) answerToGo(fr *goFrame, c *goreader.IfaceCall, name string,
 	return append(out, val{term: answer.goErr, sort: t.goSort(c.Results[len(c.Results)-1])}), nil
 }
 
-// notRead says why the Go function m names is not read.
-func (t *translator) notRead(m *ast.MemberExpr) string {
-	const unknown = "the Go function is not read"
-	pkg, ok := m.Object.(*ast.Ident)
-	purity, has := t.info.GoPackages.(types.GoPurity)
-	if !ok || !has {
-		return unknown
+// notRead says why the Go function or method that mc calls is not read.
+func (t *translator) notRead(mc checker.GoModelCall) string {
+	if purity, has := t.info.GoPackages.(types.GoPurity); has && mc.Name != "" {
+		if pure, why := purity.Pure(mc.Path, mc.Name); !pure && why != "" {
+			return why
+		}
 	}
-	member, err := t.info.GoPackages.Member(t.info.ImportNames[pkg.Name], m.Member)
-	if err != nil {
-		return unknown
-	}
-	if pure, why := purity.Pure(member.Path, member.Name); !pure && why != "" {
-		return why
-	}
-	return unknown
+	return "the Go function is not read"
 }

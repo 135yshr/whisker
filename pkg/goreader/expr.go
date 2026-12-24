@@ -126,7 +126,10 @@ func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
 		if _, ok := t.ifaces[obj]; ok {
-			t.reject(e.Pos(), "an interface that has a model is only called, or handed to a function that takes it")
+			t.reject(e.Pos(), onlyCalled)
+		}
+		if t.ctx != nil && obj == t.ctx {
+			t.reject(e.Pos(), "a context is read only where it is handed on as the first argument of a call")
 		}
 		if t.writes && obj == t.recv {
 			// What the receiver points at (see recvUses).
@@ -168,6 +171,14 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 	if !ok || sel.Kind() != types.FieldVal {
 		t.reject(e.Pos(), "a method as a value is not read")
 	}
+	if _, isModeled := t.r.modeledType(sel.Type()); isModeled {
+		t.reject(e.Pos(), onlyCalled)
+	}
+	return t.field(e, sel)
+}
+
+// field reads the field that e, whose selection is sel, selects.
+func (t *fn) field(e *ast.SelectorExpr, sel *types.Selection) Expr {
 	x := t.expr(e.X)
 	at := t.pos(e.Sel.Pos())
 	// A field of an embedded struct is reached through it, and a field of
@@ -279,6 +290,9 @@ func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
 	}
 	if k, _ := timeType(t.p.info.TypeOf(other)); k == LocationKind {
 		t.reject(e.OpPos, "comparing a *time.Location with nil is not read")
+	}
+	if x, ok := t.ifaceRef(other); ok {
+		return x, true
 	}
 	switch t.p.info.TypeOf(other).Underlying().(type) {
 	case *types.Pointer, *types.Map:
@@ -661,7 +675,13 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		args = append(args, x)
 	}
 	handed := map[int]string{}
-	for i, a := range e.Args {
+	given, first := e.Args, 0
+	if sig.Params().Len() > 0 && isContextType(sig.Params().At(0).Type()) {
+		// The callee only hands it on (see Func.Context).
+		t.contextArg(given[0])
+		given, first = given[1:], 1
+	}
+	for i, a := range given {
 		if v, ok := t.ifaceRef(a); ok {
 			if t.loop != nil {
 				t.reject(a.Pos(), "handing an interface on in a loop is not read")
@@ -671,13 +691,17 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			if t.noCalls {
 				t.reject(a.Pos(), "handing an interface on in the bound of a loop is not read")
 			}
-			handed[len(args)] = v.T.Key
+			handed[len(args)] = v.Type().Key
 			args = append(args, v)
 			continue
 		}
-		if isNil(t.p.info, a) && i < sig.Params().Len() && (!sig.Variadic() || i != sig.Params().Len()-1) {
+		if p := i + first; isNil(t.p.info, a) && p < sig.Params().Len() && (!sig.Variadic() || p != sig.Params().Len()-1) {
 			// nil is read as the parameter's type says.
-			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(i).Type())))
+			want, isModeled := t.r.modeledType(sig.Params().At(p).Type())
+			if !isModeled {
+				want = t.convert(a.Pos(), sig.Params().At(p).Type())
+			}
+			args = append(args, t.valueFor(a, want))
 			continue
 		}
 		args = append(args, t.expr(a))
@@ -707,8 +731,24 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			t.reject(e.Pos(), "handing an interface on as another type is not read")
 		}
 	}
-	for i, a := range e.Args {
-		if p := i + len(args) - len(e.Args); p < len(callee.Params) && callee.Params[p].Appended && !t.ownSlice(e.Args, i) {
+	for i, p := range callee.Params {
+		// The model stands for the interface the function was handed, not
+		// for an implementation the Go code makes itself.
+		if p.Type.Kind == InterfaceKind && i < len(args) && args[i].Type().Kind != InterfaceKind {
+			t.reject(e.Pos(), "a value of a type of the module's, handed over as an interface that has a model, is not read")
+		}
+	}
+	if callee.CallsModel {
+		if t.loop != nil {
+			t.reject(e.Pos(), "a call, in a loop, of %s, which calls an interface, is not read", callee.Qualified)
+		}
+		if t.noCalls {
+			t.reject(e.Pos(), "a call, in the bound of a loop, of %s, which calls an interface, is not read", callee.Qualified)
+		}
+		t.f.CallsModel = true
+	}
+	for i, a := range given {
+		if p := i + len(args) - len(given); p < len(callee.Params) && callee.Params[p].Appended && !t.ownSlice(given, i) {
 			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}

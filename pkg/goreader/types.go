@@ -6,8 +6,8 @@ import (
 )
 
 // convertType gives the type that is read for t, or the reason it is not.
-func convertType(t types.Type, word int) (typ Type, why string) {
-	return typeReader{word: word, open: map[*types.Named]bool{}}.of(t)
+func (r *Reader) convertType(t types.Type) (typ Type, why string) {
+	return typeReader{word: r.word, open: map[*types.Named]bool{}, modeled: r.modeledType}.of(t)
 }
 
 // typeReader reads types. open holds the named structs and slices being read,
@@ -16,6 +16,32 @@ func convertType(t types.Type, word int) (typ Type, why string) {
 type typeReader struct {
 	word int
 	open map[*types.Named]bool
+	// modeled is the type read for an interface with a model, which is read
+	// only as the field of a struct (see HoldsModel).
+	modeled func(types.Type) (Type, bool)
+}
+
+// holderInside is why a struct with a modeled interface in a field is not
+// read in another value: a function would then hold two of them, and whether
+// they are one store is not known.
+const holderInside = "a struct with a field that is an interface that has a model is read only as itself or behind a pointer, not inside another value"
+
+// HoldsModel reports whether a value of ty is an interface that has a model, a
+// struct with a field that is one, or a pointer to such a struct.
+func HoldsModel(ty Type) bool {
+	switch ty.Kind {
+	case InterfaceKind:
+		return true
+	case PointerKind:
+		return HoldsModel(*ty.Elem)
+	case Struct:
+		for _, f := range ty.Fields {
+			if f.Type.Kind == InterfaceKind {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r typeReader) of(t types.Type) (typ Type, why string) {
@@ -172,6 +198,8 @@ func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, 
 		return Type{}, why
 	}
 	switch {
+	case HoldsModel(el):
+		return Type{}, holderInside
 	case el.Kind == Error:
 		return Type{}, "a slice of errors is not read"
 	case hasMethods(t):
@@ -213,6 +241,8 @@ func (r typeReader) mapType(t types.Type, u *types.Map, spell string) (ty Type, 
 	switch {
 	case why != "":
 		return Type{}, why
+	case HoldsModel(el):
+		return Type{}, holderInside
 	case el.Kind == Error:
 		return Type{}, "a map of errors is not read"
 	case el.Kind == SliceKind || el.Bytes:
@@ -258,6 +288,8 @@ func (r typeReader) array(t types.Type, u *types.Array, spell string) (ty Type, 
 		return Type{}, fmt.Sprintf("an array of more than %d elements in all, counting those of the arrays it holds, is not read", maxCells)
 	}
 	switch {
+	case HoldsModel(el):
+		return Type{}, holderInside
 	case el.Kind == Error:
 		return Type{}, "an array of errors is not read"
 	case el.Bytes:
@@ -407,10 +439,22 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 		return Type{}, "a struct with no fields is not read"
 	}
 	out := Type{Kind: Struct, Go: spell, Key: types.TypeString(unaliased(t), nil)}
+	held := false
 	for f := range u.Fields() {
-		ft, why := r.of(f.Type())
-		if why != "" {
-			return Type{}, why
+		ft, isModeled := r.modeled(f.Type())
+		switch {
+		case isModeled && held:
+			return Type{}, "a struct with two fields that are interfaces that have a model is not read: whether they are one store is not known"
+		case isModeled:
+			held = true
+		default:
+			var why string
+			if ft, why = r.of(f.Type()); why != "" {
+				return Type{}, why
+			}
+			if HoldsModel(ft) {
+				return Type{}, holderInside
+			}
 		}
 		if ft.Kind == Error {
 			return Type{}, "a struct with a field of type error is not read"

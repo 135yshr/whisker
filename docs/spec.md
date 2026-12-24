@@ -4645,6 +4645,11 @@ What is read:
   a list of its length; a list handed to an array parameter has to be of that
   length, which is an obligation, as the bridge refuses any other, and a
   struct or a list that holds an array is not handed to Go;
+- a `context.Context` that is the first parameter, only where it is handed on as
+  it is, as the first argument of a call that is read (`load(ctx, id)`), as are
+  `context.Background()` and `context.TODO()`; what a context says (`ctx.Err()`,
+  `ctx.Value(k)`) and a context made from another are not read. Nothing is asked
+  of it, and Whisker does not pass it, as in any call;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -5569,12 +5574,52 @@ functions, each call replacing the state the next one is given; the state
 answered is the one when the function returned. Such a function can only be
 called, also through a pipe, not held as a value.
 
+**An interface in a field of a struct** works as it does in Go: a constructor
+that takes the interface is called with a state, like any function that takes
+it, and the struct it answers holds the model. The struct does not hold the
+state, since a value does not change: a call of one of its methods, or of a
+function that takes the struct, is given the state as an argument of its own,
+right after the struct, and answers `(the state afterwards, what the call
+answers)`:
+
+```go
+type Service struct { repo Repo }
+
+func NewService(r Repo) *Service { return &Service{repo: r} }
+
+func (s *Service) Owner(ctx context.Context, id string) (string, error) { return s.repo.Get(ctx, id) }
+
+func OwnerOf(s *Service, id string) (string, error) { return s.repo.Get(context.Background(), id) }
+```
+
+```whisker
+(st, s) := svc.newService(Shelf({"a": "kim"}))
+(st1, r1) := s.owner(st, "a")          // a method: the state comes first
+(st2, r2) := svc.ownerOf(s, st1, "a")  // a function: the state comes after the struct
+```
+
+This holds of every call of a method of a struct with a field, exported or not,
+whose type is an interface the program has a model of, one that does not use
+the field too, and of every function that takes the struct or a pointer to it.
+A field left `nil` is `nil`: calling it is Go's panic, and the state comes back
+as it was. A struct that holds another implementation (one the Go code made, or
+a wrapper around the model) ends the program with a defect that names the
+field, since there is no state to follow there; so does Go calling the model
+outside a call that was given a state. The field is looked at when the call
+starts: Go code that puts another implementation in it during the call is
+stopped by the next call, not by that one. Calls at the same time on one struct
+each have their own state, one after the other. Such a method or function can
+only be called, not held as a value or named after a `|>`.
+
 **Methods not listed** need no line. Go calling one of them ends the program with
 a defect that names the method.
 
-Not supported: a call of a function with two parameters that have a model; a
-method of a Go value that takes a modeled interface; an interface in a field of a
-struct; and a model of a method that is variadic or takes an `error`, or of an
+Not supported: a call that is given two interfaces that have a model, each a
+parameter or a field of a struct; a method of a Go value that takes a modeled
+interface, where the value does not hold one; an interface in a field of a
+struct that is itself in another value (a field, an embedded struct, a slice),
+or of a struct type with no name (`func Read(s struct{ Repo Repo })`);
+and a model of a method that is variadic or takes an `error`, or of an
 interface that is generic or has a method or type that is not exported. `export
 go` refuses a program whose functions write `error`, as it cannot hand a Go
 error out.
@@ -5587,7 +5632,9 @@ modeled interface is read like any other (see [Go functions that are
 pure](#go-functions-that-are-pure)): the model's state is a variable of the
 function, and each call of a method is a call of the model function, in Go's
 order, which replaces the state. The function may hand the interface on to
-another function of the module that takes it. A contract or a property about
+another function of the module that takes it, or put it in a field of a struct,
+and a function given such a struct is read in the same way: that the field is
+not `nil` is an obligation of each call through it. A contract or a property about
 such a call is proved, or broken by a counterexample that a run confirms. The
 model function is expanded where it is called, so its `requires` is an
 obligation there and its `ensures` is not assumed; it has to verify itself too.
@@ -5606,12 +5653,16 @@ skipped, which `-strict` fails:
 
 - a method the Go code calls that the model does not list;
 - a call through the interface in a loop, or in the bound of one;
-- a function that takes two interfaces that have a model, or that calls itself
-  and takes one;
-- using the interface other than by calling a method or handing it on (stored,
-  compared, type asserted or returned);
-- a context handed to a method that is not `context.Background()` or
-  `context.TODO()`, and an `error` handed to a method;
+- a function that takes two interfaces that have a model, one that a struct
+  holds counted, or that calls itself and takes one;
+- using the interface other than by calling a method, comparing it with `nil`,
+  putting it in a field or handing it on (kept in a variable, compared with
+  another, type asserted or returned);
+- a struct that holds the interface inside another value, a struct with a field
+  that is not read (a `*sql.DB`, a `sync.Mutex`), and a value of a type of the
+  module's put in the field or handed over as the interface;
+- a context handed to a method that is not the context the function is given,
+  `context.Background()` or `context.TODO()`, and an `error` handed to a method;
 - an `Err` whose Go error is not known, when Go then uses it: write it with a
   sentinel `pkg.errX` or with the error a Go call gave;
 - a method of a Go value that takes a modeled interface.

@@ -72,8 +72,10 @@ const (
 	LocationKind
 	// InterfaceKind is an interface of the module that has a model (see
 	// Reader.Model): Key is its import path, a dot and its name. It is only
-	// the type of a parameter, whose methods are called (IfaceCall) and
-	// which is handed on to a function that takes it.
+	// the type of a parameter or of a field of a struct, whose methods are
+	// called (IfaceCall) and which is compared with nil, handed on to a
+	// function that takes it or put in such a field. It is nil or the model:
+	// a value of a type of the module is not read as one.
 	InterfaceKind
 )
 
@@ -155,6 +157,14 @@ type Func struct {
 	At        Pos
 	Params    []Param
 	Results   []Param
+	// Context is set for a function whose first parameter is a
+	// context.Context, which Params leaves out: the function only hands it on,
+	// to a function read the same way or to a method of an interface with a
+	// model, so nothing it does depends on it.
+	Context bool
+	// CallsModel is set for a function that calls a method of an interface
+	// that has a model, itself or through what it calls.
+	CallsModel bool
 	// Body is what the function does. It ends in a Return or a Panic on
 	// every path, as Go requires.
 	Body []Stmt
@@ -636,11 +646,11 @@ func (e *Binary) Pos() Pos  { return e.At }
 func (e *Convert) Pos() Pos { return e.At }
 func (e *Call) Pos() Pos    { return e.At }
 
-// IfaceCall calls the method Method, as Go spells it, of Recv, a parameter of
-// InterfaceKind. What the method does is not Go that is read: a model of the
-// interface says it.
+// IfaceCall calls the method Method, as Go spells it, of Recv, a parameter or
+// a field of InterfaceKind. What the method does is not Go that is read: a
+// model of the interface says it.
 type IfaceCall struct {
-	Recv   *Var
+	Recv   Expr
 	Method string
 	// Args leaves out a leading context.Context, which a model is not given.
 	Args []Expr

@@ -82,7 +82,7 @@ func goKids(e goreader.Expr) []goreader.Expr {
 	case *goreader.Call:
 		return e.Args
 	case *goreader.IfaceCall:
-		return e.Args
+		return append([]goreader.Expr{e.Recv}, e.Args...)
 	case *goreader.Std:
 		return e.Args
 	case *goreader.Len:

@@ -81,6 +81,7 @@ func (c *Checker) inferGoField(m *ast.MemberExpr, owner types.GoType) types.Type
 	case sel.Kind == types.GoFieldMember && sel.Type != nil:
 		return sel.Type
 	case sel.Kind == types.GoMethodMember && sel.Func != nil:
+		c.checkHeldValue(m, c.heldCalls(sel.Func, owner))
 		return c.boundMethod(sel.Func, owner)
 	}
 	return types.AnyType{}

@@ -57,6 +57,13 @@ type GoAssigner interface {
 	AssignableTo(dst GoType) bool
 }
 
+// GoHolder is what a GoType's Members may also answer: the interfaces its
+// fields are, each as GoParam.Iface spells it, once for each field, exported or
+// not. A field of a struct in a field is not among them.
+type GoHolder interface {
+	Holds() []string
+}
+
 // GoErrorer is what a GoType's Members may also answer: whether a value of the
 // type is a Go error, by Go's own rule (it, or a pointer to it, has the method
 // Error() string). A named Go string type that is one is held as a String, but

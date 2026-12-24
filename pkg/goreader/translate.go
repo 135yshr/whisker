@@ -67,6 +67,12 @@ type fn struct {
 	// of a loop, which Go works out again at each iteration.
 	ifaces  map[*types.Var]Type
 	noCalls bool
+	// held is set once a parameter is, or holds, an interface that has a
+	// model (see takes).
+	held bool
+	// ctx is the parameter that is a context (see Func.Context), nil when the
+	// function has none.
+	ctx *types.Var
 	// own are the slices and maps the function writes to or appends to, which
 	// share their elements with nothing (see checkWrites).
 	own map[*types.Var]bool
@@ -135,7 +141,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	if f.Recursive && f.Loops {
 		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
 	}
-	if f.Recursive && len(t.ifaces) > 0 {
+	if f.Recursive && (t.held || f.CallsModel) {
 		t.reject(decl.Name.Pos(), "a function that calls itself and takes an interface is not read")
 	}
 	f.Imports = importsOf(p, decl)
@@ -166,11 +172,15 @@ func (t *fn) signature() {
 			}
 		}
 		ty := t.param(recv)
+		t.takes(recv.Pos(), ty)
 		t.f.Recv = &t.f.Params[len(t.f.Params)-1]
 		if ty.Kind != Struct && (ty.Kind != PointerKind || ty.Elem.Kind != Struct) {
 			t.reject(recv.Pos(), "a method of anything but a struct is not read")
 		}
 		if t.writes {
+			if HoldsModel(ty) {
+				t.reject(recv.Pos(), "%s decodes into a struct that holds an interface that has a model, which is not read", t.f.Qualified)
+			}
 			if ty.Kind != PointerKind {
 				t.reject(recv.Pos(), "%s has a value receiver, which is not read: what encoding/json decodes into is not written", t.f.Qualified)
 			}
@@ -187,17 +197,24 @@ func (t *fn) signature() {
 		}
 	}
 	for v := range sig.Params().Variables() {
+		if v == sig.Params().At(0) && isContextType(v.Type()) {
+			t.ctx = v
+			t.f.Context = true
+			continue
+		}
 		if ty, ok := t.r.modeledType(v.Type()); ok {
 			t.ifaceParam(v, ty)
 			continue
 		}
-		if ty := t.param(v); ty.Kind == Error {
+		ty := t.param(v)
+		if ty.Kind == Error {
 			t.reject(v.Pos(), "a parameter of type error is not read")
 		}
+		t.takes(v.Pos(), ty)
 	}
 	for i := range sig.Results().Len() {
 		v := sig.Results().At(i)
-		ty, why := convertType(v.Type(), t.r.word)
+		ty, why := t.r.convertType(v.Type())
 		if why != "" {
 			t.reject(v.Pos(), "%s", why)
 		}
@@ -224,9 +241,7 @@ func (t *fn) signature() {
 
 // ifaceParam reads a parameter that is a modeled interface.
 func (t *fn) ifaceParam(v *types.Var, ty Type) {
-	if len(t.ifaces) > 0 {
-		t.reject(v.Pos(), "a function that takes two interfaces that have a model is not read: whether they are one store is not known")
-	}
+	t.takes(v.Pos(), ty)
 	name := "_"
 	if v.Name() != "" && v.Name() != "_" {
 		name = t.name(v)
@@ -240,7 +255,7 @@ func (t *fn) ifaceParam(v *types.Var, ty Type) {
 
 // param reads a parameter, or the receiver, into the function's parameters.
 func (t *fn) param(v *types.Var) Type {
-	ty, why := convertType(v.Type(), t.r.word)
+	ty, why := t.r.convertType(v.Type())
 	if why != "" {
 		t.reject(v.Pos(), "%s", why)
 	}
@@ -285,7 +300,7 @@ func (t *fn) typeOf(e ast.Expr) Type {
 	if !ok {
 		t.reject(e.Pos(), "this expression is not read")
 	}
-	rt, why := convertType(tv.Type, t.r.word)
+	rt, why := t.r.convertType(tv.Type)
 	if why != "" {
 		t.reject(e.Pos(), "%s", why)
 	}
@@ -293,7 +308,7 @@ func (t *fn) typeOf(e ast.Expr) Type {
 }
 
 func (t *fn) convert(pos token.Pos, ty types.Type) Type {
-	rt, why := convertType(ty, t.r.word)
+	rt, why := t.r.convertType(ty)
 	if why != "" {
 		t.reject(pos, "%s", why)
 	}
@@ -419,13 +434,20 @@ func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 		if want.Kind == SliceKind {
 			return &Composite{T: want, Zero: true, At: t.pos(e.Pos())}
 		}
-		if want.Kind == PointerKind || want.Kind == MapKind {
+		if want.Kind == PointerKind || want.Kind == MapKind || want.Kind == InterfaceKind {
 			return &Nil{T: want, At: t.pos(e.Pos())}
 		}
 		if want.Kind != Error {
 			t.reject(e.Pos(), "nil is not read, but as an error, a slice, a pointer or a map")
 		}
 		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
+	}
+	if want.Kind == InterfaceKind {
+		x, ok := t.ifaceRef(e)
+		if !ok || x.Type().Key != want.Key {
+			t.reject(e.Pos(), "a field that is an interface that has a model is read only when it is given nil, or an interface of that type the function was handed")
+		}
+		return x
 	}
 	x := t.expr(e)
 	if want.Kind == Error && x.Type().Kind != Error {
@@ -528,7 +550,7 @@ func (t *fn) typeOfTarget(e ast.Expr) (Type, bool) {
 	if !ok {
 		return Type{}, false
 	}
-	ty, why := convertType(obj.Type(), t.r.word)
+	ty, why := t.r.convertType(obj.Type())
 	return ty, why == ""
 }
 
@@ -715,7 +737,7 @@ func zeroOf(ty Type, at Pos) Expr {
 	case SliceKind:
 		// nil: the empty slice, and nil (see Composite.Zero).
 		return &Composite{T: ty, Zero: true, At: at}
-	case PointerKind, MapKind:
+	case PointerKind, MapKind, InterfaceKind:
 		return &Nil{T: ty, At: at}
 	case TimeKind, LocationKind:
 		return timeZero(ty, at)

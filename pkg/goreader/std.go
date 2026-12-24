@@ -291,7 +291,7 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 		if sig.Variadic() || isRangeTable(pt) || isRangeTables(pt) || isFunc(pt) {
 			return nil, &Rejection{Reason: fmt.Sprintf("%s is given a table or a function, and is modeled only when it is called from Go", q), Via: []string{q}}
 		}
-		ty, why := convertType(pt, r.word)
+		ty, why := r.convertType(pt)
 		if why != "" {
 			return nil, &Rejection{Reason: why, Via: []string{q}}
 		}
@@ -300,7 +300,7 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 		std.Args = append(std.Args, &Var{Name: p.Name, T: ty})
 	}
 	for i := range sig.Results().Len() {
-		ty, why := convertType(sig.Results().At(i).Type(), r.word)
+		ty, why := r.convertType(sig.Results().At(i).Type())
 		if why != "" {
 			return nil, &Rejection{Reason: why, Via: []string{q}}
 		}
