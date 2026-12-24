@@ -70,3 +70,36 @@ fn fuzzAll(func Int) {
 		t.Fatalf("fuzz run failed: %v\n%s", err, out)
 	}
 }
+
+// A binding no target reaches is not made, so one that could not be made here,
+// as a file that is not there cannot be read, does not fail the fuzz run.
+func TestAFuzzRunMakesOnlyTheBindingsItsTargetsReach(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	src := `import go "os"
+
+limit := 10
+(low, high) := (0, limit)
+text := os.readFile("no/such/file")?
+
+fn inRange(n Int) Bool { n >= low && n <= high }
+
+fn size() Int { len(text) }
+
+fn fuzzRange(n Int) {
+  seed(3)
+
+  assert(inRange(n) || n < low || n > high)
+}
+`
+	path := filepath.Join(t.TempDir(), "fuzz_unread.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := fuzzOutput(whiskerCompiler(), path, fuzzTime)
+
+	if err != nil {
+		t.Fatalf("fuzz run failed: %v\n%s", err, out)
+	}
+}

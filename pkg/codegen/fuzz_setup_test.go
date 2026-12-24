@@ -92,6 +92,22 @@ fn fuzzA(n Int) {
 `,
 			not: []string{"started", "func init()"},
 		},
+		"a binding no target reaches is not made": {
+			input: `reached := 1
+through := reached + 1
+unread := 41 + 1
+
+fn read() Int { through }
+
+fn other() Int { unread }
+
+fn fuzzA(n Int) {
+  assert(n == n || read() == 2)
+}
+`,
+			want: []string{"var unread rt.Value", "reached = ", "through = "},
+			not:  []string{"unread = "},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

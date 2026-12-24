@@ -6063,9 +6063,9 @@ to Go's fuzzer.
   literal: a number (with a leading `-` where it has one), a rune, a string,
   `true` or `false`. `seed(x)` and `seed(1 + 2)` are errors. Each value has exactly its
   parameter's type, as in a property.
-- The bindings of the top level are made before the first case, so a target and
-  the functions it calls read them. The other statements of the top level are
-  not run.
+- The bindings of the top level that the targets reach, directly or through the
+  functions and bindings they use, are made before the first case. The other
+  bindings and statements of the top level are not run.
 
 ## Error Model
 

@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -26,15 +27,28 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	}
 
 	var funcs []fuzzFunc
+	reached := reachedNames(prog, g.prefixes().Fuzz)
 
 	for _, stmt := range prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
 		if !ok {
-			// Of the statements of the top level, the bindings are what the
-			// functions may read. The rest is what the program does when it
-			// is run, which fuzzing its functions is not.
+			// Of the statements of the top level, the bindings the targets
+			// reach are run. The rest is what the program does when it is
+			// run, which fuzzing its functions is not.
 			switch stmt.(type) {
-			case *ast.VarStmt, *ast.DestructStmt, *ast.FetchStmt:
+			case *ast.VarStmt, *ast.DestructStmt:
+				names := boundNames(stmt)
+				if !slices.ContainsFunc(names, func(n string) bool { return reached[n] }) {
+					// A function no target reaches is written all the same,
+					// and may read the name, so it is declared.
+					for _, n := range names {
+						if !isGeneratedName(n) {
+							g.globalVars = append(g.globalVars, n)
+						}
+					}
+					continue
+				}
+			case *ast.FetchStmt:
 			default:
 				continue
 			}
@@ -223,6 +237,62 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	}
 
 	return hb.String(), fb.String(), names, nil
+}
+
+// boundNames lists the names a binding of the top level makes.
+func boundNames(stmt ast.Stmt) []string {
+	var names []string
+	switch s := stmt.(type) {
+	case *ast.VarStmt:
+		if s.Name != "_" {
+			names = append(names, s.Name)
+		}
+	case *ast.DestructStmt:
+		for _, b := range ast.PatternBindings(s.Pattern) {
+			names = append(names, b.Name)
+		}
+	}
+	return names
+}
+
+// reachedNames lists the names the fuzz targets reach: those they refer to, and
+// in turn those referred to by the functions and bindings of those names. The
+// clauses of the struct types count too, since making a value runs them. A
+// local that shares its name with a binding reaches it, which only runs more.
+func reachedNames(prog *ast.Program, fuzzPrefix string) map[string]bool {
+	decls := make(map[string][]ast.Node)
+	var queue []ast.Node
+	for _, stmt := range prog.Stmts {
+		switch s := stmt.(type) {
+		case *ast.FuncStmt:
+			if dialect.HasPrefix(s.Name, fuzzPrefix) {
+				queue = append(queue, s)
+			}
+			decls[s.Name] = append(decls[s.Name], s)
+		case *ast.StructStmt:
+			queue = append(queue, s)
+		case *ast.VarStmt:
+			for _, n := range boundNames(s) {
+				decls[n] = append(decls[n], s.Value)
+			}
+		case *ast.DestructStmt:
+			for _, n := range boundNames(s) {
+				decls[n] = append(decls[n], s.Value)
+			}
+		}
+	}
+	reached := make(map[string]bool)
+	for len(queue) > 0 {
+		node := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, n := range ast.IdentNames(node) {
+			if !reached[n] {
+				reached[n] = true
+				queue = append(queue, decls[n]...)
+			}
+		}
+	}
+	return reached
 }
 
 // genFuzzBodyFunc emits a fuzz target's body as an ordinary boxed Whisker
