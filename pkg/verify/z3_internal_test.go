@@ -73,10 +73,12 @@ func TestAskOnceStartsASolverThatWasBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The file is busy now, so a start fails as the first attempt of askOnce does.
+	// The file is busy now, so a start fails as the first attempt of askOnce
+	// does. A system that starts a file still open for writing (macOS) has no
+	// busy solver to start again.
 	if startErr := exec.Command(z3).Run(); !errors.Is(startErr, syscall.ETXTBSY) {
 		busy.Close()
-		t.Fatalf("starting the open file got %v, want ETXTBSY", startErr)
+		t.Skipf("this system starts a file open for writing (got %v), so a solver is never busy", startErr)
 	}
 	go func() {
 		time.Sleep(50 * time.Millisecond)
