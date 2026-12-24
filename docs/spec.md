@@ -100,7 +100,7 @@ one for the rest of its scope.
 |------|-------|
 | Constants | `true` `false` |
 | Functions | `print` `map` `filter` `fold` and the other [built-in functions](#built-in-functions) |
-| Types | `Int` `Float` `Bool` `String` `list` `dict` `Option` `Result` |
+| Types | `Int` `UInt` `Rune` `Float` `Bool` `String` `Unit` `List` `Dict` `Dynamic` `Decoder` `Option` `Result` |
 | Constructors | `Some` `None` `Ok` `Err` (the variants of `Option` and `Result`, see [Prelude](#prelude)) |
 
 ```whisker
@@ -116,8 +116,12 @@ letter     = "a" ... "z" | "A" ... "Z" | "_" .
 digit      = "0" ... "9" .
 ```
 
-Identifiers name bindings, functions, types, fields. By
-convention, values and functions use `camelCase` (no underscore) and types use `PascalCase`.
+Identifiers name bindings, functions, types, fields. The names of functions,
+bindings, parameters and fields are `camelCase`: one with an underscore or a
+capital first letter is a compile error that says what to write (`user_name is
+not a name Whisker accepts for a binding: ... so write userName`). By
+convention, types and constructors use `PascalCase`. `_` alone is not a name: it
+[discards a value](#expression-statement).
 
 ### Integer Literals
 
@@ -263,8 +267,8 @@ built-in types are capitalised, and the error says to write `Rune`.
 
 | Type | Description |
 |------|-------------|
-| `list` | ordered collection: `[1, 2, 3]` |
-| `dict` | string-keyed dictionary: `{"key": value}` |
+| `List[T]` | ordered collection: `[1, 2, 3]` |
+| `Dict[V]` | string-keyed dictionary: `{"key": value}` |
 | `fn(T1, T2) R` | a function type |
 | `Unit` | the type of what has no value, with the one value `()` |
 
@@ -317,18 +321,18 @@ the language rather than a library are these:
 ### Type Expressions
 
 ```ebnf
-TypeExpr     = identifier [ TypeArgs ] | FuncTypeExpr .
-TypeArgs     = "[" TypeExpr { "," TypeExpr } "]" .
-FuncTypeExpr = "fn" "(" [ TypeExpr { "," TypeExpr } ] ")" [ ResultType ] .
-ResultType   = TypeExpr [ "|" ErrorType ] .
-ErrorType    = "error" | identifier .
+TypeExpr      = identifier [ TypeArgs ] | TupleTypeExpr | FuncTypeExpr .
+TypeArgs      = "[" TypeExpr { "," TypeExpr } "]" .
+TupleTypeExpr = "(" TypeExpr "," TypeExpr { "," TypeExpr } ")" .
+FuncTypeExpr  = [ "effect" ] "fn" "(" [ TypeExpr { "," TypeExpr } ] ")" [ ResultType ] .
+ResultType    = TypeExpr .
 ```
 
 A type name is an identifier: a predeclared type, or one the program declared
 with `type`. A generic type is written with its type arguments in brackets:
 `List[Int]`, `Dict[String]`, `Option[Int]`, and they nest, `List[Option[Int]]`.
-`list` and `dict` take one argument, the type of what they hold (a `dict` is
-keyed by strings). Written bare, `list` and `dict` hold values of no known type;
+`List` and `Dict` take one argument, the type of what they hold (a `Dict` is
+keyed by strings). Written bare, `List` and `Dict` hold values of no known type;
 a user-declared generic type written bare has arguments of no known type
 either. See [Generics](#generics).
 
@@ -1441,9 +1445,9 @@ What counts as an effect:
   `assertEq`, `assertNot` and `assertViolates`; every other builtin is pure,
   since a failure is a value;
 - every member of a Go package imported with `import go`, except a function of
-  your own module that Whisker reads completely (see
+  your own module that Whisker reads completely, and the functions of `strings`,
+  `unicode` and `unicode/utf8` that `verify` models (see
   [Go functions that are pure](#go-functions-that-are-pure));
-- every member of the standard packages (`clock`, `random`, `env` and testing);
 - a call of a function or lambda whose type says it has effects.
 
 Where effects are allowed:
@@ -3437,25 +3441,6 @@ function. A function value is refused when it is returned, stored in a list or a
 tuple, or passed to a named function, and so is a
 lambda with side effects or a parameter of an `effect fn` type.
 
-A function used as a value is translated where it is applied. A lambda that is
-bound to a local (`g := fn(y) { y + 1 }; g(x)`) or written at the call
-(`fn(y) { y + 1 }(x)`, `x |> g`) is inlined: its parameters are bound to the
-arguments and its body is translated there, in the scope it was written in, so
-what it reads of the locals and parameters around it is the value they had when
-it was written. A division or an overflow in its body is a question at the
-place it is applied, under the path condition there, as the same code written
-at that place would be. A top-level pure function used as a value (`h := g;
-h(x)`) is applied by its contract as a call of it is, and its `requires` is
-proved where it is applied. A parameter of the function being verified that has
-a function type (`fn(Int) Int`) is an uninterpreted function: it is pure, since
-a function with effects does not fit a pure function type, so it gives the same
-result for the same arguments, and nothing else is known of it; the proof holds
-for every such function. Its arguments and its result must be integers, bools or
-lists, not tuples, and a counterexample does not show it: it is one for some
-function. A function value is refused when it is returned, stored in a list or a
-tuple, or passed to a named function, and so is a
-lambda with side effects or a parameter of an `effect fn` type.
-
 An `if` with an `else` is translated where a value is wanted as well as at the
 end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
 a binding, as an argument, and in a `match` arm, which may also be a block with
@@ -3511,7 +3496,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 A function whose `requires` no input meets is `unknown`, not `proved`: no input
 breaks its contract, but nothing was shown of anything. So is one with a
@@ -4024,6 +4009,8 @@ directory or `./...` it is. A test file named on the command line is read with
 Under `-strict`, so in `whisker check`, a property that is not proved fails,
 `unknown` and `skipped` too.
 
+#### Guard
+
 `whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, a [model of a Go interface](#a-model-of-a-go-interface) added, removed or changed (another state type or method line, or a changed function, top-level binding or type that its state or its functions use, directly or through others, in a body, a contract or a type, whatever the new one asks: `main.wsk: model counter.Counter: tallyAdd changed, which proofs rest on`; a file and its test file (`foo_test.wsk` beside `foo.wsk`) are read together, each as it was at the revision, whichever of the two is compared, and either one that does not parse makes `guard` fail), or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is not. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
@@ -4245,7 +4232,7 @@ the program runs.
   method's signature (`f := p.hostname` is an `fn() String`).
 - A call that can fail answers a `Result`, and a method is no different:
   `p.unmarshalBinary(text)` as a statement of its own is a compile error (`this
-  Result[url.URL, String] is never used`), as it is for any other value dropped.
+  Result[url.URL, error] is never used`), as it is for any other value dropped.
   Take it apart with `?` or `match`, or discard it on purpose with `_ := …`.
 
 If the types of a package cannot be read (no Go toolchain, a package that will not
@@ -4462,7 +4449,8 @@ e`, `print(e)` and a function that takes a `String` all take it as its text.
 What `+` makes of it is a `String`, text with no Go error behind it.
 A sentinel error of your module, `pkg.errX` (see [Sentinel errors and what
 else is read](#sentinel-errors-and-what-else-is-read)), is such an error too.
-The type cannot be written; it is what a Go call and a sentinel give.
+It is what a Go call and a sentinel give, and only a program with a [model of a
+Go interface](#a-model-of-a-go-interface) may write the type.
 
 Being the Go error, it goes where a Go function wants an `error` as itself:
 `errors.is(e, pkg.errX)` and `sink.has(pkg.errX)` hand Go the error, not its
@@ -5476,8 +5464,9 @@ was wanted, which a person decides.
 
 The playground has no Go toolchain, so it reaches only the Go packages built
 into it: `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`,
-`encoding/json` and `time`. They are called as above, through the same bridge
-and under the same rules about effects. Any other `import go`, a pinned one
+`encoding/json` and `time`. They are called as above, through the same bridge,
+but it reads no Go, so every call of one is an effect there: a pure `fn` that
+calls `strings.toUpper`, which `whisker run` takes, is refused. Any other `import go`, a pinned one
 (`@version`) included, is refused before the program runs, so that nothing it
 printed comes first; the refusal lists the packages the playground has and the
 command that runs the program with them all, `whisker run file.wsk`.
@@ -5989,7 +5978,7 @@ fn same[T](a T, b T) Bool { a == b }
 are ordinary names anywhere else.
 
 **Types.** Type arguments nest and combine with every other type form:
-`List[Option[T]]`, `fn(A) B`, `Dict[T]`. `List[Int]` fits `list` and the other
+`List[Option[T]]`, `fn(A) B`, `Dict[T]`. `List[Int]` fits `List` and the other
 way round, as an unknown type fits anything; `List[Int]` does not fit
 `List[String]`, nor `Option[Int]` an `Option[String]`. Matching on an
 `Option[Int]` binds the variant's fields at `Int`, and the match must still
@@ -6122,6 +6111,11 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `map(list, fn)` | transform each element |
 | `filter(list, fn)` | keep the elements `fn` accepts |
 | `fold(list, init, fn)` | fold a list into one value |
+| `flatMap(list, fn)` | map, then join the lists `fn` gives |
+| `each(list, fn)` | call `fn` on each element for its effects |
+| `range(start, end)` | the integers from `start` up to, but not including, `end` |
+| `keys(dict)` | the keys of a dict, sorted |
+| `parMap(list, fn)`, `par2(f1, f2)` ... `par8(f1, ..., f8)` | `map` on several cores; two to eight functions run at once, as a tuple |
 | `sort(list)`, `reverse(list)` | a sorted copy; a reversed copy |
 | `partition(results)` | a list of `Result`s split into `(values, errors)`, each in order |
 | `upper(s)`, `lower(s)`, `trim(s)` | change case; strip whitespace |
@@ -6136,10 +6130,14 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `slice(s, start, end)` | substring by character position |
 | `parseInt(s)` `parseFloat(s)` | text to an `Option[Int]` or `Option[Float]` |
 | `toString(v)` | any value as it prints |
-| `toFloat(n)` `truncate(x)` | `Int` to `Float`, `Float` to `Int` |
+| `toFloat(n)` `truncate(x)` | `Int` or `UInt` to `Float`, `Float` to `Int` |
+| `toUInt(n)` `toInt(u)` | `Int` to an `Option[UInt]`, `UInt` to an `Option[Int]` |
+| `decode(d, v)`, `asInt`, `field(name, d)`, ... | read a `Dynamic` with a decoder (see [Decoders](#decoders)) |
 | `assert(cond [, msg])` | test assertion |
 | `assertEq(got, want [, msg])` | test assertion |
 | `assertNot(cond [, msg])` | test assertion |
+| `assertViolates(fn)` | passes when `fn()` breaks a contract, and gives the report (see [Looking at a violation](#looking-at-a-violation)) |
+| `test(name, body)`, `describe(name, tests)` | a test, a group of tests, in a test file (see [Tests](#tests)) |
 | `seed(values...)` | an example input for a property or fuzz test |
 
 The members of an imported Go package are named after the package:
@@ -6403,8 +6401,9 @@ value except `false`, `()`, zero, `""`, an empty list or dict
 
 A Whisker program is a single `.wsk` file holding a sequence of top-level
 statements: imports, type declarations, functions, bindings,
-expression statements and [invariants of Go loops](#an-invariant-of-a-go-loop),
-which say something to `whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements
+expression statements, [models of Go interfaces](#a-model-of-a-go-interface) and
+[invariants of Go loops](#an-invariant-of-a-go-loop), which say something to
+`whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements
 run in order, from the top of the file. Functions and types may be used above
 the line that declares them; a top-level binding may be read by a function
 above it, but has its value only once its line has run (see
