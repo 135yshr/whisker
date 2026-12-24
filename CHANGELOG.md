@@ -1,3 +1,10 @@
+# [v0.138.4](https://github.com/135yshr/whisker/compare/v0.138.3...v0.138.4) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`17684a1`](https://github.com/135yshr/whisker/commit/17684a1)  fix: verify does not prove what no input meets (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+- [`11018c9`](https://github.com/135yshr/whisker/commit/11018c9)  fix: verify asks whether there is an input in one timeout, and says so past a skipped callee (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+- [`5cb4035`](https://github.com/135yshr/whisker/commit/5cb4035)  fix: the proofs of the lemmas of encoding/json share that timeout too (#270) (Issues: [`#270`](https://github.com/135yshr/whisker/issues/270))
+
 # [v0.138.3](https://github.com/135yshr/whisker/compare/v0.138.2...v0.138.3) (2026-12-24)
 
 ## 🐛 Bug Fixes
