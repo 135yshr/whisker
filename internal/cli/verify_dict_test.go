@@ -120,7 +120,7 @@ func TestVerifyRefusesWhatItCannotSayOfADict(t *testing.T) {
 	needZ3(t)
 	for name, c := range map[string]struct{ src, want string }{
 		"records compared": {storeWhisker + "fn f(a Store, b Store) Bool\n  ensures result || !result\n{\n  a == b\n}\n", "comparing a Dict held in a value"},
-		"another value":    {"fn f(d Dict[Int]) Dict[Int]\n  ensures true\n{\n  put(d, \"a\", \"x\")\n}\n", "is not of the type the dict holds"},
+		"another value":    {"fn f(d Dict[Int], u Dict[String]) Dict[Int]\n  ensures true\n{\n  put(d, \"a\", u[\"a\"])\n}\n", "is not of the type the dict holds"},
 		"list of records":  {storeWhisker + "fn f(a List[Store]) Int\n  ensures result >= 0\n{\n  1\n}\n", "a list of values that hold a dict"},
 		"dict of records":  {storeWhisker + "fn f(a Dict[Store]) Int\n  ensures result >= 0\n{\n  1\n}\n", "a dict of values that hold a dict"},
 		"length":           {storeWhisker + "fn f(s Store) Int\n  ensures result >= 0\n{\n  len(s.events)\n}\n", "the length of a Dict"},

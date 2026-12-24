@@ -58,19 +58,20 @@ func TestPutAndRemoveAreTranslated(t *testing.T) {
 	}
 }
 
-// The checker lets a value of another type into a dict, and a literal that is
-// an Int in a run into a dict of UInts. Neither is translated.
+// The checker lets a value of another type into a dict where it does not know
+// the type of the value, as of one read out of another dict. It is not
+// translated.
 func TestAValueOfAnotherTypeIsRefused(t *testing.T) {
 	t.Parallel()
 	const box = "type Box struct { d Dict[Int] }\n"
 	for name, tc := range map[string]struct{ src, want string }{
-		"put":           {"fn f(d Dict[Int]) Dict[Int] {\n  put(d, \"a\", \"x\")\n}\n", "is not of the type the dict holds"},
-		"put a literal": {"fn f(d Dict[UInt]) Dict[UInt] {\n  put(d, \"a\", 1)\n}\n", "is not of the type the dict holds"},
-		"put a UInt":    {"fn f(d Dict[Int]) Dict[Int] {\n  put(d, \"a\", 1u)\n}\n", "is not of the type the dict holds"},
-		"put Some UInt": {"fn f(d Dict[Option[Int]]) Dict[Option[Int]] {\n  put(d, \"a\", Some(1u))\n}\n", "is not of the type the dict holds"},
-		"a mixed one":   {"fn f() Dict[Int]\n  ensures true\n{\n  {\"a\": 1, \"b\": 2u}\n}\n", "is not of the type the dict holds"},
-		"a literal":     {"fn f() Dict[UInt]\n  ensures true\n{\n  {\"a\": 1}\n}\n", "is not of the type the dict holds"},
-		"a field":       {box + "fn f() Box {\n  Box({\"a\": \"x\"})\n}\n", "is not of the type the dict holds"},
+		"put":           {"fn f(d Dict[Int], u Dict[String]) Dict[Int] {\n  put(d, \"a\", u[\"a\"])\n}\n", "is not of the type the dict holds"},
+		"put a UInt":    {"fn f(d Dict[Int], u Dict[UInt]) Dict[Int] {\n  put(d, \"a\", u[\"a\"])\n}\n", "is not of the type the dict holds"},
+		"put an Int":    {"fn f(d Dict[UInt], u Dict[Int]) Dict[UInt] {\n  put(d, \"a\", u[\"a\"])\n}\n", "is not of the type the dict holds"},
+		"put Some UInt": {"fn f(d Dict[Option[Int]], u Dict[Option[UInt]]) Dict[Option[Int]] {\n  put(d, \"a\", u[\"a\"])\n}\n", "is not of the type the dict holds"},
+		"a mixed one":   {"fn f(u Dict[UInt]) Dict[Int]\n  ensures true\n{\n  {\"a\": 1, \"b\": u[\"a\"]}\n}\n", "is not of the type the dict holds"},
+		"a literal":     {"fn f(u Dict[Int]) Dict[UInt]\n  ensures true\n{\n  {\"a\": u[\"a\"]}\n}\n", "is not of the type the dict holds"},
+		"a field":       {box + "fn f(u Dict[String]) Box {\n  Box({\"a\": u[\"a\"]})\n}\n", "is not of the type the dict holds"},
 		"a result":      {"fn f() Dict[Int] {\n  d := {\"a\": \"x\"}\n  d\n}\n", "another type"},
 		"an argument":   {"fn g(d Dict[Int]) Bool\n  ensures result\n{\n  true\n}\nfn f() Bool {\n  d := {\"a\": \"x\"}\n  g(d)\n}\n", "another type"},
 		"a match arm":   {"fn f(b Bool, d Dict[Int]) Dict[Int] {\n  e := {\"a\": \"x\"}\n  match b {\n    true => d\n    _ => e\n  }\n}\n", "of different types"},

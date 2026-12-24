@@ -56,6 +56,7 @@ func (c *Checker) inferUpdate(e *ast.UpdateExpr) types.Type {
 			c.addError(f.Pos, "Field %s of %s expects %s but got %s%s",
 				f.Name, kt.Name, c.typeName(want), c.typeName(valType), c.fitNote(want, valType))
 		}
+		c.checkDictValues(f.Value, want)
 	}
 	if known {
 		return kt

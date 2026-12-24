@@ -331,6 +331,30 @@ keyed by strings). Written bare, `list` and `dict` hold values of no known type;
 a user-declared generic type written bare has arguments of no known type
 either. See [Generics](#generics).
 
+What goes into a list or a dict is held to the type of what it holds, where
+that type and the type of the value are both known:
+
+- `append(xs, v)` needs `v` to be of the element type of `xs`, and
+  `put(d, k, v)` needs `v` to be of the value type of `d`. The type of `xs` or
+  `d` may be declared or inferred: `append([1], "x")` is refused too.
+- A dict often holds a mixture, so a dict literal has no value type of its
+  own, and `d := {"a": 1, "b": "x"}` is accepted. Where a `Dict[V]` is declared
+  for it (a parameter, a field, a binding with a type, the result of a
+  function), each value written in it has to be a `V`.
+
+```whisker
+fn add(xs List[Int]) List[Int] {
+  append(xs, "x")
+}
+// error: Argument 2: expected Int but got String
+
+d Dict[Int] := {"a": 1, "b": "x"}
+// error: Dict key "b": expected Int but got String
+```
+
+A value of no known type is accepted, and so is a dict with no declared value
+type that is given where a `Dict[V]` is wanted.
+
 A function type is written the way a function's head is: `fn`, the parameter
 types in parentheses, and the result type. It can stand anywhere a type can, so
 a higher-order function can say what it takes and what it gives:
@@ -2256,11 +2280,11 @@ Three tools use contracts:
   no known type (a bare `Dict`), or are of a type that is not written, skips
   its function. A theorem bounds what a Dict parameter holds under its keys
   (`∀ e ∈ d, ...`); it assumes nothing of the number of its keys. The checker
-  does not know the type of `d[k]` or of the values of a literal, and does not
-  hold what `put` is given to the type of the Dict, where Lean's types would
-  convert a `UInt` to an `Int` without a word: so in a function that uses a
-  Dict, a value is written only where it is seen to be of the type wanted of
-  it, and the function is skipped, with the expression named, where it is not
+  does not know the type of `d[k]`, so it cannot hold one to the type of a
+  Dict it is put in, where Lean's types would convert a `UInt` to an `Int`
+  without a word: so in a function that uses a Dict, a value is written only
+  where it is seen to be of the type wanted of it, and
+  the function is skipped, with the expression named, where it is not
   (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
   a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
   A literal that writes a key twice, which does not build, skips its function
@@ -3333,7 +3357,8 @@ variant the value is and is translated. A dict is not translated as the value of
 another dict, inside the element of a list, or in a type that contains itself. A
 dict's values are any type that can be a parameter other than a tuple, a `Float`
 or a type that holds a dict. A value of another type than the dict holds, which
-the checker lets `put` take, is not translated. An empty dict literal is
+the checker lets through where it does not know the type of the value (as of
+`d[k]`), is not translated. An empty dict literal is
 translated where its type is known (as a result, an argument, or the first
 argument of `put`, which takes it from the value put) and refused elsewhere,
 since the checker does not know what it holds.
