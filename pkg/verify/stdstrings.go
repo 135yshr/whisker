@@ -411,7 +411,7 @@ func (t *translator) stdFuncArg(fr *goFrame, e *goreader.Std, sf goreader.StdFun
 	// what the function defines on the way, a branch's condition say, is
 	// defined of it in the script too, where it is read in no obligation,
 	// and in the function as lets.
-	r := t.declare("r", goRune).term
+	r := t.standIn("r", goRune).term
 	t.boundRunes = append(t.boundRunes, r)
 	defer func() { t.boundRunes = t.boundRunes[:len(t.boundRunes)-1] }()
 	pendings, defs := len(t.pendings), len(t.defRecs)

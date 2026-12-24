@@ -200,6 +200,23 @@ func TestARecursiveCalleeInTheFunctionIsNotOneValue(t *testing.T) {
 	}
 }
 
+// The rune a function given to a function of strings takes is a parameter of
+// it, not a value left open: a function given to filter may call one.
+func TestAFunctionOfRunesInAFunctionGivenToFilter(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc isB(r rune) bool { return r == 'b' }\n\nfunc TrimB(s string) string { return strings.TrimFunc(s, isB) }\n"
+	for name, body := range map[string]string{
+		"alone":  "len(filter(ss, fn(s) { lib.trimB(s) == \"a\" }))",
+		"nested": "len(filter(ss, fn(s) { len(filter(ss, fn(u) { lib.trimB(u) == s })) == 1 }))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := "fn f(ss List[String]) Int\n  ensures result <= len(ss)\n{\n  " + body + "\n}\n"
+			wantStatus(t, goRun(t, lib, src, "f"), verify.Proved)
+		})
+	}
+}
+
 // Whether a slice of Go is nil, where the model leaves it open, would be one
 // answer for every element: it is refused in a function given to filter.
 func TestAnOpenNilOfGoInAFunctionGivenToFilterIsRefused(t *testing.T) {
