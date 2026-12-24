@@ -2,10 +2,13 @@ package verify
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -37,6 +40,23 @@ func TestAskOnceNamesWhyTheSolverCouldNotRun(t *testing.T) {
 	}
 }
 
+// A solver that starts and ends with no answer is not said to have failed to
+// start: the error names its exit.
+func TestAskOnceNamesTheExitOfASolverThatSaidNothing(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver that stands in is a shell script")
+	}
+	z3 := filepath.Join(t.TempDir(), "z3")
+	if err := os.WriteFile(z3, []byte("#!/bin/sh\ncat >/dev/null\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := askOnce(context.Background(), z3, "(check-sat)\n", time.Second)
+	if err == nil || !strings.Contains(err.Error(), "error: z3 ended without an answer") || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("got %v, want the exit named", err)
+	}
+}
+
 // A solver file that is still open for writing cannot be started (ETXTBSY),
 // as when a fork of a parallel test holds it. The solver is started again
 // once the file is free, so the answer is not an error.
@@ -52,6 +72,11 @@ func TestAskOnceStartsASolverThatWasBusy(t *testing.T) {
 	busy, err := os.OpenFile(z3, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The file is busy now, so a start fails as the first attempt of askOnce does.
+	if startErr := exec.Command(z3).Run(); !errors.Is(startErr, syscall.ETXTBSY) {
+		busy.Close()
+		t.Fatalf("starting the open file got %v, want ETXTBSY", startErr)
 	}
 	go func() {
 		time.Sleep(50 * time.Millisecond)

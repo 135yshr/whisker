@@ -572,7 +572,10 @@ func askOnce(parent context.Context, z3, script string, timeout time.Duration) (
 	}
 	if strings.TrimSpace(text) == "" && runErr != nil {
 		// Nothing was written, so the run error is the only word on why the
-		// solver gave no answer, for one that it could not be started.
+		// solver gave no answer: its exit, or why it could not be started.
+		if exit := (*exec.ExitError)(nil); errors.As(runErr, &exit) {
+			return "", "", fmt.Errorf("error: z3 ended without an answer: %v", runErr)
+		}
 		return "", "", fmt.Errorf("error: z3 could not run: %v", runErr)
 	}
 	if runErr != nil || strings.Contains(text, "error") {
@@ -599,7 +602,11 @@ func runSolver(ctx context.Context, z3, arg, script string, out *bytes.Buffer) e
 		if !errors.Is(err, syscall.ETXTBSY) || attempt >= busyRetries || ctx.Err() != nil {
 			return err
 		}
-		time.Sleep(time.Duration(attempt) * 10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * 10 * time.Millisecond):
+		}
 	}
 }
 
