@@ -2,10 +2,10 @@ package ast
 
 import "reflect"
 
-// IdentNames lists the names an expression refers to, at any depth, in the
+// IdentNames lists the names a node refers to, at any depth, in the
 // order they are met. It looks through every node an expression can hold —
 // operands, arguments, elements, lambda bodies — without knowing each kind.
-func IdentNames(e Expr) []string {
+func IdentNames(e Node) []string {
 	var out []string
 	var visit func(v reflect.Value)
 	visit = func(v reflect.Value) {
