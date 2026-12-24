@@ -1093,6 +1093,12 @@ Each function is reported as one of:
                                       exit status, unless -strict is given for a
                                       function with a contract
 
+A branch of an if, or an arm of a match with a guard, that no input meeting the
+requires reaches is named after the function's lines, and does not change the
+exit status unless -strict is given:
+  unreachable: a.wsk:3: else if x > 20 (no input reaches it)
+One z3 does not decide within 2 seconds is not named.
+
 A counterexample names the clause it breaks on the line under it, after the
 clause's requirement ID when it has one: breaks: PASSWORD-2 (ensures result).
 
@@ -1127,7 +1133,8 @@ Flags:
                          a contract is a failure, and the exit status is 1 (the skipped
                          lines are printed as before; one without a contract is only
                          reported). Check purity strictly too: a pure function may not
-                         call a value of no known type, or a method of a Go value
+                         call a value of no known type, or a method of a Go value. A branch no
+                         input reaches is a failure too
   -timeout <duration>    Time given to z3 for each obligation of a function, so a
                          function with several can take several times as long (default: 10s)
   -seed <n>              Seed for the inputs the Go functions read are compared on, and
