@@ -160,13 +160,13 @@ fn same(d Dict[Int]) Bool { d == {} }
 fn sameStore(a Store, b Store) Bool { a != b }
 fn sameDeep(a Deep, b Deep) Bool { a == b }
 fn sameOption(a Option[Dict[Int]]) Bool { a == None }
-fn mixed() Dict[Int] { {"a": 1, "b": "x"} }
-fn wrongLiteral() Int { take({"a": "x"}) }
+fn mixed(u Dict[UInt]) Dict[Int] { {"a": 1, "b": u["a"]} }
+fn wrongLiteral(u Dict[UInt]) Int { take({"a": u["a"]}) }
 fn take(d Dict[Int]) Int { 1 }
-fn wrongPut(d Dict[Int]) Dict[Int] { put(d, "k", "s") }
-fn floatPut(d Dict[Float]) Dict[Float] { put(d, "k", 1) }
+fn wrongPut(d Dict[Int], u Dict[String]) Dict[Int] { put(d, "k", u["a"]) }
+fn floatPut(d Dict[Float], u Dict[Int]) Dict[Float] { put(d, "k", u["a"]) }
 fn untyped(d Dict) Int { 1 }
-fn uintPut(d Dict[Int]) Dict[Int] { put(d, "k", 1u) }
+fn uintPut(d Dict[Int], u Dict[UInt]) Dict[Int] { put(d, "k", u["a"]) }
 fn inList(d Dict[List[UInt]]) Int {
   match d["a"] {
     [0] => 1,

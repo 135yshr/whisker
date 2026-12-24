@@ -515,6 +515,7 @@ func (c *Checker) checkPipedArg(e *ast.PipeExpr, ft types.FuncType, leftType typ
 	if argType != nil && !types.IsAny(argType) && !types.IsAny(p) && !c.assignable(p, argType) {
 		c.addError(e.Token.Pos, "Argument 1: expected %s but got %s%s", c.typeName(p), c.typeName(argType), c.fitNote(p, argType))
 	}
+	c.checkDictValues(e.Left, p)
 }
 
 // unwrapOrResult is the type of unwrapOr(x, default) when x is a Result[T, E]:
