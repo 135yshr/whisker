@@ -1,3 +1,8 @@
+# [v0.138.5](https://github.com/135yshr/whisker/compare/v0.138.4...v0.138.5) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`27af649`](https://github.com/135yshr/whisker/commit/27af649)  fix: a value taken out of a dict can be passed to a typed parameter (#286) (Issues: [`#286`](https://github.com/135yshr/whisker/issues/286) [`#286`](https://github.com/135yshr/whisker/issues/286))
+
 # [v0.138.4](https://github.com/135yshr/whisker/compare/v0.138.3...v0.138.4) (2026-12-24)
 
 ## 🐛 Bug Fixes
