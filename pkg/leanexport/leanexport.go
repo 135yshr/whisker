@@ -1672,6 +1672,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return t.match(e, parent)
 	case *ast.IfStmt:
 		return t.ifValue(e, parent)
+	case *ast.BlockExpr:
+		return t.blockValue(e, parent)
 	case *ast.IndexExpr:
 		return t.index(e)
 	case *ast.MapLit:
@@ -1740,7 +1742,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
-	return "", "", notWritten(e)
+	return "", "", unsup("the expression %s is not supported", shown(e))
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1933,9 +1935,6 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 	pre := t.st.aside(func() { s, _, err = t.expr(g, parent) })
 	if err == nil && len(pre) > 0 {
 		err = unsup("the guard %s can stop, which is not written", shown(g))
-		if ast.ExprString(g) == "…" {
-			err = unsup("a guard that is %s can stop, which is not written", shown(g))
-		}
 	}
 	return s, err
 }
@@ -1958,7 +1957,7 @@ func (a *armBodies) add(t *fnTranslator, body ast.Expr) (string, *unsupported) {
 	var err *unsupported
 	pre := t.st.aside(func() { term, typ, err = t.expr(body, 1) })
 	a.terms = append(a.terms, term)
-	a.lits = append(a.lits, litType(body, typ))
+	a.lits = append(a.lits, litType(valueOf(body), typ))
 	a.pres = append(a.pres, pre)
 	return typ, err
 }

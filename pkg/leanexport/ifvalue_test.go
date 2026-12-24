@@ -164,17 +164,163 @@ fn quotient(x Int, d Int) Int
 `, "theorem abs_ensures_1", "theorem abs_ensures_2", "let n : Int := x; n else 0", "theorem quotient_ensures_1")
 }
 
-// No reason names an expression as `…` alone.
-func TestAReasonNamesTheKindOfAnExpression(t *testing.T) {
+// An arm of a match that is a block is written as a branch of an if is: what
+// it binds is in scope in it alone, and what can stop in it stops only where
+// the arm is taken. The match is one of constructors, of literals and of
+// ranges, each written in its own way.
+func TestAMatchArmThatIsABlockIsWritten(t *testing.T) {
 	t.Parallel()
-	r := export(t, `fn block(o Option[Int]) Int {
+	r := wantsWhisker(t, `fn plain(o Option[Int]) Int {
   match o {
+    Some(n) => {
+      m := n / 2
+      (a, b) := (m, n)
+      if a > 5 { b } else { a }
+    },
+    None => 0
+  }
+}
+
+fn stopping(k Int, d Int) Int {
+  match k {
+    0 => {
+      q := 100 / d
+      _ := 7 / (d - 1)
+      q
+    },
+    _ => k
+  }
+}
+
+fn ranges(k Int, d Int) Int {
+  match k {
+    0..9 => {
+      k := k + 1
+      k / d
+    },
+    _ if k > 100 => {
+      s := 1
+      s
+    },
+    _ => k
+  }
+}
+
+fn guarded(o Option[Int], d Int) Int {
+  match o {
+    Some(n) if n > 0 => {
+      q := n / d
+      q
+    },
     Some(n) => {
       m := n
       m
     },
     None => 0
   }
+}
+
+fn shadows(x Int, o Option[Int]) Int {
+  y := match o {
+    Some(n) => {
+      x := n
+      x
+    },
+    None => 0
+  }
+  if y > 100 { y } else { x }
+}
+
+fn dict(d Dict[Int], o Option[String]) Int {
+  match o {
+    Some(k) => {
+      v := d[k]
+      v
+    },
+    None => {
+      z := 0
+      z
+    }
+  }
+}
+`)
+	leanEvals(t, r.Source,
+		[2]string{"plain (some 6)", "3"},
+		[2]string{"plain (some 20)", "20"},
+		[2]string{"plain none", "0"},
+		[2]string{"stopping 0 5", "Except.ok 20"},
+		[2]string{"stopping 0 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"stopping 0 1", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"stopping 3 0", "Except.ok 3"},
+		[2]string{"ranges 9 2", "Except.ok 5"},
+		[2]string{"ranges 9 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"ranges 200 0", "Except.ok 1"},
+		[2]string{"ranges 50 0", "Except.ok 50"},
+		[2]string{"guarded (some 6) 2", "Except.ok 3"},
+		[2]string{"guarded (some 6) 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"guarded (some (-6)) 0", "Except.ok (-6)"},
+		[2]string{"shadows 1 (some 50)", "1"},
+		[2]string{"shadows 1 (some 200)", "200"},
+		[2]string{"dict Whisker.Dict.empty none", "Except.ok 0"},
+		[2]string{"dict Whisker.Dict.empty (some [])", "Except.error (Whisker.Defect.index)"})
+}
+
+// A block arm in a clause is on the theorem's one line.
+func TestAMatchArmThatIsABlockInAContractIsWritten(t *testing.T) {
+	t.Parallel()
+	wantsWhisker(t, `fn f(o Option[Int], d Int) Int
+  requires match o {
+    Some(n) => {
+      q := n / d
+      q > 0
+    },
+    None => true
+  }
+  ensures match o {
+    Some(n) => {
+      m := n
+      result == m
+    },
+    None => result == 0
+  }
+{
+  match o {
+    Some(n) => n,
+    None => 0
+  }
+}
+`, "theorem f_ensures_1")
+}
+
+// A reason names an expression as the program writes it, never as `…`, and a
+// `?` as what it is, whatever follows it.
+func TestAReasonNamesTheExpression(t *testing.T) {
+	t.Parallel()
+	r := export(t, `fn lambda(x Int) Int {
+  g := fn(y Int) { y + x }
+  g(1)
+}
+
+fn arm(o Option[Int]) Int {
+  match o {
+    Some(n) => {
+      if n > 1 { _ := n }
+      n
+    },
+    None => 0
+  }
+}
+
+fn half(n Int) Result[Int, String] { Ok(n) }
+
+fn try(n Int) Result[Int, String] {
+  h := half(n)?
+  Ok(h)
+}
+
+fn tryIf(n Int) Result[Int, String] {
+  h := half(n)?
+  if h > 0 { Ok(h) } else { Ok(0) }
 }
 
 fn statement(x Int) Int {
@@ -195,9 +341,12 @@ fn guarded(x Int, d Int) Int {
 }
 `, leanexport.Options{})
 	want := []string{
-		"block (the expression (a block) is not supported)",
+		"lambda (the expression fn(y Int) { y + x } is not supported)",
+		"arm (a match with an arm that has a statement other than a binding before its value is not written yet)",
+		"try (it uses ?, which is not written yet)",
+		"tryIf (it uses ?, which is not written yet)",
 		"statement (an if with a branch that has a statement other than a binding before its value is not written yet)",
-		"guarded (a guard that is an if can stop, which is not written)",
+		"guarded (the guard if d > 0 { x / d > 0 } else { false } can stop, which is not written)",
 	}
 	if got := lines(r); !slices.Equal(got, want) {
 		t.Errorf("skipped %q, want %q", got, want)

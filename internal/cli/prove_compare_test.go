@@ -341,6 +341,28 @@ func TestProveTakesAListIndexOutOfRangeAsTheSameDefect(t *testing.T) {
 	}
 }
 
+// An `if` that is a value, and an arm of a match that is a block, stop where
+// the run does, only where they are taken, on the same defect.
+func TestProveComparesAnIfAndABlockThatAreValues(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	for name, src := range map[string]string{
+		"if":  "fn f(x Int, y Int) Int\n  ensures true\n{\n  x / y + (if x > 0 { x * 1000000000000 } else if x == 0 { 1 / x } else { y - 1 })\n}\n",
+		"arm": "fn f(x Int, y Int) Int\n  ensures true\n{\n  match x {\n    0 => {\n      z := 1 / y\n      z\n    },\n    1..100 => {\n      x := x - 1\n      if x > 5 { y / x } else { y % x }\n    },\n    _ => 7\n  }\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ai, _ := countingAI("### proof f_ensures_1\nsimp\n")
+			withAI(t, ai)
+			setenv(t, "WHISKER_PROP_COUNT", "200")
+			_, errOut, _ := proveFile(t, src, "-seed=5", "-tries=1", "-no-try")
+			if !strings.Contains(errOut, "compared with Go: f on 200 inputs (seed 5)\n") {
+				t.Errorf("stderr:\n%s", errOut)
+			}
+		})
+	}
+}
+
 func TestProveTurnsAwayABadSeed(t *testing.T) {
 	t.Parallel()
 	withProvers(t, nil, nil)
