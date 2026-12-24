@@ -27,6 +27,8 @@ func TestAnArgumentOfUnknownTypeIsHeldToTheParameters(t *testing.T) {
 		{"before the next argument is worked out", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(d[\"a\"], n / (n - n))\n}\nprint(g(1))\n", intGotString},
 		{"after the one before it is", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(n / (n - n), d[\"a\"])\n}\nprint(g(1))\n", "Division by zero"},
 		{"before the next in a partial application", "fn k(x Int, y Int, z Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  f := k(d[\"a\"], n / (n - n))\n  7\n}\nprint(g(1))\n", intGotString},
+		{"before the next in a partial application at the top level", "fn k(x Int, y Int, z Int) Int { 7 }\nn := 1\nd := {\"a\": \"s\"}\nf := k(d[\"a\"], n / (n - n))\nprint(7)\n", intGotString},
+		{"after the one before it is, in one at the top level", "fn k(x Int, y Int, z Int) Int { 7 }\nn := 1\nd := {\"a\": \"s\"}\nf := k(n / (n - n), d[\"a\"])\nprint(7)\n", "Division by zero"},
 		{"before the next in a pipe", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  d[\"a\"] |> k(n / (n - n))\n}\nprint(g(1))\n", intGotString},
 		{"before the next in a tail call", "fn g(n Int, x Int, y Int) Int {\n  d := {\"a\": \"s\"}\n  if n == 0 { 7 } else { g(d[\"a\"], x / (x - x), y) }\n}\nprint(g(1, 1, 1))\n", intGotString},
 		{"before the next at the top level", "fn k(x Int, y Int) Int { 7 }\nd := {\"a\": \"s\"}\nprint(k(d[\"a\"], 1 / (len([1]) - 1)))\n", intGotString},

@@ -212,15 +212,10 @@ func (g *Generator) enterNativeScope() func() {
 	return func() { g.nativeVars = prev }
 }
 
-// heldAsValue reports whether name is a variable the enclosing typed function
-// keeps in a rt.Value rather than a native Go type.
-//
-// It answers false outside a typed function body, where nothing is tracked and
-// the question does not arise.
+// heldAsValue reports whether name is a variable kept in a rt.Value rather
+// than a native Go type. Only a typed function holds any natively: at the top
+// level, where nothing is tracked, every variable is a rt.Value.
 func (g *Generator) heldAsValue(name string) bool {
-	if g.nativeVars == nil {
-		return false
-	}
 	_, native := g.nativeVars[name]
 	return !native
 }

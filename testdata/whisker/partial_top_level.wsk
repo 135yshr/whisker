@@ -1,0 +1,49 @@
+// A function given some of its arguments at the top level, where they are
+// variables or are worked out from them (#290).
+
+fn add(a Int, b Int) Int { a + b }
+fn next(a UInt, b UInt) UInt { a + b }
+fn scaled(a Float, b Float) Float { a * b }
+fn joined(a String, b Int) String { a + toString(b) }
+fn both(a Bool, b Bool) Bool { a && b }
+fn longer(a Int, b List[Int]) Int { a + len(b) }
+fn first(a Dynamic, b Int) Dynamic { a }
+fn digits(a Int, b Int, c Int) Int { a * 100 + b * 10 + c }
+
+n := 1
+u := 3u
+x := 1.5
+s := "s"
+t := true
+xs := [5, 6]
+d := {"a": 4}
+
+f := add(n)
+print(f(2))
+
+// Whatever the type of the argument, and whatever it is worked out by.
+print(next(u)(1u), next(u + 1u)(1u))
+print(scaled(x)(2.0), scaled(x + 1.0)(2.0))
+print(joined(s)(1), joined(s + "z")(1))
+print(both(t)(true), both(!t)(true), both(n > 0 && t)(true))
+print(add(n + 1)(2), add(-n)(2), add(add(n, 1))(2), add(n |> add(1))(2))
+print(add(if t { n } else { 0 })(2), add(len(xs))(2))
+
+// A literal, an element and a value of a dict are given as before.
+print(add(1)(2), add(xs[0])(2), add(d["a"])(2))
+
+// So it is with a function that is not of numbers and text alone.
+print(longer(n)(xs), longer(n + 1)(xs))
+print(first(n)(1), first(s + "z")(1), first(!t)(1), first(xs)(1))
+
+// What is left can be given in parts, and the function used as any value is.
+print(digits(n)(2, 3), digits(n, n + 1)(3), digits(n)(n + 1)(3))
+print(map(xs, add(n + 1)), 2 |> add(n))
+fs := [add(n), add(n + 1)]
+print(fs[0](1), fs[1](1))
+
+// A block at the top level reads them as well.
+if n == 1 {
+  g := add(n + 1)
+  print(g(2))
+}
