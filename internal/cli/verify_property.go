@@ -82,6 +82,8 @@ type verification struct {
 
 	status, verified           int
 	refused, refusedProperties bool
+	// unreachable is set when -strict refuses a branch no input reaches.
+	unreachable bool
 	// info is what the checker knows of the program being verified, prog.
 	info *checker.TypeInfo
 	prog *ast.Program
@@ -486,6 +488,28 @@ func (v *verification) print(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome
 	}
 	for _, d := range o.differs {
 		fmt.Fprintf(stdout, "  differs from Go: %s\n", d)
+	}
+	v.printDeadBranches(o)
+}
+
+// printDeadBranches reports the branches of the function of o that no input
+// reaches, which -strict refuses. Nothing is said of them where o is skipped,
+// where no input meets the requires, which is reported as such, or where the
+// model of a Go function read differs from it.
+func (v *verification) printDeadBranches(o *outcome) {
+	if o.v == nil || o.err != nil || o.skipped != "" || o.rep.NoInput || len(o.differs) > 0 {
+		return
+	}
+	dead, err := o.v.DeadBranches(v.z3, v.timeout, o.rep.Status == verify.Proved)
+	if err != nil {
+		v.fail(err)
+		return
+	}
+	for _, d := range dead {
+		fmt.Fprintf(v.stdout, "unreachable: %s:%d: %s (no input reaches it)\n", d.Pos.File, d.Pos.Line, d.Branch)
+		if v.strict {
+			v.status, v.unreachable = 1, true
+		}
 	}
 }
 

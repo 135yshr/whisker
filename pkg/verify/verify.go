@@ -86,6 +86,12 @@ type Verification struct {
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
+	// branches are those of the body, branchScript the script that asks
+	// whether one is taken, and requiresReached how much of what has to be
+	// true to get somewhere holds before the body (see deadbranch.go).
+	branches        []branch
+	branchScript    func(path string, reached int, proved bool) string
+	requiresReached int
 	// ReadsGo names the Go functions the proof expanded (see gocall.go), each
 	// with where it is, `calc.Add (calc/calc.go:3)`, in the order met. The
 	// proof rests on what they do, not on a contract.
@@ -899,6 +905,13 @@ type translator struct {
 	// (see clauses).
 	lemmaClauses int
 	lemmasUsed   []string
+
+	// branches are the branches met in the body, inBranch one more than the
+	// index of the one being translated (0 in none), and elseIfs the ifs
+	// written after an else (see deadbranch.go).
+	branches []branch
+	inBranch int
+	elseIfs  map[*ast.IfStmt]bool
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -1442,6 +1455,7 @@ func (t *translator) translate() (*Verification, error) {
 	}
 
 	if t.property {
+		v.requiresReached = len(t.reached)
 		t.inBody = true
 		err := t.propBlock(fn.Body, env)
 		t.inBody = false
@@ -1450,9 +1464,11 @@ func (t *translator) translate() (*Verification, error) {
 		}
 		v.property = true
 		t.obligations(v, nil)
+		v.branches, v.branchScript = t.branches, t.branchScripts(nil)
 		return v, nil
 	}
 
+	v.requiresReached = len(t.reached)
 	t.inBody = true
 	body, err := t.block(fn.Body, env, nil)
 	t.inBody = false
@@ -1492,6 +1508,7 @@ func (t *translator) translate() (*Verification, error) {
 		})
 	}
 	t.obligations(v, reqTerms)
+	v.branches, v.branchScript = t.branches, t.branchScripts(reqTerms)
 	return v, nil
 }
 
@@ -1745,9 +1762,12 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 				for _, br := range []struct {
 					pc   string
 					body []ast.Stmt
-				}{{and(saved, cond.term), s.Body}, {and(saved, notCond), s.ElseBody}} {
+					then bool
+				}{{and(saved, cond.term), s.Body, true}, {and(saved, notCond), s.ElseBody, false}} {
 					t.pc = br.pc
+					leave := t.noteIf(s, br.then)
 					_, berr := t.block(br.body, env, &none)
+					leave()
 					t.pc = saved
 					if berr != nil {
 						return val{}, berr
@@ -1758,16 +1778,17 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 			// An `if` with a return in it ends its path: a return is the last
 			// statement of whatever block it is in, so nothing follows the `if`
 			// and each branch that runs out falls through to the tail.
-			branch := func(pc string, body []ast.Stmt) (val, error) {
+			branch := func(pc string, body []ast.Stmt, isThen bool) (val, error) {
 				t.pc = pc
 				defer func() { t.pc = saved }()
+				defer t.noteIf(s, isThen)()
 				return t.block(body, env, tail)
 			}
-			then, err := branch(and(saved, cond.term), s.Body)
+			then, err := branch(and(saved, cond.term), s.Body, true)
 			if err != nil {
 				return val{}, err
 			}
-			other, err := branch(and(saved, notCond), s.ElseBody)
+			other, err := branch(and(saved, notCond), s.ElseBody, false)
 			if err != nil {
 				return val{}, err
 			}
@@ -1901,12 +1922,16 @@ func (t *translator) ifValue(e *ast.IfStmt, env scope, hint *sort) (val, error) 
 	saved := t.pc
 	defer func() { t.pc = saved }()
 	t.pc = and(saved, cond.term)
+	leave := t.noteIf(e, true)
 	then, err := t.valueBlock(e.Body, env, hint)
+	leave()
 	if err != nil {
 		return val{}, err
 	}
 	t.pc = and(saved, fmt.Sprintf("(not %s)", cond.term))
+	leave = t.noteIf(e, false)
 	other, err := t.valueBlock(e.ElseBody, env, hint)
+	leave()
 	if err != nil {
 		return val{}, err
 	}
@@ -3884,7 +3909,13 @@ func (t *translator) eachArm(subj val, arms []ast.MatchArm, env scope, body func
 			cond = and(cond, g.term)
 		}
 		t.pc = and(saved, notBefore, cond)
-		if err := body(a, armEnv, cond); err != nil {
+		leave := func() {}
+		if a.Guard != nil {
+			leave = t.noteBranch(a.Guard.Pos(), "match guard "+ast.ExprString(a.Guard))
+		}
+		err = body(a, armEnv, cond)
+		leave()
+		if err != nil {
 			return err
 		}
 		notBefore = and(notBefore, fmt.Sprintf("(not %s)", cond))

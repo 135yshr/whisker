@@ -143,6 +143,9 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	if v.refusedProperties {
 		fmt.Fprintln(stderr, "error: -strict refuses the skipped properties, they were not proved")
 	}
+	if v.unreachable {
+		fmt.Fprintln(stderr, "error: -strict refuses the branches no input reaches")
+	}
 	return v.status
 }
 
@@ -274,6 +277,9 @@ type outcome struct {
 	trial string
 	// found says that the counterexample was found by that trial.
 	found bool
+	// v is the translation of the function, when there is one, whose
+	// branches are asked about.
+	v *verify.Verification
 	// typ is set when the outcome is of the clauses of a type and not of a
 	// function.
 	typ *verify.ClauseType
@@ -343,7 +349,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
-			outs[i] = &outcome{reads: v.ReadsGo}
+			outs[i] = &outcome{reads: v.ReadsGo, v: v}
 			done[v.Func] = outs[i]
 			visiting[v.Func] = true
 		}
@@ -441,7 +447,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.err = err
 			return o
 		}
-		o.reads = v.ReadsGo
+		o.reads, o.v = v.ReadsGo, v
 		rep, err := verify.Run(v, z3, timeout)
 		if err != nil {
 			fatal = err
