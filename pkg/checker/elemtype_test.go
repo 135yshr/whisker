@@ -75,3 +75,56 @@ func TestWhatMayStillGoIntoAListOrADict(t *testing.T) {
 		})
 	}
 }
+
+func TestAnAliasOfAValueTypeGoesIntoAListOrADict(t *testing.T) {
+	t.Parallel()
+	const decls = "type Box struct { n Int }\ntype Alias = Box\ntype ID Int\ntype Key = ID\n"
+	for name, src := range map[string]string{
+		"append":             "fn f(xs List[Box], x Alias) List[Box] { append(xs, x) }\n",
+		"append to aliases":  "fn f(xs List[Alias], x Box) List[Alias] { append(xs, x) }\n",
+		"put":                "fn f(d Dict[Box], x Alias) Dict[Box] { put(d, \"a\", x) }\n",
+		"dict literal":       "fn f(x Alias) Dict[Box] { {\"a\": x} }\n",
+		"newtype":            "effect fn f(xs List[ID], d Dict[ID], x Key) Dict[ID] {\n  print(append(xs, x))\n  e Dict[ID] := {\"a\": x}\n  print(e)\n  put(d, \"a\", x)\n}\n",
+		"a list of an alias": "effect fn f(xs List[List[Box]], d Dict[Dict[Box]], x List[Alias], y Dict[Alias]) Dict[List[Box]] {\n  print(append(xs, x))\n  print(put(d, \"a\", y))\n  {\"a\": x}\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := wskErrs(t, decls+src); got != "" {
+				t.Errorf("errors %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestAnAliasDoesNotMakeTwoValueTypesOne(t *testing.T) {
+	t.Parallel()
+	const decls = "type Box struct { n Int }\ntype Bag struct { n Int }\ntype Alias = Bag\ntype ID Int\ntype No Int\ntype Key = No\n"
+	for name, tc := range map[string]struct{ src, want string }{
+		"append":       {"fn f(xs List[Box], x Alias) List[Box] { append(xs, x) }\n", "Argument 2: expected Box but got"},
+		"put":          {"fn f(d Dict[ID], x Key) Dict[ID] { put(d, \"a\", x) }\n", "Argument 3: expected ID but got"},
+		"dict literal": {"fn f(x Alias) Dict[Box] { {\"a\": x} }\n", "Dict key \"a\": expected Box but got"},
+		"nested":       {"fn f(xs List[List[Box]], x List[Alias]) List[List[Box]] { append(xs, x) }\n", "Argument 2: expected List[Box] but got"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := wskErrs(t, decls+tc.src)
+			if !strings.Contains(got, tc.want) || strings.Count(got, "\n") != 1 {
+				t.Errorf("errors %q, want only %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnAppendedFunctionKeepsItsEffect(t *testing.T) {
+	t.Parallel()
+	const decls = "effect fn loud(x Int) Int {\n  print(x)\n  x\n}\nxs := []\n"
+	for name, src := range map[string]string{
+		"appended":           "zs List[fn(Int) Int] := append(xs, loud)\n",
+		"appended in a list": "zs List[List[fn(Int) Int]] := append(xs, [loud])\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := wskErrs(t, decls+src)
+			if !strings.Contains(got, "effect fn(Int) Int") {
+				t.Errorf("errors %q, want the effect refused", got)
+			}
+		})
+	}
+}
