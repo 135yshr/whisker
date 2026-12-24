@@ -1,0 +1,57 @@
+// A value whose type the checker does not know, such as one read from a dict,
+// is passed to a function of Ints, UInts, Floats, Strings and Bools.
+
+fn double(x Int) Int { x * 2 }
+fn next(x UInt) UInt { x + 1u }
+fn half(x Float) Float { x / 2.0 }
+fn greet(name String) String { "hello, " + name }
+fn flip(b Bool) Bool { !b }
+fn add(a Int, b Int) Int { a + b }
+
+fn total(n Int) Int {
+  prices := {"tea": n}
+  double(prices["tea"])
+}
+print(total(4))
+
+fn eachKind(n Int) String {
+  d := {"u": 1u, "f": 3.0, "s": "bob", "b": true}
+  a := next(d["u"])
+  b := half(d["f"])
+  c := greet(d["s"])
+  e := flip(d["b"])
+  toString(a) + " " + toString(b) + " " + c + " " + toString(e)
+}
+print(eachKind(1))
+
+// Through a binding, in any position, and in a call inside a call.
+fn places(n Int) Int {
+  d := {"a": n, "b": 10}
+  a := d["a"]
+  add(double(a), add(1, d["b"]))
+}
+print(places(3))
+
+// What an operator, an if or a match gives.
+fn worked(n Int) Int {
+  d := {"a": n, "b": 10}
+  sum := double(-d["a"]) + double(d["a"] + d["b"])
+  chosen := double(if n == 1 { d["a"] } else { d["b"] })
+  add(sum, chosen + double(match n { 1 => d["b"], _ => d["a"] }))
+}
+print(worked(1))
+
+// A partial application holds it.
+fn held(n Int) Int {
+  d := {"a": n}
+  f := add(d["a"])
+  f(100)
+}
+print(held(5))
+
+// A call in tail position takes it into the next turn.
+fn count(n Int, acc Int) Int {
+  d := {"acc": acc + 1}
+  if n == 0 { acc } else { count(n - 1, d["acc"]) }
+}
+print(count(1000, 0))
