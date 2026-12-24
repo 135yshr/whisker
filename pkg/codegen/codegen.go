@@ -87,8 +87,10 @@ type Generator struct {
 	// testBindings are the Go names of the top-level bindings of a test file
 	// whose tests RunTests runs, in the order they are bound.
 	testBindings []string
-	// modelDecls are the Go types that implement modeled interfaces, by name,
-	// and modelImports the packages they spell types of, by import name.
+	// modelNames names the Go type that implements each modeled interface, by
+	// the interface's key; modelDecls are those types, by name, and
+	// modelImports the packages they spell types of, by import name.
+	modelNames   map[string]string
 	modelDecls   map[string]string
 	modelImports map[string]string
 	// usedPackages records the `import go` packages a selector was actually emitted

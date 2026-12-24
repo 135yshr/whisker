@@ -22,6 +22,44 @@ type Sink interface {
 	Fail(err error)
 }
 
+type hidden int
+
+type secret = int
+
+type Public int
+
+type Shown = hidden
+
+type Nested interface {
+	Get() int
+	Skip([]hidden)
+}
+
+type InMap interface {
+	Get() int
+	Skip() map[string]*hidden
+}
+
+type InFunc interface {
+	Get() int
+	Skip(func(chan [2]hidden))
+}
+
+type InStruct interface {
+	Get() int
+	Skip(struct{ n int })
+}
+
+type Aliased interface {
+	Get() int
+	Skip(secret)
+}
+
+type Spelled interface {
+	Get() int
+	Skip([]Public, Shown)
+}
+
 func Bump(c Counter, n int) error { return c.Add(n) }
 
 func Both(a Counter, b Counter) int { return a.Get() + b.Get() }
@@ -56,6 +94,12 @@ func TestModelIsCheckedAgainstTheInterface(t *testing.T) {
 		{"untyped", "fn loose(t) (Tally, Int) { (t, 1) }\nmodel bank.Counter for Tally\n  get = loose\n", "loose has to be"},
 		{"effect", "effect fn loud(t Tally) (Tally, Int) { print(1)\n  (t, 1) }\nmodel bank.Counter for Tally\n  get = loud\n", "a model function must be pure"},
 		{"takes an error", "fn fails(t Tally, e error) (Tally, Unit) { (t, ()) }\nmodel bank.Sink for Tally\n  fail = fails\n", "fail cannot be modeled: it takes an error"},
+		{"hidden in a slice", "model bank.Nested for Tally\n  get = tallyGet\n", "its method Skip names the type hidden, which is not exported"},
+		{"hidden in a map", "model bank.InMap for Tally\n  get = tallyGet\n", "its method Skip names the type hidden, which is not exported"},
+		{"hidden in a func", "model bank.InFunc for Tally\n  get = tallyGet\n", "its method Skip names the type hidden, which is not exported"},
+		{"hidden field", "model bank.InStruct for Tally\n  get = tallyGet\n", "its method Skip names the field n, which is not exported"},
+		{"hidden alias", "model bank.Aliased for Tally\n  get = tallyGet\n", "its method Skip names the type secret, which is not exported"},
+		{"exported names", "model bank.Spelled for Tally\n  get = tallyGet\n", ""},
 		{"two modeled", good + "effect fn f() { x := bank.both(Tally(0), Tally(0))\n  print(1) }\n", "takes 2 interfaces that have a model"},
 		{"held as a value", good + "effect fn f() { g := bank.bump\n  print(1) }\n", "bank.bump takes bank.Counter, which has a model, so it can only be called, not held as a value"},
 		{"wrong state", good + "effect fn f() { x := bank.bump(3, 1)\n  print(1) }\n", "bank.bump argument 1: expected Tally, the state of the model of bank.Counter, but got Int"},

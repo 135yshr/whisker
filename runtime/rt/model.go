@@ -11,6 +11,26 @@ import (
 type ModelState struct {
 	mu    sync.Mutex
 	state Value
+	// ended is the first panic of a method that ends the program.
+	ended any
+}
+
+// Keep is deferred by each method of a model. A broken contract, a defect, a
+// failed assertion or an exit ends the program even when the Go that called
+// the method recovers it, so the panic is noted for CallGoModel to raise again.
+func (m *ModelState) Keep() {
+	r := recover()
+	switch r.(type) {
+	case nil:
+		return
+	case *Violation, AssertionFailure, ExitSignal:
+		m.mu.Lock()
+		if m.ended == nil {
+			m.ended = r
+		}
+		m.mu.Unlock()
+	}
+	panic(r)
 }
 
 // Step calls fn, the model function named what, with the state and args. The
@@ -33,6 +53,16 @@ func (m *ModelState) Step(what string, fn Value, args ...Value) Value {
 func CallGoModel(what string, fn, impl any, m *ModelState, at int, shape string, args ...Value) Value {
 	m.state = args[at]
 	args[at] = NewOpaque("model", impl)
+	// Deferred, so that it also stands in for what Go panics with after
+	// recovering.
+	defer func() {
+		m.mu.Lock()
+		ended := m.ended
+		m.mu.Unlock()
+		if ended != nil {
+			panic(ended)
+		}
+	}()
 	out := CallGo(what, fn, args...)
 	if shape != "" {
 		out = Runes(out, shape)

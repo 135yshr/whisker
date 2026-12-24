@@ -38,14 +38,16 @@ func (g *Generator) genModelCall(mc checker.GoModelCall, pkg, wrote, member, arg
 // declareModel declares, once, the Go type that implements the interface of
 // model with the model's functions, and answers its name.
 func (g *Generator) declareModel(model *checker.GoModel) string {
-	name := "__model_" + strings.ReplaceAll(model.Stmt.Target(), ".", "_")
-	if _, done := g.modelDecls[name]; done {
+	// Named by the interface, not by how it is spelled: foo_B.C and foo.B_C
+	// are two interfaces.
+	if name, done := g.modelNames[model.Interface.Key]; done {
 		return name
 	}
 	if g.modelDecls == nil {
-		g.modelDecls, g.modelImports = map[string]string{}, map[string]string{}
+		g.modelNames, g.modelDecls, g.modelImports = map[string]string{}, map[string]string{}, map[string]string{}
 	}
-	g.modelDecls[name] = "" // taken, should a model function call Go with it
+	name := fmt.Sprintf("__model_%d", len(g.modelNames))
+	g.modelNames[model.Interface.Key] = name // taken, should a model function call Go with it
 	var b strings.Builder
 	fmt.Fprintf(&b, "// %s implements %s with its model.\ntype %s struct{ state rt.ModelState }\n", name, model.Stmt.Target(), name)
 	for _, m := range model.Interface.Methods {
@@ -67,13 +69,15 @@ func (g *Generator) writeModelMethod(b *strings.Builder, name string, model *che
 		if m.Variadic && i == len(m.ParamGo)-1 {
 			p = "..." + strings.TrimPrefix(p, "[]")
 		}
-		params = append(params, fmt.Sprintf("p%d %s", i, p))
+		params = append(params, fmt.Sprintf("__p%d %s", i, p))
 	}
 	results := slices.Clone(m.ResultGo)
 	if m.Fails {
 		results = append(results, "error")
 	}
 	fmt.Fprintf(b, "\nfunc (__m *%s) %s(%s) (%s) {\n", name, m.Name, strings.Join(params, ", "), strings.Join(results, ", "))
+	// Go may recover a panic that ends the program; it is kept for CallGoModel.
+	b.WriteString("\tdefer __m.state.Keep()\n")
 	fn, listed := model.Funcs[m.Name]
 	ft, known := g.typeInfo.FuncTypes[fn]
 	if !listed || !known {
@@ -84,7 +88,7 @@ func (g *Generator) writeModelMethod(b *strings.Builder, name string, model *che
 	}
 	args := []string{fmt.Sprintf("%q", fn), g.genPartialCall(fn, ft, nil)}
 	for i := range m.ParamGo {
-		args = append(args, g.goRunes(fmt.Sprintf("rt.FromGo(p%d)", i), m.Params[i]))
+		args = append(args, g.goRunes(fmt.Sprintf("rt.FromGo(__p%d)", i), m.Params[i]))
 	}
 	fmt.Fprintf(b, "\t__r := __m.state.Step(%s)\n\t_ = __r\n", strings.Join(args, ", "))
 	value := "__r"

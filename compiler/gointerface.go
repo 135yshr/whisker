@@ -61,8 +61,8 @@ func modelMethod(m *gotypes.Func, imports map[string]string) (types.GoMethod, er
 	out := types.GoMethod{Name: m.Name(), Variadic: sig.Variadic()}
 	var hidden string
 	spell := func(t gotypes.Type) string {
-		if n, ok := gotypes.Unalias(t).(*gotypes.Named); ok && n.Obj().Pkg() != nil && !n.Obj().Exported() {
-			hidden = n.Obj().Name()
+		if h := unexportedName(t); h != "" {
+			hidden = h
 		}
 		return gotypes.TypeString(t, func(p *gotypes.Package) string {
 			alias := modelImportName(p)
@@ -101,9 +101,83 @@ func modelMethod(m *gotypes.Func, imports map[string]string) (types.GoMethod, er
 		out.Unsupported = "it is variadic"
 	}
 	if hidden != "" {
-		return out, fmt.Errorf("its method %s names the type %s, which is not exported", m.Name(), hidden)
+		return out, fmt.Errorf("its method %s names the %s, which is not exported", m.Name(), hidden)
 	}
 	return out, nil
+}
+
+// unexportedName answers the first type or member that spelling t names and
+// only its own package may, or "" when another package can write t.
+func unexportedName(t gotypes.Type) string {
+	named := func(obj *gotypes.TypeName, args *gotypes.TypeList) string {
+		// A universe type, such as error, has no package.
+		if obj.Pkg() != nil && !obj.Exported() {
+			return "type " + obj.Name()
+		}
+		for a := range args.Types() {
+			if h := unexportedName(a); h != "" {
+				return h
+			}
+		}
+		return ""
+	}
+	first := func(ts ...gotypes.Type) string {
+		for _, t := range ts {
+			if h := unexportedName(t); h != "" {
+				return h
+			}
+		}
+		return ""
+	}
+	switch t := t.(type) {
+	case *gotypes.Alias:
+		// An alias is spelled by its own name, whatever it stands for.
+		return named(t.Obj(), t.TypeArgs())
+	case *gotypes.Named:
+		return named(t.Obj(), t.TypeArgs())
+	case *gotypes.Pointer:
+		return first(t.Elem())
+	case *gotypes.Slice:
+		return first(t.Elem())
+	case *gotypes.Array:
+		return first(t.Elem())
+	case *gotypes.Chan:
+		return first(t.Elem())
+	case *gotypes.Map:
+		return first(t.Key(), t.Elem())
+	case *gotypes.Signature:
+		for _, tuple := range []*gotypes.Tuple{t.Params(), t.Results()} {
+			for v := range tuple.Variables() {
+				if h := first(v.Type()); h != "" {
+					return h
+				}
+			}
+		}
+	case *gotypes.Struct:
+		for f := range t.Fields() {
+			if !f.Exported() {
+				return "field " + f.Name()
+			}
+			if h := first(f.Type()); h != "" {
+				return h
+			}
+		}
+	case *gotypes.Interface:
+		for m := range t.ExplicitMethods() {
+			if !m.Exported() {
+				return "method " + m.Name()
+			}
+			if h := first(m.Type()); h != "" {
+				return h
+			}
+		}
+		for e := range t.EmbeddedTypes() {
+			if h := first(e); h != "" {
+				return h
+			}
+		}
+	}
+	return ""
 }
 
 // modelImportName is the name the generated Go imports p with, to spell the
