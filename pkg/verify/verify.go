@@ -644,6 +644,10 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
+	// printed is set while a literal that assertEq compares is translated:
+	// what is compared is what each side prints, which is the same for 1 and
+	// 1u, so the literal takes the sort of the other side.
+	printed bool
 	// requiresOnly translates the requires clauses alone, into one obligation
 	// whose models are the inputs that satisfy them (see Inputs).
 	requiresOnly bool
@@ -1981,6 +1985,25 @@ func (t *translator) litSort(e ast.Expr, hint *sort) sort {
 	return sort{bits: 64, signed: true}
 }
 
+// ownLitSort is litSort for a literal that is translated. In a run an integer
+// literal is an Int and one with u a UInt, whatever stands beside it, and the
+// two are never mixed. The checker refuses the mixture where it knows the
+// types, so one that gets here is of a type it does not know (the result of
+// unwrapOr with a literal default, for one), and a run stops on it. A narrower
+// sort is of a value of Go's, whose width does not tell the kind (a uint of 32
+// bits is a UInt, a uint32 an Int), so it is left as it is.
+func (t *translator) ownLitSort(e ast.Expr, hint *sort, unsigned bool) (sort, error) {
+	s := t.litSort(e, hint)
+	if otherKind(s, unsigned) && !t.printed {
+		is, wanted := "an Int", "a UInt"
+		if unsigned {
+			is, wanted = "a UInt", "an Int"
+		}
+		return sort{}, unsup("the literal %s is %s in a run, and %s is wanted where it stands: the checker does not know the type there, and a run does not turn one into the other", ast.ExprString(e), is, wanted)
+	}
+	return s, nil
+}
+
 // expr translates an expression. hint is the sort a literal takes when it
 // stands by itself, as an untyped constant does beside a typed value. A value
 // of a struct with clauses that was not made here meets them (see read).
@@ -2002,10 +2025,16 @@ func (t *translator) exprTerm(e ast.Expr, env scope, hint *sort) (val, error) {
 	}
 	switch e := e.(type) {
 	case *ast.IntLit:
-		s := t.litSort(e, hint)
+		s, err := t.ownLitSort(e, hint, false)
+		if err != nil {
+			return val{}, err
+		}
 		return val{term: bvLit(e.Value, s), sort: s}, nil
 	case *ast.UIntLit:
-		s := t.litSort(e, hint)
+		s, err := t.ownLitSort(e, hint, true)
+		if err != nil {
+			return val{}, err
+		}
 		return val{term: bvLit(int64(e.Value), s), sort: s}, nil
 	case *ast.RuneLit:
 		return val{term: bvLit(int64(e.Value), runeSort), sort: runeSort}, nil
@@ -2035,7 +2064,10 @@ func (t *translator) exprTerm(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.UnaryExpr:
 		if e.Op == token.MINUS {
 			if lit, ok := e.Right.(*ast.IntLit); ok {
-				s := t.litSort(lit, hint)
+				s, err := t.ownLitSort(e, hint, false)
+				if err != nil {
+					return val{}, err
+				}
 				return val{term: bvLit(-lit.Value, s), sort: s}, nil
 			}
 			r, err := t.expr(e.Right, env, hint)
@@ -3629,6 +3661,21 @@ func fits(e ast.Expr, s sort) bool {
 	return v < int64(1)<<s.bits
 }
 
+// otherKind reports whether a literal, unsigned if it is written with u, is of
+// the other kind than a value of the sort s: an Int is signed and a UInt
+// unsigned, both of 64 bits.
+func otherKind(s sort, unsigned bool) bool {
+	return s.isInt() && s.bits == 64 && s.signed == unsigned
+}
+
+// otherKindPattern reports whether the pattern value e is an integer literal of
+// the other kind than what is matched. It does not match in a run, which goes on
+// to the next arm.
+func otherKindPattern(e ast.Expr, s sort) bool {
+	_, unsigned := e.(*ast.UIntLit)
+	return isLiteral(e) && otherKind(s, unsigned)
+}
+
 // pattern translates what a pattern asks of a value — the condition under which
 // it matches — and what it binds. A list pattern tests the constructors and
 // names what it takes off with the selectors: those are total, so a condition
@@ -3643,6 +3690,9 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		b.param = ""
 		return "true", []binding{{p.Name, b}}, nil
 	case *ast.LiteralPattern:
+		if otherKindPattern(p.Value, v.sort) {
+			return "false", nil, nil
+		}
 		if v.sort.holdsDict() {
 			// A variant with no fields (None) is asked which variant built
 			// the value; any other literal would compare the dicts.
@@ -3667,6 +3717,9 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 	case *ast.RangePattern:
 		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
 			return "", nil, unsup("a match range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
+		}
+		if otherKindPattern(p.Low, v.sort) || otherKindPattern(p.High, v.sort) {
+			return "false", nil, nil
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {
 			return "", nil, unsup("a match range %s..%s has a bound that does not fit the type of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High))

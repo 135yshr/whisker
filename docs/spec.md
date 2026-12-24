@@ -3119,6 +3119,14 @@ that names one is skipped as before. A parameter or a local of the same name
 hides the constant. `whisker guard` compares clauses as text, so it does not
 notice a constant used in a clause being given another value.
 
+An integer literal is an `Int` and one with `u` is a `UInt`, as in a run,
+whatever stands beside it. Where the checker does not know a type, as of
+`unwrapOr(o, 1)` with `o Option[UInt]` or of a value of a dict literal, a literal
+of the other kind can stand where a run stops on it (`unwrapOr(o, 1) + 1u`), so a
+function that has one is skipped, with the literal named. A literal or range
+pattern of the other kind matches nothing, and is read so. A literal that
+`assertEq` compares takes the kind of the other side, as the two print alike.
+
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
 counterexample shows a tuple parameter whole, as `p = (0, true)`. A `List` of

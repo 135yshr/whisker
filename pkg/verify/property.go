@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -282,6 +283,31 @@ func (t *translator) assertion(name string, args []ast.Expr, shown ast.Expr, env
 	return nil
 }
 
+// printedAs translates the side e of an assertEq beside one of the sort s. A
+// literal, or a tuple or a list of literals, takes that sort, whichever kind of
+// integer it is written as; anything else is read as it is anywhere.
+func (t *translator) printedAs(e ast.Expr, env scope, s *sort) (val, error) {
+	saved := t.printed
+	t.printed = written(e)
+	defer func() { t.printed = saved }()
+	return t.expr(e, env, s)
+}
+
+// written reports whether e is nothing but literals: one, or a tuple or a list
+// of them.
+func written(e ast.Expr) bool {
+	var items []ast.Expr
+	switch e := e.(type) {
+	case *ast.TupleLit:
+		items = e.Elems
+	case *ast.ListLit:
+		items = e.Items
+	default:
+		return isLiteral(e)
+	}
+	return !slices.ContainsFunc(items, func(i ast.Expr) bool { return !written(i) })
+}
+
 // printedSame is what assertEq asks. The run does not compare the two values:
 // it compares what each prints (see rttesting.AssertEq), so NaN equals NaN and
 // -0.0 does not equal 0.0. The term is that the solver's values are one and
@@ -296,14 +322,14 @@ func (t *translator) printedSame(left, right, shown ast.Expr, env scope) (string
 		if r, err = t.expr(right, env, nil); err != nil {
 			return "", err
 		}
-		if l, err = t.expr(left, env, &r.sort); err != nil {
+		if l, err = t.printedAs(left, env, &r.sort); err != nil {
 			return "", err
 		}
 	} else {
 		if l, err = t.expr(left, env, nil); err != nil {
 			return "", err
 		}
-		if r, err = t.expr(right, env, &l.sort); err != nil {
+		if r, err = t.printedAs(right, env, &l.sort); err != nil {
 			return "", err
 		}
 	}
