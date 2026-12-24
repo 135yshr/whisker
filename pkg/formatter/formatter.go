@@ -143,6 +143,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 
 	clauses, contractBraces := contractLayout(toks)
 	invConds := invariantLayout(toks)
+	modelLines := modelLayout(toks)
 	typeClauseLayout(toks, clauses)
 	tuples := tupleSpaces(toks)
 	prevClause := false // the token before was a requires/ensures keyword
@@ -178,6 +179,11 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			afterBrace = false
 			if lineStart {
 				writeIndent()
+				if modelLines[i] {
+					for range cfg.IndentWidth {
+						buf.WriteByte(' ')
+					}
+				}
 			} else {
 				buf.WriteByte(' ')
 			}
@@ -288,7 +294,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 		if lineStart {
 			blankCount = 0
 			writeIndent()
-			if tok.Type == token.PIPE || invConds[i] {
+			if tok.Type == token.PIPE || invConds[i] || modelLines[i] {
 				// A line that opens with |=| carries on the line above it rather
 				// than starting a statement of its own, and is written one step
 				// in to say so. Given back at the margin, a chain read as a
@@ -670,6 +676,54 @@ func invariantLayout(toks []token.Token) map[int]bool {
 		}
 	}
 	return conds
+}
+
+// modelLayout finds the first token of each line of a model of a Go
+// interface, `method = function` below `model pkg.Iface for State`, which is
+// written one step in from that line.
+func modelLayout(toks []token.Token) map[int]bool {
+	lines := map[int]bool{}
+	ends := func(t token.Token) bool { return t.Type == token.NEWLINE || t.Type == token.EOF }
+	for i := 0; i+3 < len(toks); i++ {
+		if (i > 0 && toks[i-1].Type != token.NEWLINE) || toks[i].Literal != "model" ||
+			toks[i+1].Type != token.IDENT || toks[i+2].Type != token.DOT {
+			continue
+		}
+		// `model url.URL := u` binds a name (see the parser's atModel).
+		if i+4 < len(toks) {
+			switch toks[i+4].Type {
+			case token.DEFINE, token.ASSIGN, token.LBRACKET:
+				continue
+			}
+		}
+		j := i + 3
+		for j < len(toks) && !ends(toks[j]) {
+			j++
+		}
+		// The comments above a line of the model are written with it.
+		var comments []int
+		for j+1 < len(toks) {
+			if toks[j].Type == token.NEWLINE || toks[j].Type == token.COMMENT {
+				if toks[j].Type == token.COMMENT && toks[j-1].Type == token.NEWLINE {
+					comments = append(comments, j)
+				}
+				j++
+				continue
+			}
+			if toks[j+1].Type != token.ASSIGN {
+				break
+			}
+			for _, c := range comments {
+				lines[c] = true
+			}
+			comments = nil
+			lines[j] = true
+			for j < len(toks) && !ends(toks[j]) {
+				j++
+			}
+		}
+	}
+	return lines
 }
 
 // typeClauseLayout adds to clauses the clause words of the file's types, which

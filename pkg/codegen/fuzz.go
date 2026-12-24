@@ -81,7 +81,9 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	}
 	// The bodies are in this file, so a `import go` they select from is imported here.
 	g.writeGoImports(&hb)
+	g.writeModelImports(&hb)
 	hb.WriteString("\n")
+	g.writeModelDecls(&hb)
 	for _, fn := range helperFuncs {
 		hb.WriteString(fn)
 		hb.WriteString("\n\n")

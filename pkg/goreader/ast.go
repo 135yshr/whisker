@@ -70,6 +70,11 @@ const (
 	// LocationKind is *time.Location: time.UTC, a zone FixedZone makes, the
 	// location of a time, or nil. It is only passed on.
 	LocationKind
+	// InterfaceKind is an interface of the module that has a model (see
+	// Reader.Model): Key is its import path, a dot and its name. It is only
+	// the type of a parameter, whose methods are called (IfaceCall) and
+	// which is handed on to a function that takes it.
+	InterfaceKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -626,3 +631,28 @@ func (e *Unary) Pos() Pos   { return e.At }
 func (e *Binary) Pos() Pos  { return e.At }
 func (e *Convert) Pos() Pos { return e.At }
 func (e *Call) Pos() Pos    { return e.At }
+
+// IfaceCall calls the method Method, as Go spells it, of Recv, a parameter of
+// InterfaceKind. What the method does is not Go that is read: a model of the
+// interface says it.
+type IfaceCall struct {
+	Recv   *Var
+	Method string
+	// Args leaves out a leading context.Context, which a model is not given.
+	Args []Expr
+	// Results are the types of what it gives back, none for a method that
+	// returns nothing.
+	Results []Type
+	At      Pos
+}
+
+// Type implements Expr: the first result, or no type where there is none.
+func (e *IfaceCall) Type() Type {
+	if len(e.Results) == 0 {
+		return Type{}
+	}
+	return e.Results[0]
+}
+
+// Pos implements Expr.
+func (e *IfaceCall) Pos() Pos { return e.At }

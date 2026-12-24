@@ -99,6 +99,10 @@ type Verification struct {
 	// GoFuncs are the functions ReadsGo names, as they were read: verify
 	// compares each with Go compiled (see DiffGo).
 	GoFuncs []*goreader.Func
+	// Models names the models of Go interfaces the proof reads, each
+	// `pkg.Iface for State (file:line)`. Nothing checks that an
+	// implementation behaves as its model does.
+	Models []string
 	// Unicode is the unicode.Version of the tables the proof rests on, or ""
 	// when it rests on none: what it proved holds of a Go whose unicode
 	// package is of that version (see UnicodeVersionOf).
@@ -533,6 +537,11 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 			return stringSort, ""
 		}
 		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
+	case types.UnitType:
+		if r.info != nil && len(r.info.GoModels) > 0 {
+			return unitSort, ""
+		}
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	case types.MapType:
 		return r.dict(t, path)
 	default:
@@ -803,6 +812,12 @@ type translator struct {
 	// the returns of them met in the function's own body.
 	goReads []string
 	goFuncs []*goreader.Func
+	// models names the models the proof reads; modelRun is the call of Go
+	// with a model being expanded, and modelDepth how many model functions
+	// are open (see ifacemodel.go).
+	models     []string
+	modelRun   *modelRun
+	modelDepth int
 	// unicode is set once the proof rests on the tables of the unicode
 	// package (see VC.Unicode).
 	unicode bool
@@ -1342,6 +1357,7 @@ func eq(a, b val) string {
 // finishVerification writes what the translator met into v.
 func (t *translator) finishVerification(v *Verification) {
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+	v.Models = t.models
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
 	if t.unicode {
 		v.Unicode = unicodeVersion
@@ -1795,7 +1811,7 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 			if sortsDiffer(then.sort, other.sort) {
 				return val{}, unsup("the branches of an if give values of different types")
 			}
-			return ite(cond.term, then, other), nil
+			return t.choose(cond.term, then, other), nil
 		case *ast.ExprStmt:
 			// Nothing here can have an effect, but what it divides by still
 			// has to be nonzero.
@@ -1938,7 +1954,7 @@ func (t *translator) ifValue(e *ast.IfStmt, env scope, hint *sort) (val, error) 
 	if !then.sort.equal(other.sort) {
 		return val{}, unsup("the branches of an if give values of different types")
 	}
-	return ite(cond.term, then, other), nil
+	return t.choose(cond.term, then, other), nil
 }
 
 // isLiteral reports whether e is an integer literal, possibly negated, whose
@@ -2137,6 +2153,15 @@ func (t *translator) exprTerm(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.pipe(e, env, hint)
 	case *ast.MatchExpr:
 		return t.match(e, env, hint)
+	case *ast.UnitLit:
+		if !t.hasModels() {
+			return val{}, notSupported(e)
+		}
+		s, why := t.sortOf(types.UnitType{})
+		if why != "" {
+			return val{}, unsup("%s", why)
+		}
+		return val{term: "unit_value", sort: s}, nil
 	case *ast.TupleLit:
 		var hs []sort
 		if hint != nil && hint.isTuple() && len(hint.elems) == len(e.Elems) {
@@ -2666,6 +2691,12 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 						}
 					}
 				}
+			}
+		}
+		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+			if mc, uses := t.info.GoModelCalls[m]; uses {
+				return val{}, unsup("a call of %s, with the model of %s, is not supported: %s",
+					ast.ExprString(e.Fn), mc.Model.Stmt.Target(), t.notRead(m))
 			}
 		}
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
@@ -3585,9 +3616,11 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	// Which Go error a value holds is not carried into a callee nor out of
 	// it: a function whose types are known holds a String as plain text, and
 	// one that is not holds the Go error, so a run may answer either way.
+	// A model function's error is the one Go code is given, so there it is
+	// followed (see ifacemodel.go).
 	cenv = maps.Clone(cenv)
 	for _, p := range callee.Params {
-		if v, ok := cenv[p.Name]; ok {
+		if v, ok := cenv[p.Name]; ok && t.modelDepth == 0 {
 			cenv[p.Name] = withoutGoErr(v)
 		}
 	}
@@ -3598,7 +3631,10 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if sortsDiffer(body.sort, ret) {
 		return val{}, unsup("the result of %s is of another type than the one it declares", callee.Name)
 	}
-	result := withoutGoErr(t.forgetOrigin(t.define(callee.Name+"_result", body)))
+	result := t.forgetOrigin(t.define(callee.Name+"_result", body))
+	if t.modelDepth == 0 {
+		result = withoutGoErr(result)
+	}
 	cenv = cenv.with(resultKey, result)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -3879,7 +3915,7 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 		}
 	}
 	for i := len(arms) - 2; i >= 0; i-- {
-		out = ite(arms[i].cond, arms[i].body, out)
+		out = t.choose(arms[i].cond, arms[i].body, out)
 	}
 	return out, nil
 }

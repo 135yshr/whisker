@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
@@ -43,7 +44,10 @@ type goTrace struct {
 // goCall expands the call e of the Go function m names, which the checker
 // found read completely.
 func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoMember, shown ast.Expr, env scope) (val, error) {
-	return t.goInvoke(e, nil, member, shown, env)
+	if mc, uses := t.info.GoModelCalls[m]; uses {
+		return t.goInvoke(e, nil, &mc, member, shown, env)
+	}
+	return t.goInvoke(e, nil, nil, member, shown, env)
 }
 
 // goMethodCall expands the call e of a method of a Go value of the user's
@@ -54,12 +58,13 @@ func (t *translator) goMethodCall(e *ast.CallExpr, m *ast.MemberExpr, member typ
 	if err != nil {
 		return val{}, err
 	}
-	return t.goInvoke(e, &recv, member, shown, env)
+	return t.goInvoke(e, &recv, nil, member, shown, env)
 }
 
 // goInvoke expands the call e of the Go function or method member names, its
-// receiver recv when it is a method.
-func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember, shown ast.Expr, env scope) (val, error) {
+// receiver recv when it is a method. mc is set where one argument is the state
+// of a model: the call then answers (the state afterwards, what it answers).
+func (t *translator) goInvoke(e *ast.CallExpr, recv *val, mc *checker.GoModelCall, member types.GoMember, shown ast.Expr, env scope) (val, error) {
 	written := ast.ExprString(e.Fn)
 	src, ok := t.info.GoPackages.(GoSource)
 	if !ok || member.Func == nil {
@@ -89,7 +94,11 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 	// is found not to fit.
 	evaluated := make([]val, len(e.Args))
 	for i, a := range e.Args {
-		ws, why := t.sortOf(types.Peel(sig.Params[i].Type))
+		ty := sig.Params[i].Type
+		if mc != nil && i == mc.Index {
+			ty = mc.Model.State
+		}
+		ws, why := t.sortOf(types.Peel(ty))
 		if why != "" {
 			return val{}, unsup("parameter %d of %s: %s", i+1, written, why)
 		}
@@ -112,6 +121,10 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		args[0] = r
 	}
 	for i, a := range e.Args {
+		if mc != nil && i == mc.Index {
+			// The interface itself: the model stands for it.
+			continue
+		}
 		gv, err := t.toGo(evaluated[i], f.Params[i+first], f, a)
 		if err != nil {
 			return val{}, err
@@ -119,9 +132,25 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		args[i+first] = gv
 	}
 	t.readsGo(f)
+	saved := t.modelRun
+	defer func() { t.modelRun = saved }()
+	var run *modelRun
+	if mc != nil {
+		run = &modelRun{model: mc.Model, state: evaluated[mc.Index]}
+		t.restsOnModel(mc.Model)
+	}
+	t.modelRun = run
 	got, err := t.callGo(f, args, "the call "+ast.ExprString(shown))
 	if err != nil {
 		return val{}, err
+	}
+	// withState is what the call answers: v, after the state where there is
+	// a model.
+	withState := func(v val, err error) (val, error) {
+		if err != nil || run == nil {
+			return v, err
+		}
+		return val{sort: sort{elems: []sort{run.state.sort, v.sort}}, elems: []val{run.state, v}}, nil
 	}
 	out := make([]val, len(results))
 	here := t.pc
@@ -144,27 +173,34 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 	}
 	t.pc = here
 	if sig.Fails {
-		return t.goResult(e, shown, f, out, got[len(got)-1], written)
+		ty := t.info.ExprTypes[e]
+		if ty == nil {
+			ty = t.info.ExprTypes[shown]
+		}
+		if run != nil && ty != nil {
+			tt, ok := types.Unwrap(ty).(types.TupleType)
+			if !ok || len(tt.Elems) != 2 {
+				return val{}, unsup("the result of %s is not read as (state, result)", written)
+			}
+			ty = tt.Elems[1]
+		}
+		return withState(t.goResult(ty, out, got[len(got)-1], written))
 	}
 	if len(out) == 1 {
-		return out[0], nil
+		return withState(out[0], nil)
 	}
 	tuple := val{sort: sort{elems: make([]sort, len(out))}, elems: out}
 	for i, o := range out {
 		tuple.sort.elems[i] = o.sort
 	}
-	return tuple, nil
+	return withState(tuple, nil)
 }
 
 // goResult is what the bridge makes of a call whose last result is an error:
 // Ok of the value where the error is nil, and Err of its message where it is
 // not, which is the message of the sentinel it is. Its type is the one the
-// checker gave e, or, for a pipe, whose call e is made here, the pipe shown.
-func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func, out []val, err val, written string) (val, error) {
-	ty := t.info.ExprTypes[e]
-	if ty == nil {
-		ty = t.info.ExprTypes[shown]
-	}
+// checker gave the call, ty.
+func (t *translator) goResult(ty types.Type, out []val, err val, written string) (val, error) {
 	rs, why := t.sortOf(ty)
 	if why != "" {
 		return val{}, unsup("the result of %s: %s", written, why)
@@ -176,6 +212,9 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 	errV, hasErr := rs.data.variant(prelude.Err)
 	if !hasOk || !hasErr || len(okV.fields) != 1 || len(errV.fields) != 1 || !errV.fields[0].sort.isStr {
 		return val{}, unsup("the result of %s is not read as a Result of a value and a String", written)
+	}
+	if len(out) == 0 && okV.fields[0].sort.equal(unitSort) {
+		out = []val{{term: "unit_value", sort: unitSort}}
 	}
 	if len(out) != 1 || !out[0].sort.equal(okV.fields[0].sort) {
 		return val{}, unsup("the result of %s: only a call that gives one value and an error is supported", written)
@@ -890,6 +929,9 @@ func (t *translator) goValues(fr *goFrame, es []goreader.Expr, env map[string]va
 		if c, ok := es[0].(*goreader.Std); ok && len(c.T) > 1 {
 			return t.goStd(fr, c, env)
 		}
+		if c, ok := es[0].(*goreader.IfaceCall); ok && len(c.Results) != 1 {
+			return t.ifaceValues(fr, c, env)
+		}
 		if l, ok := es[0].(*goreader.Lookup); ok {
 			return t.goLookup(fr, l, env)
 		}
@@ -916,6 +958,11 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 	args := make([]val, len(c.Args))
 	err := t.goGroup(fr, env, c.Args, func() error {
 		for i, a := range c.Args {
+			if c.Func.Params[i].Type.Kind == goreader.InterfaceKind {
+				// The interface handed on: the model's state goes with the
+				// call whatever function makes it.
+				continue
+			}
 			v, err := t.goExpr(fr, a, env)
 			if err != nil {
 				return err
@@ -960,6 +1007,15 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{term: nilError, sort: s}, nil
 		}
 		return val{term: goLit(e.Int, s.bits), sort: s}, nil
+	case *goreader.IfaceCall:
+		out, err := t.ifaceValues(fr, e, env)
+		if err != nil {
+			return val{}, err
+		}
+		if len(out) != 1 {
+			return val{}, unsup("%s: a call of %s where one value is needed", e.At, e.Method)
+		}
+		return out[0], nil
 	case *goreader.Var:
 		v, ok := env[e.Name]
 		if !ok {

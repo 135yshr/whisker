@@ -152,6 +152,15 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 		value = c.resultType(value)
 	}
 	lo, hi := f.Arity()
+	var model *GoModel
+	modelAt := -1
+	if recv == nil {
+		// A call of a function that takes a modeled interface is given the
+		// model's state there, and answers the state afterwards too.
+		if model, modelAt = c.modelCall(e, f, name); model != nil {
+			value = types.TupleType{Elems: []types.Type{model.State, value}}
+		}
+	}
 	switch {
 	case len(args) < lo && hi == -1:
 		c.addError(e.Token.Pos, "%s expects at least %s but got %d", name, plural(lo, "argument"), len(args))
@@ -163,6 +172,12 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 	for i, a := range args {
 		p, ok := f.ParamAt(i)
 		if !ok || isOutParam(a) {
+			continue
+		}
+		if i == modelAt {
+			if got := c.typeOf(a); got != nil && !types.IsAny(got) && !c.assignable(model.State, got) {
+				c.addError(a.Pos(), "%s argument %d: expected %s, the state of the model of %s, but got %s", name, i+1, model.State, model.Stmt.Target(), got)
+			}
 			continue
 		}
 		if got := c.typeOf(a); got != nil && p.Error && isString(got) && !types.IsGoError(got) {

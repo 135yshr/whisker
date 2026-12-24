@@ -328,6 +328,9 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		return out
 	}
 	var makers, atRun []string
+	// made is what became of the makers: what the type is reported as rests
+	// on them.
+	var made []*outcome
 	// failed and skipped are the first maker that is not proved.
 	failed, skipped := "", ""
 	maker := func(name, called string, of ...*outcome) {
@@ -338,6 +341,9 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 			skipped = orElse(skipped, called+", which makes one, is skipped")
 		}
 		for _, o := range of {
+			if o != nil {
+				made = append(made, o)
+			}
 			switch {
 			case o == nil || o.err != nil:
 				failed = orElse(failed, called+", which makes one, is not proved")
@@ -430,6 +436,15 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 			fmt.Fprintf(stdout, "  made in %s\n", strings.Join(makers, ", "))
 		}
 	}
+	var models []string
+	for _, o := range slices.Concat(own, made) {
+		for _, m := range o.models {
+			if !slices.Contains(models, m) {
+				models = append(models, m)
+			}
+		}
+	}
+	printModels(stdout, models)
 	if len(atRun) > 0 {
 		fmt.Fprintf(stdout, "  checked when it runs, not proved: %s\n", strings.Join(atRun, ", "))
 	}
@@ -474,6 +489,9 @@ func (v *verification) print(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome
 	// What the proof rests on in Go is said whatever became of it.
 	if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
 		fmt.Fprintf(stdout, "  reads Go: %s\n", strings.Join(o.reads, ", "))
+	}
+	if o.skipped == "" && o.err == nil {
+		printModels(stdout, o.models)
 	}
 	// So is what it rests on of a Go function that calls itself.
 	switch {

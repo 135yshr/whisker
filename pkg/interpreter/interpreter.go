@@ -424,6 +424,10 @@ func (interp *Interpreter) execStmt(stmt ast.Stmt, env *Environment) {
 		// that is met here stands where Pass 1 does not look, and is dealt with
 		// the same way.
 		interp.importPackage(s)
+	case *ast.ModelStmt:
+		// The playground runs no Go of the program's own, so it has no
+		// function a model could be passed to.
+		panic(rt.Defectf("error: model %s is not supported in the playground\n%s", s.Target(), interp.cliHint()))
 	default:
 		// StructStmt, NewTypeStmt, etc. already handled in Pass 1
 	}

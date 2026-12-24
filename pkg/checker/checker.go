@@ -116,6 +116,12 @@ type TypeInfo struct {
 	// GoInvariants holds the invariants of Go loops the checker settled, with
 	// the function each names and the variables in scope at its loop.
 	GoInvariants map[*ast.InvariantStmt]GoInvariant
+	// GoModels holds the models of Go interfaces, by the Iface of a Go
+	// parameter that is one.
+	GoModels map[string]*GoModel
+	// GoModelCalls holds the members, in a call, that name a Go function that
+	// takes an interface with a model.
+	GoModelCalls map[*ast.MemberExpr]GoModelCall
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -151,6 +157,8 @@ func NewTypeInfo() *TypeInfo {
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
+		GoModels:       make(map[string]*GoModel),
+		GoModelCalls:   make(map[*ast.MemberExpr]GoModelCall),
 		GoInvariants:   make(map[*ast.InvariantStmt]GoInvariant),
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
@@ -196,6 +204,11 @@ type Checker struct {
 	// They are nameable from a function written above them, because the binding
 	// still runs before the call does.
 	topLevelNames map[string]bool
+	// hasModel is set for a program with a model of a Go interface, which may
+	// write the type error.
+	hasModel bool
+	// calledMembers holds the members a pipe calls with the value it hands on.
+	calledMembers map[*ast.MemberExpr]bool
 	// goImports are the names of the packages written as `import go`, which are
 	// not Whisker's own whatever their path says.
 	goImports map[string]bool
@@ -697,6 +710,12 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 	}
 
+	for _, stmt := range prog.Stmts {
+		if _, ok := stmt.(*ast.ModelStmt); ok {
+			c.hasModel = true
+		}
+	}
+
 	// Pre-pass: register import names and check for import-import collisions
 	for _, stmt := range prog.Stmts {
 		if fs, ok := stmt.(*ast.FetchStmt); ok {
@@ -913,6 +932,14 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		c.define(fn.Name, ft)
 	}
 
+	// Models are settled before any body is checked: a call of a Go function
+	// that takes a modeled interface is typed by the model.
+	for _, stmt := range prog.Stmts {
+		if s, ok := stmt.(*ast.ModelStmt); ok {
+			c.checkModel(s)
+		}
+	}
+
 	// Third pass: check all statements
 	c.topTypes = make(map[*ast.StructStmt]bool)
 	for _, stmt := range prog.Stmts {
@@ -1081,6 +1108,12 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 			}
 			return tv
 		}
+		if t.Name == errorWord && c.hasModel && !c.declaresType(errorWord) {
+			if len(t.Args) > 0 {
+				c.addError(t.Token.Pos, "%s is not a generic type, so it takes no type arguments", t.Name)
+			}
+			return types.HeldError
+		}
 		if at, ok := c.info.AliasTypes[t.Name]; ok {
 			return c.applyAlias(t, at)
 		}
@@ -1193,6 +1226,15 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 		return types.AnyType{}
 	}
 	return m.Type
+}
+
+// declaresType reports whether the program declares a type of this name.
+func (c *Checker) declaresType(name string) bool {
+	_, alias := c.info.AliasTypes[name]
+	_, newType := c.info.NewTypes[name]
+	_, sum := c.info.SumTypes[name]
+	_, strct := c.info.StructTypes[name]
+	return alias || newType || sum || strct
 }
 
 // completeType answers a struct or newtype type with its full definition.
@@ -1637,6 +1679,12 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
 		}
+		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
+			if c.calledMembers == nil {
+				c.calledMembers = map[*ast.MemberExpr]bool{}
+			}
+			c.calledMembers[m] = true
+		}
 		rightType := c.inferExpr(e.Right)
 		var goCall types.Type
 		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
@@ -1697,6 +1745,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.BlockExpr:
 		return c.inferBranch(e.Stmts)
 	case *ast.MemberExpr:
+		c.checkModeledValue(e)
 		if m, ok := c.goMember(e); ok && m.Type != nil && (m.Kind == types.GoVarMember || m.Kind == types.GoConstMember) {
 			c.inferValue(e.Object)
 			if m.Kind == types.GoConstMember {

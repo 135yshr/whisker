@@ -1,0 +1,42 @@
+// A Go function that takes an interface is called with a model of it: the
+// state goes where the interface does, and comes back with the result.
+import go "github.com/135yshr/whisker/testdata/gopkg/counterpkg"
+
+type Tally struct {
+  total Int
+}
+
+model counterpkg.Counter for Tally
+  get = tallyGet
+  add = tallyAdd
+
+fn tallyGet(t Tally) (Tally, Int) {
+  (t, t.total)
+}
+
+fn tallyAdd(t Tally, n Int) (Tally, Result[Unit, error]) {
+  if n < 0 {
+    (t, Err(counterpkg.errNegative))
+  } else {
+    ({t | total: t.total + n}, Ok(()))
+  }
+}
+
+effect fn show(start Tally, n Int) {
+  match counterpkg.bump(start, n) {
+    (t, Ok(total)) => print(toString(total) + " " + toString(t.total)),
+    (t, Err(e)) => print(e + ", kept " + toString(t.total))
+  }
+}
+
+show(Tally(1), 2)
+show(Tally(1), -2)
+
+// A function with nothing to answer gives Unit beside the state.
+(twice, _) := counterpkg.twice(Tally(0), 4)
+print(twice.total)
+
+// The state may be piped in.
+(piped, answer) := Tally(5) |> counterpkg.bump(1)
+print(piped.total)
+print(answer)

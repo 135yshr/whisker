@@ -87,6 +87,12 @@ type Generator struct {
 	// testBindings are the Go names of the top-level bindings of a test file
 	// whose tests RunTests runs, in the order they are bound.
 	testBindings []string
+	// modelNames names the Go type that implements each modeled interface, by
+	// the interface's key; modelDecls are those types, by name, and
+	// modelImports the packages they spell types of, by import name.
+	modelNames   map[string]string
+	modelDecls   map[string]string
+	modelImports map[string]string
 	// usedPackages records the `import go` packages a selector was actually emitted
 	// for, so an import nothing calls can be left out. It is recorded where the
 	// selector is written rather than read back out of the rendered source,
@@ -519,6 +525,7 @@ func (g *Generator) emitTest() string {
 		fmt.Fprintf(&b, "import rt_%s \"%s\"\n", name, g.imports[name])
 	}
 	g.writeGoImports(&b)
+	g.writeModelImports(&b)
 	b.WriteString("\n")
 
 	if len(g.mutations) > 0 {
@@ -546,6 +553,7 @@ func (g *Generator) emitTest() string {
 
 	b.WriteString(g.genGlobalDecls())
 
+	g.writeModelDecls(&b)
 	for _, fn := range g.funcs {
 		b.WriteString(fn)
 		b.WriteString("\n\n")
@@ -730,6 +738,7 @@ func (g *Generator) emit() string {
 		fmt.Fprintf(&b, "import rt_%s \"%s\"\n", name, g.imports[name])
 	}
 	g.writeGoImports(&b)
+	g.writeModelImports(&b)
 	b.WriteString("\n")
 
 	if len(g.mutations) > 0 {
@@ -745,6 +754,7 @@ func (g *Generator) emit() string {
 
 	b.WriteString(g.genGlobalDecls())
 
+	g.writeModelDecls(&b)
 	for _, fn := range g.funcs {
 		b.WriteString(fn)
 		b.WriteString("\n\n")
@@ -1965,8 +1975,9 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt:
-		// An invariant is for verify: it runs as nothing.
+	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt, *ast.ModelStmt:
+		// An invariant is for verify, and a model is written where a call
+		// uses it: each runs as nothing.
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {
@@ -2432,6 +2443,10 @@ func (g *Generator) genCallOfBoundName(ident *ast.Ident, rawArgs []ast.Expr, arg
 }
 
 func (g *Generator) genMemberCall(call *ast.CallExpr, member *ast.MemberExpr, rawArgs []ast.Expr) string {
+	// The answer of a model call is read for Runes inside it, not its state.
+	if _, ok := g.modelCall(member); ok {
+		return g.genMemberCallPlain(call, member, rawArgs)
+	}
 	return g.goRunes(g.genMemberCallPlain(call, member, rawArgs), g.callType(call))
 }
 
@@ -2459,6 +2474,9 @@ func (g *Generator) genMemberCallPlain(call *ast.CallExpr, member *ast.MemberExp
 		if g.typeInfo != nil && g.typeInfo.GoConversions[call] {
 			return fmt.Sprintf("rt.ConvertTo[go_%s.%s](%q, %s)",
 				goPkg, g.goMemberName(goPkg, member.Member), obj.Name+"."+member.Member, argStr)
+		}
+		if mc, ok := g.modelCall(member); ok {
+			return g.genModelCall(mc, goPkg, obj.Name, member.Member, argStr, g.callType(call))
 		}
 		return g.genGoCall(goPkg, obj.Name, member.Member, argStr)
 	}

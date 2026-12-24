@@ -630,6 +630,42 @@ func (n *InvariantStmt) stmtTag()            {}
 // Target is the function as a program writes a call of it, as lib.sum.
 func (n *InvariantStmt) Target() string { return n.Pkg + "." + n.Func }
 
+// ModelStmt ties an interface of a Go package to Whisker functions that stand
+// for its methods, written at the top level of a program:
+//
+//	model media.Store for Shelf
+//	  file = shelfFile
+//	  add = shelfAdd
+//
+// A Go function that takes the interface is then called with a State in its
+// place, and answers the state afterwards and its result.
+type ModelStmt struct {
+	// Token is the model word.
+	Token token.Token
+	// Pkg and Name are the interface, as media and Store in media.Store.
+	Pkg, Name string
+	// State is the type of the state the model functions keep.
+	State TypeExpr
+	// Methods are the lines of the model, in order.
+	Methods []ModelMethod
+}
+
+// ModelMethod is a line of a model: the method, as the program writes a Go
+// name, and the function that stands for it.
+type ModelMethod struct {
+	Token   token.Token
+	Method  string
+	Func    string
+	FuncPos token.Position
+}
+
+func (n *ModelStmt) Pos() token.Position { return n.Token.Pos }
+func (n *ModelStmt) nodeTag()            {}
+func (n *ModelStmt) stmtTag()            {}
+
+// Target is the interface as the program writes it, as media.Store.
+func (n *ModelStmt) Target() string { return n.Pkg + "." + n.Name }
+
 // FetchStmt represents a package import (import go "os").
 type FetchStmt struct {
 	// Token is the import keyword token.
