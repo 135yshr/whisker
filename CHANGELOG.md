@@ -1,3 +1,8 @@
+# [v0.138.2](https://github.com/135yshr/whisker/compare/v0.138.1...v0.138.2) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`6cd7dbe`](https://github.com/135yshr/whisker/commit/6cd7dbe)  fix: check refuses a callback that cannot take what a builtin passes to it (#277) (Issues: [`#277`](https://github.com/135yshr/whisker/issues/277))
+
 # [v0.138.1](https://github.com/135yshr/whisker/compare/v0.138.0...v0.138.1) (2026-12-24)
 
 ## 🐛 Bug Fixes
