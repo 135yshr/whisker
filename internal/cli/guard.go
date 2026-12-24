@@ -39,7 +39,8 @@ type guardTarget struct {
 // runGuard compares the declarations of each file with the ones it had at a git
 // revision, and reports each that was loosened: a contract clause removed or
 // changed, a pure function made effectful, a function with a contract removed,
-// a Go import added; and, where the Go of the file's module changed, a Go
+// a Go import added, a model of a Go interface added, removed or changed (see
+// guard_model.go); and, where the Go of the file's module changed, a Go
 // function its proofs read that is no longer pure or depends on a Go package
 // it did not (see guardgo.go); and the proof file of a file that still has a
 // contract removed. With no files named, the files compared are the .wsk files
@@ -225,6 +226,18 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				lines = append(lines, goLines...)
 			}
 		}
+		if newSrc != "" && !isTestFile(t.path) {
+			// The models of its test file are read with it.
+			path := strings.TrimSuffix(t.path, dialect.Whisker.Ext) + "_test" + dialect.Whisker.Ext
+			if data, err := os.ReadFile(path); err == nil {
+				if tests, perrs := whisker.Parse(string(data), path); len(perrs) == 0 {
+					lines = append(lines, guardModelsOfTests(t.name, tests, oldProg, newProg)...)
+				}
+			} else if !os.IsNotExist(err) {
+				cannotRead(stderr, path, err)
+				return 1
+			}
+		}
 		if newSrc != "" {
 			line, err := guardProofFile(t, since, newProg)
 			if err != nil {
@@ -401,6 +414,7 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 	lost, renamed := guardProperties(file, oldFns, order, newFns, newOrder)
 	out, notes = append(out, lost...), append(notes, renamed...)
 	out = append(out, guardInvariants(file, oldProg, newProg)...)
+	out = append(out, guardModels(file, oldProg, newProg)...)
 	had := map[string]bool{}
 	for _, p := range guardGoImports(oldProg) {
 		had[p] = true
