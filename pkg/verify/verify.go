@@ -275,11 +275,12 @@ func (s sort) findsDict(seen map[*dataSort]bool) bool {
 	return slices.ContainsFunc(s.elems, func(e sort) bool { return e.findsDict(seen) })
 }
 
-// dictsDiffer reports whether got is not of the sort want, where either holds a
-// dict. The checker does not hold what a dict holds to its type, so a value
-// that stands where another sort of dict is declared is one to refuse.
-func dictsDiffer(got, want sort) bool {
-	return (got.holdsDict() || want.holdsDict()) && !got.equal(want)
+// sortsDiffer reports whether got is not of the sort want. The checker does not
+// know the type of every value, as of what a dict literal holds, so one can
+// stand where another sort is declared, an Int for a UInt, which the solver
+// would take for the other: it is one to refuse.
+func sortsDiffer(got, want sort) bool {
+	return !got.equal(want)
 }
 
 // hasGoStruct reports whether a value of the sort holds a Go struct of the
@@ -1457,7 +1458,7 @@ func (t *translator) translate() (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dictsDiffer(body.sort, ret) {
+	if sortsDiffer(body.sort, ret) {
 		return nil, unsup("its result is of another type than the one it declares")
 	}
 	result := t.forgetOrigin(t.defineAs("result", body))
@@ -1761,7 +1762,7 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 			if err != nil {
 				return val{}, err
 			}
-			if dictsDiffer(then.sort, other.sort) {
+			if sortsDiffer(then.sort, other.sort) {
 				return val{}, unsup("the branches of an if give values of different types")
 			}
 			return ite(cond.term, then, other), nil
@@ -2749,7 +2750,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		if why != "" {
 			return val{}, paramRefusal(callee.Name, p.Name, t.info.FuncTypes[callee.Name].Params[i], why)
 		}
-		if dictsDiffer(args[i].sort, ps) {
+		if sortsDiffer(args[i].sort, ps) {
 			return val{}, unsup("parameter %s of %s is given a value of another type", p.Name, callee.Name)
 		}
 	}
@@ -3560,7 +3561,7 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if err != nil {
 		return val{}, err
 	}
-	if dictsDiffer(body.sort, ret) {
+	if sortsDiffer(body.sort, ret) {
 		return val{}, unsup("the result of %s is of another type than the one it declares", callee.Name)
 	}
 	result := withoutGoErr(t.forgetOrigin(t.define(callee.Name+"_result", body)))
@@ -3839,7 +3840,7 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 	}
 	out := arms[len(arms)-1].body
 	for _, a := range arms {
-		if dictsDiffer(a.body.sort, out.sort) {
+		if sortsDiffer(a.body.sort, out.sort) {
 			return val{}, unsup("the arms of a match give values of different types")
 		}
 	}

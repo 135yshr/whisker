@@ -3125,7 +3125,9 @@ An integer literal is an `Int` and one with `u` is a `UInt`, as in a run,
 whatever stands beside it. Where the checker does not know a type, as of
 `unwrapOr(o, 1)` with `o Option[UInt]` or of a value of a dict literal, a literal
 of the other kind can stand where a run stops on it (`unwrapOr(o, 1) + 1u`), so a
-function that has one is skipped, with the literal named. A literal or range
+function that has one is skipped, with the literal named. So is one where such a
+value is returned as, or passed for, another type than it is, or where the arms
+of a `match` give an `Int` on one path and a `UInt` on another. A literal or range
 pattern of the other kind matches nothing, and is read so. A literal that
 `assertEq` compares takes the kind of the other side, as the two print alike.
 
