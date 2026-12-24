@@ -600,7 +600,10 @@ model counter.Counter for Tally   // Counter is Get() int and Add(n int) error
 
 A Go function that takes the interface is given the model's state in its place
 and answers `(state afterwards, result)`; `run` and `test` call it with a Go value
-that implements the interface with the functions. A method not listed ends the
+that implements the interface with the functions. A struct that keeps the
+interface in a field does not keep the state: its methods, and the functions
+given it, take the state right after the struct and answer the same pair,
+`(st, s) := svc.newService(shelf)`, then `(after, r) := s.owner(st, "a")`. A method not listed ends the
 program if Go calls it. `error` is the type of a Go error, writable in a program
 with a model. `verify` and `check` read the Go function against the model, and
 each result that rests on it says `rests on model: ...`; it counts as proved,

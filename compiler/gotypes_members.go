@@ -87,6 +87,21 @@ func collectFields(t gotypes.Type, seen map[string]bool, visited map[*gotypes.Na
 	}
 }
 
+// Holds implements types.GoHolder.
+func (m goMembers) Holds() []string {
+	st, ok := m.named.Underlying().(*gotypes.Struct)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for f := range st.Fields() {
+		if key := ifaceKey(f.Type()); key != "" {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 // IsError implements types.GoErrorer. Only the value counts: a type whose
 // Error has a pointer receiver is held, and handed to Go, as a value, which
 // is no error.

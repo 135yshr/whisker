@@ -46,9 +46,7 @@ func convertParam(pt gotypes.Type) types.GoParam {
 		Go:    gotypes.TypeString(pt, func(p *gotypes.Package) string { return p.Name() }),
 		Error: gotypes.Identical(pt, errorType),
 	}
-	if n, ok := gotypes.Unalias(pt).(*gotypes.Named); ok && gotypes.IsInterface(n) && n.Obj().Pkg() != nil {
-		p.Iface = n.Obj().Pkg().Path() + "." + n.Obj().Name()
-	}
+	p.Iface = ifaceKey(pt)
 	switch u := pt.Underlying().(type) {
 	case *gotypes.Pointer:
 		p.Out = convertGoType(u.Elem())
@@ -62,6 +60,16 @@ func convertParam(pt gotypes.Type) types.GoParam {
 		p.Nilable = true
 	}
 	return p
+}
+
+// ifaceKey is the import path, a dot and the name of the interface t is, and ""
+// for any other type.
+func ifaceKey(t gotypes.Type) string {
+	n, ok := gotypes.Unalias(t).(*gotypes.Named)
+	if !ok || !gotypes.IsInterface(n) || n.Obj().Pkg() == nil {
+		return ""
+	}
+	return n.Obj().Pkg().Path() + "." + n.Obj().Name()
 }
 
 func isContext(t gotypes.Type) bool {

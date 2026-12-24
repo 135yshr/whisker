@@ -2,6 +2,7 @@ package goreader
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -37,25 +38,51 @@ func (r *Reader) modeledType(t types.Type) (Type, bool) {
 	return Type{Kind: InterfaceKind, Key: key, Go: named.Obj().Pkg().Name() + "." + named.Obj().Name()}, true
 }
 
-// ifaceRef is e when it names a parameter that is a modeled interface.
-func (t *fn) ifaceRef(e ast.Expr) (*Var, bool) {
-	id, ok := ast.Unparen(e).(*ast.Ident)
-	if !ok {
-		return nil, false
+// ifaceRef is e when it names a parameter, or a field of a struct, that is a
+// modeled interface.
+func (t *fn) ifaceRef(e ast.Expr) (Expr, bool) {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		v, ok := t.p.info.Uses[e].(*types.Var)
+		if !ok {
+			return nil, false
+		}
+		ty, ok := t.ifaces[v]
+		if !ok {
+			return nil, false
+		}
+		return &Var{Name: t.name(v), T: ty, At: t.pos(e.Pos())}, true
+	case *ast.SelectorExpr:
+		sel, ok := t.p.info.Selections[e]
+		if !ok || sel.Kind() != types.FieldVal {
+			return nil, false
+		}
+		if _, ok := t.r.modeledType(sel.Type()); !ok {
+			return nil, false
+		}
+		return t.field(e, sel), true
 	}
-	v, ok := t.p.info.Uses[id].(*types.Var)
-	if !ok {
-		return nil, false
+	return nil, false
+}
+
+// onlyCalled is why an interface that has a model is not read as a value.
+const onlyCalled = "an interface that has a model is only called, compared with nil, put in a field of a struct, or handed to a function that takes it"
+
+// takes counts a parameter, or the receiver, that is or holds a modeled
+// interface: a function with two is refused, since one state is followed.
+func (t *fn) takes(pos token.Pos, ty Type) {
+	if !HoldsModel(ty) {
+		return
 	}
-	ty, ok := t.ifaces[v]
-	if !ok {
-		return nil, false
+	if t.held {
+		t.reject(pos, "a function that takes two interfaces that have a model is not read, one that a struct holds counted: whether they are one store is not known")
 	}
-	return &Var{Name: t.name(v), T: ty, At: t.pos(e.Pos())}, true
+	t.held = true
 }
 
 // ifaceCall reads the call e of the method m of the modeled interface recv.
-func (t *fn) ifaceCall(e *ast.CallExpr, recv *Var, m *types.Func) *IfaceCall {
+func (t *fn) ifaceCall(e *ast.CallExpr, recv Expr, m *types.Func) *IfaceCall {
+	t.f.CallsModel = true
 	if t.loop != nil {
 		t.reject(e.Pos(), "a call through an interface in a loop is not read")
 	}
@@ -126,8 +153,10 @@ func (t *fn) plainContext(e ast.Expr) bool {
 	return ok && f.Pkg() != nil && f.Pkg().Path() == "context" && (f.Name() == "Background" || f.Name() == "TODO")
 }
 
-// TakesModel reports whether a parameter of f is an interface that has a
-// model: f is then what it does only with the model's functions.
+// TakesModel reports whether a parameter or a result of f is an interface that
+// has a model, or a struct that holds one: f is then what it does only with the
+// model's functions, and what it gives is no value that is written out.
 func (f *Func) TakesModel() bool {
-	return slices.ContainsFunc(f.Params, func(p Param) bool { return p.Type.Kind == InterfaceKind })
+	holds := func(p Param) bool { return HoldsModel(p.Type) }
+	return slices.ContainsFunc(f.Params, holds) || slices.ContainsFunc(f.Results, holds)
 }

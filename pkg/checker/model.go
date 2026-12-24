@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -10,7 +12,10 @@ import (
 
 // This file is the checker's half of a model of a Go interface: each function
 // a model names is held to the method it stands for, and a Go function that
-// takes the interface is called with the model's state in that place.
+// takes the interface is called with the model's state in that place. A struct
+// that has the interface in a field holds the model, not its state: a function
+// or a method given one takes the state as an argument of its own, right after
+// the struct, and answers the state afterwards too.
 
 // GoModel is what the checker settled of a model of a Go interface.
 type GoModel struct {
@@ -24,11 +29,18 @@ type GoModel struct {
 	Funcs map[string]string
 }
 
-// GoModelCall is a call of a Go function that takes a modeled interface: the
-// model, and the position of the argument that is its state.
+// GoModelCall is a call of a Go function that takes a modeled interface, or a
+// struct with one in a field: the model, and the position of the argument that
+// is its state. Held is set where a struct holds the interface: the state is
+// then an argument the Go function does not have, right after the struct, and
+// the first one where the struct is the receiver. Path and Name are the
+// package and the name of what is called, Type.Method for a method.
 type GoModelCall struct {
 	Model *GoModel
 	Index int
+	Held  bool
+
+	Path, Name string
 }
 
 // UsesModel answers the model the code under root calls a Go function with,
@@ -203,26 +215,101 @@ func (c *Checker) modeledParams(f *types.GoFunc) []int {
 	return at
 }
 
-// modelCall settles the call of a Go function f that takes a modeled
-// interface: it is called with the model's state there. It answers the model
-// and the position of that argument, or nil when the call takes no model.
-func (c *Checker) modelCall(e *ast.CallExpr, f *types.GoFunc, name string) (model *GoModel, index int) {
-	m, ok := e.Fn.(*ast.MemberExpr)
-	at := c.modeledParams(f)
-	if !ok || len(at) == 0 {
-		return nil, -1
+// heldModels are the models of the interfaces that a value of the Go type t
+// has in its fields.
+func (c *Checker) heldModels(t types.Type) []*GoModel {
+	owner, ok := goOwnerOf(t)
+	if !ok || len(c.info.GoModels) == 0 {
+		return nil
 	}
+	holder, ok := owner.Members.(types.GoHolder)
+	if !ok {
+		return nil
+	}
+	var out []*GoModel
+	for _, key := range holder.Holds() {
+		if m := c.info.GoModels[key]; m != nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// heldCalls are the calls with a model that a call of f may be, on recv where
+// it is a method, for each modeled interface a struct it is given holds.
+func (c *Checker) heldCalls(f *types.GoFunc, recv types.Type) []GoModelCall {
+	var out []GoModelCall
+	if recv != nil {
+		for _, m := range c.heldModels(recv) {
+			out = append(out, GoModelCall{Model: m, Held: true})
+		}
+	}
+	for i, p := range f.Params {
+		for _, m := range c.heldModels(p.Type) {
+			out = append(out, GoModelCall{Model: m, Index: i + 1, Held: true})
+		}
+	}
+	return out
+}
+
+// modelCall settles the call of a Go function f, or of a method on recv, that
+// takes a modeled interface, or a struct that holds one: it is called with the
+// model's state. It answers nil when the call takes no model, and ok is false
+// where it takes one in a way that is refused.
+func (c *Checker) modelCall(e *ast.CallExpr, f *types.GoFunc, name string, recv types.Type) (call *GoModelCall, ok bool) {
+	m, isMember := e.Fn.(*ast.MemberExpr)
+	at, held := c.modeledParams(f), c.heldCalls(f, recv)
 	switch {
-	case len(at) > 1:
+	case !isMember || len(held) == 0 && (recv != nil || len(at) == 0):
+		return nil, true
+	case len(held) == 0 && len(at) > 1:
 		c.addError(e.Token.Pos, "%s takes %d interfaces that have a model; a call with more than one is not supported", name, len(at))
-		return nil, -1
-	case f.Variadic && at[0] == len(f.Params)-1:
+		return nil, true
+	case len(held)+len(at) > 1:
+		c.addError(e.Token.Pos, "%s takes %d interfaces that have a model, counting those in a field of a struct; a call with more than one is not supported", name, len(held)+len(at))
+		return nil, false
+	case len(held) == 0 && f.Variadic && at[0] == len(f.Params)-1:
 		c.addError(e.Token.Pos, "%s takes any number of an interface that has a model, which is not supported", name)
-		return nil, -1
+		return nil, true
+	case len(held) == 0:
+		call = &GoModelCall{Model: c.info.GoModels[f.Params[at[0]].Iface], Index: at[0]}
+	default:
+		call = &held[0]
+		if f.Variadic && call.Index == len(f.Params) {
+			c.addError(e.Token.Pos, "%s takes any number of a struct that holds an interface that has a model, which is not supported", name)
+			return nil, false
+		}
 	}
-	model = c.info.GoModels[f.Params[at[0]].Iface]
-	c.info.GoModelCalls[m] = GoModelCall{Model: model, Index: at[0]}
-	return model, at[0]
+	if owner, isMethod := goOwnerOf(recv); isMethod {
+		if sel, _, found := selectGo(owner, m.Member); found {
+			call.Path, call.Name = owner.Pkg, owner.Name+"."+sel.Name
+		}
+	} else if member, found := c.goMember(m); found {
+		call.Path, call.Name = member.Path, member.Name
+	}
+	c.info.GoModelCalls[m] = *call
+	return call, true
+}
+
+// withState is f with the state of the model of call among its parameters,
+// where the model is in a field of a struct.
+func (call *GoModelCall) withState(f *types.GoFunc) *types.GoFunc {
+	if call == nil || !call.Held {
+		return f
+	}
+	out := *f
+	out.Params = slices.Insert(slices.Clone(f.Params), call.Index, types.GoParam{Type: call.Model.State, Go: "the state of the model of " + call.Model.Stmt.Target()})
+	return &out
+}
+
+// stateNote says, of a call with too few arguments, which one is the state,
+// where Go's signature does not show it.
+func (call *GoModelCall) stateNote() string {
+	if call == nil || !call.Held {
+		return ""
+	}
+	target := call.Model.Stmt.Target()
+	return fmt.Sprintf("; it is given a struct that holds %s, which has a model, so argument %d is the state of the model, %s", target, call.Index+1, call.Model.State)
 }
 
 // checkModeledValue refuses a Go function that takes a modeled interface held
@@ -238,5 +325,17 @@ func (c *Checker) checkModeledValue(m *ast.MemberExpr) {
 	if at := c.modeledParams(member.Func); len(at) > 0 {
 		c.addError(m.Token.Pos, "%s takes %s, which has a model, so it can only be called, not held as a value",
 			ast.ExprStringSpelled(m), c.info.GoModels[member.Func.Params[at[0]].Iface].Stmt.Target())
+	} else {
+		c.checkHeldValue(m, c.heldCalls(member.Func, nil))
 	}
+}
+
+// checkHeldValue refuses the function or method m named without a call, where
+// a call of it, one of calls, would be given the state of a model.
+func (c *Checker) checkHeldValue(m *ast.MemberExpr, calls []GoModelCall) {
+	if len(calls) == 0 {
+		return
+	}
+	c.addError(m.Token.Pos, "%s is given a struct that holds %s, which has a model, so it can only be called, with the state of the model among its arguments, not named as a value or after a |>",
+		ast.ExprStringSpelled(m), calls[0].Model.Stmt.Target())
 }

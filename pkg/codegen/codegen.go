@@ -2467,10 +2467,16 @@ func (g *Generator) genMemberCallPlain(call *ast.CallExpr, member *ast.MemberExp
 		args[i] = g.genExpr(a)
 	}
 	argStr := strings.Join(args, ", ")
+	callMember := func(objCode string) string {
+		if mc, ok := g.modelCall(member); ok {
+			return g.genHeldMethodCall(mc, objCode, member.Member, argStr, g.callType(call))
+		}
+		return g.genCallMember(objCode, member.Member, argStr)
+	}
 
 	obj, ok := member.Object.(*ast.Ident)
 	if !ok {
-		return g.genCallMember(fmt.Sprintf("(%s)", g.genExpr(member.Object)), member.Member, argStr)
+		return callMember(fmt.Sprintf("(%s)", g.genExpr(member.Object)))
 	}
 	if goPkg, ok := g.resolveGoImport(obj.Name); ok {
 		g.markPackageUsed(goPkg)
@@ -2489,7 +2495,7 @@ func (g *Generator) genMemberCallPlain(call *ast.CallExpr, member *ast.MemberExp
 		g.markPackageUsed(realPkg)
 		return fmt.Sprintf("rt_%s.%s(%s)", realPkg, capitalizeFirst(member.Member), argStr)
 	}
-	return g.genCallMember(g.genExpr(obj), member.Member, argStr)
+	return callMember(g.genExpr(obj))
 }
 
 // genGoCall emits a call on a Go package, made through the bridge.

@@ -65,7 +65,7 @@ func (r *Reader) Type(importPath, name string) (Type, *Rejection) {
 	if !ok {
 		return Type{}, &Rejection{At: Pos{File: importPath}, Reason: "there is no type " + name, Via: []string{qualified}}
 	}
-	ty, why := convertType(tn.Type(), r.word)
+	ty, why := r.convertType(tn.Type())
 	if why != "" {
 		return Type{}, &Rejection{At: r.display(tn.Pos()), Reason: why, Via: []string{qualified}}
 	}

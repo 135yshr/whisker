@@ -134,6 +134,14 @@ func (c *Checker) resultType(value types.Type) types.Type {
 // so that is the type of the call.
 func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, recv types.Type) types.Type {
 	args := c.callArgs(e)
+	// A call of a function that takes a modeled interface is given the
+	// model's state there, or after the struct that holds it, and answers the
+	// state afterwards too.
+	model, ok := c.modelCall(e, f, name, recv)
+	if !ok {
+		return types.AnyType{}
+	}
+	f = model.withState(f)
 	var outAt []int
 	for i, a := range args {
 		if !isOutParam(a) {
@@ -152,21 +160,15 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 		value = c.resultType(value)
 	}
 	lo, hi := f.Arity()
-	var model *GoModel
-	modelAt := -1
-	if recv == nil {
-		// A call of a function that takes a modeled interface is given the
-		// model's state there, and answers the state afterwards too.
-		if model, modelAt = c.modelCall(e, f, name); model != nil {
-			value = types.TupleType{Elems: []types.Type{model.State, value}}
-		}
+	if model != nil {
+		value = types.TupleType{Elems: []types.Type{model.Model.State, value}}
 	}
 	switch {
 	case len(args) < lo && hi == -1:
-		c.addError(e.Token.Pos, "%s expects at least %s but got %d", name, plural(lo, "argument"), len(args))
+		c.addError(e.Token.Pos, "%s expects at least %s but got %d%s", name, plural(lo, "argument"), len(args), model.stateNote())
 		return value
 	case len(args) < lo || (hi >= 0 && len(args) > hi):
-		c.addError(e.Token.Pos, "%s expects %s but got %d", name, plural(lo, "argument"), len(args))
+		c.addError(e.Token.Pos, "%s expects %s but got %d%s", name, plural(lo, "argument"), len(args), model.stateNote())
 		return value
 	}
 	for i, a := range args {
@@ -174,9 +176,10 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 		if !ok || isOutParam(a) {
 			continue
 		}
-		if i == modelAt {
-			if got := c.typeOf(a); got != nil && !types.IsAny(got) && !c.assignable(model.State, got) {
-				c.addError(a.Pos(), "%s argument %d: expected %s, the state of the model of %s, but got %s", name, i+1, model.State, model.Stmt.Target(), got)
+		if model != nil && i == model.Index {
+			state := model.Model.State
+			if got := c.typeOf(a); got != nil && !types.IsAny(got) && !c.assignable(state, got) {
+				c.addError(a.Pos(), "%s argument %d: expected %s, the state of the model of %s, but got %s", name, i+1, state, model.Model.Stmt.Target(), got)
 			}
 			continue
 		}

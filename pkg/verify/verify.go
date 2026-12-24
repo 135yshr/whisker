@@ -2696,7 +2696,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
 			if mc, uses := t.info.GoModelCalls[m]; uses {
 				return val{}, unsup("a call of %s, with the model of %s, is not supported: %s",
-					ast.ExprString(e.Fn), mc.Model.Stmt.Target(), t.notRead(m))
+					ast.ExprString(e.Fn), mc.Model.Stmt.Target(), t.notRead(mc))
 			}
 		}
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
