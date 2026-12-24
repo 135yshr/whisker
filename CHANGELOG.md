@@ -1,3 +1,8 @@
+# [v0.139.3](https://github.com/135yshr/whisker/compare/v0.139.2...v0.139.3) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`920fc98`](https://github.com/135yshr/whisker/commit/920fc98)  fix: a recursive group is proved only when all it rests on is (#300) (#305) (Issues: [`#300`](https://github.com/135yshr/whisker/issues/300) [`#305`](https://github.com/135yshr/whisker/issues/305) [`#300`](https://github.com/135yshr/whisker/issues/300) [`#299`](https://github.com/135yshr/whisker/issues/299))
+
 # [v0.139.2](https://github.com/135yshr/whisker/compare/v0.139.1...v0.139.2) (2026-12-24)
 
 ## 🐛 Bug Fixes
