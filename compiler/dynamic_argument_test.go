@@ -24,6 +24,13 @@ func TestAnArgumentOfUnknownTypeIsHeldToTheParameters(t *testing.T) {
 		{"by way of a function value", "fn k(x Int, y Int) Int { y }\nd := {\"a\": \"s\"}\nh := k\nf := h(d[\"a\"])\nprint(f(1))\n", intGotString},
 		{"by way of a function bound to a name", "fn k(x Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  h := k\n  h(d[\"a\"])\n}\nprint(g(1))\n", intGotString},
 		{"by way of a partial application of one", "fn k(x Int, y Int) Int { y }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  h := k\n  f := h(d[\"a\"])\n  f(1)\n}\nprint(g(1))\n", intGotString},
+		{"before the next argument is worked out", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(d[\"a\"], n / (n - n))\n}\nprint(g(1))\n", intGotString},
+		{"after the one before it is", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(n / (n - n), d[\"a\"])\n}\nprint(g(1))\n", "Division by zero"},
+		{"before the next in a partial application", "fn k(x Int, y Int, z Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  f := k(d[\"a\"], n / (n - n))\n  7\n}\nprint(g(1))\n", intGotString},
+		{"before the next in a pipe", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  d[\"a\"] |> k(n / (n - n))\n}\nprint(g(1))\n", intGotString},
+		{"before the next in a tail call", "fn g(n Int, x Int, y Int) Int {\n  d := {\"a\": \"s\"}\n  if n == 0 { 7 } else { g(d[\"a\"], x / (x - x), y) }\n}\nprint(g(1, 1, 1))\n", intGotString},
+		{"before the next at the top level", "fn k(x Int, y Int) Int { 7 }\nd := {\"a\": \"s\"}\nprint(k(d[\"a\"], 1 / (len([1]) - 1)))\n", intGotString},
+		{"after the rest, through a name", "fn k(x Int, y Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  h := k\n  h(d[\"a\"], n / (n - n))\n}\nprint(g(1))\n", "Division by zero"},
 		{"in a callback", "fn k(x Int) Int { 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  len(map([d[\"a\"]], k))\n}\nprint(g(1))\n", intGotString},
 		{"in a tail call", "fn g(n Int, x Int) Int {\n  d := {\"a\": \"s\"}\n  if n == 0 { 7 } else { g(n - 1, d[\"a\"]) }\n}\nprint(g(1, 1))\n", intGotString},
 		{"before the contract", "fn k(x Int) Int\n  requires x > 0\n{ 7 }\nfn g(n Int) Int {\n  d := {\"a\": \"s\"}\n  k(d[\"a\"])\n}\nprint(g(1))\n", intGotString},
@@ -39,5 +46,17 @@ func TestAnArgumentOfUnknownTypeIsHeldToTheParameters(t *testing.T) {
 				t.Errorf("got %+v, want it stopped with %q", bin, tt.want)
 			}
 		})
+	}
+}
+
+// A name of the function's own that holds the function it hides is a binding
+// like any other: what it is given is held to its types when the function is
+// entered, not where the partial application is written (#286).
+func TestANameThatHidesTheFunctionItHoldsIsABinding(t *testing.T) {
+	t.Parallel()
+	const src = "fn k(x Int, y Int) Int { y }\neffect fn g() {\n  k := k\n  d := {\"a\": \"s\"}\n  f := k(d[\"a\"])\n  print(7)\n}\ng()\n"
+	want := defectOutcome{stdout: "7\n"}
+	if bin, in := runBinary(t, src), runInterp(t, src); bin != want || in != want {
+		t.Errorf("binary %+v\nplayground %+v\nwant %+v", bin, in, want)
 	}
 }

@@ -59,8 +59,6 @@ type Interpreter struct {
 	depthLimit int
 	// topLevelFuncs holds the declarations written at the top level.
 	topLevelFuncs map[*ast.FuncStmt]bool
-	// topLevelValues is the declaration each of their values was made from.
-	topLevelValues map[*rt.Func]*ast.FuncStmt
 	// goPackages is what `import go` can reach; see SetGoPackages.
 	goPackages GoPackages
 	// goImports holds the Go packages the program has imported, by the name it
@@ -161,7 +159,6 @@ func New(w io.Writer) *Interpreter {
 		newTypeDefs:      make(map[string]*ast.NewTypeStmt),
 		funcDefs:         make(map[string]*ast.FuncStmt),
 		topLevelFuncs:    make(map[*ast.FuncStmt]bool),
-		topLevelValues:   make(map[*rt.Func]*ast.FuncStmt),
 		topLevelBindings: make(map[string]bool),
 		stepLimit:        10_000_000,
 		depthLimit:       10_000,
@@ -400,8 +397,9 @@ func (interp *Interpreter) execStmt(stmt ast.Stmt, env *Environment) {
 			// and only then does the next turn begin.
 			call := s.Value.(*ast.CallExpr)
 			args := make([]rt.Value, len(call.Args))
+			params := interp.directParams(call.Fn)
 			for i, a := range call.Args {
-				args[i] = interp.evalExpr(a, env)
+				args[i] = heldArg(params, i, interp.evalExpr(a, env))
 			}
 			panic(tailCallSignal{Args: args})
 		}
@@ -492,9 +490,6 @@ func (interp *Interpreter) registerFunc(fn *ast.FuncStmt, env *Environment) {
 	fnVal := rt.NewFuncWithArity(fn.Name, len(fn.Params), func(args ...rt.Value) rt.Value {
 		return interp.callUserFunc(fn, args, captured)
 	})
-	if env == interp.globals {
-		interp.topLevelValues[fnVal] = fn
-	}
 	env.Define(fn.Name, fnVal)
 }
 
@@ -704,6 +699,31 @@ func (interp *Interpreter) checkTypedArgs(fn *ast.FuncStmt, args []rt.Value) {
 			heldTo(p, args[i])
 		}
 	}
+}
+
+// directParams is the types that a call written with callee holds its arguments
+// to one by one, each before the next is worked out, as the compiled program
+// does: those of a top-level function of native types that callee names. It is
+// nil for any other call. One through a name that a binding holds works out
+// every argument first, and it is the function that holds them to their types.
+func (interp *Interpreter) directParams(callee ast.Expr) []types.Type {
+	ident, ok := callee.(*ast.Ident)
+	if !ok || interp.typeInfo == nil || !interp.typeInfo.FuncRefs[ident] {
+		return nil
+	}
+	ft, ok := interp.typeInfo.FuncTypes[ident.Name]
+	if !ok || !nativeSig(ft) {
+		return nil
+	}
+	return ft.Params
+}
+
+// heldArg is v, argument i of a call that holds its arguments to params.
+func heldArg(params []types.Type, i int, v rt.Value) rt.Value {
+	if i < len(params) {
+		return heldTo(params[i], v)
+	}
+	return v
 }
 
 // typedSig is the signature of fn when the compiled program keeps its
@@ -1028,8 +1048,9 @@ func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value 
 
 	// Evaluate arguments
 	args := make([]rt.Value, len(e.Args))
+	params := interp.directParams(e.Fn)
 	for i, a := range e.Args {
-		args[i] = interp.evalExpr(a, env)
+		args[i] = heldArg(params, i, interp.evalExpr(a, env))
 	}
 
 	// A bare name here is resolved in one place, the same place a bare name
@@ -1333,7 +1354,8 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 	// x |=| f(y) → f(x, y)
 	if call, ok := e.Right.(*ast.CallExpr); ok {
 		args := make([]rt.Value, 0, len(call.Args)+1)
-		args = append(args, left)
+		params := interp.directParams(call.Fn)
+		args = append(args, heldArg(params, 0, left))
 		member, _ := call.Fn.(*ast.MemberExpr)
 		pkg, goPkg := interp.goPackageOfMember(member)
 		for _, a := range call.Args {
@@ -1342,7 +1364,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 				args = append(args, rt.Out())
 				continue
 			}
-			args = append(args, interp.evalExpr(a, env))
+			args = append(args, heldArg(params, len(args), interp.evalExpr(a, env)))
 		}
 		if goPkg {
 			return interp.goRunes(interp.callGoMember(member, pkg, args), e, member)
@@ -1374,6 +1396,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 	// die with "undefined variable print", because a builtin lives in the call
 	// dispatch and never in the environment.
 	if ident, ok := e.Right.(*ast.Ident); ok {
+		left = heldArg(interp.directParams(ident), 0, left)
 		interp.noteSite(ident, 1)
 		return interp.evalCallByName(ident, []rt.Value{left}, env)
 	}
@@ -1422,12 +1445,6 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []rt.Value, env
 	if env.Has(name) {
 		fnVal := env.Get(name)
 		if fn, ok := fnVal.(*rt.Func); ok {
-			// A partial application written with the function's own name holds
-			// its arguments as the types they are declared, so one of another
-			// type stops the program here, not when the rest are given.
-			if def, ok := interp.topLevelValues[fn]; ok && def.Name == name && len(args) < len(def.Params) {
-				interp.checkTypedArgs(def, args)
-			}
 			return rt.Call(fn, args...)
 		}
 		return failNotCallable(fnVal)
