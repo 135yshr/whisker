@@ -59,6 +59,8 @@ type Interpreter struct {
 	depthLimit int
 	// topLevelFuncs holds the declarations written at the top level.
 	topLevelFuncs map[*ast.FuncStmt]bool
+	// topLevelValues is the declaration each of their values was made from.
+	topLevelValues map[*rt.Func]*ast.FuncStmt
 	// goPackages is what `import go` can reach; see SetGoPackages.
 	goPackages GoPackages
 	// goImports holds the Go packages the program has imported, by the name it
@@ -159,6 +161,7 @@ func New(w io.Writer) *Interpreter {
 		newTypeDefs:      make(map[string]*ast.NewTypeStmt),
 		funcDefs:         make(map[string]*ast.FuncStmt),
 		topLevelFuncs:    make(map[*ast.FuncStmt]bool),
+		topLevelValues:   make(map[*rt.Func]*ast.FuncStmt),
 		topLevelBindings: make(map[string]bool),
 		stepLimit:        10_000_000,
 		depthLimit:       10_000,
@@ -489,6 +492,9 @@ func (interp *Interpreter) registerFunc(fn *ast.FuncStmt, env *Environment) {
 	fnVal := rt.NewFuncWithArity(fn.Name, len(fn.Params), func(args ...rt.Value) rt.Value {
 		return interp.callUserFunc(fn, args, captured)
 	})
+	if env == interp.globals {
+		interp.topLevelValues[fnVal] = fn
+	}
 	env.Define(fn.Name, fnVal)
 }
 
@@ -547,6 +553,7 @@ func (interp *Interpreter) callUserFunc(fn *ast.FuncStmt, args []rt.Value, closu
 	var result rt.Value
 	for turn := true; turn; {
 		turn = false
+		interp.checkTypedArgs(fn, args)
 		// Each turn binds its arguments in an environment of its own, as a
 		// call would, so a lambda made on one turn keeps what it saw.
 		child := closure.Child()
@@ -677,36 +684,60 @@ func (interp *Interpreter) violated(kind string, fn *ast.FuncStmt, e ast.Expr, p
 // no matching arm, say, answers unit, which an `int` function cannot return.
 // A value that is not of that type is a defect, as it is there.
 func (interp *Interpreter) checkTypedReturn(fn *ast.FuncStmt, result rt.Value) rt.Value {
-	if interp.typeInfo == nil {
-		return result
+	if ft, ok := interp.typedSig(fn); ok {
+		return heldTo(ft.Return, result)
 	}
-	// Only a top-level function has a typed signature in the compiled program; a
-	// nested one is a boxed closure, and FuncTypes knows just the top-level
-	// declarations — a nested `pick` must not be held to the outer `pick`'s type.
-	if !interp.topLevelFuncs[fn] {
-		return result
+	return result
+}
+
+// checkTypedArgs holds the arguments of a fully native-typed function to the
+// types it declares, as the compiled program does when it unboxes one the
+// checker does not know the type of, such as a value a dict holds. One of
+// another type is a defect whether or not the function reads it.
+func (interp *Interpreter) checkTypedArgs(fn *ast.FuncStmt, args []rt.Value) {
+	ft, ok := interp.typedSig(fn)
+	if !ok {
+		return
+	}
+	for i, p := range ft.Params {
+		if i < len(args) {
+			heldTo(p, args[i])
+		}
+	}
+}
+
+// typedSig is the signature of fn when the compiled program keeps its
+// parameters and its result as native Go values. Only a top-level function has
+// one there; a nested one is a boxed closure, and FuncTypes knows just the
+// top-level declarations: a nested `pick` must not be held to the outer
+// `pick`'s type.
+func (interp *Interpreter) typedSig(fn *ast.FuncStmt) (types.FuncType, bool) {
+	if interp.typeInfo == nil || !interp.topLevelFuncs[fn] {
+		return types.FuncType{}, false
 	}
 	ft, ok := interp.typeInfo.FuncTypes[fn.Name]
-	if !ok || !nativeSig(ft) {
-		return result
-	}
+	return ft, ok && nativeSig(ft)
+}
+
+// heldTo is v when it is of the native type t, and a defect when it is not.
+func heldTo(t types.Type, v rt.Value) rt.Value {
 	var f *rt.Failure
-	switch types.Unwrap(ft.Return).(type) {
+	switch types.Unwrap(t).(type) {
 	case types.IntType:
-		_, f = rt.TryAsInt(result)
+		_, f = rt.TryAsInt(v)
 	case types.UIntType:
-		_, f = rt.TryAsUInt(result)
+		_, f = rt.TryAsUInt(v)
 	case types.FloatType:
-		_, f = rt.TryAsFloat(result)
+		_, f = rt.TryAsFloat(v)
 	case types.StringType:
-		_, f = rt.TryAsString(result)
+		_, f = rt.TryAsString(v)
 	case types.BoolType:
-		_, f = rt.TryAsBool(result)
+		_, f = rt.TryAsBool(v)
 	}
 	if f != nil {
 		return rt.Defectf("%s", f.Msg())
 	}
-	return result
+	return v
 }
 
 func nativeSig(ft types.FuncType) bool {
@@ -1391,6 +1422,12 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []rt.Value, env
 	if env.Has(name) {
 		fnVal := env.Get(name)
 		if fn, ok := fnVal.(*rt.Func); ok {
+			// A partial application written with the function's own name holds
+			// its arguments as the types they are declared, so one of another
+			// type stops the program here, not when the rest are given.
+			if def, ok := interp.topLevelValues[fn]; ok && def.Name == name && len(args) < len(def.Params) {
+				interp.checkTypedArgs(def, args)
+			}
 			return rt.Call(fn, args...)
 		}
 		return failNotCallable(fnVal)

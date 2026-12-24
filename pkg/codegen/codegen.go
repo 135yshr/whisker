@@ -1721,8 +1721,11 @@ func (g *Generator) genDispatchedCall(e *ast.CallExpr) string {
 // nativeArg is a, an argument of a function that takes want as a native Go
 // value. A Go named type read as a number or text (time.Duration, a Go error
 // held as its message) is held boxed, and is handed on as what it is read as.
+// So is a value of a type the checker does not know, as of what a dict holds,
+// where one of another type than want stops the program.
 func (g *Generator) nativeArg(a ast.Expr, want types.Type) string {
-	if t := g.getExprType(a); t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
+	t := g.getExprType(a)
+	if t == nil || types.IsAny(t) || numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
 		return unboxToNative(g.boxValue(a), want)
 	}
 	return g.genTypedExpr(a)
