@@ -665,6 +665,11 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			if t.loop != nil {
 				t.reject(a.Pos(), "handing an interface on in a loop is not read")
 			}
+			// The function it is handed to is read by itself, and may call
+			// the interface, as often as the bound is read.
+			if t.noCalls {
+				t.reject(a.Pos(), "handing an interface on in the bound of a loop is not read")
+			}
 			handed[len(args)] = v.T.Key
 			args = append(args, v)
 			continue

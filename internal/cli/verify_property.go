@@ -328,6 +328,9 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		return out
 	}
 	var makers, atRun []string
+	// made is what became of the makers: what the type is reported as rests
+	// on them.
+	var made []*outcome
 	// failed and skipped are the first maker that is not proved.
 	failed, skipped := "", ""
 	maker := func(name, called string, of ...*outcome) {
@@ -338,6 +341,9 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 			skipped = orElse(skipped, called+", which makes one, is skipped")
 		}
 		for _, o := range of {
+			if o != nil {
+				made = append(made, o)
+			}
 			switch {
 			case o == nil || o.err != nil:
 				failed = orElse(failed, called+", which makes one, is not proved")
@@ -431,7 +437,7 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		}
 	}
 	var models []string
-	for _, o := range own {
+	for _, o := range slices.Concat(own, made) {
 		for _, m := range o.models {
 			if !slices.Contains(models, m) {
 				models = append(models, m)
