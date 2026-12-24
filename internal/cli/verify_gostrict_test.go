@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// strictGo holds the three forms the reader refuses: a loop that skips
-// indices, a range over a map, and an append to a slice from the caller.
+// strictGo holds the forms the reader refuses: a loop that skips indices, a
+// range over a map, an append whose result is not the slice appended to, and a
+// write to an element of a slice from the caller.
 const strictGo = `package lib
 
 func EveryOther(xs []int) int {
@@ -29,14 +30,14 @@ func Values() int {
 
 func Push(xs []int) []int { return append(xs, 1) }
 
-func Grow(xs []int) []int {
-	xs = append(xs, 1)
+func Reset(xs []int) []int {
+	xs[0] = 1
 	return xs
 }
 `
 
 // A pure function that calls a Go function which skips indices, ranges over
-// a map or appends to a slice from its caller is refused, with the line of Go
+// a map or writes to a slice from its caller is refused, with the line of Go
 // and the reason: the reader does not read the Go function, so it is not
 // known to be pure (#118).
 func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
@@ -47,15 +48,15 @@ func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
 		"fn everyOther(xs List[Int]) Int\n  ensures result == result\n{\n  lib.everyOther(xs)\n}\n\n"+
 		"fn values() Int\n  ensures result == result\n{\n  lib.values()\n}\n\n"+
 		"fn push(xs List[Int]) List[Int]\n  ensures len(result) >= 0\n{\n  lib.push(xs)\n}\n\n"+
-		"fn grow(xs List[Int]) List[Int]\n  ensures len(result) >= 0\n{\n  lib.grow(xs)\n}\n\n"+
-		"print(everyOther([1, 2, 3]))\nprint(values())\nprint(push([1]))\nprint(grow([1]))\n")
+		"fn reset(xs List[Int]) List[Int]\n  ensures len(result) >= 0\n{\n  lib.reset(xs)\n}\n\n"+
+		"print(everyOther([1, 2, 3]))\nprint(values())\nprint(push([1]))\nprint(reset([1]))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", strictGo)
 	out, errs, code := verifyIn(t, "-strict", path)
 	for _, want := range []string{
 		"lib.everyOther, which has side effects (lib/lib.go:5: a loop whose post statement is not i++ is not read",
 		"lib.values, which has side effects (lib/lib.go:14: a range over a map is not read",
 		"lib.push, which has side effects (lib/lib.go:20: append is read only as xs = append(xs, a, ...)",
-		"lib.grow, which has side effects (lib/lib.go:23: xs is a parameter or a result, so it is only read",
+		"lib.reset, which has side effects (lib/lib.go:23: xs is a parameter or a result, so it is only read",
 	} {
 		if !strings.Contains(errs, want) {
 			t.Errorf("stderr lacks %q", want)
