@@ -87,9 +87,14 @@ func collectFields(t gotypes.Type, seen map[string]bool, visited map[*gotypes.Na
 	}
 }
 
-// Holds implements types.GoHolder.
+// Holds implements types.GoHolder. A type defined as a pointer to a struct
+// holds what the struct does.
 func (m goMembers) Holds() []string {
-	st, ok := m.named.Underlying().(*gotypes.Struct)
+	under := m.named.Underlying()
+	if p, ok := under.(*gotypes.Pointer); ok {
+		under = p.Elem().Underlying()
+	}
+	st, ok := under.(*gotypes.Struct)
 	if !ok {
 		return nil
 	}

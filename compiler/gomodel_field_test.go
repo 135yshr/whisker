@@ -64,6 +64,10 @@ func (s *Service) Many(ids ...string) int { return len(ids) + s.limit }
 
 func OwnerOf(s *Service, id string) (string, error) { return s.repo.Get(context.Background(), id) }
 
+type ServicePtr *Service
+
+func OwnerThrough(p ServicePtr, id string) (string, error) { return p.repo.Get(context.Background(), id) }
+
 func All(s ...*Service) int { return len(s) }
 
 func Same(a, b *Service) bool { return a == b }
@@ -156,6 +160,8 @@ print(n)
 print(c == 'k')
 (_, f) := svc.ownerOf(s, st2, "b")
 print(f)
+(_, through) := svc.ownerThrough(s, st2, "b")
+print(through)
 (_, piped) := st2 |> s.owner("b")
 print(piped)
 (_, m) := s.many(st, "x", "y")
@@ -204,6 +210,7 @@ Err(not found)
 true
 Ok(lee)
 Ok(lee)
+Ok(lee)
 5
 Ok(kim)
 open
@@ -248,6 +255,7 @@ func TestModelInAFieldIsChecked(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"no state", made + "x := s.owner(\"a\")\n}\n", "s.owner expects 2 arguments but got 1; it is given a struct that holds svc.Repo, which has a model, so argument 1 is the state of the model, Shelf"},
 		{"no state to a function", made + "x := svc.ownerOf(s, \"a\")\n}\n", "svc.ownerOf expects 3 arguments but got 2; it is given a struct that holds svc.Repo, which has a model, so argument 2 is the state of the model, Shelf"},
+		{"no state to a function of a defined pointer", made + "x := svc.ownerThrough(s, \"a\")\n}\n", "argument 2 is the state of the model, Shelf"},
 		{"wrong state", made + "x := s.owner(3, \"a\")\n}\n", "s.owner argument 1: expected Shelf, the state of the model of svc.Repo, but got Int"},
 		{"wrong argument", made + "x := s.owner(st, 3)\n}\n", "Argument 2: expected String but got Int"},
 		{"the state is given back", made + "x String := s.limit(st)\n}\n", "(Shelf, Int)"},

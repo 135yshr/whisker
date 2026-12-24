@@ -5605,7 +5605,9 @@ A field left `nil` is `nil`: calling it is Go's panic, and the state comes back
 as it was. A struct that holds another implementation (one the Go code made, or
 a wrapper around the model) ends the program with a defect that names the
 field, since there is no state to follow there; so does Go calling the model
-outside a call that was given a state. Calls at the same time on one struct
+outside a call that was given a state. The field is looked at when the call
+starts: Go code that puts another implementation in it during the call is
+stopped by the next call, not by that one. Calls at the same time on one struct
 each have their own state, one after the other. Such a method or function can
 only be called, not held as a value or named after a `|>`.
 
@@ -5615,7 +5617,8 @@ a defect that names the method.
 Not supported: a call that is given two interfaces that have a model, each a
 parameter or a field of a struct; a method of a Go value that takes a modeled
 interface, where the value does not hold one; an interface in a field of a
-struct that is itself in another value (a field, an embedded struct, a slice);
+struct that is itself in another value (a field, an embedded struct, a slice),
+or of a struct type with no name (`func Read(s struct{ Repo Repo })`);
 and a model of a method that is variadic or takes an `error`, or of an
 interface that is generic or has a method or type that is not exported. `export
 go` refuses a program whose functions write `error`, as it cannot hand a Go
