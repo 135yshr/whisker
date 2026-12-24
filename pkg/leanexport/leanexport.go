@@ -1142,24 +1142,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 				}
 				return pre + after, nil
 			}
-			// The checker's type is the binding's, not whatever Lean would
-			// infer for the expression: `1 - 2` is a Nat to Lean unless it is
-			// told. A type written on the binding comes first, as it says
-			// what the value may not (`o Option[Int] := None`).
-			ty, written := t.e.info.BindingTypes[s]
-			if !written {
-				ty = t.e.info.ExprTypes[s.Value]
-			}
-			if ty != nil {
-				if lt, why := t.e.leanType(ty); why == "" {
-					if serr := t.sink(s.Value, vt, lt); serr != nil {
-						return "", serr
-					}
-					vt = lt
-				} else if vt == "" && !written && unknownArgs(ty) {
-					// Lean cannot work out what nothing in the program says.
-					return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, ast.ExprString(s.Value))
-				}
+			vt, err = t.bindingType(s, vt)
+			if err != nil {
+				return "", err
 			}
 			prev, had := t.vars[s.Name]
 			t.vars[s.Name] = vt
@@ -1254,6 +1239,33 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 		return tail, nil
 	}
 	return "", unsup("a path through it ends without returning a value")
+}
+
+// bindingType answers the Lean type of the name s binds, whose value is
+// written as a term of the type vt, "" when nothing says it.
+func (t *fnTranslator) bindingType(s *ast.VarStmt, vt string) (string, *unsupported) {
+	// The checker's type is the binding's, not whatever Lean would infer for
+	// the expression: `1 - 2` is a Nat to Lean unless it is told. A type
+	// written on the binding comes first, as it says what the value may not
+	// (`o Option[Int] := None`).
+	ty, written := t.e.info.BindingTypes[s]
+	if !written {
+		ty = t.e.info.ExprTypes[s.Value]
+	}
+	if ty == nil {
+		return vt, nil
+	}
+	if lt, why := t.e.leanType(ty); why == "" {
+		if err := t.sink(s.Value, vt, lt); err != nil {
+			return "", err
+		}
+		return lt, nil
+	}
+	if vt == "" && !written && unknownArgs(ty) {
+		// Lean cannot work out what nothing in the program says.
+		return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, shown(s.Value))
+	}
+	return vt, nil
 }
 
 // intKind says whether a type is a Whisker integer, and which.
@@ -1450,7 +1462,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if err == nil && rt != "Bool" {
 				// Whisker reads `!x` of an int as whether x is zero; Lean's `!`
 				// takes a Bool only.
-				return "", "", unsup("the operand of ! in %s is not a bool", ast.ExprString(e))
+				return "", "", unsup("the operand of ! in %s is not a bool", shown(e))
 			}
 			return wrap("!"+r, 1000), "Bool", err
 		}
@@ -1468,7 +1480,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				kind = signedInt
 			case "Float":
 			default:
-				return "", "", unsup("the operand of %s is not known to be a number the operator takes", ast.ExprString(e))
+				return "", "", unsup("the operand of %s is not known to be a number the operator takes", shown(e))
 			}
 		}
 		if strings.HasPrefix(r, "-") {
@@ -1486,7 +1498,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		op, ok := binOps[e.Op]
 		if !ok {
-			return "", "", unsup("the operator in %s is not supported", ast.ExprString(e))
+			return "", "", unsup("the operator in %s is not supported", shown(e))
 		}
 		p := binPrec(e.Op)
 		kind := intKindOf(t.e.info.ExprTypes[e])
@@ -1509,7 +1521,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return "", "", err
 		}
 		if (e.Op == token.EQ || e.Op == token.NEQ) && (t.comparesDict(e.Left, lt) || t.comparesDict(e.Right, rt)) {
-			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", ast.ExprString(e))
+			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", shown(e))
 		}
 		if unknown {
 			of, err := t.settle(e, lt, rt)
@@ -1554,7 +1566,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			// gives an infinity or a NaN as IEEE 754 does. Lean's == takes
 			// -0.0 for a zero, as a run does.
 			if lt != "Float" && rt != "Float" {
-				return "", "", unsup("the type of the numbers in %s is not known", ast.ExprString(e))
+				return "", "", unsup("the type of the numbers in %s is not known", shown(e))
 			}
 			if !nonZeroLiteral(e.Right) {
 				t.st.check(d+" == 0.0", "divByZero")
@@ -1576,7 +1588,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				op = "++"
 			case token.EQ, token.NEQ:
 			default:
-				return "", "", unsup("the operator in %s is not supported on strings", ast.ExprString(e))
+				return "", "", unsup("the operator in %s is not supported on strings", shown(e))
 			}
 		}
 		typ := lt
@@ -1594,7 +1606,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return wrap(l+" "+op+" "+r, p), typ, nil
 	case *ast.MemberExpr:
 		if _, ok := t.e.info.GoSentinels[e]; ok {
-			return "", "", heldErrorUse(ast.ExprString(e))
+			return "", "", heldErrorUse(shown(e))
 		}
 		if field, fieldType, why, ok := t.goField(e, parent); ok {
 			return field, fieldType, why
@@ -1610,7 +1622,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		id, ok := e.Fn.(*ast.Ident)
 		if !ok {
-			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
+			return "", "", unsup("a call of %s is not supported", shown(e.Fn))
 		}
 		if term, typ, err, isBuiltin := t.builtin(e, id, parent); isBuiltin {
 			return term, typ, err
@@ -1626,7 +1638,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return "", "", unsup("it calls %s, which has side effects", id.Name)
 		}
 		if len(e.Args) != len(callee.Params) {
-			return "", "", unsup("the call %s is not fully applied", ast.ExprString(e))
+			return "", "", unsup("the call %s is not fully applied", shown(e))
 		}
 		t.b.calls[id.Name] = true
 		if id.Name == t.fn.Name {
@@ -1658,6 +1670,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *ast.MatchExpr:
 		return t.match(e, parent)
+	case *ast.IfStmt:
+		return t.ifValue(e, parent)
 	case *ast.IndexExpr:
 		return t.index(e)
 	case *ast.MapLit:
@@ -1679,7 +1693,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if unknown {
 			// The checker's tuple says nothing of that element; the terms do.
 			if slices.Contains(lits, "") {
-				return "", "", unsup("the types of the elements of %s are not known", ast.ExprString(e))
+				return "", "", unsup("the types of the elements of %s are not known", shown(e))
 			}
 			typ = strings.Join(lits, " × ")
 		} else if tt, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && t.dicts {
@@ -1705,7 +1719,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				return "", "", err
 			}
 			if t.untyped(it) && elem == "" {
-				return "", "", unsup("the type of the list %s is unknown", ast.ExprString(e))
+				return "", "", unsup("the type of the list %s is unknown", shown(e))
 			}
 			if err := t.sink(it, got, elem); err != nil {
 				return "", "", err
@@ -1720,13 +1734,13 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		lt := t.typeOf(e)
 		if lt == "" {
 			if len(parts) > 0 {
-				return "", "", unsup("the type of the list %s is unknown", ast.ExprString(e))
+				return "", "", unsup("the type of the list %s is unknown", shown(e))
 			}
 			return lit, "", nil
 		}
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
-	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
+	return "", "", notWritten(e)
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1772,7 +1786,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 				return "", "", otherInt(p.Value, st)
 			}
 			if st != "" && !fitsLean(p.Value, st) {
-				return "", "", unsup("a match pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), st)
+				return "", "", unsup("a match pattern %s does not fit the type %s of what is matched", shown(p.Value), st)
 			}
 		case *ast.WildcardPattern:
 		case *ast.RangePattern:
@@ -1783,7 +1797,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 				}
 			}
 			if st != "" && (!fitsLean(p.Low, st) || !fitsLean(p.High, st)) {
-				return "", "", unsup("a match range %s..%s has a bound that does not fit the type %s of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High), st)
+				return "", "", unsup("a match range %s..%s has a bound that does not fit the type %s of what is matched", shown(p.Low), shown(p.High), st)
 			}
 		default:
 			if _, ok := a.Pattern.(*ast.TuplePattern); ok {
@@ -1918,7 +1932,10 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 	var err *unsupported
 	pre := t.st.aside(func() { s, _, err = t.expr(g, parent) })
 	if err == nil && len(pre) > 0 {
-		err = unsup("the guard %s can stop, which is not written", ast.ExprString(g))
+		err = unsup("the guard %s can stop, which is not written", shown(g))
+		if ast.ExprString(g) == "…" {
+			err = unsup("a guard that is %s can stop, which is not written", shown(g))
+		}
 	}
 	return s, err
 }

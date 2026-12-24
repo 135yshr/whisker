@@ -77,10 +77,10 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		// A name in a pattern is compared with the value in Whisker, where Lean
 		// would bind it; only a literal is a Lean pattern.
 		if !isLeanLiteral(p.Value) {
-			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
+			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", shown(p.Value))
 		}
 		if t.dicts && (ty == nil || types.IsAny(types.Unwrap(ty))) {
-			return "", nil, unsup("a pattern %s of a value whose type is not known", ast.ExprString(p.Value))
+			return "", nil, unsup("a pattern %s of a value whose type is not known", shown(p.Value))
 		}
 		if ty != nil {
 			lt, why := t.e.leanType(ty)
@@ -88,13 +88,13 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 				return "", nil, otherInt(p.Value, lt)
 			}
 			if why == "" && !fitsLean(p.Value, lt) {
-				return "", nil, unsup("a pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), lt)
+				return "", nil, unsup("a pattern %s does not fit the type %s of what is matched", shown(p.Value), lt)
 			}
 		}
 		s, _, err := t.expr(p.Value, 0)
 		return s, nil, err
 	case *ast.RangePattern:
-		return "", nil, unsup("a range inside a list or tuple pattern (%s..%s) is not supported", ast.ExprString(p.Low), ast.ExprString(p.High))
+		return "", nil, unsup("a range inside a list or tuple pattern (%s..%s) is not supported", shown(p.Low), shown(p.High))
 	case *ast.TuplePattern:
 		var elemTypes []types.Type
 		if tt, ok := types.Unwrap(ty).(types.TupleType); ok && len(tt.Elems) == len(p.Elems) {
@@ -150,7 +150,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 // otherInt says why a match with the pattern e is not written: see
 // neverMatches.
 func otherInt(e ast.Expr, typ string) *unsupported {
-	return unsup("a pattern %s never matches a value of the type %s: an Int and a UInt are not mixed", ast.ExprString(e), typ)
+	return unsup("a pattern %s never matches a value of the type %s: an Int and a UInt are not mixed", shown(e), typ)
 }
 
 // neverMatches reports whether e is an integer literal of the other signedness
@@ -226,7 +226,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 			return "", "", perr
 		}
 		if t.dicts && slices.ContainsFunc(binds, func(b boundVar) bool { return b.typ == "" }) {
-			return "", "", unsup("the match %s takes apart a value whose type is not known in full", ast.ExprString(e))
+			return "", "", unsup("the match %s takes apart a value whose type is not known in full", shown(e))
 		}
 		restore := t.bind(binds)
 		var guard string

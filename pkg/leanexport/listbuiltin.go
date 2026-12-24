@@ -52,7 +52,7 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 	// Lean, where a builtin takes it.
 	for _, a := range e.Args {
 		if t.untyped(a) {
-			return "", "", unsup("the type of %s, handed to %s, is not known", ast.ExprString(a), id.Name), true
+			return "", "", unsup("the type of %s, handed to %s, is not known", shown(a), id.Name), true
 		}
 	}
 	if sb, ok := strBuiltins[id.Name]; ok {
@@ -65,7 +65,7 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 		return "", "", unsup("it calls the builtin %s, which is not written yet", id.Name), true
 	}
 	if len(e.Args) != n {
-		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e)), true
+		return "", "", unsup("the call %s is not fully applied", shown(e)), true
 	}
 	switch id.Name {
 	case "len":
@@ -95,7 +95,7 @@ func (t *fnTranslator) length(e *ast.CallExpr) (term, typ string, bad *unsupport
 	case types.MapType:
 		return "", "", unsup("len of a Dict is not written")
 	default:
-		return "", "", unsup("len of %s, which is not a list or a string, is not written", ast.ExprString(e.Args[0]))
+		return "", "", unsup("len of %s, which is not a list or a string, is not written", shown(e.Args[0]))
 	}
 	s, _, err := t.expr(e.Args[0], precAtom)
 	if err != nil {
@@ -108,7 +108,7 @@ func (t *fnTranslator) length(e *ast.CallExpr) (term, typ string, bad *unsupport
 // each byte's value, from 0 to 255.
 func (t *fnTranslator) toBytes(e *ast.CallExpr, parent int) (term, typ string, bad *unsupported) {
 	if _, isString := types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(types.StringType); !isString {
-		return "", "", unsup("toBytes of %s, which is not a string, is not written", ast.ExprString(e.Args[0]))
+		return "", "", unsup("toBytes of %s, which is not a string, is not written", shown(e.Args[0]))
 	}
 	s, _, err := t.expr(e.Args[0], precAtom)
 	if err != nil {
@@ -228,7 +228,7 @@ func (t *fnTranslator) fnArg(arg ast.Expr, builtin string) (term string, stops b
 			return name(a.Name), t.e.stops[a.Name], nil
 		}
 	}
-	return "", false, unsup("it hands %s to %s, which is not a lambda or a function of the program", ast.ExprString(arg), builtin)
+	return "", false, unsup("it hands %s to %s, which is not a lambda or a function of the program", shown(arg), builtin)
 }
 
 // lambda writes a lambda as a Lean fun, in parentheses, its parameters of the
@@ -239,25 +239,25 @@ func (t *fnTranslator) fnArg(arg ast.Expr, builtin string) (term string, stops b
 func (t *fnTranslator) lambda(l *ast.LambdaExpr) (term string, stops bool, bad *unsupported) {
 	ft, ok := types.Unwrap(t.e.info.ExprTypes[l]).(types.FuncType)
 	if !ok || len(ft.Params) != len(l.Params) {
-		return "", false, unsup("the type of the lambda %s is unknown", ast.ExprString(l))
+		return "", false, unsup("the type of the lambda is unknown")
 	}
 	binders := make([]string, len(l.Params))
 	vars := make([]boundVar, len(l.Params))
 	for i, p := range l.Params {
 		lt, why := t.e.leanType(ft.Params[i])
 		if why != "" {
-			return "", false, unsup("parameter %s of the lambda %s: %s", p.Name, ast.ExprString(l), why)
+			return "", false, unsup("parameter %s of the lambda: %s", p.Name, why)
 		}
 		binders[i] = fmt.Sprintf("(%s : %s)", name(p.Name), lt)
 		vars[i] = boundVar{p.Name, lt}
 	}
 	if _, why := t.e.leanType(ft.Return); why != "" {
-		return "", false, unsup("the result of the lambda %s: %s", ast.ExprString(l), why)
+		return "", false, unsup("the result of the lambda: %s", why)
 	}
 	stmts := lambdaStmts(l)
 	if t.st.oneLine {
 		if len(stmts) != 1 || !isReturn(stmts[0]) {
-			return "", false, unsup("the lambda %s has statements, which a contract cannot write on its one line", ast.ExprString(l))
+			return "", false, unsup("the lambda has statements, which a contract cannot write on its one line")
 		}
 	}
 	restore := t.bind(vars)
@@ -328,17 +328,17 @@ func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupport
 			return "", "", err
 		}
 		if elem == "" {
-			return "", "", unsup("the type of the values of the Dict %s is not known", ast.ExprString(e.Left))
+			return "", "", unsup("the type of the values of the Dict %s is not known", shown(e.Left))
 		}
 		return t.dictIndex(e, d, elem)
 	}
 	if _, ok := types.Unwrap(t.e.info.ExprTypes[e.Left]).(types.ListType); !ok {
-		return "", "", unsup("the index %s is not of a list or a Dict, and only theirs is written", ast.ExprString(e))
+		return "", "", unsup("the index %s is not of a list or a Dict, and only theirs is written", shown(e))
 	}
 	// The checker refuses an index it knows not to be an Int, a UInt among
 	// them; one it does not know the type of is not written either.
 	if intKindOf(t.e.info.ExprTypes[e.Index]) != signedInt {
-		return "", "", unsup("the index in %s is not known to be an Int", ast.ExprString(e))
+		return "", "", unsup("the index in %s is not known to be an Int", shown(e))
 	}
 	xs, _, err := t.expr(e.Left, precAtom)
 	if err != nil {
