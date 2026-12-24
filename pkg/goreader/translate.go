@@ -67,6 +67,9 @@ type fn struct {
 	// of a loop, which Go works out again at each iteration.
 	ifaces  map[*types.Var]Type
 	noCalls bool
+	// own are the slices and maps the function writes to or appends to, which
+	// share their elements with nothing (see checkWrites).
+	own map[*types.Var]bool
 }
 
 // writesRecv ends the name given Reader.read of a method to be read as

@@ -140,6 +140,10 @@ func (t Type) String() string { return t.Go }
 type Param struct {
 	Name string
 	Type Type
+	// Appended is set for a slice the function appends to (p = append(p, a)):
+	// Go may write past the end of the slice it is given, so it is called, from
+	// Go, only with a slice that shares its elements with nothing.
+	Appended bool
 }
 
 // Func is a Go function that was read completely.

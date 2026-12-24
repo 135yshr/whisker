@@ -446,7 +446,8 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 }
 
 // slice reads s[lo:hi] of a string, or xs[lo:hi] of a slice. A slice of a
-// slice shares its elements, so checkWrites refuses one of a slice written to.
+// slice shares its elements, so checkWrites refuses one of a slice written to,
+// but for xs = xs[i:].
 func (t *fn) slice(e *ast.SliceExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "slices are not read")
@@ -704,6 +705,11 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		// A call of a function being read is refused at its own end.
 		if i < len(callee.Params) && callee.Params[i].Type.Key != key {
 			t.reject(e.Pos(), "handing an interface on as another type is not read")
+		}
+	}
+	for i, a := range e.Args {
+		if p := i + len(args) - len(e.Args); p < len(callee.Params) && callee.Params[p].Appended && !t.ownSlice(e.Args, i) {
+			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}
 	if callee.Recursive && t.loop != nil {

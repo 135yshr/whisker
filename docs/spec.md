@@ -2385,8 +2385,9 @@ Three tools use contracts:
   s.length then .error .index`).
 
   A slice and an array are `List`s of their elements, with the limits `verify`
-  reads them with: a slice or a map from outside is only read, and one the
-  function makes may be written to while it shares nothing, so each is a value
+  reads them with: no element of a slice or a map from outside is written, and
+  one the function makes may be written to while it shares nothing, as a slice
+  from outside may be appended to, so each is a value
   and a nil slice the empty list. `len(xs)` is `Int64.ofNat xs.length`,
   `xs[i]` is `xs[i.toInt.toNat]!` and `xs[i:j]`, `xs[i:]` and `xs[:j]` are as
   of a string, with `.error .index` where an index is out of range, a bound
@@ -4623,9 +4624,17 @@ What is read:
   variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
   it shares its elements with nothing: it may otherwise only be indexed, given
   to `len`, given to a call whose result holds no slice, ranged over by a loop
-  that does not write it, assigned a slice written out, `make`, `nil` or its
+  that does not write it, given to `json.Marshal`, cut from its start, `xs =
+  xs[i:]`, assigned a slice written out, `make`, `nil` or its
   own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
-  `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
+  `nil` are both the empty slice here, but only `nil` is `== nil` in Go). A
+  slice from outside, a parameter, may be appended to in the same way, `p =
+  append(p, a)`, and none of its elements written. `append` may write past the
+  end of the slice it is given, where another slice of the same array sees it,
+  so a call from Go of a function that appends to its parameter is read only
+  when it is given a slice made there (`F([]int{a})`, `F(nil)`) or a variable
+  that is itself appended to or written to, once in a call; `F(xs[:1])` is not
+  read. A list from Whisker shares nothing;
 - arrays of at most 64 elements, and of at most 4096 in all counting those of
   the arrays they hold (an empty array counts as one), of what a slice may hold but a slice of bytes
   (`[][]byte` is read, `[2][]byte` is not): `len(a)`, `a[i]`,
@@ -4653,7 +4662,7 @@ with a loop of its own), a `range` over anything but an integer, a slice, an arr
 string that names its index (`for i, r := range s`: the index is the offset of
 the rune in bytes, which is not read), a conversion
 to or from a string but for `[]rune(s)` and `string(rs)`, writing to
-a slice that comes from outside or that could share its elements (`ys := xs`
+an element of a slice that comes from outside, or to a slice that could share its elements (`ys := xs`
 of a slice written to, `S{X: xs}`, passing it to a call that could hand it
 back, ranging over it in a loop that writes it), `append` in any other form
 than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an

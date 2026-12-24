@@ -248,6 +248,24 @@ func TestATheoremBoundsTheSlicesAndMapsOfAGoStruct(t *testing.T) {
 	leanTakesWhole(t, r.Source)
 }
 
+// An append to a parameter is the list with the elements at its end, and a cut
+// from its start stops past the length.
+func TestAnAppendToAParameterIsWritten(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t,
+		"func Rest(xs []int, n int) int {\n\txs = append(xs, 7)\n\txs = xs[n:]\n\treturn len(xs)\n}\n",
+		"fn rest(xs List[Int], n Int) Int { lib.rest(xs, n) }\n")
+	if len(r.Skipped) > 0 {
+		t.Errorf("skipped %v", r.Skipped)
+	}
+	wants(t, r, "xs ++ [7]")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Rest [1, 2] 1", "Except.ok 2"},
+		[2]string{"lib.Rest [1, 2] 4", "Except.error (Whisker.Defect.index)"},
+	)
+}
+
 // [AC8] What verify does not read of slices and maps is not read at all: the
 // Go function is not pure to the checker, which says why in verify's words,
 // so no pure function calls it and the file is not written.

@@ -11,9 +11,11 @@ import (
 )
 
 // The slices, arrays and maps of a Go function that goreader reads, with the
-// limits it reads them with (see checkWrites): a slice or a map from outside
-// is only read, and one the function makes may be written to while it shares
-// nothing, so each is a value, as in verify.
+// limits it reads them with (see checkWrites): no element of a slice or a map
+// from outside is written, and one the function makes may be written to while
+// it shares nothing, as a slice from outside may be appended to, so each is a
+// value, as in verify. A slice appended to is cut only as xs = xs[i:], so the
+// room append leaves past its length is never reached.
 //
 // A slice is a List of its elements, and a nil slice the empty one: two
 // slices that share an array cannot be told apart, as nothing that shares
