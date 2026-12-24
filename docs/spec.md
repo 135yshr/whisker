@@ -3475,11 +3475,14 @@ unknown: f (no input meets requires x > 10 and CLAMP-2 (requires x < 5), so ther
 
 It names the clauses that conflict. Where one of them can stop the program, as a
 division or an addition that can overflow can, it names them all. A `match` is
-not written out, so its line is given. Nothing is tried on generated inputs,
-since there is none. A call of such a function that a run could make breaks its
-`requires`, so it is a counterexample. A function that calls it where no run
-gets to is `unknown`, as for any callee that is not proved. Where z3 cannot tell
-whether an input exists, the function stays `proved`.
+not written out, so its line is given. All of this shares one more `-timeout`,
+and the clauses not yet told apart when it runs out are named too.
+
+Nothing is tried on generated inputs, since there is none. A call of such a
+function that a run could make breaks its `requires`, so it is a counterexample.
+A function that calls it where no run gets to is `unknown`, as for any callee
+that is not proved. Where z3 cannot tell whether an input exists, the function
+stays `proved`.
 
 Without the `requires` clause, the `abs` above is disproved:
 
