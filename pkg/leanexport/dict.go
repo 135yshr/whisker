@@ -273,7 +273,7 @@ func (t *fnTranslator) armsAgree(e *ast.MatchExpr, a *armBodies) *unsupported {
 	of := ""
 	unknown := t.untyped(e)
 	for i, lit := range a.lits {
-		unknown = unknown || t.untyped(e.Arms[i].Body)
+		unknown = unknown || t.untyped(valueOf(e.Arms[i].Body))
 		if of == "" {
 			of = lit
 		}
@@ -282,7 +282,7 @@ func (t *fnTranslator) armsAgree(e *ast.MatchExpr, a *armBodies) *unsupported {
 		}
 	}
 	for i, lit := range a.lits {
-		if unknown && lit == "" && !t.polymorphic(e.Arms[i].Body, of) {
+		if unknown && lit == "" && !t.polymorphic(valueOf(e.Arms[i].Body), of) {
 			return unsup("the arms of %s are not known to be of one type", shown(e))
 		}
 	}

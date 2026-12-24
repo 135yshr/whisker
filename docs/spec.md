@@ -2124,9 +2124,11 @@ Three tools use contracts:
   `←`. A branch may bind names before its value (`x := ...`, `(a, b) := ...`
   and `_ := ...`), which are written as `let`s in that branch; a branch with
   any other statement before its value skips its function, with a reason that
-  says so. A guard that is an `if` that can stop is not written, as no guard
-  that can stop is. Where a reason names an expression that has no short form,
-  it says which kind it is: `the expression (a block) is not supported`.
+  says so. An arm of a `match` that is a block is written the same way. A
+  function that uses `?` is not written yet, and is skipped with that reason. A
+  guard that is an `if` that can stop is not written, as no guard
+  that can stop is. A reason names an expression as the program writes it, on
+  one line: `the expression fn(y Int) { y + x } is not supported`.
 
   Where two operands of one expression can stop, the definition stops on the
   one the compiled program stops on. In a Whisker function that is the first as
