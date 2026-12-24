@@ -1,3 +1,8 @@
+# [v0.141.0](https://github.com/135yshr/whisker/compare/v0.140.3...v0.141.0) (2026-12-24)
+
+## ✨ New Features
+- [`ef165e5`](https://github.com/135yshr/whisker/commit/ef165e5)  feat: a model of an interface that a Go struct holds in a field (#292) (#308) (Issues: [`#292`](https://github.com/135yshr/whisker/issues/292) [`#308`](https://github.com/135yshr/whisker/issues/308) [`#292`](https://github.com/135yshr/whisker/issues/292))
+
 # [v0.140.3](https://github.com/135yshr/whisker/compare/v0.140.2...v0.140.3) (2026-12-24)
 
 ## 🐛 Bug Fixes
