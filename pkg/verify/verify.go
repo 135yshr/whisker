@@ -2668,6 +2668,12 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 				}
 			}
 		}
+		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+			if mc, uses := t.info.GoModelCalls[m]; uses {
+				return val{}, unsup("a call of %s is not supported: it uses the model of %s, and verify reads models in a later version",
+					ast.ExprString(e.Fn), mc.Model.Stmt.Target())
+			}
+		}
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {

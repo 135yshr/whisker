@@ -203,6 +203,8 @@ func walk(node Node, yield func(Node) bool) bool {
 		// leaf node
 	case *FetchStmt:
 		// leaf node, no children
+	case *ModelStmt:
+		// leaf node: its functions are named, not used as expressions
 	case *InvariantStmt:
 		if !walk(n.Cond, yield) {
 			return false

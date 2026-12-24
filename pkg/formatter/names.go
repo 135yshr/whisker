@@ -52,6 +52,10 @@ func migrateNames(toks []token.Token) []token.Token {
 			bound[t.Literal] = true
 		}
 	}
+	// In a program with a model, error is the type of a Go error.
+	if len(modelLayout(toks)) > 0 {
+		bound["error"] = true
+	}
 	out := make([]token.Token, len(toks))
 	copy(out, toks)
 	for i, t := range toks {
@@ -66,6 +70,8 @@ func migrateNames(toks []token.Token) []token.Token {
 		}
 		renamed := lit
 		switch {
+		case member && i >= 3 && toks[i-3].Literal == "model" && startsStatement(toks, i-3):
+			// The interface of a model keeps the spelling of the type.
 		case member:
 			renamed = lowerMember(lit)
 		case oldTypes[lit] != "" && !bound[lit]:

@@ -31,6 +31,7 @@ Ordinary names everywhere except where this table says.
 | `effect` | Before `fn`: a function that has side effects | `effect fn show(x Int) { print(x) }` |
 | `requires` | After a signature or a struct's body: a [contract](#contracts) clause | `requires x > 0` |
 | `go` | After `import`: a Go package | `import go "strings"` |
+| `model` | At the start of a line: a [model of a Go interface](#models-of-go-interfaces) | `model counter.Counter for Tally` |
 | `comparable`, `ordered` | After a type parameter's name: its constraint | `fn maxOf[T ordered](a T, b T) T { ... }` |
 
 ## Predeclared Names
@@ -586,6 +587,24 @@ read, and `parsed["host"]` is then left as written instead of becoming
 toolchain's own messages are not shown. `whisker fmt -w` writes the result to a
 temporary file and renames it over the original, and leaves a file alone when
 the formatted text is the same.
+
+### Models of Go interfaces
+
+```whisker
+model counter.Counter for Tally   // Counter is Get() int and Add(n int) error
+  get = tallyGet                  // fn(Tally) (Tally, Int)
+  add = tallyAdd                  // fn(Tally, Int) (Tally, Result[Unit, error])
+
+(after, r) := counter.bump(Tally(1), 2)  // in an effect fn or a test
+```
+
+A Go function that takes the interface is given the model's state in its place
+and answers `(state afterwards, result)`; `run` and `test` call it with a Go value
+that implements the interface with the functions. A method not listed ends the
+program if Go calls it. `error` is the type of a Go error, writable in a program
+with a model. `verify`, `check` and `export lean` skip what uses a model for now:
+a later release reads models. See
+[A model of a Go interface](spec.md#a-model-of-a-go-interface).
 
 ### Contracts
 

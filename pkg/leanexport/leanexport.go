@@ -182,7 +182,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				order = append(order, s)
 				declared = append(declared, Skipped{Func: s.Name})
 			default:
-				declared = append(declared, Skipped{s.Name, reasonNotPure})
+				reason := reasonNotPure
+				if m := e.info.UsesModel(s); m != nil {
+					reason = modelReason(m)
+				}
+				declared = append(declared, Skipped{s.Name, reason})
 			}
 		}
 	}
@@ -2511,4 +2515,9 @@ func pos(names []string, n string) int {
 		}
 	}
 	return -1
+}
+
+// modelReason says why a definition that calls Go with a model is left out.
+func modelReason(m *checker.GoModel) string {
+	return "it uses the model of " + m.Stmt.Target() + ", and export lean reads models in a later version"
 }

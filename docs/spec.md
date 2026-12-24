@@ -84,10 +84,11 @@ everywhere else:
 | `requires` | after a struct's body | a clause every value of the type meets ([Clauses of a type](#clauses-of-a-type)) |
 | `result` | inside an `ensures` clause | the value the function returns |
 | `go` | directly after `import` | the path names a Go package |
+| `model`, `for` | at the start of a line of the top level, `model pkg.Iface for State` | a [model of a Go interface](#a-model-of-a-go-interface) |
 | `invariant`, `at` | at the start of a line of the top level, `invariant pkg.fn at "file:line"` | an [invariant of a Go loop](#an-invariant-of-a-go-loop) |
 | `comparable`, `ordered` | after a type parameter's name, in `[T ...]` | a [constraint](#generics) on the type parameter |
 
-`struct := 2`, `effect := 3`, `requires := 4`, `go := 5` and `invariant := 6` are valid bindings.
+`struct := 2`, `effect := 3`, `requires := 4`, `go := 5`, `invariant := 6` and `model := 7` are valid bindings.
 
 ### Predeclared Identifiers
 
@@ -381,7 +382,7 @@ print(divide(10, 2)) // Ok(5)
 print(divide(10, 0)) // Err(division by zero)
 ```
 
-**There is no built-in error type.** `Error` is not a type, and neither is `T | Error`: writing either is a compile error that says what to write instead, one of
+**There is no built-in error type.** (The one exception is `error`, the type of a Go error, which a program with a [model of a Go interface](#a-model-of-a-go-interface) may write.) `Error` is not a type, and neither is `T | Error`: writing either is a compile error that says what to write instead, one of
 
 - a type of your own with a variant for each way the call can fail, `Result[T, ParseError]`;
 - `String` for a message, `Result[T, String]`;
@@ -5412,6 +5413,112 @@ and under the same rules about effects. Any other `import go`, a pinned one
 (`@version`) included, is refused before the program runs, so that nothing it
 printed comes first; the refusal lists the packages the playground has and the
 command that runs the program with them all, `whisker run file.wsk`.
+
+#### A model of a Go interface
+
+A Go function that takes an interface calls methods whose Go may be a database or
+a network. A `model` says, with Whisker functions, what those methods do, and the
+function can then be called with no implementation at all:
+
+```ebnf
+ModelDecl   = "model" identifier "." identifier "for" TypeExpr newline
+              ModelMethod { ModelMethod } .
+ModelMethod = identifier "=" identifier newline .
+```
+
+`model` is written at the start of a line of the top level, names an interface of
+a package imported with `import go`, and the type of the model's state. Each line
+below it names a method, spelled as Whisker spells a Go name (`Get` is `get`),
+and the function that stands for it.
+
+```go
+package counter
+
+type Counter interface {
+	Get() int
+	Add(n int) error
+}
+
+var ErrNegative = errors.New("cannot add a negative number")
+
+func Bump(c Counter, n int) (int, error) {
+	if err := c.Add(n); err != nil {
+		return 0, err
+	}
+	return c.Get(), nil
+}
+```
+
+```whisker
+import go "example.com/app/counter"
+
+type Tally struct {
+  total Int
+}
+
+model counter.Counter for Tally
+  get = tallyGet
+  add = tallyAdd
+
+fn tallyGet(t Tally) (Tally, Int) {
+  (t, t.total)
+}
+
+fn tallyAdd(t Tally, n Int) (Tally, Result[Unit, error]) {
+  if n < 0 {
+    (t, Err(counter.errNegative))
+  } else {
+    ({t | total: t.total + n}, Ok(()))
+  }
+}
+
+effect fn show() {
+  match counter.bump(Tally(1), 2) {
+    (after, Ok(total)) => print(toString(total) + " " + toString(after.total)), // 3 3
+    (_, Err(e)) => print(e)
+  }
+}
+```
+
+**A model function** takes the state and then what the method takes, and gives
+`(State, R)`: the state afterwards and the method's result. A method that only
+reads gives the state it was given. `R` is what a call of a Go function with the
+same results has: a `(T, error)` is `Result[T, error]`, an `error` alone is
+`Result[Unit, error]`, no result is `Unit`, and several are a tuple. A leading
+`context.Context` is not passed to the model. The function is a function of the
+program, not generic and with no side effects, and all its parameters and its
+result are written; the checker holds them to the method.
+
+**`error`** is the type of a Go error, as the `Err` of a Go call holds it (see
+[Errors held from Go](#errors-held-from-go)). A program with a model may write
+it. An `Err` a model answers has to hold a Go error, such as a sentinel
+`pkg.errX`: a `String` is not one.
+
+**A call** of a Go function that takes the interface passes a state where the
+interface goes, and answers `(the state afterwards, what the call answers)`. So
+the type of `counter.bump` in a program with this model is
+`(Tally, Int) (Tally, Result[Int, error])`. Without a model it is what it always
+was. The call is a call of Go like any other, with side effects. The function
+passes `Bump` a Go value that implements `Counter` by calling the model
+functions, each call replacing the state the next one is given; the state
+answered is the one when the function returned. Such a function can only be
+called, also through a pipe, not held as a value.
+
+**Methods not listed** need no line. Go calling one of them ends the program with
+a defect that names the method.
+
+Not supported: a call of a function with two parameters that have a model; a
+method of a Go value that takes a modeled interface; an interface in a field of a
+struct; and a model of a method that is variadic or takes an `error`, or of an
+interface that is generic or has a method or type that is not exported. `export
+go` refuses a program whose functions write `error`, as it cannot hand a Go
+error out.
+
+`whisker run` and `whisker test` call Go with the model. **`whisker verify`,
+`check` and `export lean` do not read models yet**: a property or definition that
+uses one is skipped, with a reason that says so, and a later release reads them.
+Nothing checks an implementation against its model. The playground does not run a
+program with a model.
 
 #### Out-parameters: `_`
 

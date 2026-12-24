@@ -78,6 +78,49 @@ func (e *GoMemberError) Error() string {
 	return fmt.Sprintf("Go package %q has no member for %s", e.Path, e.Written)
 }
 
+// GoInterfaces is what a GoPackages may also offer: the methods of an
+// interface, which a model of it stands for. It is optional: a checker without
+// it does not check a model.
+type GoInterfaces interface {
+	// Interface answers the interface name of the package path (name is how Go
+	// spells it), or why no model of it can be made.
+	Interface(path, name string) (*GoInterface, error)
+}
+
+// GoInterface is an interface of a Go package, as much of it as a model and
+// the Go that implements it need.
+type GoInterface struct {
+	// Key is what a GoParam of this interface has as its Iface.
+	Key string
+	// Methods are all of its methods, the embedded ones too, sorted by name.
+	Methods []GoMethod
+	// Imports are the packages the Go spellings of the methods name, by the
+	// name each is written with.
+	Imports map[string]string
+}
+
+// GoMethod is a method of a GoInterface.
+type GoMethod struct {
+	// Name is how Go spells it.
+	Name string
+	// Context is how Go spells the type of a leading context.Context, which a
+	// model is not given, and "" when there is none.
+	Context string
+	// Variadic says the last parameter repeats.
+	Variadic bool
+	// Params and Results are the types Whisker reads them as; ParamGo and
+	// ResultGo are how Go spells them. A trailing error is not among the
+	// results: Fails says there is one.
+	Params   []Type
+	ParamGo  []string
+	Results  []Type
+	ResultGo []string
+	Fails    bool
+	// Unsupported says why a model cannot stand for the method, and is ""
+	// when it can.
+	Unsupported string
+}
+
 // GoLoops is what a GoPackages may also offer: the variables an invariant of a
 // loop of a Go function may name. It is optional: a checker without it does not
 // check an invariant's condition.
