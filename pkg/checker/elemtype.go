@@ -13,8 +13,8 @@ import (
 
 // checkDictValues holds the values of the dict literals in e to the types that
 // want, the type e is put into, gives them. It follows what is written: the
-// literal itself, and one inside a list, a tuple, a dict or a constructor, or
-// given by a branch of an if or an arm of a match.
+// literal itself, and one inside a list, a tuple, a dict or a constructor
+// (called or piped into), or given by a branch of an if or an arm of a match.
 func (c *Checker) checkDictValues(e ast.Expr, want types.Type) {
 	if e == nil || want == nil {
 		return
@@ -47,7 +47,16 @@ func (c *Checker) checkDictValues(e ast.Expr, want types.Type) {
 			}
 		}
 	case *ast.CallExpr:
-		c.checkBuiltDictValues(e, want)
+		c.checkBuiltDictValues(e.Fn, c.callArgs(e), want)
+	case *ast.PipeExpr:
+		// A call on the right has the value on the left among its arguments;
+		// a bare name there is called with that value alone.
+		switch right := e.Right.(type) {
+		case *ast.CallExpr:
+			c.checkDictValues(right, want)
+		case *ast.Ident:
+			c.checkBuiltDictValues(right, []ast.Expr{e.Left}, want)
+		}
 	case *ast.IfStmt:
 		c.checkBranchDictValues(e.Body, want)
 		c.checkBranchDictValues(e.ElseBody, want)
@@ -74,13 +83,16 @@ func (c *Checker) checkBranchDictValues(stmts []ast.Stmt, want types.Type) {
 // checkBuiltDictValues is checkDictValues for the arguments of a constructor:
 // in Ok({...}) where a Result[Dict[Int], String] is wanted, the type arguments
 // wanted say what the field of Ok is.
-func (c *Checker) checkBuiltDictValues(e *ast.CallExpr, want types.Type) {
-	id, ok := e.Fn.(*ast.Ident)
-	if !ok || !c.reachesConstructor(id.Name) {
+// Whether fn is the constructor or a binding that took its name is what was
+// recorded when the call was inferred: the scope of a branch that bound it is
+// gone by now.
+func (c *Checker) checkBuiltDictValues(fn ast.Expr, args []ast.Expr, want types.Type) {
+	id, ok := fn.(*ast.Ident)
+	if !ok || c.info.TakenByBinding[id] {
 		return
 	}
 	kt, ok := c.info.StructTypes[id.Name]
-	if !ok || len(kt.Fields) != len(e.Args) {
+	if !ok || len(kt.Fields) != len(args) {
 		return
 	}
 	switch w := want.(type) {
@@ -96,7 +108,7 @@ func (c *Checker) checkBuiltDictValues(e *ast.CallExpr, want types.Type) {
 		return
 	}
 	for i, f := range c.variantFields(kt, want) {
-		c.checkDictValues(e.Args[i], f.Type)
+		c.checkDictValues(args[i], f.Type)
 	}
 }
 

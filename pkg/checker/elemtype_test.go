@@ -27,6 +27,12 @@ func TestAValueOfAnotherTypeDoesNotGoIntoAListOrADict(t *testing.T) {
 		"in a tuple":              {"t (Dict[Int], Int) := ({\"b\": \"x\"}, 1)\n", "Dict key \"b\": expected Int but got String"},
 		"under Ok":                {"fn f() Result[Dict[Int], String] {\n  Ok({\"b\": \"x\"})\n}\n", "Dict key \"b\": expected Int but got String"},
 		"under Some":              {"o Option[Dict[Int]] := Some({\"b\": \"x\"})\n", "Dict key \"b\": expected Int but got String"},
+		"piped to Some()":         {"o Option[Dict[Int]] := {\"b\": \"x\"} |> Some()\n", "Dict key \"b\": expected Int but got String"},
+		"piped to Some":           {"o Option[Dict[Int]] := {\"b\": \"x\"} |> Some\n", "Dict key \"b\": expected Int but got String"},
+		"piped to Ok":             {"fn f() Result[Dict[Int], String] {\n  {\"b\": \"x\"} |> Ok\n}\n", "Dict key \"b\": expected Int but got String"},
+		"piped to a field":        {"type S struct { d Dict[Int] }\ns S := {\"b\": \"x\"} |> S()\n", "Dict key \"b\": expected Int but got String"},
+		"piped to a bare field":   {"type S struct { d Dict[Int] }\ns S := {\"b\": \"x\"} |> S\n", "Dict key \"b\": expected Int but got String"},
+		"constructor in a branch": {"o Option[Dict[Int]] := if true { Some({\"b\": \"x\"}) } else { None }\n", "Dict key \"b\": expected Int but got String"},
 		"field":                   {"type S struct { d Dict[Int] }\ns := S({\"b\": \"x\"})\n", "Dict key \"b\": expected Int but got String"},
 		"field update":            {"type S struct { d Dict[Int] }\ns := S({})\nt := { s | d: {\"b\": \"x\"} }\n", "Dict key \"b\": expected Int but got String"},
 		"appended literal":        {"fn add(xs List[Dict[Int]]) List[Dict[Int]] {\n  append(xs, {\"b\": \"x\"})\n}\n", "Dict key \"b\": expected Int but got String"},
@@ -56,7 +62,11 @@ func TestWhatMayStillGoIntoAListOrADict(t *testing.T) {
 		"a sum type":              "type Shape struct {\n  Circle(r Int)\n  Square(r Int)\n}\nfn f(xs List[Shape]) List[Shape] { append(xs, Square(1)) }\nd Dict[Shape] := {\"a\": Circle(1), \"b\": Square(2)}\nprint(d)\n",
 		"the element type":        "effect fn f(xs List[Int], d Dict[String]) {\n  print(append(xs, 1))\n  print(put(d, \"a\", \"x\"))\n}\n",
 		"a type parameter":        "fn f[T](xs List[T], x T) List[T] { append(xs, x) }\nfn g[T](x T) Dict[T] { {\"a\": x} }\nprint(f([1], 2))\nprint(g(1))\n",
-		"a list built by fold":    "xs := fold([1, 2], [], fn(acc, x) { append(acc, x) })\nprint(xs)\n",
+		"a branch-local function named as a constructor":          "type box struct { d Dict[Int] }\nfn empty() box { box({}) }\ns box := if true {\n  box := fn(d Dict) { empty() }\n  box({\"b\": \"x\"})\n} else {\n  empty()\n}\nprint(s)\n",
+		"piped to a branch-local function named as a constructor": "type box struct { d Dict[Int] }\nfn empty() box { box({}) }\ns box := if true {\n  box := fn(d Dict) { empty() }\n  {\"b\": \"x\"} |> box()\n} else {\n  empty()\n}\nprint(s)\n",
+		"piped to a branch-local name":                            "type box struct { d Dict[Int] }\nfn empty() box { box({}) }\ns box := if true {\n  box := fn(d Dict) { empty() }\n  {\"b\": \"x\"} |> box\n} else {\n  empty()\n}\nprint(s)\n",
+		"piped to a constructor":                                  "o Option[Dict[Int]] := {\"a\": 1} |> Some()\np Option[Dict[Int]] := {\"a\": 1} |> Some\neffect fn f(v Dynamic) {\n  q Option[Dict[Int]] := {\"a\": v} |> Some\n  print(q)\n}\nr Option[Dict[Dynamic]] := {\"a\": 1, \"b\": \"x\"} |> Some()\nprint(o)\nprint(p)\nprint(r)\n",
+		"a list built by fold":                                    "xs := fold([1, 2], [], fn(acc, x) { append(acc, x) })\nprint(xs)\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := wskErrs(t, src); got != "" {
