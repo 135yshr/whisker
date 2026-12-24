@@ -740,11 +740,12 @@ func structToMap(rv reflect.Value, w *walk) *Map {
 
 // toGo reads a Whisker value as the Go type a call is asking for.
 func toGo(v Value, t reflect.Type) (reflect.Value, error) {
-	// Something being carried goes back exactly as it came.
+	// Something being carried goes back as it came, but for the room a slice
+	// has past its elements (see withoutRoom).
 	if o, ok := AsOpaque(v); ok {
 		ov := reflect.ValueOf(o.V)
 		if o.V != nil && ov.Type().AssignableTo(t) {
-			return ov, nil
+			return withoutRoom(ov), nil
 		}
 		// A held pointer to a record or the like is read through where its
 		// pointee is asked for. A pointer to a plain kind is not: it is a value
@@ -1025,7 +1026,7 @@ func fromOrigin(v Value, t reflect.Type) (reflect.Value, bool) {
 	if !ok || o.Origin() == nil {
 		return reflect.Value{}, false
 	}
-	from := reflect.ValueOf(o.Origin())
+	from := withoutRoom(reflect.ValueOf(o.Origin()))
 	switch {
 	case from.Type() == t:
 		return from, true
@@ -1045,9 +1046,10 @@ func fromOrigin(v Value, t reflect.Type) (reflect.Value, bool) {
 	return reflect.Value{}, false
 }
 
-// withoutRoom is v, a slice cut to a capacity of its length where it is one:
-// the elements are the ones Go holds, but append to it does not write past
-// them into an array it may share, as with a slice made of a list.
+// withoutRoom is v, a slice cut to a capacity of its length where it is one,
+// which every slice handed back to Go is: the elements are the ones Go holds,
+// but append to it does not write past them into an array it may share, as with
+// a slice made of a list.
 func withoutRoom(v reflect.Value) reflect.Value {
 	if v.Kind() != reflect.Slice || v.IsNil() {
 		return v
