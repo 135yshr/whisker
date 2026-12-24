@@ -56,6 +56,10 @@ type Report struct {
 	// point, which no rune literal writes: each is a placeholder rune literal
 	// in Args, mapped to the Rune it stands for. A run replaces them.
 	Runes map[rune]rune
+	// NoInput says, of an unknown, that no input meets the requires and the
+	// clauses of the parameters' types, so nothing was there to prove. What
+	// Detail says of that rests on what the requires read alone.
+	NoInput bool
 	// ClauseArgs says that a parameter is, or holds, a value of a type with
 	// requires clauses, which the arguments of Args may not be able to make.
 	ClauseArgs bool
@@ -89,6 +93,17 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		timeout = DefaultTimeout
 	}
 	rep, err := run(v, z3, timeout)
+	if err == nil && rep.Status == Proved {
+		var x *Verification
+		var detail string
+		if x, detail, err = v.noInput(z3, timeout); x != nil && err == nil {
+			rep = Report{Func: v.Func, Status: Unknown, Detail: detail, NoInput: true}
+			// What the body reads says nothing of whether there is an input,
+			// so v rests only on what its requires do.
+			v.Calls, v.Group, v.Types, v.Lemmas = x.Calls, x.Group, x.Types, x.Lemmas
+			v.ReadsGo, v.GoFuncs, v.Unicode = x.ReadsGo, x.GoFuncs, x.Unicode
+		}
+	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
 	rep.ClauseArgs = v.takesClauses()
 	return rep, err

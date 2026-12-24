@@ -652,7 +652,9 @@ type translator struct {
 	// requiresOnly translates the requires clauses alone, into one obligation
 	// whose models are the inputs that satisfy them (see Inputs).
 	requiresOnly bool
-	prog         map[string]*ast.FuncStmt
+	// reqTerms are then the terms of the clauses.
+	reqTerms []string
+	prog     map[string]*ast.FuncStmt
 	// property is set where fn is a property, whose assertions are its
 	// obligations (see property.go).
 	property bool
@@ -1435,8 +1437,7 @@ func (t *translator) translate() (*Verification, error) {
 		for i, r := range requires {
 			terms[i] = r.term
 		}
-		head := t.head(fn.Name, "requires", terms, t.reached)
-		v.Obligations = []Obligation{{Kind: "requires", Description: "requires", Script: finish(head, "true"), head: head, goal: "true"}}
+		t.requiresObligation(v, terms)
 		return v, nil
 	}
 
@@ -1492,6 +1493,14 @@ func (t *translator) translate() (*Verification, error) {
 	}
 	t.obligations(v, reqTerms)
 	return v, nil
+}
+
+// requiresObligation writes the one obligation of a translation of the
+// requires clauses alone, terms: what meets them all is what satisfies it.
+func (t *translator) requiresObligation(v *Verification, terms []string) {
+	t.reqTerms = terms
+	head := t.head(t.fn.Name, "requires", terms, t.reached)
+	v.Obligations = []Obligation{{Kind: "requires", Description: "requires", Script: finish(head, "true"), head: head, goal: "true"}}
 }
 
 // obligations writes the obligations met while the function was read, after

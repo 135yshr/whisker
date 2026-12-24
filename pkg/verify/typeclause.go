@@ -490,6 +490,10 @@ func (t *translator) translateClauses() (*Verification, error) {
 		requires = append(requires, r.term)
 	}
 	t.assume = -1
+	if t.requiresOnly {
+		t.requiresObligation(v, requires)
+		return v, nil
+	}
 	t.obligations(v, requires)
 	return v, nil
 }

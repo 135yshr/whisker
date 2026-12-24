@@ -207,7 +207,7 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 	for _, f := range funcs {
 		m, err := c.compare(funcs, f)
 		if err != nil {
-			if o.rep.Status == verify.Proved {
+			if o.rep.Status == verify.Proved || o.rep.NoInput {
 				o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
 					Detail: "the Go functions it reads could not be compared with Go: " + firstLine(err.Error())}
 			}
@@ -218,7 +218,7 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 			differ = append(differ, f.Qualified)
 		}
 	}
-	if len(differ) > 0 && o.rep.Status == verify.Proved {
+	if len(differ) > 0 && (o.rep.Status == verify.Proved || o.rep.NoInput) {
 		o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
 			Detail: fmt.Sprintf("its proof rests on the model of %s, which differs from Go", strings.Join(differ, ", "))}
 	}
@@ -231,7 +231,7 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 // tables do, and Go's tables change with each version of Unicode. The
 // toolchain's version is read once.
 func (c *goComparer) unicodeOf(o *outcome, version string) {
-	if version == "" || o.rep.Status != verify.Proved {
+	if version == "" || o.rep.Status != verify.Proved && !o.rep.NoInput {
 		return
 	}
 	if !c.toolchainRead {
