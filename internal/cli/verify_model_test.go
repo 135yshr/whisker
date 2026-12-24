@@ -154,6 +154,7 @@ fn propMissing(id String) {
 
 func TestVerifyRefusesACallThroughAnInterfaceWithNoModel(t *testing.T) {
 	t.Parallel()
+	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, `import go "example.com/app/bank"
 
