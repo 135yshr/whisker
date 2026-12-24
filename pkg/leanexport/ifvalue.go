@@ -9,10 +9,12 @@ import (
 // An `if` whose value is used (bound to a name, the body of a match arm, an
 // operand, an argument) is Lean's `if c then a else b`, a term. What can stop
 // in a branch stops only where the branch is taken: each branch then is a term
-// of an Except, and what the if gives is bound with ←, as of a match.
+// of an Except, and what the if gives is bound with ←, as of a match. The arm
+// of a match that is a block is written as a branch is.
 
-// ifBranch is one branch of an if that gives a value: the bindings of its
-// block, in order, and the value it ends in, each with what it does first.
+// ifBranch is one branch of an if that gives a value, or an arm of a match
+// that is a block: the bindings of its block, in order, and the value it ends
+// in, each with what it does first.
 type ifBranch struct {
 	lets      []branchLet
 	pre       []step
@@ -39,11 +41,11 @@ func (t *fnTranslator) ifValue(e *ast.IfStmt, parent int) (term, typ string, bad
 	if cerr := t.boolCond(e.Condition, ct); cerr != nil {
 		return "", "", cerr
 	}
-	then, err := t.ifBranch(e.Body)
+	then, err := t.ifBranch(e.Body, "an if with a branch")
 	if err != nil {
 		return "", "", err
 	}
-	other, err := t.ifBranch(e.ElseBody)
+	other, err := t.ifBranch(e.ElseBody, "an if with a branch")
 	if err != nil {
 		return "", "", err
 	}
@@ -82,14 +84,46 @@ func (t *fnTranslator) ifValue(e *ast.IfStmt, parent int) (term, typ string, bad
 	return out, typ, nil
 }
 
+// blockValue writes a block that is the arm of a match, which is a value.
+func (t *fnTranslator) blockValue(e *ast.BlockExpr, parent int) (term, typ string, bad *unsupported) {
+	if ast.ContainsReturn(e.Stmts) {
+		// No program writes a return: only a `?` makes one, of a match whose
+		// arm holds what follows the `?`.
+		return "", "", unsup("it uses ?, which is not written yet")
+	}
+	b, bad := t.ifBranch(e.Stmts, "a match with an arm")
+	if bad != nil {
+		return "", "", bad
+	}
+	if b.stops() {
+		return t.st.bind(b.except(t.st), b.typ), b.typ, nil
+	}
+	term = b.written(t.st)
+	if len(b.lets) > 0 || parent > 0 && topLevelSpace(term) {
+		term = "(" + term + ")"
+	}
+	return term, b.typ, nil
+}
+
+// valueOf answers the expression a block gives, and any other itself.
+func valueOf(x ast.Expr) ast.Expr {
+	if b, ok := x.(*ast.BlockExpr); ok && len(b.Stmts) > 0 {
+		if last, ok := b.Stmts[len(b.Stmts)-1].(*ast.ExprStmt); ok {
+			return valueOf(last.Expr)
+		}
+	}
+	return x
+}
+
 // ifBranch writes the statements of a branch: bindings, and then its value.
-func (t *fnTranslator) ifBranch(stmts []ast.Stmt) (b ifBranch, bad *unsupported) {
+// what says in a reason what has the branch.
+func (t *fnTranslator) ifBranch(stmts []ast.Stmt, what string) (b ifBranch, bad *unsupported) {
 	var last *ast.ExprStmt
 	if n := len(stmts); n > 0 {
 		last, _ = stmts[n-1].(*ast.ExprStmt)
 	}
 	if last == nil {
-		return b, unsup("an if with a branch that does not end in a value is not written")
+		return b, unsup("%s that does not end in a value is not written", what)
 	}
 	var restores []func()
 	defer func() {
@@ -128,7 +162,7 @@ func (t *fnTranslator) ifBranch(stmts []ast.Stmt) (b ifBranch, bad *unsupported)
 			restores = append(restores, t.bind(binds))
 			l.binder = pat
 		default:
-			return b, unsup("an if with a branch that has a statement other than a binding before its value is not written yet")
+			return b, unsup("%s that has a statement other than a binding before its value is not written yet", what)
 		}
 		b.lets = append(b.lets, l)
 	}
@@ -209,33 +243,11 @@ func (b ifBranch) except(s *steps) string {
 	return "do\n" + indent(out.String()+s.finish(b.pre, b.term))
 }
 
-// shown writes an expression as a reason names it: as source, or, where that
-// has nothing to say of it, by its kind.
+// shown writes an expression as a reason names it: as ast.ExprString does, or,
+// where that leaves a part out as `…`, as the program writes it.
 func shown(e ast.Expr) string {
-	if s := ast.ExprString(e); s != "…" {
+	if s := ast.ExprString(e); !strings.Contains(s, "…") {
 		return s
 	}
-	switch e.(type) {
-	case *ast.IfStmt:
-		return "an if"
-	case *ast.MatchExpr:
-		return "a match"
-	case *ast.LambdaExpr:
-		return "a function literal"
-	case *ast.BlockExpr:
-		return "a block"
-	case *ast.MapLit:
-		return "a dict"
-	case *ast.UpdateExpr:
-		return "a record update"
-	}
-	return "an expression of a kind that has no short form"
-}
-
-// notWritten says that an expression of a kind that is not written is not.
-func notWritten(e ast.Expr) *unsupported {
-	if ast.ExprString(e) == "…" {
-		return unsup("the expression (%s) is not supported", shown(e))
-	}
-	return unsup("the expression %s is not supported", ast.ExprString(e))
+	return source(e, 0)
 }

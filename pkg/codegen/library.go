@@ -87,7 +87,7 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	var effects []string
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
-		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt:
+		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt, *ast.ModelStmt:
 			continue
 		case *ast.FuncStmt:
 			g.funcs = append(g.funcs, g.genFuncDecl(s))
@@ -878,6 +878,7 @@ func (x *exporter) emit() string {
 	tool := dialect.Whisker.Name
 	var body strings.Builder
 	body.WriteString(g.genGlobalDecls())
+	g.writeModelDecls(&body)
 	for _, fn := range g.funcs {
 		body.WriteString(fn)
 		body.WriteString("\n\n")
@@ -935,6 +936,7 @@ func (x *exporter) emit() string {
 	}
 	b.WriteString(")\n")
 	g.writeGoImports(&b)
+	g.writeModelImports(&b)
 	b.WriteString("\n")
 	b.WriteString(src)
 	return b.String()

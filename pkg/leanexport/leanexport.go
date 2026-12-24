@@ -178,11 +178,17 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				properties = append(properties, s)
 			case len(s.TypeParams) > 0:
 				declared = append(declared, Skipped{s.Name, reasonGeneric})
+			case !s.Effect && e.info.UsesModel(s) != nil:
+				declared = append(declared, Skipped{s.Name, modelReason(e.info.UsesModel(s))})
 			case !s.Effect:
 				order = append(order, s)
 				declared = append(declared, Skipped{Func: s.Name})
 			default:
-				declared = append(declared, Skipped{s.Name, reasonNotPure})
+				reason := reasonNotPure
+				if m := e.info.UsesModel(s); m != nil {
+					reason = modelReason(m)
+				}
+				declared = append(declared, Skipped{s.Name, reason})
 			}
 		}
 	}
@@ -1672,6 +1678,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return t.match(e, parent)
 	case *ast.IfStmt:
 		return t.ifValue(e, parent)
+	case *ast.BlockExpr:
+		return t.blockValue(e, parent)
 	case *ast.IndexExpr:
 		return t.index(e)
 	case *ast.MapLit:
@@ -1740,7 +1748,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
-	return "", "", notWritten(e)
+	return "", "", unsup("the expression %s is not supported", shown(e))
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1933,9 +1941,6 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 	pre := t.st.aside(func() { s, _, err = t.expr(g, parent) })
 	if err == nil && len(pre) > 0 {
 		err = unsup("the guard %s can stop, which is not written", shown(g))
-		if ast.ExprString(g) == "…" {
-			err = unsup("a guard that is %s can stop, which is not written", shown(g))
-		}
 	}
 	return s, err
 }
@@ -1958,7 +1963,7 @@ func (a *armBodies) add(t *fnTranslator, body ast.Expr) (string, *unsupported) {
 	var err *unsupported
 	pre := t.st.aside(func() { term, typ, err = t.expr(body, 1) })
 	a.terms = append(a.terms, term)
-	a.lits = append(a.lits, litType(body, typ))
+	a.lits = append(a.lits, litType(valueOf(body), typ))
 	a.pres = append(a.pres, pre)
 	return typ, err
 }
@@ -2528,4 +2533,9 @@ func pos(names []string, n string) int {
 		}
 	}
 	return -1
+}
+
+// modelReason says why a definition that calls Go with a model is left out.
+func modelReason(m *checker.GoModel) string {
+	return "it uses the model of " + m.Stmt.Target() + ", and export lean reads models in a later version"
 }

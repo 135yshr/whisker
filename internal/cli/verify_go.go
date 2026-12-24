@@ -197,6 +197,9 @@ type buildDir interface {
 // confirmInGo). The error is a setting of the inputs that is not valid, which
 // stops the whole run.
 func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
+	// A function that takes a modeled interface is not compared: what it
+	// does with the interface is not Go that can be run on its own.
+	funcs = slices.DeleteFunc(slices.Clone(funcs), (*goreader.Func).TakesModel)
 	if len(funcs) == 0 {
 		return nil
 	}

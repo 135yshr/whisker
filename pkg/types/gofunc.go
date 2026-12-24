@@ -35,6 +35,9 @@ type GoParam struct {
 	// Error says the parameter is Go's error, which only an error held from
 	// Go satisfies.
 	Error bool
+	// Iface is the import path, a dot and the name of the interface the
+	// parameter is declared as, and "" for a parameter of any other type.
+	Iface string
 }
 
 // ParamAt is the parameter that argument position i (from zero) lands on.

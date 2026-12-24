@@ -46,6 +46,9 @@ func convertParam(pt gotypes.Type) types.GoParam {
 		Go:    gotypes.TypeString(pt, func(p *gotypes.Package) string { return p.Name() }),
 		Error: gotypes.Identical(pt, errorType),
 	}
+	if n, ok := gotypes.Unalias(pt).(*gotypes.Named); ok && gotypes.IsInterface(n) && n.Obj().Pkg() != nil {
+		p.Iface = n.Obj().Pkg().Path() + "." + n.Obj().Name()
+	}
 	switch u := pt.Underlying().(type) {
 	case *gotypes.Pointer:
 		p.Out = convertGoType(u.Elem())

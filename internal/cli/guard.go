@@ -39,7 +39,8 @@ type guardTarget struct {
 // runGuard compares the declarations of each file with the ones it had at a git
 // revision, and reports each that was loosened: a contract clause removed or
 // changed, a pure function made effectful, a function with a contract removed,
-// a Go import added; and, where the Go of the file's module changed, a Go
+// a Go import added, a model of a Go interface added, removed or changed (see
+// guard_model.go); and, where the Go of the file's module changed, a Go
 // function its proofs read that is no longer pure or depends on a Go package
 // it did not (see guardgo.go); and the proof file of a file that still has a
 // contract removed. With no files named, the files compared are the .wsk files
@@ -175,6 +176,11 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	targeted := map[string]bool{}
+	for _, t := range targets {
+		targeted[absPath(t.path)] = true
+	}
+
 	status := 0
 	for _, t := range targets {
 		oldSrc, err := gitFileAt(t.dir, since, t.spec)
@@ -206,7 +212,22 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		lines, notes := guardCompareWith(t.name, oldProg, newProg, solverProver(oldProg, newProg))
+		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldProg, newProg))
+		// A file and its test file are one program, so their models are
+		// compared together: by the source file when both are compared.
+		if other := companionPath(t.path); !isTestFile(t.path) || !targeted[absPath(other)] {
+			oldOther, newOther, ok, err := guardCompanion(t, since, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "error: %v\n", err)
+				return 1
+			}
+			switch {
+			case ok:
+				lines = append(lines, guardModels(t.name, joinPrograms(oldProg, oldOther), joinPrograms(newProg, newOther))...)
+			case !targeted[absPath(other)]:
+				status = 1
+			}
+		}
 		if newSrc != "" {
 			gs, err := sinceAt(t.top)
 			if err != nil {
@@ -249,6 +270,44 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "No declarations loosened since %s\n", since)
 	return 0
+}
+
+// guardCompanion reads the companion of the target (see companionPath) as it
+// was at the revision and as it is now; a file that is not there is an empty
+// program. ok is false when either does not parse, which is reported, unless
+// the companion is compared itself and reports it.
+func guardCompanion(t guardTarget, since string, stderr io.Writer) (oldProg, newProg *ast.Program, ok bool, err error) {
+	path := companionPath(t.path)
+	// spec is relative to where git runs, and keeps its ./ when it has one.
+	oldSrc, err := gitFileAt(t.dir, since, companionPath(t.spec))
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("cannot read %s at %s: %v", companionPath(t.name), since, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, nil, false, fmt.Errorf("cannot read %s: %v", companionPath(t.name), err)
+	}
+	name := companionPath(t.name)
+	oldProg, oldErrs := whisker.Parse(oldSrc, name)
+	newProg, newErrs := whisker.Parse(string(data), name)
+	if len(oldErrs)+len(newErrs) == 0 {
+		return oldProg, newProg, true, nil
+	}
+	if len(oldErrs) > 0 {
+		fmt.Fprintf(stderr, "error: %s at %s does not parse\n", name, since)
+	}
+	for _, e := range append(oldErrs, newErrs...) {
+		fmt.Fprintln(stderr, e)
+	}
+	return nil, nil, false, nil
+}
+
+func absPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	return abs
 }
 
 // guardProofFile reports the proof file of the target (see proofFile) as a
@@ -343,6 +402,13 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 // the changed clauses are not reported as lines but as notes, which are
 // information and not something to review.
 func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
+	out, notes = guardDecls(file, oldProg, newProg, prove)
+	return append(out, guardModels(file, oldProg, newProg)...), notes
+}
+
+// guardDecls is guardCompareWith without the models, which are compared with
+// the companion file read too.
+func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	req, ens, eff := "requires", "ensures", "effect"
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)

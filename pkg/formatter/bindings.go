@@ -22,6 +22,8 @@ import (
 // than turned into a binding that quietly hides the name.
 func rewriteBindings(in []token.Token) []token.Token {
 	toks := slices.Clone(in)
+	// A line of a model, `get = counterGet`, is no binding.
+	model := modelLayout(toks)
 	out := make([]token.Token, 0, len(toks))
 	scopes := []map[string]bool{{}}
 	var pending []string // parameters, for the next brace
@@ -120,7 +122,7 @@ func rewriteBindings(in []token.Token) []token.Token {
 				}
 			}
 		case token.IDENT:
-			if depth != typeBody && (prev == token.NEWLINE || prev == token.LBRACE || prev == token.RBRACE) {
+			if depth != typeBody && !model[i] && (prev == token.NEWLINE || prev == token.LBRACE || prev == token.RBRACE) {
 				if j := bindingEnd(toks, i+1); j >= 0 {
 					switch toks[j].Type {
 					case token.DEFINE:

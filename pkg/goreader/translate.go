@@ -62,6 +62,11 @@ type fn struct {
 	writes   bool
 	recv     *types.Var
 	recvName string
+	// ifaces are the parameters that are interfaces with a model, and
+	// noCalls is set where one of their methods may not be called: the bound
+	// of a loop, which Go works out again at each iteration.
+	ifaces  map[*types.Var]Type
+	noCalls bool
 }
 
 // writesRecv ends the name given Reader.read of a method to be read as
@@ -127,6 +132,9 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	if f.Recursive && f.Loops {
 		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
 	}
+	if f.Recursive && len(t.ifaces) > 0 {
+		t.reject(decl.Name.Pos(), "a function that calls itself and takes an interface is not read")
+	}
 	f.Imports = importsOf(p, decl)
 	return result{f: f, low: t.low}
 }
@@ -176,6 +184,10 @@ func (t *fn) signature() {
 		}
 	}
 	for v := range sig.Params().Variables() {
+		if ty, ok := t.r.modeledType(v.Type()); ok {
+			t.ifaceParam(v, ty)
+			continue
+		}
 		if ty := t.param(v); ty.Kind == Error {
 			t.reject(v.Pos(), "a parameter of type error is not read")
 		}
@@ -205,6 +217,22 @@ func (t *fn) signature() {
 		}
 		t.f.Results = append([]Param{{Type: t.f.Recv.Type}}, t.f.Results...)
 	}
+}
+
+// ifaceParam reads a parameter that is a modeled interface.
+func (t *fn) ifaceParam(v *types.Var, ty Type) {
+	if len(t.ifaces) > 0 {
+		t.reject(v.Pos(), "a function that takes two interfaces that have a model is not read: whether they are one store is not known")
+	}
+	name := "_"
+	if v.Name() != "" && v.Name() != "_" {
+		name = t.name(v)
+	}
+	if t.ifaces == nil {
+		t.ifaces = map[*types.Var]Type{}
+	}
+	t.ifaces[v] = ty
+	t.f.Params = append(t.f.Params, Param{Name: name, Type: ty})
 }
 
 // param reads a parameter, or the receiver, into the function's parameters.
@@ -812,6 +840,17 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 		}
 	}
 	if ok {
+		if sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSel {
+			if _, isIface := t.ifaceRef(sel.X); isIface {
+				if x, isCall := t.expr(call).(*IfaceCall); isCall {
+					targets := make([]string, len(x.Results))
+					for i := range targets {
+						targets[i] = "_"
+					}
+					return &Assign{Targets: targets, Values: []Expr{x}, At: x.At}
+				}
+			}
+		}
 		// time.Sleep and the like are called for what they do: say so.
 		t.timeEffect(call)
 	}

@@ -48,6 +48,13 @@ func newGoPackages(src gopkg.Source, load func(importPath string) (*gotypes.Pack
 	return &goPackages{src: src, load: load, cache: make(map[string]typesResult)}
 }
 
+// ModelInterface implements types.GoModelReader.
+func (g *goPackages) ModelInterface(key string) {
+	if g.reader != nil {
+		g.reader.Model(key)
+	}
+}
+
 // Pure implements types.GoPurity: a function of the user's own module that the
 // reader reads completely is pure. Anything else, the standard library and
 // other modules included, is not, and says nothing more.

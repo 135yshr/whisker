@@ -96,3 +96,86 @@ fn odds(xs List[Int]) Bool
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
+
+// A member whose proof is taken back for what it rests on outside the group
+// takes the proofs of the other members with it, whichever of them comes first
+// in the file.
+func TestAGroupRestingOnWhatIsNotProvedIsNotProved(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	group := func(inPong string) string {
+		return `fn ping(n Int) Bool
+  requires n >= 0
+  ensures result == true
+{
+  if n == 0 { true } else { pong(n - 1) }
+}
+fn pong(n Int) Bool
+  requires n >= 0
+  ensures result == true
+{
+  if n == 0 { ` + inPong + ` } else { pang(n - 1) }
+}
+fn pang(n Int) Bool
+  requires n >= 0
+  ensures result == true
+{
+  if n == 0 { true } else { ping(n - 1) }
+}
+`
+	}
+	for name, src := range map[string]string{
+		"a callee":              group("helper(n) == 0") + "fn helper(x Int) Int\n  ensures result == 0\n{ 1 }\n",
+		"the clauses of a type": group("Up(1).a == 1") + "type Up struct { a Int }\n  requires a + 1 > a\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out, code := verifyFile(t, dialect.Whisker, src, "-strict", "-no-try")
+			if code == 0 || strings.Contains(out, "proved: p") {
+				t.Errorf("code %d:\n%s", code, out)
+			}
+			for _, want := range []string{
+				"unknown: ping (it relies on the contract of pong, which is not proved)",
+				"unknown: pong (it relies on ",
+				"unknown: pang (it relies on the contract of pong, which is not proved)",
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("no %q in:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+// A member that is skipped for what it calls leaves none of the group proved:
+// the others are skipped if it promises nothing, and unknown if it does.
+func TestAGroupWithASkippedMemberIsNotProved(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	group := func(ensures string) string {
+		return `fn starts(s String) Bool { toString(len(s)) == s }
+fn ping(n Int) Bool
+  requires n >= 0
+{
+  if n == 0 { true } else { pong(n - 1) }
+}
+fn pong(n Int) Bool
+  requires n >= 0
+` + ensures + `{
+  if n == 0 { starts("x") || true } else { ping(n - 1) }
+}
+`
+	}
+	for name, tc := range map[string]struct{ ensures, want string }{
+		"promises nothing": {"", "skipped: ping (it relies on pong, which is skipped)"},
+		"promises":         {"  ensures result == true\n", "unknown: ping (it relies on the contract of pong, which is not proved)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out, _ := verifyFile(t, dialect.Whisker, group(tc.ensures), "-strict", "-no-try")
+			if strings.Contains(out, "proved: ping") || !strings.Contains(out, tc.want) {
+				t.Errorf("no %q in:\n%s", tc.want, out)
+			}
+		})
+	}
+}

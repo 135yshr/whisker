@@ -319,6 +319,9 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 		if p.atInvariant() {
 			return p.parseInvariantStmt()
 		}
+		if p.atModel() {
+			return p.parseModelStmt()
+		}
 		// `name := value` and `name T := value` bind a name. The name is read
 		// as a name before anything else can read it as a predeclared
 		// constant: `true := 1` binds true. Two names in a row cannot start
@@ -925,6 +928,70 @@ func (p *Parser) parseInvariantStmt() ast.Stmt {
 		return nil
 	}
 	return &ast.InvariantStmt{Token: tok, Pkg: pkg.Literal, Func: fn.Literal, At: where, AtPos: at.Pos, Cond: cond}
+}
+
+// atModel reports whether a model of a Go interface starts here: the word
+// model and a type of a package, `model media.Store`. model is a contextual
+// word, so `model := 1` binds a name, and so does `model url.URL := u`.
+func (p *Parser) atModel() bool {
+	if !p.curWord("model") || p.peek().Type != token.IDENT || p.peekAt(2).Type != token.DOT {
+		return false
+	}
+	// What follows the type of a binding: := (or = written for it), or the
+	// type's arguments.
+	switch p.peekAt(4).Type {
+	case token.DEFINE, token.ASSIGN, token.LBRACKET:
+		return false
+	}
+	return true
+}
+
+// parseModelStmt reads a model of a Go interface:
+//
+//	model media.Store for Shelf
+//	  file = shelfFile
+//	  add = shelfAdd
+//
+// Each following line of the form `method = function` belongs to it. A model
+// is written at the top level of a program only.
+func (p *Parser) parseModelStmt() ast.Stmt {
+	tok := p.advance() // model
+	top := len(p.scopes) == 1
+	if !top {
+		p.errorf(tok.Pos, "a model can only be written at the top level of a program, not in a function")
+	}
+	pkg := p.expect(token.IDENT)
+	p.expect(token.DOT)
+	iface := p.expect(token.IDENT)
+	if p.cur.Literal != "for" {
+		p.errorf(p.cur.Pos, "expected for and the type of the model's state, as model %s.%s for Shelf, but got %s", pkg.Literal, iface.Literal, describe(p.cur))
+		for !p.curIs(token.NEWLINE, token.EOF) {
+			p.advance()
+		}
+		return nil
+	}
+	p.advance() // for
+	stmt := &ast.ModelStmt{Token: tok, Pkg: pkg.Literal, Name: iface.Literal, State: p.parseType()}
+	p.consumeTerminator()
+	for {
+		p.skipNewlines()
+		// A method may be named like a keyword, so any word before = is one.
+		if p.peek().Type != token.ASSIGN {
+			break
+		}
+		method := p.advance()
+		p.advance() // =
+		fn := p.expect(token.IDENT)
+		stmt.Methods = append(stmt.Methods, ast.ModelMethod{Token: method, Method: method.Literal, Func: fn.Literal, FuncPos: fn.Pos})
+		p.consumeTerminator()
+	}
+	if len(stmt.Methods) == 0 {
+		p.errorf(tok.Pos, "model %s has no method: write one on each line below it, as get = counterGet", stmt.Target())
+	}
+	if !top {
+		return nil
+	}
+	return stmt
 }
 
 // parseImportStmt reads `import [go] [name] "path"`.
