@@ -1,3 +1,10 @@
+# [v0.138.1](https://github.com/135yshr/whisker/compare/v0.138.0...v0.138.1) (2026-12-24)
+
+## 🐛 Bug Fixes
+- [`7ffe599`](https://github.com/135yshr/whisker/commit/7ffe599)  fix: verify sees each element in a builtin inside another (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+- [`e5c9b19`](https://github.com/135yshr/whisker/commit/e5c9b19)  fix: verify asks of the keys of a dict in a function given to a builtin (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+- [`63b4ae9`](https://github.com/135yshr/whisker/commit/63b4ae9)  fix: verify reads a function of runes in a function given to filter (#276) (Issues: [`#276`](https://github.com/135yshr/whisker/issues/276))
+
 # [v0.138.0](https://github.com/135yshr/whisker/compare/v0.137.2...v0.138.0) (2026-12-23)
 
 ## ✨ New Features
