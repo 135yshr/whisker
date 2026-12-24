@@ -751,7 +751,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 		// of its own, and only .deref() reads what it points at.
 		plain := o.V != nil && isPlainPointer(ov.Type())
 		if o.V != nil && !plain && ov.Kind() == reflect.Pointer && !ov.IsNil() && ov.Elem().Type().AssignableTo(t) {
-			return ov.Elem(), nil
+			return withoutRoom(ov.Elem()), nil
 		}
 		if plain {
 			return reflect.Value{}, fmt.Errorf("cannot read %s as a %s; read what it points at with .deref()", o.String(), t)
@@ -1040,9 +1040,19 @@ func fromOrigin(v Value, t reflect.Type) (reflect.Value, bool) {
 		p.Elem().Set(from)
 		return p, true
 	case from.Kind() == reflect.Pointer && !from.IsNil() && from.Type().Elem() == t:
-		return from.Elem(), true
+		return withoutRoom(from.Elem()), true
 	}
 	return reflect.Value{}, false
+}
+
+// withoutRoom is v, a slice cut to a capacity of its length where it is one:
+// the elements are the ones Go holds, but append to it does not write past
+// them into an array it may share, as with a slice made of a list.
+func withoutRoom(v reflect.Value) reflect.Value {
+	if v.Kind() != reflect.Slice || v.IsNil() {
+		return v
+	}
+	return v.Slice3(0, v.Len(), v.Len())
 }
 
 // wholeNumber writes a number as the sized Go integer a call asks for, saying
