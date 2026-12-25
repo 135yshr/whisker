@@ -39,6 +39,8 @@ type GoMember struct {
 	// Type is String, and its value is Message, what its Error method says.
 	Sentinel bool
 	Message  string
+	// Value is the value of a constant, written exactly.
+	Value string
 }
 
 // GoPackages is what the checker can ask about the Go packages a program

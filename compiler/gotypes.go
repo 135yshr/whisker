@@ -140,6 +140,7 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 		m.Func = convertSignature(obj.Type().(*gotypes.Signature))
 	case *gotypes.Const:
 		m.Kind = types.GoConstMember
+		m.Value = obj.Val().ExactString()
 		m.Type = convertGoType(obj.Type())
 		if untypedUIntConst(obj) {
 			m.Type = types.UIntType{}

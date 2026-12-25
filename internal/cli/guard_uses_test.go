@@ -1,9 +1,14 @@
 package cli
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/pkg/checker"
 )
 
 // A clause that reads the same promises less when what it uses changed, when
@@ -77,7 +82,7 @@ fn free(n Int) Int { n }
 		{"a clause added to a type inside a parameter's", change("  requires ordered(lo, hi)\n", "  requires ordered(lo, hi)\n  requires lo > 5\n"),
 			[]string{"f.wsk: Range: requires added: lo > 5, which may leave fewer inputs to the contract of width"}},
 		{"a variant removed", change("{ Red, Blue }", "{ Red }"),
-			[]string{"f.wsk: Kind: changed, which may leave fewer inputs to the contract of width"}},
+			[]string{"f.wsk: Kind changed, which is used by the contract of width"}},
 		{"a variant and a field added", change("{ Red, Blue }", "{ Red, Green, Blue }", "tag Kind }", "tag Kind, n Int }"), nil},
 	} {
 		got := guardCompare("f.wsk", parseGuard(t, base), parseGuard(t, c.new))
@@ -120,6 +125,135 @@ func TestGuardReportsWhatOtherPromisesRestOn(t *testing.T) {
 	}
 }
 
+// A clause that reads the same is about something else when a name it uses is
+// bound otherwise, wherever it is bound; and says the same when only a type's
+// name is another.
+func TestGuardReportsWhatTheNamesOfAClauseAre(t *testing.T) {
+	t.Parallel()
+	outer := func(head, before, clause string) string {
+		return "limit := 5\n" + head + " {\n" + before + "\n  fn in(y Int) Int\n    ensures " + clause + "\n  { 1 }\n  in(x)\n}\n"
+	}
+	const (
+		two   = "fn f(x Int, limit Int) Int\n  ensures result <= limit\n{ 1 }\n"
+		sized = "fn f(xs List[Int]) Int\n  ensures result <= len(xs)\n{ 0 }\n"
+		pair  = "type R struct { lo Int, hi Int }\n"
+		same  = "fn f(r R) R\n  ensures result == r\n{ r }\n"
+		inR   = "fn f(r R) Bool\n  ensures result == ok(r)\n{ ok(r) }\nfn ok(r R) Bool { match r { R(a, b) => a <= b } }\n"
+		lam   = "limit := 5\nfn f(x Int) Int\n  ensures good(result)\n{ 1 }\nfn good(n Int) Bool { any([n], fn(limit) { limit > 3 }) }\n"
+		prop  = "fn near(a Int, b Int) Bool { a == b }\nfn propA(n Int) { assert(near(n, n)) }\n"
+	)
+	swap := func(s string, oldNew ...string) string { return strings.NewReplacer(oldNew...).Replace(s) }
+	for _, c := range []struct {
+		name, old, new string
+		want           []string
+	}{
+		{"a parameter that is a binding now", two, "limit := 100\n" + swap(two, ", limit Int", ""),
+			[]string{"f.wsk: f: limit is no longer a parameter, which its contract is about"}},
+		{"a builtin that is a parameter now", sized, swap(sized, "xs List[Int])", "xs List[Int], len fn(List[Int]) Int)"),
+			[]string{"f.wsk: f: len is a parameter now, which its contract is about"}},
+		{"a field that is a binding now", pair + "  requires lo <= hi\n", "hi := 9\ntype R struct { lo Int }\n  requires lo <= hi\n",
+			[]string{"f.wsk: R: hi is no longer a field, which its clauses are about"}},
+		{"a field's type", pair + "  requires lo <= hi\n", "type R struct { lo Float, hi Int }\n  requires lo <= hi\n",
+			[]string{"f.wsk: R: the type of field lo changed, which its clauses are about"}},
+		{"a field no clause names", pair + "  requires lo > 0\n", "type R struct { lo Int }\n  requires lo > 0\n", nil},
+		{"a binding around it", outer("fn out(x Int) Int", "  top := 10", "result < top"), outer("fn out(x Int) Int", "  top := 99", "result < top"),
+			[]string{"f.wsk: top changed, which is used by the contract of out.in"}},
+		{"a function around it", outer("fn out(x Int) Int", "  fn ok(n Int) Bool { n > 0 }", "ok(result)"), outer("fn out(x Int) Int", "  fn ok(n Int) Bool { true }", "ok(result)"),
+			[]string{"f.wsk: ok changed, which is used by the contract of out.in"}},
+		{"a binding around it that hides one", outer("fn out(x Int) Int", "", "result < limit"), outer("fn out(x Int) Int", "  limit := 9", "result < limit"),
+			[]string{"f.wsk: limit changed, which is used by the contract of out.in"}},
+		{"a parameter around it that hides one", outer("fn out(x Int) Int", "", "result < limit"), outer("fn out(x Int, limit Int) Int", "", "result < limit"),
+			[]string{"f.wsk: limit changed, which is used by the contract of out.in"}},
+		{"what it does not use around it", outer("fn out(x Int) Int", "  top := 10", "result < limit"), outer("fn out(x Int) Int", "  top := 99", "result < limit"), nil},
+		{"a property renamed", prop, swap(prop, "propA", "propB", "a == b", "true"), nil},
+		{"result, a binding", "result := 5\nfn f(x Int) Int\n  requires x > result\n{ x }\n", "result := 1\nfn f(x Int) Int\n  requires x > result\n{ x }\n",
+			[]string{"f.wsk: result changed, which is used by the contract of f"}},
+		{"true declared", "fn f(x Int) Bool\n  ensures result == true\n{ true }\n", "true := false\nfn f(x Int) Bool\n  ensures result == true\n{ true }\n",
+			[]string{"f.wsk: true changed, which is used by the contract of f"}},
+		{"a field == compares", pair + same, "type R struct { lo Int }\n" + same,
+			[]string{"f.wsk: R changed, which is used by the contract of f"}},
+		{"a type renamed", pair + inR, swap(pair+inR, "R struct", "Span struct", "r R", "r Span", "R(a", "Span(a"), nil},
+		{"a type renamed and weakened", pair + inR, swap(pair+inR, "R struct", "Span struct", "r R", "r Span", "R(a", "Span(a", "a <= b", "true"),
+			[]string{"f.wsk: ok changed, which is used by the contract of f"}},
+		{"a constraint", "fn f[T ordered](x T) T\n  ensures result == x\n{ x }\n", "fn f[T](x T) T\n  ensures result == x\n{ x }\n",
+			[]string{"f.wsk: f: its type parameters changed, which its contract is about"}},
+		{"a binding a parameter hides", lam, swap(lam, "limit := 5", "limit := 6"), nil},
+		{"a variant that is another type's now", "type A struct { Red, Blue }\nfn f(x Int) A\n  ensures result == Red\n{ Red }\n",
+			"type A struct { Blue }\ntype B struct { Red }\nfn f(x Int) A\n  ensures result == Red\n{ Red }\n",
+			[]string{"f.wsk: A changed, which is used by the contract of f", "f.wsk: Red changed, which is used by the contract of f"}},
+	} {
+		got := guardCompare("f.wsk", parseGuard(t, c.old), parseGuard(t, c.new))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A function inside a value of the top level is not of the top level, so it is
+// not taken for the one there of its name.
+func TestGuardNamesAFunctionInsideABinding(t *testing.T) {
+	t.Parallel()
+	const src = "g := fn(x Int) {\n  fn f(y Int) Int\n    ensures result > 0\n  { 1 }\n  f(x)\n}\nfn f(y Int) Int\n  ensures result > 1\n{ 2 }\n"
+	got := guardCompare("f.wsk", parseGuard(t, src), parseGuard(t, strings.Replace(src, "result > 0", "true", 1)))
+	if want := []string{"f.wsk: g.f: ensures removed or changed: result > 0"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A program the checker has read holds the rest of a function once for each way
+// of reading it, at each `?`: a function is found once, and in no time.
+func TestAFunctionAfterManyTriesIsFoundOnce(t *testing.T) {
+	t.Parallel()
+	const n = 40
+	var b strings.Builder
+	b.WriteString("fn step(n Int) Result[Int, String] { if n < 0 { Err(\"low\") } else { Ok(n) } }\n\nfn all(x0 Int) Result[Int, String] {\n")
+	for i := range n {
+		fmt.Fprintf(&b, "  x%d := step(x%d)?\n", i+1, i)
+	}
+	fmt.Fprintf(&b, "  fn in(y Int) Int\n    ensures result == y\n  { y }\n  Ok(in(x%d))\n}\n", n)
+	prog := parseGuard(t, b.String())
+	if _, errs := checker.New().Check(prog); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if _, order := guardFuncs(prog); !slices.Equal(order, []string{"step", "all", "all.in"}) {
+		t.Errorf("got %q", order)
+	}
+}
+
+// A pattern names the files there were at the revision too: one removed, or
+// moved with its contract weakened, is not passed over.
+func TestGuardComparesFilesThatAreGone(t *testing.T) {
+	t.Parallel()
+	const src = "fn f(x Int) Int\n  ensures result == 1\n{ 1 }\n"
+	for _, c := range []struct{ name, pattern, want string }{
+		{"the whole tree", "/...", "f: removed, it had a contract"},
+		{"its directory", "/sub", "f: removed, it had a contract"},
+		{"another directory", "", "No declarations loosened"},
+	} {
+		dir := guardRepo(t, map[string]string{"sub/a.wsk": src, "sub/b.wsk": "x := 1\n", "c.wsk": "x := 1\n"})
+		if err := os.Rename(filepath.Join(dir, "sub", "a.wsk"), filepath.Join(dir, "sub", "a.txt")); err != nil {
+			t.Fatal(err)
+		}
+		out, errs, code := guardIn(t, dir, "-since", "HEAD", dir+c.pattern)
+		if !strings.Contains(out, c.want) || (code == 0) != (c.pattern == "") {
+			t.Errorf("%s: code %d\nstdout:\n%s\nstderr:\n%s", c.name, code, out, errs)
+		}
+	}
+}
+
+// With every file removed, check -allow-empty has something to compare.
+func TestCheckComparesWhenEveryFileIsGone(t *testing.T) {
+	t.Parallel()
+	dir := guardRepo(t, map[string]string{"a.wsk": "fn f(x Int) Int\n  ensures result == 1\n{ 1 }\n"})
+	if err := os.Rename(filepath.Join(dir, "a.wsk"), filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, code := checkIn(t, "-allow-empty", "-since", "HEAD", dir+"/...")
+	if code != 1 || !strings.Contains(out, "f: removed, it had a contract") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
 // What a test file's property and contracts use is compared with the file it
 // tests read too, whichever of the two changed. The body of what a property
 // tests is free to change; a helper the test file declares is not.
@@ -137,6 +271,8 @@ func TestGuardComparesWhatATestFileUses(t *testing.T) {
 			"a_test.wsk: near changed, which is used by the property propHalf"},
 		{"a function a contract of the test file uses", strings.Replace(source, "n < 9", "true", 1), tests,
 			"a_test.wsk: small changed, which is used by the contract of one"},
+		{"a helper of a property renamed", source, strings.NewReplacer("a == b", "true", "propHalf", "propHalves").Replace(tests),
+			"a_test.wsk: near changed, which is used by the property propHalf"},
 	} {
 		dir := guardRepo(t, map[string]string{"a.wsk": source, "a_test.wsk": tests})
 		writeGuardFile(t, dir, "a.wsk", c.source)
@@ -145,7 +281,7 @@ func TestGuardComparesWhatATestFileUses(t *testing.T) {
 		if c.want == "" && code == 0 {
 			continue
 		}
-		if code != 1 || c.want == "" || strings.Count(out, "\n") != 1 || !strings.Contains(out, c.want) {
+		if code != 1 || c.want == "" || strings.Count(out, "\n")-strings.Count(out, "renamed to") != 1 || !strings.Contains(out, c.want) {
 			t.Errorf("%s: code %d, want %q\nstdout:\n%s\nstderr:\n%s", c.name, code, c.want, out, errs)
 		}
 	}
@@ -172,6 +308,39 @@ func TestGuardReportsAGoFunctionAContractUses(t *testing.T) {
 		writeGuardFile(t, dir, "calc/calc.go", c.lib)
 		out, errs, code := guardIn(t, dir, "-since", "HEAD")
 		if c.want == "" && code != 0 || c.want != "" && (code != 1 || !strings.Contains(out, c.want)) {
+			t.Errorf("%s: code %d, want %q\nstdout:\n%s\nstderr:\n%s", c.name, code, c.want, out, errs)
+		}
+	}
+}
+
+// A type that a test file says again is one type: a field added to both is no
+// change that a contract is about.
+func TestGuardReadsATypeATestFileRepeatsOnce(t *testing.T) {
+	t.Parallel()
+	const was, now = "type T struct { n Int }\n", "type T struct { n Int, m Int }\n"
+	const tests = "fn one(v T) Int\n  ensures result == v.n\n{ v.n }\n"
+	if got := guardUses("a_test.wsk", parseGuard(t, was+tests), parseGuard(t, now+tests), parseGuard(t, was), parseGuard(t, now)); len(got) > 0 {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A Go constant that a clause names is compared, and so is the Go that a
+// contract of a test file reaches through the file it tests.
+func TestGuardReportsTheGoAPromiseReaches(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	const lib = "package calc\n\nconst Most = 100\n\nfunc Small(n int) bool { return n <= 10 }\n"
+	const main = "import go \"example.com/app/calc\"\n\nfn small(n Int) Bool { calc.small(n) }\n\nfn clamp(n Int) Int\n  ensures result <= calc.most\n{\n  if n > 100 { 100 } else { n }\n}\n"
+	const tests = "fn one(n Int) Int\n  ensures small(result)\n{ 1 }\n"
+	for _, c := range []struct{ name, lib, want string }{
+		{"a constant", strings.Replace(lib, "Most = 100", "Most = 1000", 1), "main.wsk: Go calc.Most changed since HEAD, which is used by the contract of clamp"},
+		{"through the file tested", strings.Replace(lib, "n <= 10", "true", 1), "main_test.wsk: Go calc.Small changed since HEAD, which is used by the contract of one"},
+		{"neither", lib + "\nconst Other = 1\n", ""},
+	} {
+		dir := guardRepo(t, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n", "calc/calc.go": lib, "main.wsk": main, "main_test.wsk": tests})
+		writeGuardFile(t, dir, "calc/calc.go", c.lib)
+		out, errs, code := guardIn(t, dir, "-since", "HEAD")
+		if c.want == "" && code != 0 || c.want != "" && (code != 1 || strings.Count(out, c.want) != 1) {
 			t.Errorf("%s: code %d, want %q\nstdout:\n%s\nstderr:\n%s", c.name, code, c.want, out, errs)
 		}
 	}

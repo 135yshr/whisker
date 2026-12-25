@@ -25,18 +25,8 @@ func guardProperties(file string, oldFns map[string]*ast.FuncStmt, order []strin
 		}
 		nf, ok := newFns[name]
 		if !ok {
-			// One new property that asks the same of the same inputs is
-			// the old one under another name.
-			var same []string
-			for _, cand := range newOrder {
-				c := newFns[cand]
-				if _, existed := oldFns[cand]; !existed && verify.IsProperty(c) && sameSignature(of, c) &&
-					len(lostAssertions(of, c)) == 0 {
-					same = append(same, cand)
-				}
-			}
-			if len(same) == 1 && len(assertions(of)) > 0 {
-				notes = append(notes, fmt.Sprintf("%s: %s: renamed to %s", file, name, same[0]))
+			if to := renamedProperty(of, oldFns, newFns, newOrder); to != "" {
+				notes = append(notes, fmt.Sprintf("%s: %s: renamed to %s", file, name, to))
 			} else {
 				out = append(out, fmt.Sprintf("%s: %s: removed, it was a property", file, name))
 			}
@@ -50,6 +40,23 @@ func guardProperties(file string, oldFns map[string]*ast.FuncStmt, order []strin
 		}
 	}
 	return out, notes
+}
+
+// renamedProperty is the one new property that asks the same as of, which is
+// gone, of the same inputs, or "" when there is not one: of under another name.
+func renamedProperty(of *ast.FuncStmt, oldFns, newFns map[string]*ast.FuncStmt, newOrder []string) string {
+	var same []string
+	for _, cand := range newOrder {
+		c := newFns[cand]
+		if _, existed := oldFns[cand]; !existed && verify.IsProperty(c) && sameSignature(of, c) &&
+			len(lostAssertions(of, c)) == 0 {
+			same = append(same, cand)
+		}
+	}
+	if len(same) != 1 || len(assertions(of)) == 0 {
+		return ""
+	}
+	return same[0]
 }
 
 // assertionSite is one assertion of a property: what is compared, and what is
@@ -180,13 +187,17 @@ func assertions(fn *ast.FuncStmt) []assertionSite {
 
 // shape writes a node of the tree without its positions, so that two are equal
 // when they say the same wherever they are written.
-func shape(node any) string {
+func shape(node any) string { return shapeNamed(node, "") }
+
+// shapeNamed is shape with self, when not "", left out wherever it is written:
+// two types that say the same but for their own names have the same one.
+func shapeNamed(node any, self string) string {
 	var b strings.Builder
-	writeShape(&b, reflect.ValueOf(node))
+	writeShape(&b, reflect.ValueOf(node), self)
 	return b.String()
 }
 
-func writeShape(b *strings.Builder, v reflect.Value) {
+func writeShape(b *strings.Builder, v reflect.Value, self string) {
 	if !v.IsValid() {
 		return
 	}
@@ -200,25 +211,27 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 			b.WriteString("-")
 			return
 		}
-		writeShape(b, v.Elem())
+		writeShape(b, v.Elem(), self)
 	case reflect.Struct:
 		b.WriteString(v.Type().Name())
 		b.WriteString("{")
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				writeShape(b, v.Field(i))
-				b.WriteString(",")
-			}
-		}
+		eachPart(v, func(f reflect.Value) {
+			writeShape(b, f, self)
+			b.WriteString(",")
+		})
 		b.WriteString("}")
 	case reflect.Slice, reflect.Array:
 		b.WriteString("[")
 		for i := range v.Len() {
-			writeShape(b, v.Index(i))
+			writeShape(b, v.Index(i), self)
 			b.WriteString(",")
 		}
 		b.WriteString("]")
 	case reflect.String:
+		if self != "" && v.String() == self {
+			b.WriteString("self")
+			return
+		}
 		fmt.Fprintf(b, "%q", v.String())
 	default:
 		fmt.Fprint(b, v.Interface())

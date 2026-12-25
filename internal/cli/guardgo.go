@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +32,7 @@ import (
 //   - a Go package that such a function, or one it calls, depends on now and
 //     did not then, which is as an `import go` added;
 //   - a Go function that a contract uses, which says what the contract says,
-//     that does not do what it did.
+//     that does not do what it did, and a Go constant with another value.
 //
 // Whatever else changed in the Go is left to verify, which proves the theorems
 // again against the Go as it is.
@@ -271,9 +272,7 @@ type goRead struct{ path, name string }
 
 // goReads lists the Go functions and methods of its module that prog reads
 // as pure, checked against gp.
-// uses says which of them the promises of prog use, and what uses each (see
-// goUses).
-func goReads(prog *ast.Program, gp types.GoPackages) (reads []goRead, uses map[goRead][]string) {
+func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
 	info, _ := checker.New(checker.WithGoPackages(gp)).Check(prog)
 	seen := map[goRead]bool{}
 	var out []goRead
@@ -292,39 +291,59 @@ func goReads(prog *ast.Program, gp types.GoPackages) (reads []goRead, uses map[g
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	return out, goUses(prog, info)
+	return out
 }
 
-// guardGo compares the Go that the program at rel (relative to the
-// repository's top), as it was at the revision, read with oldProg, with the
-// Go as it is now, at path. It answers the lines to report, each a loosening,
-// or an error when either cannot be read: that is no comparison, and fails.
-func (g *goSince) guardGo(name, rel, path string, oldProg *ast.Program) ([]string, error) {
-	if len(guardGoImports(oldProg)) == 0 {
+// goFile is a file whose Go is compared: as shown, relative to the repository's
+// top, and where it is now; its program as it was at the revision, and that of
+// the file it tests, nil for one that is no test file. reads is set when what
+// its proofs read is compared too, and not only what its promises use.
+type goFile struct {
+	name, rel, path string
+	prog, tested    *ast.Program
+	reads           bool
+}
+
+// guardGo compares the Go that the program of f, as it was at the revision,
+// read with the Go as it is now. It answers the lines to report, each a
+// loosening, or an error when either cannot be read: that is no comparison, and
+// fails.
+func (g *goSince) guardGo(f goFile) ([]string, error) {
+	// The checker rewrites what it reads.
+	own := copyProgram(f.prog)
+	all, opts := own, []checker.Option(nil)
+	if f.tested != nil {
+		all, opts = joinTest(copyProgram(f.tested), own), append(opts, checker.WithTestFile())
+	}
+	if len(guardGoImports(all)) == 0 {
 		return nil, nil
 	}
 	tree, err := g.oldTree()
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the tree at %s: %v", g.since, err)
 	}
-	oldGP, releaseOld, err := compiler.New(nil).GoPackages(oldProg, filepath.Join(tree, filepath.FromSlash(rel)))
+	oldGP, releaseOld, err := compiler.New(nil).GoPackages(all, filepath.Join(tree, filepath.FromSlash(f.rel)))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", name, g.since, err)
+		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", f.name, g.since, err)
 	}
 	defer releaseOld()
-	reads, uses := goReads(oldProg, oldGP)
-	if len(reads) == 0 {
+	var reads []goRead
+	if f.reads {
+		reads = goReads(copyProgram(f.prog), oldGP)
+	}
+	named := goNames(own, all)
+	if len(reads) == 0 && len(named) == 0 {
 		return nil, nil
 	}
-	newGP, releaseNew, err := compiler.New(nil).GoPackages(oldProg, path)
+	newGP, releaseNew, err := compiler.New(nil).GoPackages(all, f.path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the Go of %s: %v", name, err)
+		return nil, fmt.Errorf("cannot read the Go of %s: %v", f.name, err)
 	}
 	defer releaseNew()
 	oldSrc, ok1 := oldGP.(verify.GoSource)
 	newSrc, ok2 := newGP.(verify.GoSource)
 	if !ok1 || !ok2 {
-		return nil, fmt.Errorf("cannot read the Go of %s: the packages are not read", name)
+		return nil, fmt.Errorf("cannot read the Go of %s: the packages are not read", f.name)
 	}
 	var lines []string
 	for _, r := range reads {
@@ -334,22 +353,75 @@ func (g *goSince) guardGo(name, rel, path string, oldProg *ast.Program) ([]strin
 		}
 		now, rej := newSrc.ReadGo(r.path, r.name)
 		if rej != nil {
-			lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, was pure at %s and is not now: %s", name, was.Qualified, g.since, rej.Error()))
+			lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, was pure at %s and is not now: %s", f.name, was.Qualified, g.since, rej.Error()))
 			continue
-		}
-		if users := uses[r]; len(users) > 0 {
-			if changed := changedGo(was, now); changed != "" {
-				lines = append(lines, fmt.Sprintf("%s: Go %s changed since %s, which is used by %s", name, changed, g.since, shortList(users)))
-			}
 		}
 		before := goPackagesOf(was)
 		for _, p := range goPackagesOf(now) {
 			if !slices.Contains(before, p) {
-				lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, depends on the Go package %q now, and did not at %s (as a Go import added)", name, now.Qualified, p, g.since))
+				lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, depends on the Go package %q now, and did not at %s (as a Go import added)", f.name, now.Qualified, p, g.since))
 			}
 		}
 	}
+
+	imports := map[string]string{}
+	for _, s := range all.Stmts {
+		if imp, ok := s.(*ast.FetchStmt); ok && imp.Go {
+			imports[importName(imp)] = imp.Path
+		}
+	}
+	info, _ := checker.New(append(opts, checker.WithGoPackages(oldGP))...).Check(all)
+	users := map[string][]string{}
+	for m, by := range named {
+		changed := ""
+		read, isRead := info.GoReadFuncs[m]
+		if !isRead {
+			read, isRead = info.GoReadMethods[m]
+		}
+		if isRead {
+			was, rej := oldSrc.ReadGo(read.Path, read.Name)
+			if rej != nil {
+				continue
+			}
+			now, rej := newSrc.ReadGo(read.Path, read.Name)
+			if rej != nil {
+				changed = was.Qualified
+			} else {
+				changed = changedGo(was, now)
+			}
+		} else if pkg, ok := m.Object.(*ast.Ident); ok && imports[pkg.Name] != "" {
+			changed = changedGoValue(oldGP, newGP, imports[pkg.Name], m.Member)
+		}
+		if changed == "" {
+			continue
+		}
+		for _, what := range by {
+			if !slices.Contains(users[changed], what) {
+				users[changed] = append(users[changed], what)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(users)) {
+		by := slices.Sorted(slices.Values(users[name]))
+		lines = append(lines, fmt.Sprintf("%s: Go %s changed since %s, which is used by %s", f.name, name, g.since, shortList(by)))
+	}
 	return lines, nil
+}
+
+// changedGoValue names the constant or the sentinel error that the program
+// calls written, of the Go package path, when it is not now what it was, and
+// answers "" for anything else.
+func changedGoValue(oldGP, newGP types.GoPackages, path, written string) string {
+	was, err := oldGP.Member(path, written)
+	if err != nil || was.Kind != types.GoConstMember && !was.Sentinel {
+		return ""
+	}
+	now, err := newGP.Member(path, written)
+	if err == nil && was.Kind == now.Kind && was.Value == now.Value && was.Type.String() == now.Type.String() &&
+		was.Sentinel == now.Sentinel && was.Message == now.Message {
+		return ""
+	}
+	return path[strings.LastIndex(path, "/")+1:] + "." + was.Name
 }
 
 // goPackagesOf lists the import paths of the packages of f and every

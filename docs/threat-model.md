@@ -15,7 +15,7 @@ worst failure Whisker can have.
 | From | Why it cannot get a false `proved` |
 |---|---|
 | The body of a function | it is what is being proved |
-| A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. `verify` alone does not. What they do not see is below |
+| A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. A changed contract that z3 proves no looser passes, with a note. `verify` alone does not. What they do not see is below |
 | A proof an AI wrote | Lean checks it. `sorry`, new axioms and anything that could change a statement are turned away |
 
 ## What is trusted
@@ -36,9 +36,12 @@ it, not that it is what was wanted.
   contracts are not proved.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a
-  property uses and that its test file does not declare, nor a change outside
-  the module of a Go function that a contract of an `effect fn` calls. A person
-  reviews those.
+  property uses and that its test file does not declare, a field added to a type
+  that a clause compares with `!=`, a Go variable or the fields of a Go type that
+  a clause uses, nor a change outside the module of a Go function that a contract
+  of an `effect fn` calls. When a file is named and its test file is not, a
+  contract or a property removed from the test file is not reported either. A
+  person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a
   program with `import go` fetch and compile Go, and `verify`, `check` and
   `prove` build and run its functions. The runs those three make get an empty

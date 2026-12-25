@@ -48,7 +48,8 @@ type guardTarget struct {
 // it did not (see guardgo.go); and the proof file of a file that still has a
 // contract removed. With no files named, the files compared are the .wsk files
 // changed since the revision, those whose module's Go changed, and those whose
-// proof file changed.
+// proof file changed. A directory, or a pattern with /..., names the .wsk files
+// it had at the revision too.
 // Those are what a person reviews; everything else is left to the checks. It
 // answers the exit status: 1 when something was loosened or a file could not
 // be compared.
@@ -154,10 +155,16 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			report(stderr, err)
 			return 1
 		}
-		if len(files) == 0 {
+		gone, err := goneTargets(patterns, since)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if len(files)+len(gone) == 0 {
 			fmt.Fprintln(stderr, "error: No .wsk files found")
 			return 1
 		}
+		targets = gone
 		for _, f := range files {
 			dir := filepath.Dir(f)
 			if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err != nil {
@@ -233,19 +240,21 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 		isTest := isTestFile(t.path)
 		if !isTest {
-			lines = append(lines, guardUses(t.name, oldProg, newProg, oldProg, newProg)...)
+			lines = append(lines, guardUses(t.name, oldProg, newProg, nil, nil)...)
 		}
 		if ok {
-			oldAll, newAll := joinPrograms(oldProg, oldOther), joinPrograms(newProg, newOther)
 			switch {
 			case isTest:
-				lines = append(lines, guardUses(t.name, oldProg, newProg, oldAll, newAll)...)
+				lines = append(lines, guardUses(t.name, oldProg, newProg, oldOther, newOther)...)
 			case !otherTargeted:
 				// The test file did not change, but what it uses may have.
-				lines = append(lines, guardUses(companionPath(t.name), oldOther, newOther, oldAll, newAll)...)
+				lines = append(lines, guardUses(companionPath(t.name), oldOther, newOther, oldProg, newProg)...)
 			}
-			if !isTest || !otherTargeted {
-				lines = append(lines, guardModels(t.name, oldAll, newAll)...)
+			switch {
+			case !isTest:
+				lines = append(lines, guardModels(t.name, joinTest(oldProg, oldOther), joinTest(newProg, newOther))...)
+			case !otherTargeted:
+				lines = append(lines, guardModels(t.name, joinTest(oldOther, oldProg), joinTest(newOther, newProg))...)
 			}
 		}
 		if newSrc != "" {
@@ -258,12 +267,21 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				if t.forGo {
 					notes = append(notes, fmt.Sprintf("%s: compared because the Go of its module changed since %s (%s)", t.name, since, shortList(changed)))
 				}
-				goLines, err := gs.guardGo(t.name, t.rel, t.path, oldProg)
-				if err != nil {
-					fmt.Fprintf(stderr, "error: %v\n", err)
-					status = 1
+				files := []goFile{{name: t.name, rel: t.rel, path: t.path, prog: oldProg, reads: true}}
+				if ok && isTest {
+					files[0].tested = oldOther
 				}
-				lines = append(lines, goLines...)
+				if ok && !isTest && !otherTargeted && len(newOther.Stmts) > 0 {
+					files = append(files, goFile{name: companionPath(t.name), rel: companionPath(t.rel), path: companionPath(t.path), prog: oldOther, tested: oldProg})
+				}
+				for _, f := range files {
+					goLines, err := gs.guardGo(f)
+					if err != nil {
+						fmt.Fprintf(stderr, "error: %v\n", err)
+						status = 1
+					}
+					lines = append(lines, goLines...)
+				}
 			}
 		}
 		if newSrc != "" {
@@ -290,6 +308,58 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "No declarations loosened since %s\n", since)
 	return 0
+}
+
+// goneTargets are the .wsk files that a pattern (a directory, or one with /...)
+// stood for at the revision and that are not there now: all they declared is
+// gone, or moved, which a pattern of the files there are does not show.
+func goneTargets(patterns []string, since string) ([]guardTarget, error) {
+	var out []guardTarget
+	seen := map[string]bool{}
+	for _, p := range patterns {
+		root, deep := strings.CutSuffix(p, "/...")
+		if !deep {
+			root, deep = strings.CutSuffix(p, string(filepath.Separator)+"...")
+		}
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			continue
+		}
+		top, err := gitOutput(root, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return nil, fmt.Errorf("guard needs a git repository: %v", err)
+		}
+		top = strings.TrimSpace(top)
+		if _, err = gitOutput(root, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err != nil {
+			return nil, fmt.Errorf("%s is not a revision of the repository of %s", since, root)
+		}
+		prefix, err := gitOutput(root, "rev-parse", "--show-prefix")
+		if err != nil {
+			return nil, fmt.Errorf("guard needs a git repository: %v", err)
+		}
+		args := []string{"ls-tree", "-z", "--name-only"}
+		if deep {
+			args = append(args, "-r")
+		}
+		// The names are relative to root, and are those under it.
+		listed, err := gitOutput(root, append(args, since)...)
+		if err != nil {
+			return nil, fmt.Errorf("git cannot list the files at %s: %v", since, err)
+		}
+		for _, name := range gitPaths(listed) {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			if !strings.HasSuffix(name, dialect.Whisker.Ext) || seen[absPath(path)] {
+				continue
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			seen[absPath(path)] = true
+			rel := strings.TrimSuffix(prefix, "\n") + name
+			// Its directory may be gone too, so git runs at the top.
+			out = append(out, guardTarget{name: path, dir: top, spec: rel, path: path, top: top, rel: rel})
+		}
+	}
+	return out, nil
 }
 
 // guardCompanion reads the companion of the target (see companionPath) as it
@@ -436,7 +506,7 @@ func solverProver(oldSrc, newSrc string) tightenProver {
 // information and not something to review.
 func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	out, notes = guardDecls(file, oldProg, newProg, prove)
-	out = append(out, guardUses(file, oldProg, newProg, oldProg, newProg)...)
+	out = append(out, guardUses(file, oldProg, newProg, nil, nil)...)
 	return append(out, guardModels(file, oldProg, newProg)...), notes
 }
 
@@ -488,9 +558,6 @@ func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver)
 		if hasContract(of) {
 			if added, _ := matchClauses(nf.Requires, nf.RequiresID, of.Requires, of.RequiresID); len(added) > len(lostReq) {
 				addedReq = added
-			}
-			for _, change := range signatureChanges(of, nf) {
-				out = append(out, fmt.Sprintf("%s: %s: %s, which its contract is about", file, name, change))
 			}
 		}
 		if len(lostReq)+len(lostEns)+len(addedReq) > 0 && prove != nil && prove(name, of, nf) {
@@ -601,42 +668,29 @@ func guardFuncs(p *ast.Program) (byName map[string]*ast.FuncStmt, order []string
 }
 
 func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, order *[]string) {
-	eachFunc(reflect.ValueOf(stmts), func(fn *ast.FuncStmt) {
-		name := prefix + fn.Name
-		for n := 2; m[name] != nil; n++ {
-			name = fmt.Sprintf("%s%s#%d", prefix, fn.Name, n)
-		}
-		*order = append(*order, name)
-		m[name] = fn
-		collectFuncs(fn.Body, name+".", m, order)
-	})
-}
-
-// eachFunc calls found with each function declared in the tree, wherever it is
-// (in a branch, an arm, a lambda), and does not look inside one.
-func eachFunc(v reflect.Value, found func(*ast.FuncStmt)) {
-	switch v.Kind() {
-	case reflect.Interface:
-		eachFunc(v.Elem(), found)
-	case reflect.Pointer:
-		if v.IsNil() {
-			return
-		}
-		if fn, ok := v.Interface().(*ast.FuncStmt); ok {
-			found(fn)
-			return
-		}
-		eachFunc(v.Elem(), found)
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				eachFunc(v.Field(i), found)
+	in := func(node any, prefix string) {
+		eachNode(reflect.ValueOf(node), func(fn *ast.FuncStmt) bool {
+			name := prefix + fn.Name
+			for n := 2; m[name] != nil; n++ {
+				name = fmt.Sprintf("%s%s#%d", prefix, fn.Name, n)
+			}
+			*order = append(*order, name)
+			m[name] = fn
+			collectFuncs(fn.Body, name+".", m, order)
+			return false
+		})
+	}
+	for _, s := range stmts {
+		// One inside a statement of the top level that is no function is
+		// not of the top level either.
+		within := prefix
+		if _, isFunc := s.(*ast.FuncStmt); !isFunc && prefix == "" {
+			within = "(top level)."
+			if v, ok := s.(*ast.VarStmt); ok {
+				within = v.Name + "."
 			}
 		}
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			eachFunc(v.Index(i), found)
-		}
+		in(s, within)
 	}
 }
 

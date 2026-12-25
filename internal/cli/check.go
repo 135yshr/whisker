@@ -85,6 +85,18 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	}
 	if len(files) == 0 {
 		if allowEmpty {
+			// All there was may have been removed since.
+			if hasSince {
+				gone, err := goneTargets(look, since)
+				if err != nil {
+					fmt.Fprintf(stderr, "error: %v\nerror: check refused this change\n", err)
+					return 1
+				}
+				if len(gone) > 0 && runGuard(e, append([]string{"-since", since}, look...), stdout, stderr) != 0 {
+					fmt.Fprintf(stderr, "error: check refused this change\n")
+					return 1
+				}
+			}
 			fmt.Fprintln(stdout, "No .wsk files found; nothing to check")
 			return 0
 		}

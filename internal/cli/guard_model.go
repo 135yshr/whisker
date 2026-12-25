@@ -3,10 +3,10 @@ package cli
 import (
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/dialect"
 )
@@ -40,7 +40,7 @@ func guardModels(file string, oldProg, newProg *ast.Program) []string {
 		if b, a := modelBinding(was), modelBinding(now); b != a {
 			out = append(out, fmt.Sprintf("%s: model %s: bound otherwise: %s, now %s", file, target, b, a))
 		}
-		out = append(out, changedModelDefs(file, target, []*ast.ModelStmt{was, now}, oldProg, newProg)...)
+		out = append(out, changedModelDefs(file, target, was, oldProg, newProg)...)
 	}
 	return out
 }
@@ -55,9 +55,9 @@ func companionPath(path string) string {
 	return stem + "_test" + dialect.Whisker.Ext
 }
 
-// joinPrograms is the statements of both programs as one.
-func joinPrograms(a, b *ast.Program) *ast.Program {
-	return &ast.Program{Stmts: append(slices.Clone(a.Stmts), b.Stmts...)}
+// joinTest is a source file and its test file as the one program they are.
+func joinTest(source, test *ast.Program) *ast.Program {
+	return &ast.Program{Stmts: compiler.JoinTest(source.Stmts, test.Stmts)}
 }
 
 func modelStmts(p *ast.Program) map[string]*ast.ModelStmt {
@@ -81,81 +81,26 @@ func modelBinding(m *ast.ModelStmt) string {
 	return strings.Join(lines, ", ")
 }
 
-// changedModelDefs reports each function, top-level binding and type that the
-// models rest on, through their state or their functions, directly or through
-// others, and that is not now as it was.
-func changedModelDefs(file, target string, models []*ast.ModelStmt, oldProg, newProg *ast.Program) []string {
-	oldDefs, oldSums := topDefs(oldProg)
-	newDefs, newSums := topDefs(newProg)
-	seen := map[string]bool{}
-	var walk func(name string)
-	walk = func(name string) {
-		if seen[name] {
-			return
-		}
-		seen[name] = true
-		for _, sum := range [][]string{oldSums[name], newSums[name]} {
-			for _, typ := range sum {
-				walk(typ)
-			}
-		}
-		for _, defs := range []map[string][]ast.Stmt{oldDefs, newDefs} {
-			for _, s := range defs[name] {
-				eachName(reflect.ValueOf(s), walk)
-			}
-		}
-	}
-	for _, m := range models {
-		eachName(reflect.ValueOf(m.State), walk)
-		for _, l := range m.Methods {
-			walk(l.Func)
-		}
+// changedModelDefs reports each function, top-level binding, type and import
+// that the model rested on, through its state or its functions, directly or
+// through others, and that is not now as it was, and each name it used that the
+// program did not declare and does now. What only the model as it is now uses,
+// it uses through one of these or through a line of its own, which is reported.
+func changedModelDefs(file, target string, model *ast.ModelStmt, oldProg, newProg *ast.Program) []string {
+	was, now := topNamesOf(oldProg), topNamesOf(newProg)
+	says := []any{model.State}
+	for _, l := range model.Methods {
+		says = append(says, &ast.Ident{Name: l.Func})
 	}
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(seen)) {
-		// One that was not there is new with what now names it, which is
-		// reported.
-		if was := oldDefs[name]; was != nil && shape(was) != shape(newDefs[name]) {
-			out = append(out, fmt.Sprintf("%s: model %s: %s changed, which proofs rest on", file, target, name))
+	for _, name := range slices.Sorted(maps.Keys(was.reachedFrom(says, nil, nil))) {
+		before, after := was.def(name), now.def(name)
+		if before == nil && (after == nil || was.sum(name) != nil) || before != nil && shape(before) == shape(after) {
+			continue
 		}
+		out = append(out, fmt.Sprintf("%s: model %s: %s changed, which proofs rest on", file, target, name))
 	}
 	return out
-}
-
-// eachName calls found with each name a node of the tree uses, wherever it is
-// written: in a body, a contract, a type or a pattern. It visits every
-// exported field, as shape does, since ast.Preorder leaves out contracts and
-// types.
-func eachName(v reflect.Value, found func(string)) {
-	switch v.Kind() {
-	case reflect.Interface:
-		eachName(v.Elem(), found)
-	case reflect.Pointer:
-		if v.IsNil() {
-			return
-		}
-		switch n := v.Interface().(type) {
-		case *ast.Ident:
-			found(n.Name)
-		case *ast.NamedType:
-			if n.Pkg == "" {
-				found(n.Name)
-			}
-		case *ast.ConstructorPattern:
-			found(n.Name)
-		}
-		eachName(v.Elem(), found)
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				eachName(v.Field(i), found)
-			}
-		}
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			eachName(v.Index(i), found)
-		}
-	}
 }
 
 // topDefs are the functions, bindings and types of the top level of p, by
