@@ -69,7 +69,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 	outcomes := map[string]*outcome{}
 	z3, err := verify.FindSolver()
 	if err != nil {
-		fmt.Fprintln(stderr, "note: z3 was not found on your PATH, so it was not used to look for a counterexample: the contracts are tried on generated inputs alone")
+		fmt.Fprintf(stderr, "note: %s, so it was not used to look for a counterexample: the contracts are tried on generated inputs alone\n", solverReason(err))
 		for _, fn := range order {
 			outcomes[fn.Name] = &outcome{rep: verify.Report{Func: fn.Name, Status: verify.Unknown, Detail: "z3 was not used"}}
 		}

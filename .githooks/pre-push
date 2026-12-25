@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs make test before a push, and stops the push when it fails.
 #
-# CI runs only go test -short with no z3 (see .github/workflows/ci.yml), so the
-# proofs and the slow tests are run here. make hooks turns this hook on; a
+# CI runs go test -short with no z3, and the tests of the packages that ask z3
+# (see .github/workflows/ci.yml), so all of make test is run here. make hooks turns this hook on; a
 # Claude Code cloud session turns it on as it starts
 # (.claude/hooks/session-start.sh).
 
@@ -34,21 +34,21 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 # Without z3 the proofs skip themselves, and make test would pass without
-# them: so the push stops instead. 4.12 is the first z3 that reads the
-# overflow checks verify writes (bvsaddo and the like).
+# them: so the push stops instead. verify takes z3 4.13.3 or a later
+# 4.13 only (see SolverVersions in pkg/verify).
 if ! command -v z3 >/dev/null 2>&1; then
   echo "pre-push: z3 is not on your PATH, so make test would skip the proofs." >&2
-  echo "  Install z3 4.12 or later (brew install z3, or pip install z3-solver), then push again." >&2
+  echo "  Install z3 4.13.3 (pip install z3-solver==4.13.3.0), then push again." >&2
   exit 1
 fi
 version=$(z3 --version | awk '{print $3}')
-major=${version%%.*}
-rest=${version#*.}
-minor=${rest%%.*}
-if [ "$major" -lt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -lt 12 ]; }; then
-  echo "pre-push: z3 $version is too old for the proofs: install z3 4.12 or later, then push again." >&2
+case $version in
+4.13.[3-9] | 4.13.[1-9][0-9]) ;;
+*)
+  echo "pre-push: z3 $version is not supported: install z3 4.13.3 (pip install z3-solver==4.13.3.0), then push again." >&2
   exit 1
-fi
+  ;;
+esac
 
 # Without Lean the tests that run it skip themselves too, and no CI runs them.
 # Lean is large, so only a push that changes what they test asks for it: with

@@ -18,7 +18,7 @@ import (
 // useSolver). A test stands in a trial.
 var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, solveTimeout time.Duration) (*compiler.ContractTrials, error) {
 	c := compiler.New(nil)
-	useSolver(c, solveTimeout)
+	_ = useSolver(c, solveTimeout)
 	return c.TryContracts(path, source, fns, seed, count)
 }
 

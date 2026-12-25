@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -329,7 +330,9 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
-	useSolver(c, 0)
+	if err := useSolver(c, 0); unsupportedSolver(err) {
+		fmt.Fprintf(errOut, "note: %s, so the contracts are tried on generated inputs alone\n", solverReason(err))
+	}
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
@@ -344,15 +347,34 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 }
 
 // useSolver has the contracts c tries run first the inputs z3 finds to
-// satisfy each function's requires, when z3 is on the PATH. Without it they
-// run generated inputs alone, as they do on a machine with no z3. timeout is
-// how long the solver is given for one function's inputs; zero keeps the
-// compiler's own (see compiler.SetSolveTimeout).
-func useSolver(c *compiler.Compiler, timeout time.Duration) {
-	if z3, err := verify.FindSolver(); err == nil {
-		c.SetSolver(z3)
-		c.SetSolveTimeout(timeout)
+// satisfy each function's requires, when a z3 that can be used is on the PATH
+// (see verify.FindSolver). Without one they run generated inputs alone, as
+// they do on a machine with no z3, and why is returned. timeout is how long
+// the solver is given for one function's inputs; zero keeps the compiler's own
+// (see compiler.SetSolveTimeout).
+func useSolver(c *compiler.Compiler, timeout time.Duration) error {
+	z3, err := verify.FindSolver()
+	if err != nil {
+		return err
 	}
+	c.SetSolver(z3)
+	c.SetSolveTimeout(timeout)
+	return nil
+}
+
+// unsupportedSolver says whether err is that the z3 on the PATH is of a
+// release that is not used.
+func unsupportedSolver(err error) bool {
+	_, ok := errors.AsType[*verify.UnsupportedSolver](err)
+	return ok
+}
+
+// solverReason is why verify.FindSolver gave err, in a few words.
+func solverReason(err error) string {
+	if u, ok := errors.AsType[*verify.UnsupportedSolver](err); ok {
+		return fmt.Sprintf("z3 %s is not supported (only %s is)", cmp.Or(u.Version, "of an unknown version"), verify.SolverVersions)
+	}
+	return "z3 was not found on your PATH"
 }
 
 // reportTestError says what went wrong with a test file, unless the file's own
@@ -1069,8 +1091,8 @@ Examples:
 
 Prove that no input breaks a contract. For each pure function that has a
 contract (requires / ensures), whisker asks the z3 solver
-whether some input satisfies every requires and still breaks an ensures. z3 must
-be on the PATH.
+whether some input satisfies every requires and still breaks an ensures. z3 4.13.3
+or a later 4.13 must be on the PATH.
 
 A property, a propXxx function, is proved too: that no input fails one of its
 assert, assertNot or assertEq, or stops the run. A precondition is written as an
@@ -1200,7 +1222,7 @@ and always runs each, so every problem is shown and not only the first:
      (for its divisions and the requires of what it calls), and no function with
      a contract may be skipped or count as a purity failure (see whisker verify).
      A function that is not proved is tried on generated inputs, and one an input
-     breaks is reported with it. z3 must be on the PATH.
+     breaks is reported with it. z3 4.13.3 or a later 4.13 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see whisker guard).
   3. prove -check foo.lean foo.wsk, for each file foo.wsk with a proof file

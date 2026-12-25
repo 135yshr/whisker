@@ -3062,6 +3062,12 @@ reports the proof file removed while `foo.wsk` still has a contract (see
 
 #### Verify
 
+`whisker verify`, and the other commands that ask z3, take z3 4.13.3 or a later
+4.13 only: on another release a proof can end `unknown`, run out of memory or rest on
+a model that differs from Go. With another z3 on the `PATH`, `verify` and
+`check` stop with exit status 1 and say which to install, and `test`, `guard`
+and `prove` say that it was not used and go on as they do without z3.
+
 `whisker verify [files...]` hands each pure function that has a contract to the
 [z3](https://github.com/Z3Prover/z3) solver, which must be on the `PATH`, and
 asks whether some input satisfies every `requires` and still breaks an

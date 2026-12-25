@@ -12,23 +12,19 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 
 git config core.hooksPath .githooks
 
-# z3 4.12 or later reads the overflow checks verify writes; a distribution's
-# z3 can be older (Ubuntu 22.04 has 4.8). This one is CI's runner's version.
+# verify takes z3 4.13.3 or a later 4.13 only (see SolverVersions in pkg/verify), and a
+# distribution's z3 is often another series.
 want=4.13.3
 z3dir="$HOME/.cache/whisker-z3"
 
-# recent says whether the z3 at $1 is 4.12 or later.
-recent() {
-  local v major rest minor
+# supported says whether the z3 at $1 is 4.13.3 or a later 4.13.
+supported() {
+  local v
   v=$("$1" --version 2>/dev/null | awk '{print $3}') || return 1
-  major=${v%%.*}
-  rest=${v#*.}
-  minor=${rest%%.*}
-  [ -n "$major" ] && [ -n "$minor" ] || return 1
-  [ "$major" -gt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -ge 12 ]; }
+  [[ $v =~ ^4\.13\.([3-9]|[1-9][0-9]) ]]
 }
 
-if z3=$(command -v z3) && recent "$z3"; then
+if z3=$(command -v z3) && supported "$z3"; then
   exit 0
 fi
 

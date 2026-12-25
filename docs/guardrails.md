@@ -42,8 +42,9 @@ it as `proved`. It reports it as `unknown` and names the clauses, so `check`
 fails. A type whose clauses no value meets is `unknown` in the same way. When z3
 cannot tell whether an input exists, the function stays `proved`.
 
-`verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
-`verify` and `check` fail and say how to install it. A file with a proof file
+`verify` needs [z3](https://github.com/Z3Prover/z3) 4.13.3 or a later 4.13 on the
+`PATH`. Without it, or with another version, `verify` and `check` fail and say
+how to install it. A file with a proof file
 needs [Lean 4](https://lean-lang.org) too: without it `check` fails and says
 so, since a proof nobody checked is not a pass; `-no-lean` skips the Lean
 proofs on a machine that has none, and says so.
@@ -629,8 +630,11 @@ with their reason, as other unread Go is.
 ## Setting it up
 
 Install `whisker` with Homebrew (`brew install 135yshr/tap/whisker`) or with
-`go install github.com/135yshr/whisker/cmd/whisker@latest`, and z3 with
-your package manager (`brew install z3`, `apt-get install z3`).
+`go install github.com/135yshr/whisker/cmd/whisker@latest`, and z3 4.13.3
+with `pip install z3-solver==4.13.3.0`, or from
+[its release](https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3).
+Whisker takes 4.13.3 or a later 4.13 and refuses the others, and a package manager's is often one of
+them.
 
 ### In CI
 
@@ -651,8 +655,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
-      - name: Install z3
-        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Install z3 4.13.3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
       - name: Install whisker
         run: go install github.com/135yshr/whisker/cmd/whisker@latest
       - name: Check

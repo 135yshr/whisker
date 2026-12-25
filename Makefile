@@ -60,7 +60,7 @@ cover:
 clean:
 	rm -f whisker coverage.out coverage.html
 
-## hooks: Run make test before every git push (needs z3 4.12 or later)
+## hooks: Run make test before every git push (needs z3 4.13.3 or a later 4.13)
 # Git then reads its hooks from .githooks alone. It stops rather than leave
 # hooks of your own unrun: those in another hooks directory, or in .git/hooks.
 hooks:

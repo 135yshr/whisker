@@ -10,7 +10,7 @@ change is about. Tests passing is part of that, not all of it.
 
 ## 1. Set up
 
-z3 4.12 or later must be on the PATH: without it the proofs skip themselves and
+z3 4.13.3 or a later 4.13 must be on the PATH: without it the proofs skip themselves and
 a pass means nothing. A cloud session installs it as it starts, in this
 repository's folder. When it did not (`z3 --version` fails):
 
