@@ -33,8 +33,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # verify takes z3 4.13.3 or a later 4.13 only, and the runner's package is another series.
       - name: Install z3
-        run: sudo apt-get update && sudo apt-get install -y z3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
+          echo "$RUNNER_TEMP/z3/bin" >> "$GITHUB_PATH"
 
       - name: Build whisker
         run: go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker

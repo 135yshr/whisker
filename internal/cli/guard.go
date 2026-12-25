@@ -191,6 +191,10 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		targeted[absPath(t.path)] = true
 	}
 
+	if _, err := verify.FindSolver(); unsupportedSolver(err) && len(targets) > 0 {
+		fmt.Fprintf(stderr, "note: %s, so every change to a clause is reported as text\n", solverReason(err))
+	}
+
 	status := 0
 	for _, t := range targets {
 		oldSrc, err := gitFileAt(t.dir, since, t.spec)

@@ -30,7 +30,7 @@ func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	// The solver is given a minute (see enoughTimeToSolve).
-	useSolver(c, time.Minute)
+	_ = useSolver(c, time.Minute)
 	bin := filepath.Join(dir, "m.bin")
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatal(err)

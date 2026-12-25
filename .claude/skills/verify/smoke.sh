@@ -4,7 +4,7 @@
 #
 #   .claude/skills/verify/smoke.sh
 #
-# Needs Go and z3 4.12 or later. It builds ./whisker, as make build does: a
+# Needs Go and z3 4.13.3 or a later 4.13. It builds ./whisker, as make build does: a
 # whisker inside the checkout links this checkout's runtime into the programs it
 # builds, wherever they are, while one elsewhere takes the released runtime for
 # a program outside the checkout. Its other files go in a new temporary
@@ -38,8 +38,8 @@ expect() {
 }
 
 version=$(z3 --version 2>/dev/null | awk '{print $3}')
-if ! awk -F. '{ exit !($1 > 4 || ($1 == 4 && $2 >= 12)) }' <<<"${version:-0.0}"; then
-  say "z3 4.12 or later must be on the PATH (found: ${version:-none})." >&2
+if [[ ! $version =~ ^4\.13\.([3-9]|[1-9][0-9]) ]]; then
+  say "z3 4.13.3 or a later 4.13 must be on the PATH (found: ${version:-none})." >&2
   say "In a cloud session: CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh," >&2
   say "then export PATH=\"\$HOME/.cache/whisker-z3/bin:\$PATH\"." >&2
   exit 1

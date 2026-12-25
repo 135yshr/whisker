@@ -629,8 +629,11 @@ with their reason, as other unread Go is.
 ## Setting it up
 
 Install `whisker` with Homebrew (`brew install 135yshr/tap/whisker`) or with
-`go install github.com/135yshr/whisker/cmd/whisker@latest`, and z3 with
-your package manager (`brew install z3`, `apt-get install z3`).
+`go install github.com/135yshr/whisker/cmd/whisker@latest`, and z3 4.13.3
+with `pip install z3-solver==4.13.3.0`, or from
+[its release](https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3).
+Whisker takes 4.13.3 or a later 4.13 and refuses the others, and a package manager's is often one of
+them.
 
 ### In CI
 
@@ -651,8 +654,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
-      - name: Install z3
-        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Install z3 4.13.3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
+          echo "$RUNNER_TEMP/z3/bin" >> "$GITHUB_PATH"
       - name: Install whisker
         run: go install github.com/135yshr/whisker/cmd/whisker@latest
       - name: Check

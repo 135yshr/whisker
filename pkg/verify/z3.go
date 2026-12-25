@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -69,20 +70,78 @@ type Report struct {
 // DefaultTimeout is how long the solver is given for each obligation.
 const DefaultTimeout = 10 * time.Second
 
+// SolverVersions is the z3 releases the proofs are checked with, in words:
+// see supportedSolver. On another one a proof can end unknown, run out of
+// memory or rest on a model that differs from Go, so it is not used.
+const SolverVersions = "4.13.3 or a later 4.13"
+
+// installSolver says how to get a z3 of SolverVersions. A package manager's own
+// is often of another series.
+const installSolver = "    with pip:      pip install z3-solver==4.13.3.0\n" +
+	"    or download:   https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3"
+
 // ErrNoSolver is returned when z3 cannot be found.
 var ErrNoSolver = errors.New("error: z3 was not found on your PATH\n" +
-	"  verify needs the z3 solver. Install it, then try again:\n" +
-	"    macOS:           brew install z3\n" +
-	"    Debian, Ubuntu:  apt install z3\n" +
-	"    anywhere:        pip install z3-solver")
+	"  verify needs the z3 solver, version " + SolverVersions + ". Install it, then try again:\n" +
+	installSolver)
 
-// FindSolver looks z3 up on the PATH.
+// UnsupportedSolver is returned when the z3 on the PATH is not one of
+// SolverVersions.
+type UnsupportedSolver struct {
+	// Path is the z3 found, and Version what it says it is, "" when it does
+	// not say.
+	Path, Version string
+}
+
+func (e *UnsupportedSolver) Error() string {
+	found := "z3 " + e.Version
+	if e.Version == "" {
+		found = "a z3 that does not say its version"
+	}
+	return "error: " + found + " is not supported (" + e.Path + ")\n" +
+		"  whisker's proofs are checked with z3 " + SolverVersions + " only. Install it, put it\n" +
+		"  first on your PATH, then try again:\n" +
+		installSolver
+}
+
+// FindSolver looks z3 up on the PATH and holds it to SolverVersions.
 func FindSolver() (string, error) {
 	path, err := exec.LookPath("z3")
 	if err != nil {
 		return "", ErrNoSolver
 	}
+	if v := solverVersion(path); !supportedSolver(v) {
+		return "", &UnsupportedSolver{Path: path, Version: v}
+	}
 	return path, nil
+}
+
+// supportedSolver says whether the z3 release v, as in "4.13.3", is one of
+// SolverVersions. 4.13.0 fails proofs the later 4.13 releases take.
+func supportedSolver(v string) bool {
+	patch, ok := strings.CutPrefix(v, "4.13.")
+	if !ok {
+		return false
+	}
+	// A release may have a fourth part, as in "4.13.4.0".
+	patch, _, _ = strings.Cut(patch, ".")
+	n, err := strconv.Atoi(patch)
+	return err == nil && n >= 3
+}
+
+// solverVersion is the version the z3 at path says it is, as in "4.13.3" of
+// "Z3 version 4.13.3 - 64 bit", or "" when it says none.
+func solverVersion(path string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").Output()
+	if err != nil {
+		return ""
+	}
+	if f := strings.Fields(string(out)); len(f) > 2 && f[0] == "Z3" && f[1] == "version" {
+		return f[2]
+	}
+	return ""
 }
 
 // Run puts every obligation of v to the solver at z3, each given at most
