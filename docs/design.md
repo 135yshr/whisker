@@ -1,0 +1,40 @@
+# Design principles
+
+What a change to Whisker is held to. The language itself is in the
+[specification](spec.md), and the record of how it came to be in
+[functional-redesign.md](functional-redesign.md).
+
+## The language
+
+- **One way to do a thing.** Never add a second way to do something the language
+  already does.
+- **Pure unless it says otherwise.** An effect is written `effect fn`, and a
+  pure function cannot call one.
+- **Failure is a value**, a `Result` or an `Option`. A defect, such as an
+  overflow or a broken contract, stops the program and nothing catches it.
+- **No loops and no reassignment.** Iteration is recursion and higher-order
+  functions.
+- **Plain words.** Keywords are lowercase English, builtins camelCase, types
+  PascalCase, and no name has an underscore.
+
+## Verification
+
+- **Fail closed.** What cannot be shown is not reported as proved: it is
+  `unknown`, `skipped` or a counterexample, and `check` fails on it where a
+  contract is concerned.
+- **A model is held to what it models.** Go that a proof reads is run against
+  what the proof takes it to do, and a counterexample through Go is reported
+  only when a run breaks on it too.
+- **A model leaves out by refusing**, never by assuming.
+- **What a proof rests on is written down**, in [What a proof rests
+  on](spec.md#what-a-proof-rests-on). A change that trusts something new adds it
+  there.
+- **The AI is not trusted.** In `prove` it writes proofs only, and Lean decides.
+  The statements and definitions come from the source.
+
+## The implementation
+
+- `whisker` and the runtime use the Go standard library only.
+- The compiled program and the interpreter (the Playground) mean the same: a
+  change to semantics goes into both.
+- A change to the language changes its documents in the same pull request.
