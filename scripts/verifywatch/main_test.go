@@ -1,0 +1,158 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// The tests run this package's binary as whisker too: FAKE says what the fake
+// whisker does, so that no shell script is needed.
+func TestMain(m *testing.M) {
+	mode := os.Getenv("FAKE")
+	if mode == "" {
+		if len(os.Args) == 2 && os.Args[1] == "burn" {
+			return
+		}
+		os.Exit(m.Run())
+	}
+	os.Exit(fakeWhisker(mode))
+}
+
+func fakeWhisker(mode string) int {
+	verdict := "proved: f"
+	status := 0
+	switch mode {
+	case "broken":
+		verdict, status = "counterexample: f (x = 5)\n  breaks: ensures result > 0", 1
+	case "flaky":
+		// Every other run answers unknown.
+		mark := os.Getenv("FAKE_MARK")
+		if _, err := os.Stat(mark); err == nil {
+			_ = os.Remove(mark)
+			verdict, status = "unknown: f (the solver did not answer)", 1
+		} else {
+			_ = os.WriteFile(mark, nil, 0o600)
+		}
+	}
+	fmt.Println(verdict)
+	return status
+}
+
+// repo makes a folder that looks like the root of the repository and goes
+// there, and answers this binary, to be run as whisker.
+func repo(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "examples", "a.wsk"), "")
+	write(t, filepath.Join(dir, "testdata", "verifywatch", "b.wsk"), "")
+	write(t, filepath.Join(dir, "testdata", "verifywatch", "b.lean"), "")
+	t.Chdir(dir)
+	return self
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerdicts(t *testing.T) {
+	self := repo(t)
+	ask := func(mode string, more ...string) (string, error) {
+		t.Setenv("FAKE", mode)
+		var out strings.Builder
+		err := run(append([]string{"verdicts", "-whisker", self, "-load", "1"}, more...), &out)
+		return out.String(), err
+	}
+
+	if out, err := ask("good", "-update"); err != nil {
+		t.Fatalf("update: %v\n%s", err, out)
+	}
+	if out, err := ask("good"); err != nil || !strings.Contains(out, "0 changed, 0 unsteady, 0 new") {
+		t.Fatalf("the same answers: %v\n%s", err, out)
+	}
+	out, err := ask("broken")
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "CHANGED verify examples/a.wsk\n  - exit 0\n  - proved: f\n  + exit 1\n  + counterexample: f\n") {
+		t.Fatalf("a changed verdict: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "CHANGED prove testdata/verifywatch/b.wsk") {
+		t.Fatalf("prove is not asked:\n%s", out)
+	}
+
+	t.Setenv("FAKE_MARK", filepath.Join(t.TempDir(), "mark"))
+	out, err = ask("flaky")
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "UNSTEADY") {
+		t.Fatalf("an unsteady verdict: %v\n%s", err, out)
+	}
+
+	if err = os.Remove("examples/a.wsk"); err != nil {
+		t.Fatal(err)
+	}
+	out, err = ask("good")
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "GONE verify examples/a.wsk") {
+		t.Fatalf("a case that is gone: %v\n%s", err, out)
+	}
+}
+
+func TestTiming(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	self := repo(t)
+	t.Setenv("FAKE", "good")
+	slow := filepath.Join(t.TempDir(), "slow")
+	write(t, slow, "#!/bin/sh\nsleep 1\necho 'proved: f'\n")
+	if err := os.Chmod(slow, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(whisker string) (string, error) {
+		var out strings.Builder
+		err := run([]string{"time", "-whisker", whisker, "-ref", self, "-reps", "2"}, &out)
+		return out.String(), err
+	}
+	if out, err := ask(self); err != nil {
+		t.Fatalf("the same speed: %v\n%s", err, out)
+	}
+	out, err := ask(slow)
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER verify examples/a.wsk") || !strings.Contains(out, "SLOWER in total") {
+		t.Fatalf("a slower whisker: %v\n%s", err, out)
+	}
+}
+
+func TestTestTimes(t *testing.T) {
+	dir := t.TempDir()
+	report, baseline := filepath.Join(dir, "report.json"), filepath.Join(dir, "tests.txt")
+	ask := func(seconds string, more ...string) (string, error) {
+		write(t, report, `{"Action":"pass","Package":"p","Test":"TestSlow","Elapsed":`+seconds+`}
+{"Action":"pass","Package":"p","Test":"TestSlow/part","Elapsed":90}
+not an event
+{"Action":"pass","Package":"p","Test":"TestQuick","Elapsed":1}
+`)
+		var out strings.Builder
+		err := run(append([]string{"tests", "-report", report, "-baseline", baseline}, more...), &out)
+		return out.String(), err
+	}
+	if out, err := ask("100", "-update"); err != nil {
+		t.Fatalf("update: %v\n%s", err, out)
+	}
+	if out, err := ask("150"); err != nil {
+		t.Fatalf("within the noise: %v\n%s", err, out)
+	}
+	out, err := ask("250")
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER p.TestSlow: 250s, was 100s") {
+		t.Fatalf("a slower test: %v\n%s", err, out)
+	}
+}

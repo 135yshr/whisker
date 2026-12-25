@@ -1,0 +1,450 @@
+# What whisker answers about each watched file, written by
+# go run ./scripts/verifywatch verdicts -update (see docs/verification-watch.md).
+prove testdata/verifywatch/theorems.wsk
+  exit 0
+  proved by testdata/verifywatch/theorems.lean: clamp_ensures_1, clamp_ensures_2, larger_ensures_1
+verify examples/closures.wsk
+  exit 0
+verify examples/collect.wsk
+  exit 0
+verify examples/contracts.wsk
+  exit 0
+  proved: clamp
+  proved: property propClampedIsInRange
+verify examples/errors.wsk
+  exit 0
+verify examples/fibonacci.wsk
+  exit 0
+verify examples/fizzbuzz.wsk
+  exit 0
+verify examples/functions.wsk
+  exit 0
+verify examples/hello.wsk
+  exit 0
+verify examples/hello_world.wsk
+  exit 0
+verify examples/integers.wsk
+  exit 0
+verify examples/iteration.wsk
+  exit 0
+verify examples/match.wsk
+  exit 0
+verify examples/parallel.wsk
+  exit 0
+verify examples/pipeline.wsk
+  exit 0
+verify examples/runes.wsk
+  exit 0
+verify examples/store.wsk
+  exit 0
+  proved: othersKept
+verify examples/tuples.wsk
+  exit 0
+verify examples/types.wsk
+  exit 0
+verify examples/values.wsk
+  exit 0
+verify testdata/verifywatch/arithmetic.wsk
+  exit 1
+  proved: average
+  proved: sumTo
+  proved: triple
+  proved: square
+  counterexample: broken
+  breaks: ensures result > 0
+verify testdata/verifywatch/collections.wsk
+  exit 0
+  proved: size
+  proved: count
+  proved: property propUpperKeepsEmpty
+verify testdata/verifywatch/evenodd.wsk
+  exit 0
+  proved: isEven
+  proved: isOdd
+  proved: point
+  proved: stored
+  proved: type Range
+verify testdata/verifywatch/theorems.wsk
+  exit 0
+  proved: clamp
+  proved: larger
+verify testdata/whisker/alias.wsk
+  exit 0
+verify testdata/whisker/alias_basics.wsk
+  exit 0
+verify testdata/whisker/alias_basics_test.wsk
+  exit 0
+verify testdata/whisker/alias_forward.wsk
+  exit 0
+verify testdata/whisker/alias_signatures.wsk
+  exit 0
+verify testdata/whisker/arithmetic_test.wsk
+  exit 0
+verify testdata/whisker/assert_message_test.wsk
+  exit 0
+verify testdata/whisker/assertions_anywhere.wsk
+  exit 0
+verify testdata/whisker/aws_logs.wsk
+  exit 0
+verify testdata/whisker/aws_sts.wsk
+  exit 0
+verify testdata/whisker/basic_test.wsk
+  exit 0
+verify testdata/whisker/binding.wsk
+  exit 0
+verify testdata/whisker/binding_shadows_builtin.wsk
+  exit 0
+verify testdata/whisker/builtin_test.wsk
+  exit 0
+verify testdata/whisker/builtin_value.wsk
+  exit 0
+verify testdata/whisker/builtin_value_arity.wsk
+  exit 0
+verify testdata/whisker/calc.wsk
+  exit 0
+verify testdata/whisker/calc_test.wsk
+  exit 0
+verify testdata/whisker/clock_random.wsk
+  exit 0
+verify testdata/whisker/comment_test.wsk
+  exit 0
+verify testdata/whisker/comparison_test.wsk
+  exit 0
+verify testdata/whisker/compose.wsk
+  exit 0
+verify testdata/whisker/contract.wsk
+  exit 1
+  counterexample: f
+  breaks: ensures result >= 0
+  counterexample: first
+  breaks: ensures result > 0
+  counterexample: fact
+  breaks: n * fact(n - 1) does not overflow
+verify testdata/whisker/contract_example.wsk
+  exit 0
+  proved: abs
+  proved: clamp
+  not proved: report (an effect fn: its contract is checked only when it runs)
+verify testdata/whisker/contract_example_test.wsk
+  exit 0
+verify testdata/whisker/contract_extra.wsk
+  exit 1
+  counterexample: f
+  breaks: ensures result >= 0
+  counterexample: first
+  breaks: ensures result > 0
+  counterexample: fact
+  breaks: n * fact(n - 1) does not overflow
+verify testdata/whisker/contract_ids.wsk
+  exit 0
+  skipped: clamp (it calls toString, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported))
+verify testdata/whisker/contract_types.wsk
+  exit 1
+  proved: lineCount
+  skipped: corners (parameter s: the type Shape is not supported: its field r: a Float is not something a field can hold yet)
+  unknown: size (the solver found t = Node(Node(Leaf, 0, Leaf), 0, Leaf), but it relies on the contract of size and not on what it does, so this may not be a real counterexample)
+  skipped: total (keys of a Dict is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have)
+  skipped: runIt (parameter b: the type Box is not supported: its field run: the type fn(Int) Int is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are))
+verify testdata/whisker/contract_types_test.wsk
+  exit 1
+  skipped: property propAnOrderEqualsItself (parameter s: the type Shape is not supported: its field r: a Float is not something a field can hold yet)
+  unknown: property propSizeIsNotNegative (it relies on the contract of size, which is not proved)
+verify testdata/whisker/control_flow_test.wsk
+  exit 0
+verify testdata/whisker/conversions.wsk
+  exit 0
+verify testdata/whisker/curry.wsk
+  exit 0
+verify testdata/whisker/curry_extra.wsk
+  exit 0
+verify testdata/whisker/curry_extra_test.wsk
+  exit 0
+verify testdata/whisker/decoder.wsk
+  exit 0
+verify testdata/whisker/dict_ops.wsk
+  exit 0
+verify testdata/whisker/dict_put.wsk
+  exit 0
+verify testdata/whisker/dynamic_argument.wsk
+  exit 0
+verify testdata/whisker/dynamic_type.wsk
+  exit 0
+verify testdata/whisker/error_handling.wsk
+  exit 0
+verify testdata/whisker/error_handling_extra.wsk
+  exit 0
+verify testdata/whisker/error_handling_extra_test.wsk
+  exit 0
+verify testdata/whisker/error_types.wsk
+  exit 0
+verify testdata/whisker/example_blocks_test.wsk
+  exit 0
+verify testdata/whisker/example_output_test.wsk
+  exit 0
+verify testdata/whisker/exit_status.wsk
+  exit 0
+verify testdata/whisker/fibonacci.wsk
+  exit 0
+verify testdata/whisker/fibonacci_extra.wsk
+  exit 0
+verify testdata/whisker/file_io.wsk
+  exit 0
+verify testdata/whisker/fizzbuzz.wsk
+  exit 0
+verify testdata/whisker/fizzbuzz_extra.wsk
+  exit 0
+verify testdata/whisker/func_types.wsk
+  exit 0
+verify testdata/whisker/function.wsk
+  exit 0
+verify testdata/whisker/function_bound_in_typed.wsk
+  exit 0
+verify testdata/whisker/function_test.wsk
+  exit 0
+verify testdata/whisker/function_value.wsk
+  exit 0
+verify testdata/whisker/fuzz_arithmetic.wsk
+  exit 0
+verify testdata/whisker/generics.wsk
+  exit 0
+verify testdata/whisker/global_bindings.wsk
+  exit 0
+verify testdata/whisker/go_acronym.wsk
+  exit 0
+verify testdata/whisker/go_convert.wsk
+  exit 0
+verify testdata/whisker/go_files.wsk
+  exit 0
+verify testdata/whisker/go_import.wsk
+  exit 0
+verify testdata/whisker/go_import_example.wsk
+  exit 0
+verify testdata/whisker/go_keyword_idents.wsk
+  exit 0
+verify testdata/whisker/go_model.wsk
+  exit 0
+verify testdata/whisker/go_named_arith.wsk
+  exit 0
+verify testdata/whisker/go_out_param.wsk
+  exit 0
+verify testdata/whisker/go_playground.wsk
+  exit 0
+verify testdata/whisker/go_pointer.wsk
+  exit 0
+verify testdata/whisker/go_rune.wsk
+  exit 0
+verify testdata/whisker/go_rune_pkg.wsk
+  exit 0
+verify testdata/whisker/go_type_annotation.wsk
+  exit 0
+verify testdata/whisker/go_typed.wsk
+  exit 0
+verify testdata/whisker/gradual_typing.wsk
+  exit 0
+verify testdata/whisker/healthcheck.wsk
+  exit 0
+verify testdata/whisker/hello.wsk
+  exit 0
+verify testdata/whisker/hello_extra.wsk
+  exit 0
+verify testdata/whisker/hex.wsk
+  exit 0
+verify testdata/whisker/ident_collisions.wsk
+  exit 0
+verify testdata/whisker/if_expr.wsk
+  exit 0
+verify testdata/whisker/implicit_return.wsk
+  exit 0
+verify testdata/whisker/index.wsk
+  exit 0
+verify testdata/whisker/integers.wsk
+  exit 0
+verify testdata/whisker/iteration.wsk
+  exit 0
+verify testdata/whisker/lambda_block.wsk
+  exit 0
+verify testdata/whisker/lambda_test.wsk
+  exit 0
+verify testdata/whisker/list.wsk
+  exit 0
+verify testdata/whisker/list_ops.wsk
+  exit 0
+verify testdata/whisker/list_ops_extra.wsk
+  exit 0
+verify testdata/whisker/list_patterns.wsk
+  exit 0
+verify testdata/whisker/list_test.wsk
+  exit 0
+verify testdata/whisker/literal_pattern_kinds.wsk
+  exit 0
+verify testdata/whisker/logical_test.wsk
+  exit 0
+verify testdata/whisker/map_test.wsk
+  exit 0
+verify testdata/whisker/match_patterns.wsk
+  exit 0
+verify testdata/whisker/message_error.wsk
+  exit 0
+verify testdata/whisker/message_error_extra.wsk
+  exit 0
+verify testdata/whisker/mixed_list.wsk
+  exit 0
+verify testdata/whisker/multi_param.wsk
+  exit 0
+verify testdata/whisker/multi_param_test.wsk
+  exit 0
+verify testdata/whisker/named_tests_test.wsk
+  exit 0
+verify testdata/whisker/nested_funcs.wsk
+  exit 0
+verify testdata/whisker/nested_list_test.wsk
+  exit 0
+verify testdata/whisker/newtype.wsk
+  exit 0
+verify testdata/whisker/newtype_basics.wsk
+  exit 0
+verify testdata/whisker/newtype_basics_test.wsk
+  exit 0
+verify testdata/whisker/newtype_ctor_value.wsk
+  exit 0
+verify testdata/whisker/own_option.wsk
+  exit 0
+verify testdata/whisker/par.wsk
+  exit 0
+verify testdata/whisker/parmap.wsk
+  exit 0
+verify testdata/whisker/parse_numbers.wsk
+  exit 0
+verify testdata/whisker/partial_top_level.wsk
+  exit 0
+verify testdata/whisker/partition.wsk
+  exit 0
+verify testdata/whisker/pattern_match.wsk
+  exit 0
+verify testdata/whisker/pattern_match_test.wsk
+  exit 0
+verify testdata/whisker/pipe.wsk
+  exit 0
+verify testdata/whisker/pipe_advanced.wsk
+  exit 0
+verify testdata/whisker/pipe_advanced_test.wsk
+  exit 0
+verify testdata/whisker/pipe_multiline.wsk
+  exit 0
+verify testdata/whisker/pipe_test.wsk
+  exit 0
+verify testdata/whisker/postfix_chains.wsk
+  exit 0
+verify testdata/whisker/prelude.wsk
+  exit 0
+verify testdata/whisker/probe.wsk
+  exit 0
+verify testdata/whisker/prop_example_test.wsk
+  exit 0
+  proved: property propOrderIsSymmetric
+  proved: property propConcatLength
+  skipped: property propLengthIsNotNegative (parameter xs: a list whose elements are not supported: the type Dynamic is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are))
+verify testdata/whisker/prop_test.wsk
+  exit 0
+  proved: property propOrderIsSymmetric
+  skipped: property propLengthIsNotNegative (parameter xs: a list whose elements are not supported: the type Dynamic is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are))
+  proved: property propRecovered
+verify testdata/whisker/pure.wsk
+  exit 0
+verify testdata/whisker/question.wsk
+  exit 0
+verify testdata/whisker/readme_examples.wsk
+  exit 0
+verify testdata/whisker/record_update.wsk
+  exit 0
+verify testdata/whisker/result.wsk
+  exit 0
+verify testdata/whisker/result_types.wsk
+  exit 0
+verify testdata/whisker/rune.wsk
+  exit 0
+verify testdata/whisker/runtime_words.wsk
+  exit 0
+verify testdata/whisker/short_circuit.wsk
+  exit 0
+verify testdata/whisker/string_escapes.wsk
+  exit 0
+verify testdata/whisker/string_iter_example.wsk
+  exit 0
+verify testdata/whisker/string_iter_test.wsk
+  exit 0
+verify testdata/whisker/string_test.wsk
+  exit 0
+verify testdata/whisker/strings.wsk
+  exit 0
+verify testdata/whisker/struct.wsk
+  exit 0
+verify testdata/whisker/struct_basics.wsk
+  exit 0
+verify testdata/whisker/struct_basics_test.wsk
+  exit 0
+verify testdata/whisker/structured_error.wsk
+  exit 0
+verify testdata/whisker/sum.wsk
+  exit 0
+verify testdata/whisker/sum_variants.wsk
+  exit 0
+verify testdata/whisker/tail_calls.wsk
+  exit 0
+verify testdata/whisker/tail_calls_deep.wsk
+  exit 0
+verify testdata/whisker/tail_match.wsk
+  exit 0
+verify testdata/whisker/tail_match_deep.wsk
+  exit 0
+verify testdata/whisker/text_ops.wsk
+  exit 0
+verify testdata/whisker/to_bytes.wsk
+  exit 0
+verify testdata/whisker/try_in_branch.wsk
+  exit 0
+verify testdata/whisker/try_in_branch_tail_deep.wsk
+  exit 0
+verify testdata/whisker/try_question.wsk
+  exit 0
+verify testdata/whisker/tuples.wsk
+  exit 0
+verify testdata/whisker/type_conversion_test.wsk
+  exit 0
+verify testdata/whisker/type_requires.wsk
+  exit 1
+  counterexample: moved
+  breaks: RANGE-2 (the update { r | lo: r.hi + 1, hi: r.hi + 5 } satisfies requires hi < 1000 of Range)
+  unknown: type Range (moved, which makes one, has a counterexample)
+  skipped: type Pair (it is generic, and nothing verified makes or reads a value of it to prove its clauses at)
+  proved: type Span
+verify testdata/whisker/typed_arithmetic.wsk
+  exit 0
+verify testdata/whisker/typed_arithmetic_test.wsk
+  exit 0
+verify testdata/whisker/typed_boxing.wsk
+  exit 0
+verify testdata/whisker/typed_discard.wsk
+  exit 0
+verify testdata/whisker/typed_div_zero.wsk
+  exit 0
+verify testdata/whisker/typed_fibonacci.wsk
+  exit 0
+verify testdata/whisker/typed_package_compare.wsk
+  exit 0
+verify testdata/whisker/typed_variable_test.wsk
+  exit 0
+verify testdata/whisker/uint.wsk
+  exit 0
+verify testdata/whisker/unary_test.wsk
+  exit 0
+verify testdata/whisker/unit.wsk
+  exit 0
+verify testdata/whisker/unused_values.wsk
+  exit 0
+verify testdata/whisker/unwrap_or_forms.wsk
+  exit 0
+verify testdata/whisker/values.wsk
+  exit 0
+verify testdata/whisker/variable_test.wsk
+  exit 0
