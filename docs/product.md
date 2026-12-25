@@ -26,6 +26,4 @@ Neither is shown to hold yet.
 
 - A way to get third-party code into the runtime: it uses the standard library
   only, and a program that needs more says `import go`.
-- [Meow](https://github.com/135yshr/meow), which it was forked from. The two are
-  maintained separately, and only Whisker is offered to users.
 - A proof that a contract is the right one. A person decides that.
