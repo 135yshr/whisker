@@ -27,7 +27,7 @@ func leanRefusingBad(ctx context.Context, src string) (leanprove.Run, error) {
 			fmt.Fprintf(&b, "P.lean:%d:8: warning: declaration uses 'sorry'\n", i+1)
 		}
 	}
-	run.Output = b.String() + run.Output
+	run.Output = b.String()
 	return run, err
 }
 

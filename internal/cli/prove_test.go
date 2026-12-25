@@ -70,7 +70,7 @@ func leanTaking(_ context.Context, src string) (leanprove.Run, error) {
 			b.WriteString("'" + name + "' does not depend on any axioms\n")
 		}
 	}
-	return leanprove.Run{Output: b.String()}, nil
+	return leanprove.Run{Axioms: b.String()}, nil
 }
 
 func TestProveWritesTheFileOnceLeanTakesIt(t *testing.T) {

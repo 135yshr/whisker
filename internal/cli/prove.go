@@ -415,6 +415,17 @@ func reportTheorems(o leanprove.Outcome, keptFrom string, found, rests map[strin
 				on = append(on, r)
 			}
 		}
+		if t.Inherits && len(on) == 0 {
+			// Its proof uses one, which Lean says without naming it.
+			for _, other := range o.Theorems {
+				if !other.Proved {
+					on = append(on, other.Name)
+				}
+			}
+			fmt.Fprintf(stderr, "failed: %s (its proof rests on a theorem not proved, of %s)\n", t.Name, strings.Join(on, ", "))
+			fmt.Fprintln(stderr, "  Lean took its proof, which is kept")
+			continue
+		}
 		switch {
 		case t.Proved && len(on) > 0:
 			fmt.Fprintf(stderr, "failed: %s (it rests on %s, which %s not proved)\n", t.Name, strings.Join(on, ", "), isAre(len(on)))

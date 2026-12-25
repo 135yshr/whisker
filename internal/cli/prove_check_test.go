@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +57,13 @@ func editProofs(t *testing.T, path, old, with string) {
 	}
 }
 
+// statedLines are the statements that Lean is given a second time, ahead of the
+// proofs, for it to check the theorems against.
+var statedLines = regexp.MustCompile(`(?m)(?:^axiom _whisker_stated_.*\n)+\n`)
+
+// asWritten is what Lean is given without them: the proof file.
+func asWritten(given string) string { return statedLines.ReplaceAllString(given, "") }
+
 // [AC1, AC10] With the source as it was, -check takes the proofs of the file
 // with no AI: the model is compared with Go first, then Lean checks the file.
 func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
@@ -80,7 +88,7 @@ func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
 		t.Errorf("order %v", order)
 	}
 	written, _ := os.ReadFile(dest)
-	if !strings.HasPrefix(checked, string(written)) {
+	if !strings.HasPrefix(asWritten(checked), string(written)) {
 		t.Errorf("Lean checked:\n%s\nnot the file:\n%s", checked, written)
 	}
 	if !strings.Contains(errOut, "proved by "+dest+": sumTo_ensures_1\n") || strings.Contains(errOut, "note:") {
@@ -119,7 +127,7 @@ func TestProveCheckNamesAProofLeanRefusesAfterADefinitionChanged(t *testing.T) {
 	withProvers(t, noAI(t), func(_ context.Context, src string) (leanprove.Run, error) {
 		checked = src
 		at := slices.Index(strings.Split(src, "\n"), "  simp") + 1
-		return leanprove.Run{Output: fmt.Sprintf("Proof1.lean:%d:2: error: simp made no progress\n'Whisker.sumTo' does not depend on any axioms\n", at), Status: 1}, nil
+		return leanprove.Run{Output: fmt.Sprintf("Proof1.lean:%d:2: error: simp made no progress\n", at), Axioms: "'Whisker.sumTo' does not depend on any axioms\n", Status: 1}, nil
 	})
 	_, errOut, code := proveFile(t, changed, "-check", dest)
 	if code != 1 {
@@ -152,7 +160,7 @@ func TestProveCheckIgnoresWhatWasEditedOutsideTheMarkers(t *testing.T) {
 		return leanTaking(ctx, src)
 	})
 	_, errOut, code := proveFile(t, sumToWhisker, "-check", dest)
-	if code != 0 || !strings.HasPrefix(checked, string(written)) {
+	if code != 0 || !strings.HasPrefix(asWritten(checked), string(written)) {
 		t.Fatalf("code %d, Lean checked:\n%s\nstderr:\n%s", code, checked, errOut)
 	}
 	if !strings.Contains(errOut, "note: "+dest+" is not as prove -o would write it now") {

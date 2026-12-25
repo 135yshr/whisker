@@ -267,23 +267,43 @@ func leanCompile(bin string) func(ctx context.Context, root, src, olean, ilean, 
 	}
 }
 
-// LeanEnv is the environment Lean is run in, with lib, when it is not "",
-// ahead of what LEAN_PATH holds already.
+// leanVariables are the variables Lean, or the elan that starts it, is given
+// of the user's environment: where programs, libraries and temporary files
+// are, and its own settings. Lean reads a file others may have written, so
+// what else the environment holds, a token or a password, stays out of it.
+var leanVariables = []string{
+	"PATH", "HOME", "TMPDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG", "LC_ALL",
+	"NIX_LD", "NIX_LD_LIBRARY_PATH", "LOCALE_ARCHIVE",
+	// Windows.
+	"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+}
+
+// LeanEnv is the environment Lean is run in: leanVariables and the variables
+// of Lean and elan alone, with lib, when it is not "", ahead of what LEAN_PATH
+// holds already.
 func LeanEnv(lib string) []string {
-	env := os.Environ()
-	if lib == "" {
-		return env
-	}
+	return leanEnv(os.Environ(), lib)
+}
+
+func leanEnv(environ []string, lib string) []string {
+	var out []string
 	value := lib
-	out := env[:0:0]
-	for _, kv := range env {
-		if old, ok := strings.CutPrefix(kv, "LEAN_PATH="); ok {
-			if old != "" {
-				value += string(filepath.ListSeparator) + old
+	for _, kv := range environ {
+		name, old, _ := strings.Cut(kv, "=")
+		// Windows takes a name in any case.
+		name = strings.ToUpper(name)
+		switch {
+		case name == "LEAN_PATH":
+			if value != "" && old != "" {
+				value += string(filepath.ListSeparator)
 			}
-			continue
+			value += old
+		case slices.Contains(leanVariables, name), strings.HasPrefix(name, "LEAN_"), strings.HasPrefix(name, "ELAN_"):
+			out = append(out, kv)
 		}
-		out = append(out, kv)
 	}
-	return append(out, "LEAN_PATH="+value)
+	if value != "" {
+		out = append(out, "LEAN_PATH="+value)
+	}
+	return out
 }

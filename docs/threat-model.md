@@ -16,7 +16,7 @@ worst failure Whisker can have.
 |---|---|
 | The body of a function | it is what is being proved |
 | A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. A changed contract that z3 proves no looser passes, with a note. `verify` alone does not. What they do not see is below |
-| A proof an AI wrote | Lean checks it. `sorry`, new axioms and anything that could change a statement are turned away |
+| A proof an AI wrote | Lean checks it. `sorry`, new axioms, anything that could change or hide a statement, and [anything that has Lean run code or read a file](spec.md#whiskers-lean-library) are turned away before Lean sees them, in an AI's answer and in a committed proof file alike. Lean also checks each theorem against the statement `whisker` wrote, given ahead of the proofs |
 
 ## What is trusted
 
@@ -51,6 +51,13 @@ it, not that it is what was wanted.
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,
   not the comparison of Go with its model. `prove` also sends the source to an AI (`claude -p`
   unless `-ai` says otherwise). Run these only on code you trust.
+- **A hole in Lean, or in the rules a proof is held to.** Lean is not a sandbox:
+  it can run code while it reads a file. The rules refuse the words that do, and
+  a test compares them with every keyword of the Lean versions supported. Lean
+  checks only a file it could parse whole, so that it runs no command read out
+  of a broken one. Nothing stops a proof that gets past both. Lean gets a small environment, with
+  no token or password of yours. For proofs from someone you do not trust, run
+  `check` in a container.
 - **An agent set on getting round a guardrail.** The guardrails in
   [`.claude/guardrail`](../.claude/guardrail/README.md) read the words of a
   command and the list of changed files, and guard against mistakes.

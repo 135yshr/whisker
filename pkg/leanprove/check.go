@@ -2,9 +2,11 @@ package leanprove
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -16,8 +18,15 @@ type Lean func(ctx context.Context, source string) (Run, error)
 // Run is what Lean did with a file: what it printed, and the status it ended
 // with.
 type Run struct {
+	// Output is what it printed ahead of Axioms. A proof can print any line
+	// of it.
 	Output string
+	// Axioms is what the #print axioms lines at the end of the file printed.
+	Axioms string
 	Status int
+	// Unfinished says that Lean stopped before the end of the file, as when
+	// it runs out of memory, or did not check it.
+	Unfinished bool
 }
 
 // standardAxioms are the axioms of Lean's own logic. A proof that rests on
@@ -29,6 +38,8 @@ var (
 	dependsOn = regexp.MustCompile(`^'([^']+)' depends on axioms: \[(.*)\]`)
 	dependsNo = regexp.MustCompile(`^'([^']+)' does not depend on any axioms`)
 	errorLine = regexp.MustCompile(`:\d+:\d+: error`)
+	ownSorry  = regexp.MustCompile("declaration uses ['`]sorry['`]")
+	panicLine = regexp.MustCompile(`INTERNAL PANIC.*`)
 	wrapped   = regexp.MustCompile(`,\n\s+`)
 )
 
@@ -41,19 +52,19 @@ type Verdict struct {
 	Problems []string
 	// Output is what Lean printed.
 	Output string
+	// Unfinished says that Lean did not check the file to its end: no proof
+	// was taken, and none was refused but those with a problem.
+	Unfinished bool
 }
 
 // Check asks Lean whether src, the file with proofs in place, proves every
-// theorem. The axioms each declaration rests on are asked for too, and only
-// Lean's own are taken.
+// theorem as the export states it (see stated). The axioms each declaration
+// rests on are asked for too, and only Lean's own are taken.
 func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error) {
 	names := f.declarations()
+	st := f.stated(src)
 	var b strings.Builder
-	b.WriteString(src)
-	if !strings.HasSuffix(src, "\n") {
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
+	b.WriteString(st.source)
 	for _, n := range names {
 		fmt.Fprintf(&b, "#print axioms %s\n", n)
 	}
@@ -61,22 +72,23 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 	if err != nil {
 		return Verdict{}, err
 	}
-	out := run.Output
-	v := Verdict{Output: out}
+	out, axioms := st.lines(run.Output), st.lines(run.Axioms)
+	v := Verdict{Output: out + axioms, Unfinished: run.Unfinished}
 	// Lean ends with 0 only when it took the file; another status is a check
 	// that did not pass, whatever was printed.
 	if run.Status != 0 {
 		v.Problems = append(v.Problems, fmt.Sprintf("Lean ended with status %d", run.Status))
 	}
 	seen := map[string]bool{}
+	for line := range strings.SplitSeq(v.Output, "\n") {
+		// A sorry Lean warns of is the declaration's own, whatever tactic put
+		// it there; one it inherits is among its axioms alone.
+		if errorLine.MatchString(line) || ownSorry.MatchString(line) {
+			v.Problems = append(v.Problems, strings.TrimSpace(line))
+		}
+	}
 	// Lean breaks a long list of axioms over several lines.
-	for _, line := range strings.Split(wrapped.ReplaceAllString(out, ", "), "\n") {
-		if errorLine.MatchString(line) {
-			v.Problems = append(v.Problems, strings.TrimSpace(line))
-		}
-		if strings.Contains(line, "declaration uses 'sorry'") {
-			v.Problems = append(v.Problems, strings.TrimSpace(line))
-		}
+	for line := range strings.SplitSeq(wrapped.ReplaceAllString(axioms, ", "), "\n") {
 		if m := dependsNo.FindStringSubmatch(line); m != nil {
 			seen[unquote(m[1])] = true
 		}
@@ -90,13 +102,83 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 			}
 		}
 	}
+	if run.Unfinished {
+		problem := "Lean did not check the file to its end"
+		if panicked := panicLine.FindString(out); panicked != "" {
+			problem += ": " + strings.TrimSpace(panicked)
+		}
+		v.Problems = append(v.Problems, problem)
+	}
 	for _, n := range names {
-		if !seen[unquote(n)] {
+		if !seen[unquote(n)] && !run.Unfinished {
 			v.Problems = append(v.Problems, fmt.Sprintf("Lean did not say which axioms %s rests on", n))
 		}
 	}
 	v.Proved = len(v.Problems) == 0
 	return v, nil
+}
+
+// stated is a file as Lean is given it to check, with the statements of its
+// theorems written a second time, ahead of every lemma and proof of a theorem:
+//
+//	axiom _whisker_stated_<nonce>_1 (x : Int) ... : clamp x <= 100
+//	(the lemmas and the theorems with their proofs)
+//	theorem _whisker_checked_<nonce>_1 : type_of% @_whisker_stated_<nonce>_1 := @clamp_ensures_1
+//
+// No proof can reach what stands ahead of it (the termination proofs do, and
+// the rules keep them to a clause of their definition), so Lean itself says whether the
+// theorem of each name still states what the export wrote, whatever the
+// proofs between declare, shadow or hide. A proof that used the axiom would
+// rest on it, and is not taken. The nonce keeps a proof from
+// naming either, and the _ keeps a search of Lean's (exact?) from finding them.
+type stated struct {
+	source string
+	// at is the line of the file, from 1, that the added lines go ahead of,
+	// and added how many they are.
+	at, added int
+}
+
+func (f *File) stated(src string) stated {
+	lines := strings.Split(src, "\n")
+	termination := false // in a termination proof, whose comments may start with any word
+	at := slices.IndexFunc(lines, func(l string) bool {
+		if strings.HasPrefix(l, markTermination) || l == markEnd {
+			termination = l != markEnd
+		}
+		return !termination && (l == markLemmas || theoremStart.MatchString(l))
+	})
+	if at < 0 {
+		return stated{source: src + "\n", at: len(lines) + 1}
+	}
+	nonce := rand.Text()
+	var before []string
+	var after strings.Builder
+	for i, t := range f.Theorems {
+		header := strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(f.Statements[t], "theorem")), t)
+		before = append(before, strings.Split(fmt.Sprintf("axiom _whisker_stated_%s_%d%s", nonce, i+1, header), "\n")...)
+		fmt.Fprintf(&after, "theorem _whisker_checked_%s_%d : type_of%% @_root_.%s._whisker_stated_%[1]s_%[2]d := @_root_.%[3]s.%[4]s\n", nonce, i+1, f.Namespace, t)
+	}
+	before = append(before, "")
+	return stated{
+		source: strings.Join(slices.Concat(lines[:at], before, lines[at:]), "\n") + "\n" + after.String(),
+		at:     at + 1, added: len(before),
+	}
+}
+
+// messageAt is the line at the start of a message of Lean's.
+var messageAt = regexp.MustCompile(`(?m)^([^:\n]*:)(\d+)(:\d+: (?:error|warning|info))`)
+
+// lines is what Lean printed of the source, with the lines of the file.
+func (s stated) lines(output string) string {
+	return messageAt.ReplaceAllStringFunc(output, func(m string) string {
+		p := messageAt.FindStringSubmatch(m)
+		n, err := strconv.Atoi(p[2])
+		if err != nil || n < s.at {
+			return m
+		}
+		// A problem in an added line ahead of the proofs is of the export's.
+		return p[1] + strconv.Itoa(max(n-s.added, s.at)) + p[3]
+	})
 }
 
 // declarations are the full names of the theorems and definitions, which must

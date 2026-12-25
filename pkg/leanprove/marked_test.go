@@ -277,7 +277,7 @@ func TestProveAsksOnlyForTheTheoremWhoseStatementChanged(t *testing.T) {
 	var checked []string
 	lean := func(_ context.Context, src string) (Run, error) {
 		checked = append(checked, src)
-		return Run{Output: cleanAxioms}, nil
+		return Run{Axioms: cleanAxioms}, nil
 	}
 	var log strings.Builder
 	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log})
@@ -333,9 +333,9 @@ func TestProveAsksAgainForAKeptProofLeanRefuses(t *testing.T) {
 		lean := func(_ context.Context, src string) (Run, error) {
 			checks++
 			if checks > 1 {
-				return Run{Output: cleanAxioms}, nil
+				return Run{Axioms: cleanAxioms}, nil
 			}
-			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: no\n%s", lineOf(t, src, c.at), cleanAxioms), Status: 1}, nil
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: no\n", lineOf(t, src, c.at)), Axioms: cleanAxioms, Status: 1}, nil
 		}
 		k := kept
 		out, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2, Kept: &k})
@@ -401,7 +401,7 @@ func TestProveKeepsTheLemmasAndTerminationProofWhenNoTheoremProofIsKept(t *testi
 	var checked []string
 	lean := func(_ context.Context, src string) (Run, error) {
 		checked = append(checked, src)
-		return Run{Output: cleanAxioms}, nil
+		return Run{Axioms: cleanAxioms}, nil
 	}
 	var log strings.Builder
 	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log})
@@ -445,9 +445,9 @@ func TestProveDropsARefusedTerminationProofWhenNoTheoremProofIsKept(t *testing.T
 	lean := func(_ context.Context, src string) (Run, error) {
 		checks++
 		if checks > 1 {
-			return Run{Output: cleanAxioms}, nil
+			return Run{Axioms: cleanAxioms}, nil
 		}
-		return Run{Output: fmt.Sprintf("P.lean:%d:2: error: failed to prove termination\n%s", lineOf(t, src, "  simp_all"), cleanAxioms), Status: 1}, nil
+		return Run{Output: fmt.Sprintf("P.lean:%d:2: error: failed to prove termination\n", lineOf(t, src, "  simp_all")), Axioms: cleanAxioms, Status: 1}, nil
 	}
 	var log strings.Builder
 	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 2, Kept: &kept, Log: &log})
@@ -532,9 +532,9 @@ func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
 		prompts int
 		kept    []string
 	}{
-		{"kept", func(string) Run { return Run{Output: cleanAxioms} }, 1, []string{"sumTo_ensures_2"}},
+		{"kept", func(string) Run { return Run{Axioms: cleanAxioms} }, 1, []string{"sumTo_ensures_2"}},
 		{"refused after", func(src string) Run {
-			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: simp made no progress\n%s", lineOf(t, src, "  simp [sumTo_mul_two]"), cleanAxioms), Status: 1}
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: simp made no progress\n", lineOf(t, src, "  simp [sumTo_mul_two]")), Axioms: cleanAxioms, Status: 1}
 		}, 2, nil},
 	} {
 		prompts = nil
@@ -543,11 +543,11 @@ func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
 			checks++
 			switch checks {
 			case 1:
-				return Run{Output: fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n%s", lineOf(t, src, "theorem sumTo_ensures_1 "), axiomsWithSorry)}, nil
+				return Run{Output: fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n", lineOf(t, src, "theorem sumTo_ensures_1 ")), Axioms: axiomsWithSorry}, nil
 			case 2:
 				return c.second(src), nil
 			}
-			return Run{Output: cleanAxioms}, nil
+			return Run{Axioms: cleanAxioms}, nil
 		}
 		k := Proofs{Lemmas: kept.Lemmas, Termination: maps.Clone(kept.Termination), Theorems: maps.Clone(kept.Theorems)}
 		var log strings.Builder
@@ -606,9 +606,9 @@ func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
 	}
 	lean := func(_ context.Context, src string) (Run, error) {
 		if strings.Contains(src, "bogus") {
-			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: unknown tactic\n%s", lineOf(t, src, "  bogus"), cleanAxioms), Status: 1}, nil
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: unknown tactic\n", lineOf(t, src, "  bogus")), Axioms: cleanAxioms, Status: 1}, nil
 		}
-		return Run{Output: cleanAxioms}, nil
+		return Run{Axioms: cleanAxioms}, nil
 	}
 	var log strings.Builder
 	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 1, Kept: &kept, Log: &log})
