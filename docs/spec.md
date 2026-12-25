@@ -2683,7 +2683,7 @@ the recursion ends.
 A proof is about the model, so before the AI is asked, the model is held to
 the program: each definition the file writes is evaluated in Lean and run
 compiled in Go on the same inputs, and the two must agree. A Whisker
-function's inputs are drawn as a `prop_` function's are, and a Go function's
+function's inputs are drawn as a `propXxx` function's are, and a Go function's
 as `verify` draws them (see [Verify](#verify)): 100 for each definition
 (`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
 drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; one is drawn when
@@ -2705,7 +2705,7 @@ compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Cla
 
 When they differ, the AI is not asked, nothing is written, the exit status is
 1, and the smallest input they differ on is reported, made smaller as a
-`prop_` function's counterexample is, with the function, its file and line,
+`propXxx` function's counterexample is, with the function, its file and line,
 and the seed:
 
 ```text
@@ -3604,7 +3604,7 @@ model on 100 inputs (`WHISKER_PROP_COUNT` changes the number), the edges of its
 types first (0, -1, 1, the smallest and the largest; for a string the empty
 one, single bytes and runs of lengths about the usual bounds), then drawn from
 a seed, as
-a `prop_` function's are, within the range of each Go type. The two must return
+a `propXxx` function's are, within the range of each Go type. The two must return
 the same results, and where Go panics, the model must break the question of the
 same kind: a division by zero, a negative shift count, an index or a slice
 out of range, or a `panic`. Go evaluates the function calls of an

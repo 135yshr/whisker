@@ -766,8 +766,8 @@ Patterns:
   file_test.wsk         Run a specific test file
 
 Flags:
-  -seed <n>              Seed for the inputs of prop_ functions (printed on failure)
-  -prop-count <n>        Inputs per prop_ function (default: 100)
+  -seed <n>              Seed for the inputs of propXxx functions (printed on failure)
+  -prop-count <n>        Inputs per propXxx function (default: 100)
   -fuzz                  Run fuzz tests
   -fuzztime <duration>   Fuzz test duration (default: 10s)
   -mutate                Run mutation tests (explicit or auto-discover pairs)
@@ -1088,10 +1088,14 @@ Each function is reported as one of:
   proved: f                           no input breaks its contract
   counterexample: f (x = -128)        this input does; the exit status is 1
   unknown: f (reason)                 z3 did not decide in time; the exit status is 1
-  skipped: f (reason)                 outside what can be proved (recursion,
-                                      float, string, list, dict); no effect on the
-                                      exit status, unless -strict is given for a
-                                      function with a contract
+  skipped: f (reason)                 outside what is translated, such as a call of
+                                      toString or sort, a list of floats, the
+                                      length of a dict, or recursion other than
+                                      on a part a pattern took off a parameter or
+                                      on an integer that decreases from a lower
+                                      bound; no effect on the exit status, unless
+                                      -strict is given for a function with a
+                                      contract
 
 A branch of an if, or an arm of a match with a guard, that no input meeting the
 requires reaches is named after the function's lines, and does not change the
@@ -1102,9 +1106,9 @@ One z3 does not decide within 2 seconds is not named.
 A counterexample names the clause it breaks on the line under it, after the
 clause's requirement ID when it has one: breaks: PASSWORD-2 (ensures result).
 
-Integers are bit vectors of their own width, so overflow wraps around as it does
-in the program. A division adds a proof that the divisor is not zero, and xs[i] a proof that
-the index is in range.
+Integers are bit vectors of their own width. Arithmetic on an Int adds a proof that it
+does not overflow, where the program would stop, a division a proof that the divisor is
+not zero, and xs[i] a proof that the index is in range.
 
 A Go function of the module that a proof reads is also run, compiled, on 100
 inputs (edges first) and compared with what the proof takes it to do; one that
@@ -1235,11 +1239,11 @@ Patterns:
   file.wsk              Check a specific file
 
 Rules:
-  snake-case             Identifiers must use snake_case
   unused-var             Declared variables must be used
   unreachable-arm        A match arm the arms before it already cover
   empty-block            Function/if bodies must not be empty
   shadows-builtin        A binding must not take a builtin's name
+  shadows-outer          A := must not hide a name of an outer block in the function
 
 Examples:
   whisker lint hello.wsk
