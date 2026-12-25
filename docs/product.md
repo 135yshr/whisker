@@ -8,7 +8,7 @@ and the [specification](spec.md) says how it behaves.
 
 A plain-spoken, purely functional language that transpiles to Go. You write what
 a function promises next to the function, and `whisker check` proves that
-promise for every input. A contract is short to read, so a person can review the
+promise of a pure function for every input, where it can translate it. A contract is short to read, so a person can review the
 promises of code an AI agent wrote and leave the bodies to the machine.
 
 ## What matters now

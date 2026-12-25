@@ -59,7 +59,9 @@ for f in examples/*.wsk; do
   grep -q '^ERROR: ' "$out_file" && status=3
   got=$("$w" run "$f" 2>"$work/stderr" </dev/null)
   rc=$?
-  if [ "$rc" = "$status" ] && [ "$got" = "$want" ]; then
+  # The report of a defect, without the file and position the .out gives it.
+  report=$(sed -n 's/^ERROR: [^ ]*:[0-9]*:[0-9]*: //p' "$out_file")
+  if [ "$rc" = "$status" ] && [ "$got" = "$want" ] && { [ -z "$report" ] || grep -qF -- "$report" "$work/stderr"; }; then
     ok "run $f"
   else
     bad "run $f (exit $rc, want $status)" "$(diff <(say "$want") <(say "$got"); cat "$work/stderr")"
@@ -83,9 +85,22 @@ WSK
 g() { git -c user.name=smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 g init -q . && g add clamp.wsk && g commit -qm base || exit 1
 
-expect "run clamp" 0 "10" "$w" run clamp.wsk
+# prints <name> <what standard output is> <command...>
+prints() {
+  local name="$1" want="$2" out rc
+  shift 2
+  out=$("$@" 2>"$work/stderr" </dev/null)
+  rc=$?
+  if [ "$rc" = 0 ] && [ "$out" = "$want" ]; then
+    ok "$name"
+  else
+    bad "$name (exit $rc, want to print $want)" "$out$(cat "$work/stderr")"
+  fi
+}
+
+prints "run clamp" 10 "$w" run clamp.wsk
 expect "build clamp" 0 "Build complete!" "$w" build clamp.wsk -o "$work/clamp-bin"
-expect "run the built binary" 0 "10" "$work/clamp-bin"
+prints "run the built binary" 10 "$work/clamp-bin"
 expect "check proves clamp" 0 "proved: clamp" "$w" check -since HEAD clamp.wsk
 expect "export lean writes a theorem" 0 "theorem clamp_ensures_1" "$w" export lean clamp.wsk
 
@@ -99,7 +114,13 @@ expect "check -since refuses a removed ensures" 1 "ensures removed or changed: r
 cd "$root" || exit 1
 for name in guard domain; do
   expect "check $name.wsk" 0 "All checks passed" "$w" check ".claude/guardrail/$name.wsk"
-  expect "test ${name}_test.wsk" 0 "tests passed" "$w" test ".claude/guardrail/${name}_test.wsk"
+  out=$("$w" test ".claude/guardrail/${name}_test.wsk" 2>&1)
+  rc=$?
+  if [ "$rc" = 0 ] && grep -qE 'All [1-9][0-9]* tests passed' <<<"$out"; then
+    ok "test ${name}_test.wsk"
+  else
+    bad "test ${name}_test.wsk (exit $rc)" "$out"
+  fi
 done
 
 [ "$failed" = 0 ] && say "smoke: all passed" || say "smoke: FAILED (files in $work)"

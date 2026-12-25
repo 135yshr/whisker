@@ -20,11 +20,14 @@ What a change to Whisker is held to. The language itself is in the
 ## Verification
 
 - **Fail closed.** What cannot be shown is not reported as proved: it is
-  `unknown`, `skipped` or a counterexample, and `check` fails on it where a
-  contract is concerned.
+  `unknown`, `skipped` or a counterexample, and `check` fails on it for a pure
+  function with a contract. Contracts on an `effect fn` are not proved.
 - **A model is held to what it models.** Go that a proof reads is run against
   what the proof takes it to do, and a counterexample through Go is reported
-  only when a run breaks on it too.
+  only when a run breaks on it too. The models of the standard library are
+  compared by Whisker's tests. A [model of your own Go
+  interface](spec.md#a-model-of-a-go-interface) is the exception: it is taken as
+  written.
 - **A model leaves out by refusing**, never by assuming.
 - **What a proof rests on is written down**, in [What a proof rests
   on](spec.md#what-a-proof-rests-on). A change that trusts something new adds it

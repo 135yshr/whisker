@@ -7,7 +7,7 @@ say in their places, which are the authority where this page is short.
 ## What is protected
 
 The meaning of `proved` and `All checks passed`. A person relies on them in
-place of reading function bodies, so reporting a proof that does not hold is the
+place of reading the bodies of pure functions, so reporting a proof that does not hold is the
 worst failure Whisker can have.
 
 ## What is not trusted
@@ -15,31 +15,39 @@ worst failure Whisker can have.
 | From | Why it cannot get a false `proved` |
 |---|---|
 | The body of a function | it is what is being proved |
-| A change that drops or loosens a promise | `guard` and `check -since` refuse it. `verify` alone does not |
+| A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it. `verify` alone does not. They do not see every way to weaken a promise: see below |
 | A proof an AI wrote | Lean checks it. `sorry`, new axioms and anything that could change a statement are turned away |
 
 ## What is trusted
 
-`go/types`, Whisker's Go reader, the Go compiler, z3, Lean, the bridge
+Whisker itself (the translation to z3 and to Lean, the code generator and the
+runtime), `go/types`, its Go reader, the Go compiler, z3, Lean, the bridge
 between Whisker and Go, the models of the standard library, and any model of a
 Go interface that a program writes. [What a proof rests
-on](spec.md#what-a-proof-rests-on) says how far each is checked.
+on](spec.md#what-a-proof-rests-on) says how far a z3 proof checks each.
 
 The person who approves a contract is trusted too: a proof says the body meets
 it, not that it is what was wanted.
 
 ## What is not defended against
 
+- **A contract on an `effect fn`.** It is checked when the program runs and is
+  never proved, and `check` still says `All checks passed`.
+- **A promise weakened where `guard` does not look.** It compares the clauses as
+  written, so `check -since` passes when a function or a top-level binding that
+  a clause uses changes, or when a `requires` is added and the promise covers
+  fewer inputs. A person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a
   program with `import go` fetch and compile Go, and `verify`, `check` and
-  `prove` build and run its functions. The runs get an empty directory and a
-  small environment, but they are **not a sandbox**: they can read and write any
+  `prove` build and run its functions. The runs those three make get an empty
+  directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,
-  not the comparison of Go with its model. Run these only on code you trust.
+  not the comparison of Go with its model. `prove` also sends the source to an AI (`claude -p`
+  unless `-ai` says otherwise). Run these only on code you trust.
 - **An agent set on getting round a guardrail.** The guardrails in
   [`.claude/guardrail`](../.claude/guardrail/README.md) read the words of a
-  command and guard against mistakes.
+  command and the list of changed files, and guard against mistakes.
 
 The [Playground](https://whisker.oreha.dev/playground/) is different: it
 interprets a program as WebAssembly in the visitor's browser, with no Go

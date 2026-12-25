@@ -26,8 +26,8 @@ export PATH="$HOME/.cache/whisker-z3/bin:$PATH"          # in each new shell
 ```
 
 About half a minute. It builds `whisker`, runs every example compiled, proves,
-breaks and loosens a contract, and checks the repository's own guardrails. Every
-line must say `ok`.
+breaks and loosens a contract, and checks the repository's own guardrails. No line may
+say `FAIL`, and the last is `smoke: all passed`.
 
 ## 3. Try the change itself
 
@@ -35,6 +35,7 @@ Write a small `try.wsk` in the scratchpad that uses what you changed, including
 one input that should be refused, and run it with the built binary:
 
 ```sh
+SCRATCH=$(mktemp -d)                # write try.wsk here
 make build                          # ./whisker, which git ignores
 ./whisker run "$SCRATCH/try.wsk"
 ./whisker check "$SCRATCH/try.wsk"
@@ -51,7 +52,7 @@ Then, by what changed:
 
 | Changed | Also do |
 |---|---|
-| Semantics (lexer, parser, checker, codegen, interpreter, runtime, builtins) | Run `try.wsk` compiled **and** interpreted: `scripts/build-wasm.sh && node scripts/check-examples.js`, then `make test-wasm` (see below). `go test ./internal/gotable/` compares the two |
+| Semantics (lexer, parser, checker, codegen, interpreter, runtime, builtins) | Run `try.wsk` interpreted too: `scripts/build-wasm.sh && node .claude/skills/verify/interpret.js "$SCRATCH/try.wsk"`, and compare. Then `node scripts/check-examples.js`, `make test-wasm` (see below) and `go test ./internal/gotable/` |
 | Generated Go | `./whisker transpile "$SCRATCH/try.wsk"` and read it |
 | Program output | `go test ./compiler/ -run TestWhiskerGoldenFiles` |
 | `pkg/verify`, contracts, `guard`, `check` | Section 4 |
@@ -83,10 +84,13 @@ looks reasonable. A longer `-timeout` is not a fix for it.
 ## 5. Tests
 
 ```sh
-go test -short ./...   # what CI runs
+go test -short -timeout 30m ./...   # CI's tests, plus the proofs, as z3 is here
 make lint
 make test              # everything, over ten minutes
 ```
+
+With z3 on the PATH `-short` still runs the proofs, and `pkg/verify` alone
+passes Go's default limit of ten minutes, hence `-timeout`.
 
 `git push` runs `make test` through the pre-push hook, so there is no need to
 run it by hand just before pushing. Run the push in the background: it takes
