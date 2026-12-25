@@ -80,7 +80,9 @@ type verification struct {
 	settings       *propSettings
 	stdout, stderr io.Writer
 
-	status, verified           int
+	status, verified int
+	// atRun counts the contracts reported as checked only when they run.
+	atRun                      int
 	refused, refusedProperties bool
 	// unreachable is set when -strict refuses a branch no input reaches.
 	unreachable bool
@@ -102,6 +104,9 @@ type program struct {
 	prog *ast.Program
 	// inTestFile reports whether a statement of prog is one of a test file.
 	inTestFile func(ast.Stmt) bool
+	// own reports whether a statement of prog is one this program is read to
+	// report, and not one reported with the file it is of.
+	own func(ast.Stmt) bool
 }
 
 // typeReport says how a type with requires clauses is reported.
@@ -135,7 +140,7 @@ func (v *verification) unit(u verifyUnit) error {
 		}
 		every := func(*ast.StructStmt) typeReport { return typeReport{} }
 		inTestFile := func(ast.Stmt) bool { return isTestFile(u.source) }
-		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile}
+		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile, own: func(ast.Stmt) bool { return true }}
 		ok, verr := v.verify(p, v.target, every, opts...)
 		if verr != nil || !ok {
 			return verr
@@ -188,7 +193,7 @@ func (v *verification) unit(u verifyUnit) error {
 		return typeReport{makers: here, onlyUnproved: true}
 	}
 	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] }
-	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile}
+	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile, own: inTestFile}
 	_, err = v.verify(p, target, types, checker.WithTestFile())
 	return err
 }
@@ -285,7 +290,45 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 			v.reportType(ks, named, outcomes, reported(ks))
 		}
 	}
+	v.reportUnproved(p)
 	return true, nil
+}
+
+// reportUnproved names the contracts of p that no proof is asked of, so that
+// none passes unsaid: that of an effect fn, which is checked when it runs, and
+// that of a function declared inside another, which is not translated. The
+// second is a skip as any other: a function at the top level is proved, so
+// -strict refuses it.
+func (v *verification) reportUnproved(p program) {
+	own := &ast.Program{}
+	for _, stmt := range p.prog.Stmts {
+		if p.own(stmt) {
+			own.Stmts = append(own.Stmts, stmt)
+		}
+	}
+	top := map[*ast.FuncStmt]bool{}
+	for _, stmt := range own.Stmts {
+		if fn, ok := stmt.(*ast.FuncStmt); ok {
+			top[fn] = true
+		}
+	}
+	fns, order := guardFuncs(own)
+	for _, name := range order {
+		fn := fns[name]
+		switch {
+		case !hasContract(fn):
+		case fn.Effect:
+			fmt.Fprintf(v.stdout, "not proved: %s (an effect fn: its contract is checked only when it runs)\n", name)
+			v.atRun++
+			v.verified++
+		case !top[fn]:
+			fmt.Fprintf(v.stdout, "skipped: %s (it is declared inside another function: declare it at the top level to have its contract proved)\n", name)
+			v.verified++
+			if v.strict {
+				v.status, v.refused = 1, true
+			}
+		}
+	}
 }
 
 // label is how the report names fn.
@@ -446,6 +489,7 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 	}
 	printModels(stdout, models)
 	if len(atRun) > 0 {
+		v.atRun++
 		fmt.Fprintf(stdout, "  checked when it runs, not proved: %s\n", strings.Join(atRun, ", "))
 	}
 }

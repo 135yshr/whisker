@@ -1161,6 +1161,13 @@ one cannot pass unseen. It reads each file as it was at the git revision and as
 it is now, and prints one line for each of:
   - a requires / ensures clause removed or changed; a clause
     is compared as written, so a rewritten one counts, whether stronger or not
+  - a requires added to a function that had a contract, unless z3 proves that it
+    asks no more
+  - something a clause uses changed, directly or through others: a function, a
+    top-level binding, a type, a Go function of the module
+  - the order or the types of the parameters, or the type of the result, of a
+    function with a contract, and a type of its parameters that a requires was
+    added to
   - a requires clause of a type removed or changed, and a type that had one
     removed (or renamed)
   - a pure function made an effect function
@@ -1169,7 +1176,7 @@ it is now, and prints one line for each of:
   - a Go import added
   - the proof file of a file that still has a contract removed (foo.lean
     beside foo.wsk, which check has Lean check)
-Adding a clause, removing an import and removing a function with no contract are
+Adding an ensures, removing an import and removing a function with no contract are
 not reported. The exit status is 1 if anything is reported.
 
 With no files, every .wsk file changed since the revision is compared,
@@ -1208,7 +1215,10 @@ and always runs each, so every problem is shown and not only the first:
 With no files, verify reads ./... (the current directory and its subdirectories),
 and guard compares the .wsk files changed since the revision (see whisker guard).
 The exit status is 1 if a step failed, and 0 if all passed. The last line says
-which: "All checks passed" or "check refused this change". With no files at
+which: "All checks passed" or "check refused this change". The contract of an
+effect fn is never proved, only checked when it runs: each is named, and the last
+line says how many there are ("All checks passed, but 1 contract is not proved").
+With no files at
 all, check refuses and says so once; -allow-empty makes that a pass.
 
 Flags:

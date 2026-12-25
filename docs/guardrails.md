@@ -33,7 +33,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 | Command | What it checks | Refuses |
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value that is not read |
-| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
+| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a `requires` added to a function that had a contract, unless z3 proves it asks no more; something a clause uses changed (a function, a binding, a type, a Go function), or the order or types of the parameters it is about (see [What a promise rests on](spec.md#what-a-promise-rests-on)); a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
 | `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
 
 A contract that no input can use shows nothing. When no input meets a
@@ -121,7 +121,9 @@ For a change, a person reads:
 
 1. the `guard` lines. Each one is a loosening and needs a reason, a Go
    function the proofs read that is no longer pure, or depends on a new Go
-   package, included. A `contract
+   package, and something a clause uses that changed, included: `a.wsk: small
+   changed, which is used by the contract of clamp` asks whether `clamp` still
+   promises what it did. A `contract
    tightened` line is information: it was proved that the new contract asks no
    more and promises no less. So is a `renamed to` line, and a `requirement
    ID changed`, `added` or `removed, the clause kept` line: a clause that names
@@ -549,6 +551,16 @@ with their reason, as other unread Go is.
 
 ## What it does not catch yet
 
+- **The contract of an `effect fn` is not proved.** It is checked when the
+  function runs. `check` passes, names each (`not proved: show (an effect fn:
+  its contract is checked only when it runs)`), and its last line counts them:
+  `All checks passed, but 1 contract is not proved: ...`. Move what has to be
+  proved into a pure function that the `effect fn` calls.
+- **A first contract is not compared with none.** A `requires` written on a
+  function that had no contract is not reported by `guard`: a person reads the
+  clauses of new and changed functions.
+- **A property and the code it tests are told apart by their files.** `guard`
+  reports a change to what a property uses only when its test file declares it.
 - **A function without a contract has no result proved.** Under `-strict` its
   divisions and the `requires` of the functions it calls are proved, but nothing
   is shown about its result, since there is no `ensures`. If it is outside what

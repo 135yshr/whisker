@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -38,7 +39,9 @@ type guardTarget struct {
 
 // runGuard compares the declarations of each file with the ones it had at a git
 // revision, and reports each that was loosened: a contract clause removed or
-// changed, a pure function made effectful, a function with a contract removed,
+// changed, a requires added to a function that had a contract, something its
+// clauses use changed (see guardUses), a pure function made effectful, a
+// function with a contract removed,
 // a Go import added, a model of a Go interface added, removed or changed (see
 // guard_model.go); and, where the Go of the file's module changed, a Go
 // function its proofs read that is no longer pure or depends on a Go package
@@ -212,20 +215,37 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldProg, newProg))
-		// A file and its test file are one program, so their models are
-		// compared together: by the source file when both are compared.
-		if other := companionPath(t.path); !isTestFile(t.path) || !targeted[absPath(other)] {
-			oldOther, newOther, ok, err := guardCompanion(t, since, stderr)
-			if err != nil {
-				fmt.Fprintf(stderr, "error: %v\n", err)
-				return 1
-			}
+		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc))
+		// A file and its test file are one program. What is compared of the
+		// two together is compared by the source file when both are.
+		otherTargeted := targeted[absPath(companionPath(t.path))]
+		said := stderr
+		if otherTargeted {
+			said = io.Discard // it is compared itself, and reports this
+		}
+		oldOther, newOther, ok, err := guardCompanion(t, since, said)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if !ok && !otherTargeted {
+			status = 1
+		}
+		isTest := isTestFile(t.path)
+		if !isTest {
+			lines = append(lines, guardUses(t.name, oldProg, newProg, oldProg, newProg)...)
+		}
+		if ok {
+			oldAll, newAll := joinPrograms(oldProg, oldOther), joinPrograms(newProg, newOther)
 			switch {
-			case ok:
-				lines = append(lines, guardModels(t.name, joinPrograms(oldProg, oldOther), joinPrograms(newProg, newOther))...)
-			case !targeted[absPath(other)]:
-				status = 1
+			case isTest:
+				lines = append(lines, guardUses(t.name, oldProg, newProg, oldAll, newAll)...)
+			case !otherTargeted:
+				// The test file did not change, but what it uses may have.
+				lines = append(lines, guardUses(companionPath(t.name), oldOther, newOther, oldAll, newAll)...)
+			}
+			if !isTest || !otherTargeted {
+				lines = append(lines, guardModels(t.name, oldAll, newAll)...)
 			}
 		}
 		if newSrc != "" {
@@ -374,11 +394,18 @@ func guardCompare(file string, oldProg, newProg *ast.Program) []string {
 type tightenProver func(name string, oldFn, newFn *ast.FuncStmt) bool
 
 // solverProver asks z3 (see verify.Tightens) about the functions of two
-// programs the checker accepts. It answers nil, so that every change to a
-// clause is reported as text, when z3 is missing or a program does not check.
-func solverProver(oldProg, newProg *ast.Program) tightenProver {
+// programs, given as source, that the checker accepts. It answers nil, so that
+// every change to a clause is reported as text, when z3 is missing or a program
+// does not check. It parses them itself: the checker rewrites what it reads,
+// and what guard compares has to stay as written.
+func solverProver(oldSrc, newSrc string) tightenProver {
 	z3, err := verify.FindSolver()
 	if err != nil {
+		return nil
+	}
+	oldProg, oldErrs := whisker.Parse(oldSrc, "")
+	newProg, newErrs := whisker.Parse(newSrc, "")
+	if len(oldErrs)+len(newErrs) > 0 {
 		return nil
 	}
 	oldInfo, errs := checker.New().Check(oldProg)
@@ -389,9 +416,15 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 	if len(errs) > 0 {
 		return nil
 	}
+	oldFns, _ := guardFuncs(oldProg)
+	newFns, _ := guardFuncs(newProg)
 	return func(name string, oldFn, newFn *ast.FuncStmt) bool {
 		if strings.Contains(name, ".") {
 			return false // a nested function is not translated alone
+		}
+		oldFn, newFn = oldFns[oldFn.Name], newFns[newFn.Name]
+		if oldFn == nil || newFn == nil {
+			return false
 		}
 		return verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.DefaultTimeout)
 	}
@@ -403,11 +436,12 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 // information and not something to review.
 func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	out, notes = guardDecls(file, oldProg, newProg, prove)
+	out = append(out, guardUses(file, oldProg, newProg, oldProg, newProg)...)
 	return append(out, guardModels(file, oldProg, newProg)...), notes
 }
 
-// guardDecls is guardCompareWith without the models, which are compared with
-// the companion file read too.
+// guardDecls is guardCompareWith without what the declarations use and without
+// the models, which are compared with the companion file read too.
 func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	req, ens, eff := "requires", "ensures", "effect"
 	oldFns, order := guardFuncs(oldProg)
@@ -447,13 +481,28 @@ func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver)
 		lostReq, renamedReq := matchClauses(of.Requires, of.RequiresID, nf.Requires, nf.RequiresID)
 		lostEns, renamedEns := matchClauses(of.Ensures, of.EnsuresID, nf.Ensures, nf.EnsuresID)
 		idNotes(name, renamedReq, renamedEns)
-		if len(lostReq)+len(lostEns) > 0 && prove != nil && prove(name, of, nf) {
+		// A requires added asks more of the callers of a function that had a
+		// contract, so what it promises holds of fewer inputs. One that took
+		// the place of another is reported as that one changed.
+		var addedReq []string
+		if hasContract(of) {
+			if added, _ := matchClauses(nf.Requires, nf.RequiresID, of.Requires, of.RequiresID); len(added) > len(lostReq) {
+				addedReq = added
+			}
+			for _, change := range signatureChanges(of, nf) {
+				out = append(out, fmt.Sprintf("%s: %s: %s, which its contract is about", file, name, change))
+			}
+		}
+		if len(lostReq)+len(lostEns)+len(addedReq) > 0 && prove != nil && prove(name, of, nf) {
 			notes = append(notes, fmt.Sprintf("%s: %s: contract tightened: the new %s and %s were proved to ask no more and promise no less",
 				file, name, req, ens))
-			lostReq, lostEns = nil, nil
+			lostReq, lostEns, addedReq = nil, nil, nil
 		}
 		for _, c := range lostReq {
 			out = append(out, fmt.Sprintf("%s: %s: %s removed or changed: %s", file, name, req, c))
+		}
+		for _, c := range addedReq {
+			out = append(out, fmt.Sprintf("%s: %s: %s added: %s", file, name, req, c))
 		}
 		for _, c := range lostEns {
 			out = append(out, fmt.Sprintf("%s: %s: %s removed or changed: %s", file, name, ens, c))
@@ -543,7 +592,8 @@ func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID 
 // guardFuncs answers the functions of the program by name, and the names in the
 // order written. There are no methods in the language (a function takes the
 // value as its first parameter), so nothing is keyed by a type; a function
-// declared inside another is named outer.inner.
+// declared inside another, at any depth of its body, is named outer.inner, and
+// the second of that name outer.inner#2.
 func guardFuncs(p *ast.Program) (byName map[string]*ast.FuncStmt, order []string) {
 	byName = map[string]*ast.FuncStmt{}
 	collectFuncs(p.Stmts, "", byName, &order)
@@ -551,17 +601,42 @@ func guardFuncs(p *ast.Program) (byName map[string]*ast.FuncStmt, order []string
 }
 
 func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, order *[]string) {
-	for _, s := range stmts {
-		fn, ok := s.(*ast.FuncStmt)
-		if !ok {
-			continue
-		}
+	eachFunc(reflect.ValueOf(stmts), func(fn *ast.FuncStmt) {
 		name := prefix + fn.Name
-		if _, dup := m[name]; !dup {
-			*order = append(*order, name)
+		for n := 2; m[name] != nil; n++ {
+			name = fmt.Sprintf("%s%s#%d", prefix, fn.Name, n)
 		}
+		*order = append(*order, name)
 		m[name] = fn
 		collectFuncs(fn.Body, name+".", m, order)
+	})
+}
+
+// eachFunc calls found with each function declared in the tree, wherever it is
+// (in a branch, an arm, a lambda), and does not look inside one.
+func eachFunc(v reflect.Value, found func(*ast.FuncStmt)) {
+	switch v.Kind() {
+	case reflect.Interface:
+		eachFunc(v.Elem(), found)
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if fn, ok := v.Interface().(*ast.FuncStmt); ok {
+			found(fn)
+			return
+		}
+		eachFunc(v.Elem(), found)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				eachFunc(v.Field(i), found)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			eachFunc(v.Index(i), found)
+		}
 	}
 }
 

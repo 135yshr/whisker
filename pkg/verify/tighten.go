@@ -84,6 +84,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 		fn:        fn,
 		pc:        "true",
 		assume:    -1,
+		bodies:    map[string]int{},
 		names:     map[string]int{},
 		applied:   map[string]string{},
 		used:      map[string]bool{"result": true},
@@ -136,7 +137,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 		}
 		enss = append(enss, r.term)
 	}
-	if len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.lemmas) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
+	if t.opened > 0 || len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.lemmas) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
 		return nil, "", "", unsup("a clause needs more than its parameters and the returned value")
 	}
 	return t, and(reqs...), and(enss...), nil

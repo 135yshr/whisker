@@ -49,7 +49,18 @@ func parseTimeout(s string) (time.Duration, error) {
 // A property, a propXxx function, is proved for every value of its parameters:
 // that none fails an assertion or stops the run (see verify.TranslateProperty).
 // The properties of foo_test.wsk are read with foo.wsk (see pairTests).
+//
+// The contract of an `effect fn` is checked only when it runs, so each is named
+// as not proved, which changes no exit status.
 func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
+	status, _ := runVerifyCounting(e, args, stdout, stderr)
+	return status
+}
+
+// runVerifyCounting is runVerify, and also answers how many contracts it named
+// as checked only when they run: those of effect fns, and those of types whose
+// values are made where nothing is proved.
+func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (status, atRun int) {
 	timeout := verify.DefaultTimeout
 	strict, try := false, true
 	var seed *uint64
@@ -63,13 +74,13 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		case args[i] == "-timeout":
 			if i+1 >= len(args) {
 				fmt.Fprintln(stderr, "error: -timeout needs a value")
-				return 1
+				return 1, 0
 			}
 			i++
 			t, err := parseTimeout(args[i])
 			if err != nil {
 				report(stderr, err)
-				return 1
+				return 1, 0
 			}
 			timeout = t
 		case args[i] == "-seed" || strings.HasPrefix(args[i], "-seed="):
@@ -77,7 +88,7 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			if !given {
 				if i+1 >= len(args) {
 					fmt.Fprintln(stderr, "error: -seed needs a value")
-					return 1
+					return 1, 0
 				}
 				i++
 				text = args[i]
@@ -85,19 +96,19 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			n, err := strconv.ParseUint(text, 10, 64)
 			if err != nil {
 				fmt.Fprintf(stderr, "error: -seed must be a non-negative whole number, got %q\n", text)
-				return 1
+				return 1, 0
 			}
 			seed = &n
 		case strings.HasPrefix(args[i], "-timeout="):
 			t, err := parseTimeout(strings.TrimPrefix(args[i], "-timeout="))
 			if err != nil {
 				report(stderr, err)
-				return 1
+				return 1, 0
 			}
 			timeout = t
 		case strings.HasPrefix(args[i], "-"):
 			fmt.Fprintf(stderr, "error: Unknown flag for verify: %s\n", args[i])
-			return 1
+			return 1, 0
 		default:
 			patterns = append(patterns, args[i])
 		}
@@ -106,7 +117,7 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	z3, err := verify.FindSolver()
 	if err != nil {
 		report(stderr, err)
-		return 1
+		return 1, 0
 	}
 	// The Go functions a proof reads are compared with their model on inputs
 	// drawn from a seed, as a prop_ function's are (see propSettings).
@@ -119,17 +130,17 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	files, err := resolveLintPaths(patterns)
 	if err != nil {
 		report(stderr, err)
-		return 1
+		return 1, 0
 	}
 	if len(files) == 0 {
 		fmt.Fprintln(stderr, "error: No .wsk files found")
-		return 1
+		return 1, 0
 	}
 
 	v := &verification{z3: z3, strict: strict, try: try, timeout: timeout, settings: settings, stdout: stdout, stderr: stderr}
 	for _, u := range pairTests(files) {
 		if err := v.unit(u); err != nil {
-			return 1
+			return 1, 0
 		}
 	}
 	if v.verified == 0 {
@@ -148,7 +159,7 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	if v.unreachable {
 		fmt.Fprintln(stderr, "error: -strict refuses the branches no input reaches")
 	}
-	return v.status
+	return v.status, v.atRun
 }
 
 // counterexampleLines are what verify says of a function with a

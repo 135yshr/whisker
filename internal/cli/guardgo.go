@@ -29,7 +29,9 @@ import (
 //   - a Go function the proofs read as pure at the revision that is not pure
 //     now, with why;
 //   - a Go package that such a function, or one it calls, depends on now and
-//     did not then, which is as an `import go` added.
+//     did not then, which is as an `import go` added;
+//   - a Go function that a contract uses, which says what the contract says,
+//     that does not do what it did.
 //
 // Whatever else changed in the Go is left to verify, which proves the theorems
 // again against the Go as it is.
@@ -269,7 +271,9 @@ type goRead struct{ path, name string }
 
 // goReads lists the Go functions and methods of its module that prog reads
 // as pure, checked against gp.
-func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
+// uses says which of them the promises of prog use, and what uses each (see
+// goUses).
+func goReads(prog *ast.Program, gp types.GoPackages) (reads []goRead, uses map[goRead][]string) {
 	info, _ := checker.New(checker.WithGoPackages(gp)).Check(prog)
 	seen := map[goRead]bool{}
 	var out []goRead
@@ -288,7 +292,7 @@ func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	return out
+	return out, goUses(prog, info)
 }
 
 // guardGo compares the Go that the program at rel (relative to the
@@ -308,7 +312,7 @@ func (g *goSince) guardGo(name, rel, path string, oldProg *ast.Program) ([]strin
 		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", name, g.since, err)
 	}
 	defer releaseOld()
-	reads := goReads(oldProg, oldGP)
+	reads, uses := goReads(oldProg, oldGP)
 	if len(reads) == 0 {
 		return nil, nil
 	}
@@ -332,6 +336,11 @@ func (g *goSince) guardGo(name, rel, path string, oldProg *ast.Program) ([]strin
 		if rej != nil {
 			lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, was pure at %s and is not now: %s", name, was.Qualified, g.since, rej.Error()))
 			continue
+		}
+		if users := uses[r]; len(users) > 0 {
+			if changed := changedGo(was, now); changed != "" {
+				lines = append(lines, fmt.Sprintf("%s: Go %s changed since %s, which is used by %s", name, changed, g.since, shortList(users)))
+			}
 		}
 		before := goPackagesOf(was)
 		for _, p := range goPackagesOf(now) {

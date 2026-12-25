@@ -15,7 +15,8 @@ func runCheckCommand(args []string) {
 // on the files, with -since guard -since on the same files, and prove -check on
 // the proof file of each file that has one beside it (see checkLean), unless
 // -no-lean is given. Each always runs, so the person sees every problem and not
-// only the first. It answers 1 when one failed, and 0 when all passed. With no
+// only the first. It answers 1 when one failed, and 0 when all passed; the last
+// line then says how many contracts are checked only when they run. With no
 // files at all it refuses, once, unless -allow-empty is given: then it passes
 // with a note.
 func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
@@ -92,7 +93,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	status := runVerify(e, verifyArgs, stdout, stderr)
+	status, atRun := runVerifyCounting(e, verifyArgs, stdout, stderr)
 	if hasSince {
 		guardArgs := append([]string{"-since", since}, patterns...)
 		if runGuard(e, guardArgs, stdout, stderr) != 0 {
@@ -107,6 +108,13 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: check refused this change\n")
 		return 1
 	}
-	fmt.Fprintf(stdout, "All checks passed\n")
+	switch atRun {
+	case 0:
+		fmt.Fprintln(stdout, "All checks passed")
+	case 1:
+		fmt.Fprintln(stdout, "All checks passed, but 1 contract is not proved: it is checked only when it runs (named above)")
+	default:
+		fmt.Fprintf(stdout, "All checks passed, but %d contracts are not proved: they are checked only when they run (named above)\n", atRun)
+	}
 	return 0
 }
