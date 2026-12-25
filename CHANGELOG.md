@@ -1,3 +1,8 @@
+# [v0.141.3](https://github.com/135yshr/whisker/compare/v0.141.2...v0.141.3) (2026-12-25)
+
+## 🐛 Bug Fixes
+- [`1a22620`](https://github.com/135yshr/whisker/commit/1a22620)  fix: check no longer passes a weakened or unproved contract unsaid (#311) (Issues: [`#311`](https://github.com/135yshr/whisker/issues/311))
+
 # [v0.141.2](https://github.com/135yshr/whisker/compare/v0.141.1...v0.141.2) (2026-12-25)
 
 # [v0.141.1](https://github.com/135yshr/whisker/compare/v0.141.0...v0.141.1) (2026-12-25)
