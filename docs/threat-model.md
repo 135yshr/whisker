@@ -15,7 +15,7 @@ worst failure Whisker can have.
 | From | Why it cannot get a false `proved` |
 |---|---|
 | The body of a function | it is what is being proved |
-| A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it. `verify` alone does not. They do not see every way to weaken a promise: see below |
+| A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. A changed contract that z3 proves no looser passes, with a note. `verify` alone does not. What they do not see is below |
 | A proof an AI wrote | Lean checks it. `sorry`, new axioms and anything that could change a statement are turned away |
 
 ## What is trusted
@@ -32,11 +32,17 @@ it, not that it is what was wanted.
 ## What is not defended against
 
 - **A contract on an `effect fn`.** It is checked when the program runs and is
-  never proved, and `check` still says `All checks passed`.
-- **A promise weakened where `guard` does not look.** It compares the clauses as
-  written, so `check -since` passes when a function or a top-level binding that
-  a clause uses changes, or when a `requires` is added and the promise covers
-  fewer inputs. A person reviews those.
+  never proved. `check` passes, names it, and says in its last line how many
+  contracts are not proved.
+- **A promise weakened where `guard` does not look.** It does not report a first
+  contract written on a function that had none, a function or a type that a
+  property uses and that its test file does not declare, a field added to a type
+  that a clause compares with `!=`, a variant added to a type that a clause
+  answers with a `_` arm for or makes from its value (`levelFrom`), a Go variable or the fields of a Go type that
+  a clause uses, nor a change outside the module of a Go function that a contract
+  of an `effect fn` calls. When a file is named and its test file is not, a
+  contract or a property removed from the test file is not reported either. A
+  person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a
   program with `import go` fetch and compile Go, and `verify`, `check` and
   `prove` build and run its functions. The runs those three make get an empty

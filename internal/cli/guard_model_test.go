@@ -37,7 +37,7 @@ func TestGuardReportsAModelAddedRemovedOrChanged(t *testing.T) {
 		{"a body changed", base, change("(s, found(s))", "(s, 0)"), []string{"f.wsk: model db.Store: dbGet changed, which proofs rest on"}},
 		{"a function it calls changed", base, change("{ limit } }", "{ 0 } }"), []string{"f.wsk: model db.Store: found changed, which proofs rest on"}},
 		{"a binding it reads changed", base, change("limit := 3", "limit := 0"), []string{"f.wsk: model db.Store: limit changed, which proofs rest on"}},
-		{"a contract's function changed", contract, strings.Replace(contract, "n >= 0", "n >= 1", 1), []string{"f.wsk: model db.Store: allowed changed, which proofs rest on"}},
+		{"a contract's function changed", contract, strings.Replace(contract, "n >= 0", "n >= 1", 1), []string{"f.wsk: allowed changed, which is used by the contract of dbGet", "f.wsk: model db.Store: allowed changed, which proofs rest on"}},
 		{"the state's fields reordered", fields, strings.Replace(fields, "a Int, b Int", "b Int, a Int", 1), []string{"f.wsk: model db.Store: S changed, which proofs rest on"}},
 		{"a sum type's variants reordered", sum, strings.Replace(sum, "On, Off", "Off, On", 1), []string{"f.wsk: model db.Store: Mode changed, which proofs rest on"}},
 		{"a destructured binding changed", pair, strings.Replace(pair, "(3, 0)", "(0, 0)", 1), []string{"f.wsk: model db.Store: limit changed, which proofs rest on"}},

@@ -110,6 +110,27 @@ expect "check refuses a broken body" 1 "counterexample: clamp" "$w" check clamp.
 g checkout -q -- clamp.wsk && sed -i '/ensures result <= hi/d' clamp.wsk
 expect "check -since refuses a removed ensures" 1 "ensures removed or changed: result <= hi" "$w" check -since HEAD clamp.wsk
 
+# What passes without a proof, or with the clause kept, has to be said.
+cat >small.wsk <<'EOF'
+fn small(n Int) Bool { n <= 100 }
+
+fn cap(x Int) Int
+  ensures small(result)
+{
+  if x > 100 { 100 } else { x }
+}
+
+effect fn show(x Int) Int
+  ensures small(result)
+{
+  cap(x)
+}
+EOF
+g add small.wsk && g commit -qm small || exit 1
+expect "check names an unproved contract" 0 "All checks passed, but 1 contract is not proved" "$w" check small.wsk
+sed -i 's/n <= 100 }/n <= 1000 }/' small.wsk
+expect "check -since refuses a weakened helper" 1 "small changed, which is used by the contract of cap" "$w" check -since HEAD small.wsk
+
 # The two guardrails this repository runs on itself: real programs to prove.
 cd "$root" || exit 1
 for name in guard domain; do

@@ -21,13 +21,19 @@ What a change to Whisker is held to. The language itself is in the
 
 - **Fail closed.** What cannot be shown is not reported as proved: it is
   `unknown`, `skipped` or a counterexample, and `check` fails on it for a pure
-  function with a contract. Contracts on an `effect fn` are not proved.
+  function with a contract, one declared inside another included. The contract of
+  an `effect fn` is not proved, and what is not proved is said: `verify` names
+  each, and `check` counts them where it says that all passed.
+- **A promise is more than its words.** What a clause uses is part of what it
+  promises, so `guard` compares that too, and a change it cannot judge is
+  reported for a person, not passed.
 - **A model is held to what it models.** Go that a proof reads is run against
   what the proof takes it to do, and a counterexample through Go is reported
   only when a run breaks on it too. The models of the standard library are
   compared by Whisker's tests. A [model of your own Go
   interface](spec.md#a-model-of-a-go-interface) is the exception: it is taken as
-  written.
+  written, and a Go function that takes the interface is not run against what the
+  proof takes it to do.
 - **A model leaves out by refusing**, never by assuming.
 - **What a proof rests on is written down**, in [What a proof rests
   on](spec.md#what-a-proof-rests-on). A change that trusts something new adds it
@@ -39,5 +45,6 @@ What a change to Whisker is held to. The language itself is in the
 
 - `whisker` and the runtime use the Go standard library only.
 - The compiled program and the interpreter (the Playground) mean the same: a
-  change to semantics goes into both.
+  change to semantics goes into both. The Playground has only the Go packages built
+  into it, so it refuses some Go that the compiled program calls.
 - A change to the language changes its documents in the same pull request.

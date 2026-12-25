@@ -78,8 +78,9 @@ idle and busy:
 for i in $(seq 1 10); do ./whisker verify -seed 1 "$SCRATCH/try.wsk" 2>&1 | sha256sum; done | sort | uniq -c
 ```
 
-One line means every run agreed. More than one is a bug, even when each answer
-looks reasonable. A longer `-timeout` is not a fix for it.
+First run it once with `-strict` and see `proved` for the function in question:
+ten identical skips or failures compare equal too. Then one line means every run
+agreed. More than one is a bug, even when each answer looks reasonable. A longer `-timeout` is not a fix for it.
 
 ## 5. Tests
 
@@ -92,7 +93,8 @@ make test              # everything, over ten minutes
 With z3 on the PATH `-short` still runs the proofs, and `pkg/verify` alone
 passes Go's default limit of ten minutes, hence `-timeout`.
 
-`git push` runs `make test` through the pre-push hook, so there is no need to
+`git push` runs `make test` through the pre-push hook, once `make hooks` has turned
+it on (`git config core.hooksPath` says `.githooks`), so there is no need to
 run it by hand just before pushing. Run the push in the background: it takes
 longer than a foreground command may.
 

@@ -77,7 +77,10 @@ func TestGuardCompare(t *testing.T) {
 				want     []string // substrings of the lines, in order; nil means clean
 			}{
 				{"unchanged", base, base, nil},
-				{"clause added", base, s.fn("divide", withBoth+s.clauses([]string{"a < 100"}, nil), false), nil},
+				{"ensures added", base, s.fn("divide", withBoth+s.clauses(nil, []string{"result < 100"}), false), nil},
+				{"requires added", base, s.fn("divide", withBoth+s.clauses([]string{"a < 100"}, nil), false),
+					[]string{f + ": divide: " + s.req + " added: a < 100"}},
+				{"first contract", s.fn("divide", "", false), base, nil},
 				{"clauses reordered", base, s.fn("divide", s.clauses([]string{"a > 0", "b != 0"}, nil)+strings.Join(strings.Split(strings.TrimSpace(ensOnly), "\n"), "\n")+"\n", false), nil},
 				{"requires removed", base, s.fn("divide", s.clauses([]string{"a > 0"}, nil)+ensOnly, false),
 					[]string{f + ": divide: " + s.req + " removed or changed: b != 0"}},
@@ -218,7 +221,7 @@ func TestGuardGitClean(t *testing.T) {
 	src := s.fn("divide", s.clauses([]string{"b != 0"}, nil), false)
 	dir := guardRepo(t, map[string]string{name: src})
 	// Tightening is fine.
-	writeGuardFile(t, dir, name, s.fn("divide", s.clauses([]string{"b != 0", "a > 0"}, nil), false))
+	writeGuardFile(t, dir, name, s.fn("divide", s.clauses([]string{"b != 0"}, []string{"result == a"}), false))
 	out, errs, code := guardIn(t, dir, "-since", "HEAD")
 	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD") || errs != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)

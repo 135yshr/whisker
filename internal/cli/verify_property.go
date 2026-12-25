@@ -80,7 +80,11 @@ type verification struct {
 	settings       *propSettings
 	stdout, stderr io.Writer
 
-	status, verified           int
+	status, verified int
+	// atRun counts the contracts reported as checked only when they run.
+	atRun int
+	// typesAtRun are the types counted in it, each with its file.
+	typesAtRun                 map[string]bool
 	refused, refusedProperties bool
 	// unreachable is set when -strict refuses a branch no input reaches.
 	unreachable bool
@@ -102,10 +106,15 @@ type program struct {
 	prog *ast.Program
 	// inTestFile reports whether a statement of prog is one of a test file.
 	inTestFile func(ast.Stmt) bool
+	// own reports whether a statement of prog is one this program is read to
+	// report, and not one reported with the file it is of.
+	own func(ast.Stmt) bool
 }
 
 // typeReport says how a type with requires clauses is reported.
 type typeReport struct {
+	// file is the one that declares the type.
+	file string
 	// makers answers whether what a statement makes of the type is reported
 	// here; nil for every statement.
 	makers func(ast.Stmt) bool
@@ -133,9 +142,9 @@ func (v *verification) unit(u verifyUnit) error {
 		if isTestFile(u.source) {
 			opts = append(opts, checker.WithTestFile())
 		}
-		every := func(*ast.StructStmt) typeReport { return typeReport{} }
+		every := func(*ast.StructStmt) typeReport { return typeReport{file: u.source} }
 		inTestFile := func(ast.Stmt) bool { return isTestFile(u.source) }
-		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile}
+		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile, own: func(ast.Stmt) bool { return true }}
 		ok, verr := v.verify(p, v.target, every, opts...)
 		if verr != nil || !ok {
 			return verr
@@ -179,16 +188,16 @@ func (v *verification) unit(u verifyUnit) error {
 	// when it is not proved.
 	types := func(ks *ast.StructStmt) typeReport {
 		if !fromSource[ks] {
-			return typeReport{}
+			return typeReport{file: u.test}
 		}
 		here := func(s ast.Stmt) bool {
 			fn, isFunc := s.(*ast.FuncStmt)
 			return !fromSource[s] || isFunc && target(fn)
 		}
-		return typeReport{makers: here, onlyUnproved: true}
+		return typeReport{file: u.source, makers: here, onlyUnproved: true}
 	}
 	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] }
-	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile}
+	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile, own: inTestFile}
 	_, err = v.verify(p, target, types, checker.WithTestFile())
 	return err
 }
@@ -285,7 +294,45 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 			v.reportType(ks, named, outcomes, reported(ks))
 		}
 	}
+	v.reportUnproved(p)
 	return true, nil
+}
+
+// reportUnproved names the contracts of p that no proof is asked of, so that
+// none passes unsaid: that of an effect fn, which is checked when it runs, and
+// that of a function declared inside another, which is not translated. The
+// second is a skip as any other: a function at the top level is proved, so
+// -strict refuses it.
+func (v *verification) reportUnproved(p program) {
+	own := &ast.Program{}
+	for _, stmt := range p.prog.Stmts {
+		if p.own(stmt) {
+			own.Stmts = append(own.Stmts, stmt)
+		}
+	}
+	top := map[*ast.FuncStmt]bool{}
+	for _, stmt := range own.Stmts {
+		if fn, ok := stmt.(*ast.FuncStmt); ok {
+			top[fn] = true
+		}
+	}
+	fns, order := guardFuncs(own)
+	for _, name := range order {
+		fn := fns[name]
+		switch {
+		case !hasContract(fn):
+		case fn.Effect:
+			fmt.Fprintf(v.stdout, "not proved: %s (an effect fn: its contract is checked only when it runs)\n", name)
+			v.atRun++
+			v.verified++
+		case !top[fn]:
+			fmt.Fprintf(v.stdout, "skipped: %s (it is declared inside another function: declare it at the top level to have its contract proved)\n", name)
+			v.verified++
+			if v.strict {
+				v.status, v.refused = 1, true
+			}
+		}
+	}
 }
 
 // label is how the report names fn.
@@ -327,7 +374,8 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		}
 		return out
 	}
-	var makers, atRun []string
+	// effects are those of atRun that are an effect fn, and no test.
+	var makers, atRun, effects []string
 	// made is what became of the makers: what the type is reported as rests
 	// on them.
 	var made []*outcome
@@ -366,6 +414,9 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 			switch {
 			case s.Effect || v.runByTests(s):
 				atRun = append(atRun, s.Name)
+				if !v.runByTests(s) {
+					effects = append(effects, s.Name)
+				}
 			default:
 				maker(s.Name, s.Name, outcomes[s.Name])
 			}
@@ -382,6 +433,11 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 	own := ofType(ks.Name)
 	if how.onlyUnproved {
 		// The clauses themselves are reported with their own file.
+		// What an effect fn of the test file makes is checked only when it
+		// runs, though what the file itself makes is proved.
+		if len(effects) > 0 && v.countAtRun(how.file, ks.Name) {
+			fmt.Fprintf(stdout, "not proved: %s (made in %s, an effect fn of the test file: its clauses are checked only when it runs)\n", label, strings.Join(effects, ", "))
+		}
 		if failed == "" && skipped == "" {
 			return
 		}
@@ -446,8 +502,24 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 	}
 	printModels(stdout, models)
 	if len(atRun) > 0 {
+		v.countAtRun(how.file, ks.Name)
 		fmt.Fprintf(stdout, "  checked when it runs, not proved: %s\n", strings.Join(atRun, ", "))
 	}
+}
+
+// countAtRun counts the clauses of a type of file as checked only when they run,
+// and answers whether they were not yet.
+func (v *verification) countAtRun(file, name string) bool {
+	key := file + "\x00" + name
+	if v.typesAtRun[key] {
+		return false
+	}
+	if v.typesAtRun == nil {
+		v.typesAtRun = map[string]bool{}
+	}
+	v.typesAtRun[key] = true
+	v.atRun++
+	return true
 }
 
 // print reports what became of fn, one of order.
