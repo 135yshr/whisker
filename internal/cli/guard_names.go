@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/token"
@@ -55,75 +57,90 @@ func eachNode[T any](v reflect.Value, found func(T) bool) {
 	}
 }
 
-// scope is the names bound around a place of the tree, the nearest first.
-type scope struct {
-	names map[string]bool
-	up    *scope
+// bound is a name bound around a place of the tree, and those bound around it,
+// the nearest first. A type parameter is one of the types, which are named
+// apart from values: a parameter R can be of a type R.
+type bound struct {
+	key string // see typeName
+	// by is what binds it, as it is compared, and in what is bound around
+	// that; nil where only the name matters.
+	by ast.Stmt
+	in *bound
+	up *bound
 }
 
-func (s *scope) has(name string) bool {
-	for ; s != nil; s = s.up {
-		if s.names[name] {
-			return true
+func typeName(name string) string { return "type " + name }
+
+func (b *bound) find(key string) *bound {
+	for ; b != nil; b = b.up {
+		if b.key == key {
+			return b
 		}
 	}
-	return false
+	return nil
 }
 
-func (s *scope) with(names ...string) *scope {
-	in := &scope{names: map[string]bool{}, up: s}
-	for _, n := range names {
-		in.names[n] = true
+func (b *bound) with(key string, by ast.Stmt) *bound {
+	return &bound{key: key, by: by, in: b, up: b}
+}
+
+// params is b with what a function or a type binds for what is inside it.
+func (b *bound) params(typeParams []ast.TypeParam, params []ast.Param) *bound {
+	in := b
+	for _, p := range typeParams {
+		in = in.with(typeName(p.Name), &ast.AliasStmt{Name: p.Name, TypeParams: []ast.TypeParam{p}})
+	}
+	around := in // which the types of the parameters are read in
+	for _, p := range params {
+		in = in.with(p.Name, &ast.VarStmt{Name: p.Name, TypeAnn: p.TypeAnn})
+		in.in = around
 	}
 	return in
 }
 
-// paramNames are the names a function or a type binds for what is inside it.
-func paramNames(typeParams []ast.TypeParam, params []ast.Param) []string {
-	var out []string
-	for _, p := range typeParams {
-		out = append(out, p.Name)
+func (b *bound) pattern(p ast.Pattern, by ast.Stmt) *bound {
+	in := b
+	for _, n := range ast.PatternBindings(p) {
+		in = in.with(n.Name, by)
+		in.in = b
 	}
-	for _, p := range params {
-		out = append(out, p.Name)
-	}
-	return out
+	return in
 }
 
-// freeNames are the names node uses and does not bind itself, once each, in
-// the order found: values, types, constructors and imported packages. own are
-// names bound around it.
-func freeNames(node any, own map[string]bool) []string {
-	var out []string
-	seen := map[string]bool{}
-	use := func(name string, in *scope) {
-		if name != "" && !seen[name] && !in.has(name) {
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	var walk func(v reflect.Value, in *scope)
-	of := func(node any, in *scope) { walk(reflect.ValueOf(node), in) }
-	block := func(stmts []ast.Stmt, in *scope) {
-		in = in.with()
+// walkNames goes through node, which is where in is bound, and calls use with
+// each name written in it, by key, and what is bound there; the name can be
+// changed. It calls fn, when not nil, with each function declared inside a
+// block, and what is bound around it.
+func walkNames(node any, in *bound, use func(key string, name *string, in *bound), fn func(*ast.FuncStmt, *bound)) {
+	var walk func(v reflect.Value, in *bound)
+	of := func(node any, in *bound) { walk(reflect.ValueOf(node), in) }
+	block := func(stmts []ast.Stmt, in *bound) {
+		// A function is known in the whole of its block.
+		known := map[*ast.FuncStmt]*bound{}
 		for _, s := range stmts {
-			// A function is known in the whole of its block.
-			if fn, ok := s.(*ast.FuncStmt); ok {
-				in.names[fn.Name] = true
+			if f, ok := s.(*ast.FuncStmt); ok {
+				in = in.with(f.Name, f)
+				known[f] = in
 			}
 		}
 		for _, s := range stmts {
+			if f, ok := s.(*ast.FuncStmt); ok {
+				known[f].in = in
+				if fn != nil {
+					fn(f, in)
+				}
+			}
 			of(s, in)
 			// A binding is known after it, and may be made again.
 			switch s := s.(type) {
 			case *ast.VarStmt:
-				in = in.with(s.Name)
+				in = in.with(s.Name, s)
 			case *ast.DestructStmt:
-				in = in.with(patternNames(s.Pattern)...)
+				in = in.pattern(s.Pattern, s)
 			}
 		}
 	}
-	walk = func(v reflect.Value, in *scope) {
+	walk = func(v reflect.Value, in *bound) {
 		switch v.Kind() {
 		case reflect.Interface:
 			walk(v.Elem(), in)
@@ -145,55 +162,52 @@ func freeNames(node any, own map[string]bool) []string {
 		}
 		switch n := v.Interface().(type) {
 		case *ast.Ident:
-			use(n.Name, in)
+			use(n.Name, &n.Name, in)
 		case *ast.BoolLit:
 			// true and false are names the language declares, and a program
 			// can declare again.
-			if n.Value {
-				use("true", in)
-			} else {
-				use("false", in)
-			}
+			name := fmt.Sprint(n.Value)
+			use(name, &name, in)
 		case *ast.NamedType:
 			if n.Pkg != "" {
-				use(n.Pkg, in)
+				use(typeName(n.Pkg), &n.Pkg, nil)
 			} else {
-				use(n.Name, in)
+				use(typeName(n.Name), &n.Name, in)
 			}
 			of(n.Args, in)
 		case *ast.ConstructorPattern:
-			use(n.Name, in)
+			use(n.Name, &n.Name, nil) // a constructor, whatever is bound
 			of(n.Args, in)
 		case *ast.InvariantStmt:
-			use(n.Pkg, in)
+			use(n.Pkg, &n.Pkg, in)
 			of(n.Cond, in)
 		case *ast.FuncStmt:
-			in = in.with(paramNames(n.TypeParams, n.Params)...)
+			in = in.params(n.TypeParams, n.Params)
 			of(n.Params, in)
 			of(n.ReturnType, in)
 			of(n.Requires, in)
 			of(n.Ensures, in)
 			block(n.Body, in)
 		case *ast.LambdaExpr:
-			in = in.with(paramNames(nil, n.Params)...)
+			in = in.params(nil, n.Params)
 			of(n.Params, in)
 			of(n.Body, in)
 			block(n.Block, in)
 		case *ast.StructStmt:
-			in = in.with(paramNames(n.TypeParams, nil)...)
+			in = in.params(n.TypeParams, nil)
 			of(n.Fields, in)
 			of(n.Variants, in)
 			for _, f := range n.Fields {
-				in = in.with(f.Name)
+				in = in.with(f.Name, nil)
 			}
 			of(n.Requires, in)
 		case *ast.AliasStmt:
-			of(n.Original, in.with(paramNames(n.TypeParams, nil)...))
+			of(n.Original, in.params(n.TypeParams, nil))
 		case *ast.MatchExpr:
 			of(n.Subject, in)
 			for _, a := range n.Arms {
 				of(a.Pattern, in)
-				arm := in.with(patternNames(a.Pattern)...)
+				arm := in.pattern(a.Pattern, &ast.ExprStmt{Expr: &ast.MatchExpr{Subject: n.Subject, Arms: []ast.MatchArm{{Pattern: a.Pattern}}}})
 				of(a.Guard, arm)
 				of(a.Body, arm)
 			}
@@ -207,99 +221,119 @@ func freeNames(node any, own map[string]bool) []string {
 			walk(v.Elem(), in)
 		}
 	}
-	of(node, &scope{names: own})
-	return out
+	of(node, in)
 }
 
-func patternNames(p ast.Pattern) []string {
+// freeKeys are the names node uses and does not bind itself, by key, once each,
+// in the order found: values, types, constructors and imported packages. own
+// are the keys of names bound around it.
+func freeKeys(node any, own map[string]bool) []string {
 	var out []string
-	for _, b := range ast.PatternBindings(p) {
-		out = append(out, b.Name)
+	seen := map[string]bool{}
+	walkNames(node, nil, func(key string, name *string, in *bound) {
+		if *name != "" && !seen[key] && !own[key] && in.find(key) == nil {
+			seen[key] = true
+			out = append(out, key)
+		}
+	}, nil)
+	return out
+}
+
+// freeNames are freeKeys as names of the top level, where a name is that of a
+// value or of a type.
+func freeNames(node any, own map[string]bool) []string {
+	return namesOf(freeKeys(node, own))
+}
+
+func namesOf(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		if name := strings.TrimPrefix(key, "type "); !slices.Contains(out, name) {
+			out = append(out, name)
+		}
 	}
 	return out
 }
 
-// bindingsAround are the names bound anywhere in the statement of the top level
-// that holds inner, a function declared inside it, but for those bound in inner
-// itself: the parameters, the bindings, the functions and what the patterns
-// bind. Which of them inner sees is not told, so a name it uses is compared by
-// all of that name.
-func bindingsAround(stmt ast.Stmt, inner *ast.FuncStmt) map[string][]ast.Stmt {
-	out := map[string][]ast.Stmt{}
-	add := func(name string, s ast.Stmt) { out[name] = append(out[name], s) }
-	params := func(typeParams []ast.TypeParam, params []ast.Param) {
-		for _, p := range typeParams {
-			add(p.Name, &ast.AliasStmt{Name: p.Name, TypeParams: []ast.TypeParam{p}})
-		}
-		for _, p := range params {
-			add(p.Name, &ast.VarStmt{Name: p.Name, TypeAnn: p.TypeAnn})
+// boundAround answers what is bound around each function of p that is declared
+// inside another statement of its top level.
+func boundAround(p *ast.Program) map[*ast.FuncStmt]*bound {
+	out := map[*ast.FuncStmt]*bound{}
+	// top marks the outermost, so that one with nothing around it is there.
+	top := &bound{}
+	for _, s := range p.Stmts {
+		walkNames(s, top, func(string, *string, *bound) {}, func(fn *ast.FuncStmt, in *bound) { out[fn] = in })
+	}
+	return out
+}
+
+// captured is what keys, names used where in is bound, are of what is bound
+// there: what binds each, directly or through others, in the order reached. top
+// are the names it uses that are not bound there but at the top level, and text
+// says all of it, so that two that say the same are the same.
+func captured(keys []string, in *bound) (by []ast.Stmt, top []string, text string) {
+	var b strings.Builder
+	at := map[*bound]int{}
+	var left []*bound
+	refer := func(keys []string, in *bound) {
+		for _, key := range keys {
+			found := in.find(key)
+			if found == nil || found.by == nil {
+				top = append(top, namesOf([]string{key})...)
+				fmt.Fprintf(&b, " %s=top", key)
+				continue
+			}
+			if at[found] == 0 {
+				at[found] = len(at) + 1
+				left = append(left, found)
+			}
+			fmt.Fprintf(&b, " %s=%d", key, at[found])
 		}
 	}
-	eachNode(reflect.ValueOf(stmt), func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncStmt:
-			if n == inner {
-				return false
-			}
-			if n != stmt {
-				add(n.Name, n)
-			}
-			params(n.TypeParams, n.Params)
-		case *ast.LambdaExpr:
-			params(nil, n.Params)
-		case *ast.VarStmt:
-			if n != stmt {
-				add(n.Name, n)
-			}
-		case *ast.DestructStmt:
-			if n != stmt {
-				for _, name := range patternNames(n.Pattern) {
-					add(name, n)
-				}
-			}
-		case *ast.MatchExpr:
-			for _, a := range n.Arms {
-				from := &ast.ExprStmt{Expr: &ast.MatchExpr{Subject: n.Subject, Arms: []ast.MatchArm{{Pattern: a.Pattern}}}}
-				for _, name := range patternNames(a.Pattern) {
-					add(name, from)
-				}
-			}
-		}
-		return true
-	})
-	return out
+	refer(keys, in)
+	for len(left) > 0 {
+		next := left[0]
+		left = left[1:]
+		by = append(by, next.by)
+		fmt.Fprintf(&b, "\n%d: %s:", at[next], shape(asCompared([]ast.Stmt{next.by})))
+		refer(freeKeys(next.by, nil), next.in)
+	}
+	return by, top, b.String()
 }
 
 // renameTypes gives each type of prog, a program just parsed, the name renames
-// has for it, wherever it is written.
+// has for it, wherever it is written. A value of the same name keeps it.
 func renameTypes(prog *ast.Program, renames map[string]string) {
-	if len(renames) == 0 {
-		return
-	}
 	set := func(name *string) {
 		if to := renames[*name]; to != "" {
 			*name = to
 		}
 	}
-	eachNode(reflect.ValueOf(prog.Stmts), func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.Ident:
-			set(&n.Name)
-		case *ast.NamedType:
-			if n.Pkg == "" {
-				set(&n.Name)
-			}
-		case *ast.ConstructorPattern:
-			set(&n.Name)
-		case *ast.StructStmt:
-			set(&n.Name)
-		case *ast.AliasStmt:
-			set(&n.Name)
-		case *ast.NewTypeStmt:
-			set(&n.Name)
+	values := map[string]bool{}
+	for _, s := range prog.Stmts {
+		switch s := s.(type) {
+		case *ast.VarStmt:
+			values[s.Name] = true
+		case *ast.FuncStmt:
+			values[s.Name] = true
 		}
-		return true
-	})
+	}
+	walkNames(prog.Stmts, nil, func(key string, name *string, in *bound) {
+		isValue := key == *name
+		if in.find(key) == nil && (!isValue || !values[key]) {
+			set(name)
+		}
+	}, nil)
+	for _, s := range prog.Stmts {
+		switch s := s.(type) {
+		case *ast.StructStmt:
+			set(&s.Name)
+		case *ast.AliasStmt:
+			set(&s.Name)
+		case *ast.NewTypeStmt:
+			set(&s.Name)
+		}
+	}
 }
 
 // renamedTypes are the types of the top level of oldProg that newProg has under

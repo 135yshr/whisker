@@ -38,9 +38,9 @@ type promise struct {
 	// about says how what it is about is not what it was, though what it
 	// says reads the same: each is a whole line but for the file.
 	about []string
-	// was and now are the names bound around it, when it is of a function
+	// was and now are what is bound around it, nil unless it is of a function
 	// declared inside another.
-	was, now map[string][]ast.Stmt
+	was, now *bound
 }
 
 // promisesOf lists the promises of oldProg that newProg still makes: one that
@@ -49,7 +49,7 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 	var out []promise
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)
-	oldIn, newIn := nestedIn(oldProg), nestedIn(newProg)
+	oldIn, newIn := boundAround(oldProg), boundAround(newProg)
 	renames := guardRenames(oldFns, order, newFns, newOrder, nil)
 	for _, name := range order {
 		fn, now := oldFns[name], newFns[name]
@@ -63,7 +63,7 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 				continue
 			}
 		}
-		p := promise{what: "the contract of " + name, own: nameSet(paramNames(fn.TypeParams, fn.Params))}
+		p := promise{what: "the contract of " + name, own: paramKeys(fn.TypeParams, fn.Params)}
 		for _, param := range fn.Params {
 			p.inputs = append(p.inputs, param.TypeAnn)
 		}
@@ -76,7 +76,7 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 				p.about = append(p.about, fmt.Sprintf("%s: %s, which its contract is about", name, change))
 			}
 			kept := append(keptClauses(fn.Requires, now.Requires), keptClauses(fn.Ensures, now.Ensures)...)
-			for _, change := range ownChanges(kept, p.own, nameSet(paramNames(now.TypeParams, now.Params)), "parameter") {
+			for _, change := range ownChanges(kept, p.own, paramKeys(now.TypeParams, now.Params), "parameter") {
 				p.about = append(p.about, fmt.Sprintf("%s: %s, which its contract is about", name, change))
 			}
 			// What it says of itself, as in result == f(y, x), it says of
@@ -87,12 +87,7 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 		default:
 			continue
 		}
-		if stmt := oldIn[fn]; stmt != nil {
-			p.was = bindingsAround(stmt, fn)
-			if stmt = newIn[now]; stmt != nil {
-				p.now = bindingsAround(stmt, now)
-			}
-		}
+		p.was, p.now = oldIn[fn], newIn[now]
 		out = append(out, p)
 	}
 	oldTypes, typeOrder := guardStructs(oldProg)
@@ -136,8 +131,21 @@ func nameSet(names []string) map[string]bool {
 	return out
 }
 
+// paramKeys are the keys of what a function or a type binds for what is inside
+// it.
+func paramKeys(typeParams []ast.TypeParam, params []ast.Param) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range typeParams {
+		out[typeName(p.Name)] = true
+	}
+	for _, p := range params {
+		out[p.Name] = true
+	}
+	return out
+}
+
 func fieldNames(s *ast.StructStmt) map[string]bool {
-	out := nameSet(paramNames(s.TypeParams, nil))
+	out := paramKeys(s.TypeParams, nil)
 	for _, f := range s.Fields {
 		out[f.Name] = true
 	}
@@ -164,28 +172,13 @@ func keptClauses(was, now []ast.Expr) []any {
 // the same and is about something else. kind is what a name of its own is.
 func ownChanges(kept []any, was, now map[string]bool, kind string) []string {
 	var out []string
-	for _, name := range freeNames(kept, nil) {
+	for _, name := range freeKeys(kept, nil) {
 		switch {
 		case was[name] && !now[name]:
 			out = append(out, fmt.Sprintf("%s is no longer a %s", name, kind))
 		case !was[name] && now[name]:
 			out = append(out, fmt.Sprintf("%s is a %s now", name, kind))
 		}
-	}
-	return out
-}
-
-// nestedIn answers, for each function declared inside a statement of the top
-// level of p, at any depth, that statement.
-func nestedIn(p *ast.Program) map[*ast.FuncStmt]ast.Stmt {
-	out := map[*ast.FuncStmt]ast.Stmt{}
-	for _, s := range p.Stmts {
-		eachNode(reflect.ValueOf(s), func(fn *ast.FuncStmt) bool {
-			if fn != s {
-				out[fn] = s
-			}
-			return true
-		})
 	}
 	return out
 }
@@ -197,59 +190,32 @@ type topNames struct {
 	// uses are the names each definition uses, read when it is first asked
 	// for: many promises may rest on one.
 	uses map[string][]string
-	// up is what the names are declared inside of, nil at the top level.
-	up *topNames
-}
-
-// inside is t with defs, the names bound around a function that is declared
-// inside another.
-func (t *topNames) inside(defs map[string][]ast.Stmt) *topNames {
-	return &topNames{defs: defs, uses: map[string][]string{}, up: t}
-}
-
-// def are the definitions of name, wherever t is.
-func (t *topNames) def(name string) []ast.Stmt {
-	if t.up == nil {
-		return t.defs[name]
-	}
-	return slices.Concat(t.defs[name], t.up.def(name))
-}
-
-// sum are the sum types that name is a variant of.
-func (t *topNames) sum(name string) []string {
-	if t.up == nil {
-		return t.sums[name]
-	}
-	return t.up.sum(name)
 }
 
 func (t *topNames) declared(name string) bool {
-	return t.def(name) != nil || t.sum(name) != nil
+	return t.defs[name] != nil || t.sums[name] != nil
 }
 
 // usedBy are the names that the definitions of name use, and the sum types
 // that name is a variant of.
 func (t *topNames) usedBy(name string) []string {
-	if t.up != nil && t.defs[name] == nil {
-		return t.up.usedBy(name)
-	}
 	if used, ok := t.uses[name]; ok {
 		return used
 	}
-	used := slices.Clone(t.sum(name))
-	for _, s := range t.def(name) {
+	used := slices.Clone(t.sums[name])
+	for _, s := range t.defs[name] {
 		used = append(used, freeNames(s, nil)...)
 	}
 	t.uses[name] = used
 	return used
 }
 
-// reachedFrom answers the names that says uses, directly or through the
-// definitions of t it names. One for which stop answers true is not gone into,
+// reachedFrom answers names, and those they use, directly or through the
+// definitions of t they name. One for which stop answers true is not gone into,
 // nor answered.
-func (t *topNames) reachedFrom(says []any, own map[string]bool, stop func(string) bool) map[string]bool {
+func (t *topNames) reachedFrom(names []string, stop func(string) bool) map[string]bool {
 	seen := map[string]bool{}
-	left := freeNames(says, own)
+	left := slices.Clone(names)
 	for len(left) > 0 {
 		name := left[len(left)-1]
 		left = left[:len(left)-1]
@@ -301,8 +267,8 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 	}
 	newAll := join(newTested, newProg)
 	// A type under another name is the same type, so the old program is read
-	// as if it had the new names.
-	// One is found once those it holds have theirs.
+	// as if it had the new names. One that holds another of these is found once
+	// that one has its name.
 	for {
 		renames := renamedTypes(join(oldTested, oldProg), newAll)
 		if len(renames) == 0 {
@@ -329,41 +295,56 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 		for _, line := range p.about {
 			out = append(out, file+": "+line)
 		}
-		was, now := wasTop, nowTop
-		if p.was != nil {
-			was, now = was.inside(p.was), now.inside(p.now)
-		}
 		// theirs reports whether name is declared by what a property tests.
 		// One in the file it tests cannot be told from what it tests.
 		theirs := func(name string) bool {
-			return p.property && was.declared(name) && (oldTested == nil || tested.declared(name))
+			return p.property && wasTop.declared(name) && (oldTested == nil || tested.declared(name))
 		}
-		uses := func(name string) {
-			// The names of an invariant are mostly those of Go.
-			if p.invariant && !was.declared(name) && !builtins.Known(name) {
-				return
-			}
-			changed, asked := changedTop[name]
-			if p.was != nil && (p.was[name] != nil || p.now[name] != nil) {
-				changed = usedDefChanged(was, now, name)
-			} else if !asked {
-				changed = usedDefChanged(was, now, name)
-				changedTop[name] = changed
-			}
-			if changed && !slices.Contains(users[name], p.what) {
+		use := func(name string) {
+			if !slices.Contains(users[name], p.what) {
 				users[name] = append(users[name], p.what)
 			}
 		}
-		for name := range was.reachedFrom(p.says, p.own, theirs) {
+		uses := func(name string) {
+			// The names of an invariant are mostly those of Go.
+			if p.invariant && !wasTop.declared(name) && !builtins.Known(name) {
+				return
+			}
+			changed, asked := changedTop[name]
+			if !asked {
+				changed = usedDefChanged(wasTop, nowTop, name)
+				changedTop[name] = changed
+			}
+			if changed {
+				use(name)
+			}
+		}
+		// atTop are the names of the top level that node uses, directly or
+		// through what is bound around the promise, which is compared here.
+		atTop := func(node any) []string {
+			keys := freeKeys(node, p.own)
+			if p.was == nil {
+				return namesOf(keys)
+			}
+			for _, key := range keys {
+				_, _, was := captured([]string{key}, p.was)
+				if _, _, now := captured([]string{key}, p.now); was != now {
+					use(strings.TrimPrefix(key, "type "))
+				}
+			}
+			_, top, _ := captured(keys, p.was)
+			return top
+		}
+		for name := range wasTop.reachedFrom(atTop(p.says), theirs) {
 			uses(name)
 		}
-		onlyTypes := func(name string) bool { return was.declared(name) && !namesTypes(was.def(name)) }
-		for name := range was.reachedFrom(slices.Concat(p.inputs, p.others), p.own, onlyTypes) {
+		onlyTypes := func(name string) bool { return wasTop.declared(name) && !namesTypes(wasTop.defs[name]) }
+		for name := range wasTop.reachedFrom(atTop(slices.Concat(p.inputs, p.others)), onlyTypes) {
 			if !theirs(name) {
 				uses(name)
 			}
 		}
-		for name := range was.reachedFrom(p.inputs, p.own, onlyTypes) {
+		for name := range wasTop.reachedFrom(atTop(p.inputs), onlyTypes) {
 			if _, asked := why[name]; !asked {
 				why[name] = addedClauses(wasTop.defs[name], nowTop.defs[name])
 			}
@@ -385,8 +366,8 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 // name the program did not declare is the language's: it changed when the
 // program declares it now.
 func usedDefChanged(was, now *topNames, name string) bool {
-	before, after := was.def(name), now.def(name)
-	if !slices.Equal(was.sum(name), now.sum(name)) {
+	before, after := was.defs[name], now.defs[name]
+	if !slices.Equal(was.sums[name], now.sums[name]) {
 		return true
 	}
 	if len(before) == 1 && len(after) == 1 {
@@ -396,17 +377,22 @@ func usedDefChanged(was, now *topNames, name string) bool {
 			}
 		}
 	}
-	return shape(withoutIDs(before)) != shape(withoutIDs(after))
+	return shape(asCompared(before)) != shape(asCompared(after))
 }
 
-// withoutIDs is stmts with no requirement ID, which is no part of what a
-// clause says.
-func withoutIDs(stmts []ast.Stmt) []ast.Stmt {
+// asCompared is stmts with no requirement ID, which is no part of what a clause
+// says, and with no alias of an import, which is compared by the name.
+func asCompared(stmts []ast.Stmt) []ast.Stmt {
 	out := slices.Clone(stmts)
 	for i, s := range out {
-		if fn, ok := s.(*ast.FuncStmt); ok {
-			bare := *fn
+		switch s := s.(type) {
+		case *ast.FuncStmt:
+			bare := *s
 			bare.RequiresIDs, bare.EnsuresIDs = nil, nil
+			out[i] = &bare
+		case *ast.FetchStmt:
+			bare := *s
+			bare.Alias = ""
 			out[i] = &bare
 		}
 	}
@@ -521,15 +507,10 @@ func goNames(own, all *ast.Program) map[*ast.MemberExpr][]string {
 		if p.property {
 			continue
 		}
-		in := defs
-		if p.was != nil {
-			in = defs.inside(p.was)
-		}
-		found := members(p.says)
-		for name := range in.reachedFrom(p.says, p.own, nil) {
-			if p.was[name] != nil {
-				found = append(found, members(p.was[name])...)
-			}
+		// What is bound around a function that is not nested is nothing.
+		by, top, _ := captured(freeKeys(p.says, p.own), p.was)
+		found := append(members(p.says), members(by)...)
+		for name := range defs.reachedFrom(top, nil) {
 			if _, asked := inDef[name]; !asked {
 				inDef[name] = members(defs.defs[name])
 			}

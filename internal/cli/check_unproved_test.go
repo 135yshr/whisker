@@ -44,6 +44,28 @@ func TestCheckNamesTheUnprovedContractsOfATestFileOnce(t *testing.T) {
 	}
 }
 
+// What an effect fn of a test file makes of a type of its source is not proved
+// either: it is named, and counted once for both files.
+func TestCheckCountsATypeATestFileMakesWhenItRuns(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	const typ = "type R struct { lo Int }\n  requires lo > 0\n"
+	const mk = "effect fn mk(n Int) R { R(n) }\n"
+	for _, c := range []struct{ name, source, tests, want, not string }{
+		{"only the test file", typ, mk, "not proved: type R (made in mk, an effect fn of the test file", ""},
+		{"both", typ + mk, strings.Replace(mk, "mk", "mk2", 1), "but 1 contract is not proved", "but 2"},
+		{"a test", typ, "r := test(\"r\", fn() { assertEq(R(1).lo, 1) })\n", "All checks passed\n", "not proved"},
+	} {
+		dir := t.TempDir()
+		writeGuardFile(t, dir, "a.wsk", c.source)
+		writeGuardFile(t, dir, "a_test.wsk", c.tests)
+		out, errs, code := checkIn(t, dir+"/...")
+		if code != 0 || !strings.Contains(out, c.want) || c.not != "" && strings.Contains(out, c.not) {
+			t.Errorf("%s: code %d\nstdout:\n%s\nstderr:\n%s", c.name, code, out, errs)
+		}
+	}
+}
+
 // A contract of a function declared inside another is not translated, so
 // check refuses it as any contract that is skipped, wherever it is declared.
 func TestCheckRefusesAContractInsideAFunction(t *testing.T) {

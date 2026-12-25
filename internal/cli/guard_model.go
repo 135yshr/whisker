@@ -93,9 +93,9 @@ func changedModelDefs(file, target string, model *ast.ModelStmt, oldProg, newPro
 		says = append(says, &ast.Ident{Name: l.Func})
 	}
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(was.reachedFrom(says, nil, nil))) {
-		before, after := was.def(name), now.def(name)
-		if before == nil && (after == nil || was.sum(name) != nil) || before != nil && shape(before) == shape(after) {
+	for _, name := range slices.Sorted(maps.Keys(was.reachedFrom(freeNames(says, nil), nil))) {
+		before, after := was.defs[name], now.defs[name]
+		if before == nil && (after == nil || was.sums[name] != nil) || before != nil && shape(asCompared(before)) == shape(asCompared(after)) {
 			continue
 		}
 		out = append(out, fmt.Sprintf("%s: model %s: %s changed, which proofs rest on", file, target, name))

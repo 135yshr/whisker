@@ -4031,8 +4031,9 @@ too), the clauses of a type, an invariant of a Go loop, or a property.
 | the type of a parameter, of the result, or of a field a clause names, or a type inside one: a variant or a field removed (`==` no longer compares it), a field of another type | `main.wsk: Kind changed, which is used by the contract of width` |
 | a `requires` added to the type of a parameter, or to a type inside it | `main.wsk: Range: requires added: lo <= hi, which may leave fewer inputs to the contract of width` |
 
-A function declared inside another can use the names around it, so its contract
-is compared with every binding, parameter and function of that name there.
+A function declared inside another can use the names around it, so what each name
+its contract uses is, where the function is declared, is compared: a change to it
+is reported, and so is the function moved to where the name is another.
 
 A comment, the layout, a requirement ID, a parameter that no clause names, and a
 field or a variant added to a type are not reported (a field added can make a
