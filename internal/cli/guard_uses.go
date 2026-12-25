@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -267,18 +267,20 @@ func (t *topNames) reachedFrom(says []any, own map[string]bool, stop func(string
 func topNamesOf(p *ast.Program) *topNames {
 	defs, sums := topDefs(p)
 	for _, s := range p.Stmts {
-		if f, ok := s.(*ast.FetchStmt); ok {
-			defs[importName(f)] = append(defs[importName(f)], s)
+		switch s := s.(type) {
+		case *ast.FetchStmt:
+			defs[s.Name()] = append(defs[s.Name()], s)
+		case *ast.StructStmt:
+			// The functions made for the values of the variants say what
+			// the type says.
+			if s.HasValues() && len(s.TypeParams) == 0 {
+				code, from := desugar.ValueFuncs(s.Name)
+				sums[code] = append(sums[code], s.Name)
+				sums[from] = append(sums[from], s.Name)
+			}
 		}
 	}
 	return &topNames{defs: defs, sums: sums, uses: map[string][]string{}}
-}
-
-func importName(f *ast.FetchStmt) string {
-	if f.Alias != "" {
-		return f.Alias
-	}
-	return path.Base(f.Path)
 }
 
 // guardUses reports what the promises of oldProg, a file, that newProg still
@@ -300,7 +302,12 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 	newAll := join(newTested, newProg)
 	// A type under another name is the same type, so the old program is read
 	// as if it had the new names.
-	if renames := renamedTypes(join(oldTested, oldProg), newAll); len(renames) > 0 {
+	// One is found once those it holds have theirs.
+	for {
+		renames := renamedTypes(join(oldTested, oldProg), newAll)
+		if len(renames) == 0 {
+			break
+		}
 		oldProg = copyProgram(oldProg)
 		renameTypes(oldProg, renames)
 		if oldTested != nil {
@@ -350,7 +357,7 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 		for name := range was.reachedFrom(p.says, p.own, theirs) {
 			uses(name)
 		}
-		onlyTypes := func(name string) bool { return was.declared(name) && !isTypeDef(was.def(name)) }
+		onlyTypes := func(name string) bool { return was.declared(name) && !namesTypes(was.def(name)) }
 		for name := range was.reachedFrom(slices.Concat(p.inputs, p.others), p.own, onlyTypes) {
 			if !theirs(name) {
 				uses(name)
@@ -445,11 +452,12 @@ func addedClauses(was, now []ast.Stmt) string {
 	return strings.Join(lostClauses(b.Requires, a.Requires), "; ")
 }
 
-// isTypeDef reports whether defs declare a type.
-func isTypeDef(defs []ast.Stmt) bool {
+// namesTypes reports whether defs declare a type, or import a package, which a
+// type can be of.
+func namesTypes(defs []ast.Stmt) bool {
 	return slices.ContainsFunc(defs, func(s ast.Stmt) bool {
 		switch s.(type) {
-		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.FetchStmt:
 			return true
 		}
 		return false

@@ -335,6 +335,25 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	if len(reads) == 0 && len(named) == 0 {
 		return nil, nil
 	}
+	imports := map[string]string{}
+	for _, s := range all.Stmts {
+		if imp, ok := s.(*ast.FetchStmt); ok && imp.Go {
+			imports[imp.Name()] = imp.Path
+		}
+	}
+	info, _ := checker.New(append(opts, checker.WithGoPackages(oldGP))...).Check(all)
+	// A member that is no Go's, a field of Whisker's, asks nothing of the Go
+	// there is now, which may all be gone.
+	isGo := func(m *ast.MemberExpr) bool {
+		_, isFunc := info.GoReadFuncs[m]
+		_, isMethod := info.GoReadMethods[m]
+		pkg, ok := m.Object.(*ast.Ident)
+		return isFunc || isMethod || ok && imports[pkg.Name] != ""
+	}
+	maps.DeleteFunc(named, func(m *ast.MemberExpr, _ []string) bool { return !isGo(m) })
+	if len(reads) == 0 && len(named) == 0 {
+		return nil, nil
+	}
 	newGP, releaseNew, err := compiler.New(nil).GoPackages(all, f.path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the Go of %s: %v", f.name, err)
@@ -364,13 +383,6 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		}
 	}
 
-	imports := map[string]string{}
-	for _, s := range all.Stmts {
-		if imp, ok := s.(*ast.FetchStmt); ok && imp.Go {
-			imports[importName(imp)] = imp.Path
-		}
-	}
-	info, _ := checker.New(append(opts, checker.WithGoPackages(oldGP))...).Check(all)
 	users := map[string][]string{}
 	for m, by := range named {
 		changed := ""

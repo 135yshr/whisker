@@ -346,9 +346,11 @@ func renamedTypes(oldProg, newProg *ast.Program) map[string]string {
 	return out
 }
 
-// copyProgram is prog with nothing shared, so that one can be rewritten and the
-// other stay as it was parsed.
+// copyProgram is a copy of prog that shares nothing with it, so that one can be
+// rewritten and the other stay as it was parsed. What prog holds in two places,
+// as it does the body of an arm (see eachPart), the copy holds in two places.
 func copyProgram(prog *ast.Program) *ast.Program {
+	copied := map[any]reflect.Value{}
 	var of func(v reflect.Value) reflect.Value
 	of = func(v reflect.Value) reflect.Value {
 		out := reflect.New(v.Type()).Elem()
@@ -360,7 +362,11 @@ func copyProgram(prog *ast.Program) *ast.Program {
 			}
 		case reflect.Pointer:
 			if !v.IsNil() {
+				if made, ok := copied[v.Interface()]; ok {
+					return made
+				}
 				out.Set(reflect.New(v.Type().Elem()))
+				copied[v.Interface()] = out
 				out.Elem().Set(of(v.Elem()))
 			}
 		case reflect.Struct:

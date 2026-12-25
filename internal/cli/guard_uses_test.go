@@ -175,6 +175,20 @@ func TestGuardReportsWhatTheNamesOfAClauseAre(t *testing.T) {
 		{"a type renamed", pair + inR, swap(pair+inR, "R struct", "Span struct", "r R", "r Span", "R(a", "Span(a"), nil},
 		{"a type renamed and weakened", pair + inR, swap(pair+inR, "R struct", "Span struct", "r R", "r Span", "R(a", "Span(a", "a <= b", "true"),
 			[]string{"f.wsk: ok changed, which is used by the contract of f"}},
+		{"two types renamed, one inside the other", "type B struct { n Int }\ntype A struct { b B }\nfn f(a A) A\n  ensures result == a\n{ a }\n",
+			"type BB struct { n Int }\ntype AA struct { b BB }\nfn f(a AA) AA\n  ensures result == a\n{ a }\n", nil},
+		{"the values of a type", "type Level struct { Debug = 0, Info = 5 }\nfn f(x Int) Int\n  ensures levelFrom(result) != None\n{ 0 }\n",
+			"type Level struct { Debug = 0, Info = 7 }\nfn f(x Int) Int\n  ensures levelFrom(result) != None\n{ 0 }\n",
+			[]string{"f.wsk: Level changed, which is used by the contract of f"}},
+		{"a type's package", "import go c \"a/x\"\nimport go d \"b/y\"\neffect fn f(v c.T) Int\n  ensures result == v.n\n{ v.n }\n",
+			"import go d \"a/x\"\nimport go c \"b/y\"\neffect fn f(v c.T) Int\n  ensures result == v.n\n{ v.n }\n",
+			[]string{"f.wsk: c changed, which is used by the contract of f"}},
+		{"a constraint of a type", "type P[T ordered] struct { a T }\nfn f(p P[Int]) Bool\n  ensures result == (p == p)\n{ true }\n",
+			"type P[T] struct { a T }\nfn f(p P[Int]) Bool\n  ensures result == (p == p)\n{ true }\n",
+			[]string{"f.wsk: P changed, which is used by the contract of f"}},
+		{"a requires on what a property takes", pair + "fn propA(r R) { assert(r == r) }\n", pair + "  requires lo > 5\nfn propA(r R) { assert(r == r) }\n",
+			[]string{"f.wsk: R: requires added: lo > 5, which may leave fewer inputs to the property propA"}},
+		{"its own body", "fn f(x Int) Int\n  ensures result == f(x)\n{ 1 }\n", "fn f(x Int) Int\n  ensures result == f(x)\n{ 2 }\n", nil},
 		{"a constraint", "fn f[T ordered](x T) T\n  ensures result == x\n{ x }\n", "fn f[T](x T) T\n  ensures result == x\n{ x }\n",
 			[]string{"f.wsk: f: its type parameters changed, which its contract is about"}},
 		{"a binding a parameter hides", lam, swap(lam, "limit := 5", "limit := 6"), nil},
@@ -329,20 +343,50 @@ func TestGuardReadsATypeATestFileRepeatsOnce(t *testing.T) {
 func TestGuardReportsTheGoAPromiseReaches(t *testing.T) {
 	t.Parallel()
 	offlineGo(t)
-	const lib = "package calc\n\nconst Most = 100\n\nfunc Small(n int) bool { return n <= 10 }\n"
+	const lib = "package calc\n\nimport \"errors\"\n\nvar ErrBig = errors.New(\"big\")\n\nconst Most = 100\n\nfunc Fits(n int) bool { return n < 10 }\n\nfunc Small(n int) bool { return n <= 10 }\n"
 	const main = "import go \"example.com/app/calc\"\n\nfn small(n Int) Bool { calc.small(n) }\n\nfn clamp(n Int) Int\n  ensures result <= calc.most\n{\n  if n > 100 { 100 } else { n }\n}\n"
 	const tests = "fn one(n Int) Int\n  ensures small(result)\n{ 1 }\n"
+	const more = "\nfn good(n Int) Bool { match n { 1 => calc.fits(n), _ => true } }\n\nfn g(n Int) Int\n  ensures good(result)\n{ 1 }\n\neffect fn h(n Int) String\n  ensures result != toString(calc.errBig)\n{ \"\" }\n"
 	for _, c := range []struct{ name, lib, want string }{
 		{"a constant", strings.Replace(lib, "Most = 100", "Most = 1000", 1), "main.wsk: Go calc.Most changed since HEAD, which is used by the contract of clamp"},
 		{"through the file tested", strings.Replace(lib, "n <= 10", "true", 1), "main_test.wsk: Go calc.Small changed since HEAD, which is used by the contract of one"},
+		{"in the last arm of a match", strings.Replace(lib, "n < 10", "n < 99", 1), "main.wsk: Go calc.Fits changed since HEAD, which is used by the contract of g"},
+		{"a constant's type", strings.Replace(lib, "Most =", "Most float64 =", 1), "main.wsk: Go calc.Most changed"},
+		{"a sentinel's message", strings.Replace(lib, "\"big\"", "\"large\"", 1), "main.wsk: Go calc.ErrBig changed since HEAD, which is used by the contract of h"},
 		{"neither", lib + "\nconst Other = 1\n", ""},
 	} {
-		dir := guardRepo(t, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n", "calc/calc.go": lib, "main.wsk": main, "main_test.wsk": tests})
+		dir := guardRepo(t, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n", "calc/calc.go": lib, "main.wsk": main + more, "main_test.wsk": tests})
 		writeGuardFile(t, dir, "calc/calc.go", c.lib)
 		out, errs, code := guardIn(t, dir, "-since", "HEAD")
 		if c.want == "" && code != 0 || c.want != "" && (code != 1 || strings.Count(out, c.want) != 1) {
 			t.Errorf("%s: code %d, want %q\nstdout:\n%s\nstderr:\n%s", c.name, code, c.want, out, errs)
 		}
+	}
+}
+
+// A package is known by the name before its major version; and Go that no
+// promise used can go, with the import, though a clause names a field.
+func TestGuardReadsOnlyTheGoAPromiseUses(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	const mod = "module example.com/app\n\ngo 1.27\n"
+	const v2 = "package lib\n\nconst Most = 100\n"
+	dir := guardRepo(t, map[string]string{"go.mod": mod, "lib/v2/lib.go": v2,
+		"a.wsk": "import go \"example.com/app/lib/v2\"\neffect fn f(n Int) Int\n  ensures result <= lib.most\n{ 1 }\n"})
+	writeGuardFile(t, dir, "lib/v2/lib.go", strings.Replace(v2, "100", "1000", 1))
+	if out, errs, code := guardIn(t, dir, "-since", "HEAD"); code != 1 || !strings.Contains(out, "Most changed since HEAD, which is used by the contract of f") {
+		t.Errorf("major version: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+
+	const rest = "type V struct { n Int }\nfn f(v V) Int\n  ensures result == v.n\n{ v.n }\n"
+	dir = guardRepo(t, map[string]string{"go.mod": mod, "lib/lib.go": "package lib\n\nimport \"fmt\"\n\nfunc Dump(s string) { fmt.Println(s) }\n",
+		"a.wsk": "import go \"example.com/app/lib\"\neffect fn dump(s String) { lib.dump(s) }\n" + rest})
+	writeGuardFile(t, dir, "a.wsk", rest)
+	if err := os.Rename(filepath.Join(dir, "lib", "lib.go"), filepath.Join(dir, "lib", "lib.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := guardIn(t, dir, "-since", "HEAD"); code != 0 {
+		t.Errorf("Go removed: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
 

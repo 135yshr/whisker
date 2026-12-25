@@ -4036,7 +4036,7 @@ is compared with every binding, parameter and function of that name there.
 
 A comment, the layout, a requirement ID, a parameter that no clause names, and a
 field or a variant added to a type are not reported (a field added can make a
-clause with `!=` promise less). A type that has another name and says the same is
+clause with `!=` promise less, and a variant added one that has a `_` arm for it). A type that has another name and says the same is
 the same type, when only one new type does. Nor is the body of a function itself
 when its own contract calls it. A property is about the code it tests, whose
 body is free to change, so of what a property uses only the functions, bindings
