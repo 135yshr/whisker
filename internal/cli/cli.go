@@ -1091,8 +1091,8 @@ Examples:
 
 Prove that no input breaks a contract. For each pure function that has a
 contract (requires / ensures), whisker asks the z3 solver
-whether some input satisfies every requires and still breaks an ensures. z3 must
-be on the PATH.
+whether some input satisfies every requires and still breaks an ensures. z3 4.13.3
+or a later 4.13 must be on the PATH.
 
 A property, a propXxx function, is proved too: that no input fails one of its
 assert, assertNot or assertEq, or stops the run. A precondition is written as an
@@ -1222,7 +1222,7 @@ and always runs each, so every problem is shown and not only the first:
      (for its divisions and the requires of what it calls), and no function with
      a contract may be skipped or count as a purity failure (see whisker verify).
      A function that is not proved is tried on generated inputs, and one an input
-     breaks is reported with it. z3 must be on the PATH.
+     breaks is reported with it. z3 4.13.3 or a later 4.13 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see whisker guard).
   3. prove -check foo.lean foo.wsk, for each file foo.wsk with a proof file

@@ -60,7 +60,7 @@ go install github.com/135yshr/whisker/cmd/whisker@latest
 
 Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker/releases).
 
-To prove contracts (`whisker verify` and `whisker check`) you also need z3 4.13.3 or a later 4.13 on your `PATH`: `pip install z3-solver==4.13.3.0`, or [download z3 4.13.3](https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3). Other versions are refused, and a package manager's z3 is often one of them. The other commands work without it; `whisker guard` then compares changed contracts as text, so it reports a rewritten one even when it is stricter.
+To prove contracts (`whisker verify` and `whisker check`) you also need z3 4.13.3 or a later 4.13 on your `PATH`: `pip install z3-solver==4.13.3.0` (in a virtual environment where the system Python refuses it), or [download z3 4.13.3](https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3). Other versions are refused, and a package manager's z3 is often one of them. The other commands work without it; `whisker guard` then compares changed contracts as text, so it reports a rewritten one even when it is stricter.
 
 Then save this as `hello.wsk` and run it:
 
@@ -138,7 +138,7 @@ make generate     # after changing the token types
 make test-wasm    # the playground's tests, as WebAssembly (needs node)
 ```
 
-CI runs only the quick tests (`go test -short`, without z3). The proofs and the slow tests run in `make test`, so run `make hooks` once: every `git push` then runs `make test` first, and stops when it fails or when z3 is missing or not 4.13.3 or a later 4.13. A push that changes the Lean export or `prove` needs [Lean](https://lean-lang.org/install) 4.37.1 too, as CI does not run the tests that use it.
+CI runs the quick tests (`go test -short`, without z3) and the proofs, but not all of the slow tests or those that need Lean. All of them run in `make test`, so run `make hooks` once: every `git push` then runs `make test` first, and stops when it fails or when z3 is missing or not 4.13.3 or a later 4.13. A push that changes the Lean export or `prove` needs [Lean](https://lean-lang.org/install) 4.37.1 too, as CI does not run the tests that use it.
 
 Run a program without installing:
 

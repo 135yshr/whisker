@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs make test before a push, and stops the push when it fails.
 #
-# CI runs only go test -short with no z3 (see .github/workflows/ci.yml), so the
-# proofs and the slow tests are run here. make hooks turns this hook on; a
+# CI runs go test -short with no z3, and the tests of the packages that ask z3
+# (see .github/workflows/ci.yml), so all of make test is run here. make hooks turns this hook on; a
 # Claude Code cloud session turns it on as it starts
 # (.claude/hooks/session-start.sh).
 

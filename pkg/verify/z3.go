@@ -91,11 +91,16 @@ type UnsupportedSolver struct {
 	// Path is the z3 found, and Version what it says it is, "" when it does
 	// not say.
 	Path, Version string
+	// Err is why the z3 could not be asked its version, or nil.
+	Err error
 }
 
 func (e *UnsupportedSolver) Error() string {
 	found := "z3 " + e.Version
-	if e.Version == "" {
+	switch {
+	case e.Err != nil:
+		found = "a z3 that could not be asked its version (" + e.Err.Error() + ")"
+	case e.Version == "":
 		found = "a z3 that does not say its version"
 	}
 	return "error: " + found + " is not supported (" + e.Path + ")\n" +
@@ -110,8 +115,9 @@ func FindSolver() (string, error) {
 	if err != nil {
 		return "", ErrNoSolver
 	}
-	if v := solverVersion(path); !supportedSolver(v) {
-		return "", &UnsupportedSolver{Path: path, Version: v}
+	v, err := solverVersion(path)
+	if !supportedSolver(v) {
+		return "", &UnsupportedSolver{Path: path, Version: v, Err: err}
 	}
 	return path, nil
 }
@@ -130,18 +136,19 @@ func supportedSolver(v string) bool {
 }
 
 // solverVersion is the version the z3 at path says it is, as in "4.13.3" of
-// "Z3 version 4.13.3 - 64 bit", or "" when it says none.
-func solverVersion(path string) string {
+// "Z3 version 4.13.3 - 64 bit", or "" when it says none. The error is why it
+// could not be asked.
+func solverVersion(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "--version").Output()
-	if err != nil {
-		return ""
+	var out bytes.Buffer
+	if err := runSolver(ctx, path, &out, "", "--version"); err != nil {
+		return "", err
 	}
-	if f := strings.Fields(string(out)); len(f) > 2 && f[0] == "Z3" && f[1] == "version" {
-		return f[2]
+	if f := strings.Fields(out.String()); len(f) > 2 && f[0] == "Z3" && f[1] == "version" {
+		return f[2], nil
 	}
-	return ""
+	return "", nil
 }
 
 // Run puts every obligation of v to the solver at z3, each given at most
@@ -619,7 +626,7 @@ func askOnce(parent context.Context, z3, script string, timeout time.Duration) (
 	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, fmt.Sprintf("-t:%d", timeout.Milliseconds()), script, &out)
+	runErr := runSolver(ctx, z3, &out, script, fmt.Sprintf("-t:%d", timeout.Milliseconds()), "-in")
 	text := out.String()
 	first, rest, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	first = strings.TrimSpace(first)
@@ -652,10 +659,10 @@ const busyRetries = 10
 // is busy while a command forked by a parallel test or goroutine still holds
 // the descriptor the file was written through. exec has not started the
 // solver then, so the retry is harmless.
-func runSolver(ctx context.Context, z3, arg, script string, out *bytes.Buffer) error {
+func runSolver(ctx context.Context, z3 string, out *bytes.Buffer, script string, args ...string) error {
 	for attempt := 1; ; attempt++ {
 		out.Reset()
-		cmd := exec.CommandContext(ctx, z3, arg, "-in")
+		cmd := exec.CommandContext(ctx, z3, args...)
 		cmd.Stdin = strings.NewReader(script)
 		cmd.Stdout, cmd.Stderr = out, out
 		err := cmd.Run()

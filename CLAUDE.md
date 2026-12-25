@@ -20,7 +20,7 @@ Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained s
 ```bash
 make build            # go build -o whisker ./cmd/whisker
 make test             # go test ./...  — everything (needs z3 4.13.3 or a later 4.13); git push runs it, see below
-go test -short ./...  # what CI runs, on a runner with no z3: -short skips the tests that call short.Skip (internal/short), and the missing z3 the proofs (with z3 on the PATH they run)
+go test -short ./...  # CI's quick job, on a runner with no z3: -short skips the tests that call short.Skip (internal/short), and the missing z3 the proofs (with z3 on the PATH they run)
 make hooks            # git config core.hooksPath .githooks — git push then runs make test first
 make test-update      # go test ./compiler/ -update    — regenerate golden files
 make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)
@@ -40,7 +40,7 @@ scripts/sync-docs.sh && scripts/build-wasm.sh && hugo server
 node scripts/check-examples.js    # examples/*.wsk against their .out files
 ```
 
-CI runs only `go test -short` with no z3, so every push runs `make test` first: `.githooks/pre-push` stops the push when it fails, or when z3 is missing or not 4.13.3 or a later 4.13 (`verify.SolverVersions`; other releases fail some proofs). No CI runs the tests that need Lean either: a push that changes what they test (`lean/`, `pkg/leanexport`, `pkg/leanprove`, `pkg/leandiff`, `pkg/goreader`, `internal/leantest`, and the `prove`, `export` and `lean` files of `internal/cli`) also stops when there is no `lean` of the supported range on the PATH (4.37.1 up to 4.38.0; about 660 MB to download, and a cloud session does not install it), and any other push only skips them. A cloud session turns the hook on and puts z3 on the PATH as it starts (`.claude/hooks/session-start.sh`). `make test` takes over ten minutes, longer than a foreground command may run, so run `git push` in the background.
+CI runs `go test -short` with no z3, and its `proofs` job runs the tests of the packages that ask z3, but not all of `make test`, so every push runs `make test` first: `.githooks/pre-push` stops the push when it fails, or when z3 is missing or not 4.13.3 or a later 4.13 (`verify.SolverVersions`; other releases fail some proofs). No CI runs the tests that need Lean either: a push that changes what they test (`lean/`, `pkg/leanexport`, `pkg/leanprove`, `pkg/leandiff`, `pkg/goreader`, `internal/leantest`, and the `prove`, `export` and `lean` files of `internal/cli`) also stops when there is no `lean` of the supported range on the PATH (4.37.1 up to 4.38.0; about 660 MB to download, and a cloud session does not install it), and any other push only skips them. A cloud session turns the hook on and puts z3 on the PATH as it starts (`.claude/hooks/session-start.sh`). `make test` takes over ten minutes, longer than a foreground command may run, so run `git push` in the background.
 
 Commit messages use gitmoji prefixes (e.g. `✨ feat: ...`, `📝 docs: ...`). Open pull requests ready for review, not as drafts.
 

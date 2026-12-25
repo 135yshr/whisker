@@ -38,7 +38,9 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/z3"
           "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
-          echo "$RUNNER_TEMP/z3/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
 
       - name: Build whisker
         run: go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker

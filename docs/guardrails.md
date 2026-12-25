@@ -42,8 +42,9 @@ it as `proved`. It reports it as `unknown` and names the clauses, so `check`
 fails. A type whose clauses no value meets is `unknown` in the same way. When z3
 cannot tell whether an input exists, the function stays `proved`.
 
-`verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
-`verify` and `check` fail and say how to install it. A file with a proof file
+`verify` needs [z3](https://github.com/Z3Prover/z3) 4.13.3 or a later 4.13 on the
+`PATH`. Without it, or with another version, `verify` and `check` fail and say
+how to install it. A file with a proof file
 needs [Lean 4](https://lean-lang.org) too: without it `check` fails and says
 so, since a proof nobody checked is not a pass; `-no-lean` skips the Lean
 proofs on a machine that has none, and says so.
@@ -658,7 +659,9 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/z3"
           "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
-          echo "$RUNNER_TEMP/z3/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
       - name: Install whisker
         run: go install github.com/135yshr/whisker/cmd/whisker@latest
       - name: Check

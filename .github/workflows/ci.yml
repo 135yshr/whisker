@@ -61,7 +61,9 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/z3"
           "$RUNNER_TEMP/z3/bin/pip" install "z3-solver==$Z3_VERSION.0"
-          echo "$RUNNER_TEMP/z3/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
 
       # Without z3 the proofs skip themselves: hold the step to the release.
       - name: Test the proofs
@@ -69,7 +71,7 @@ jobs:
           Z3_VERSION: ${{ matrix.z3 }}
         run: |
           z3 --version | grep -F "Z3 version $Z3_VERSION "
-          go test -timeout 60m ./compiler/ ./internal/cli/ ./pkg/verify/ ./runtime/testing/
+          go test -count=1 -timeout 60m ./compiler/ ./internal/cli/ ./pkg/verify/ ./runtime/testing/
 
   wasm:
     runs-on: ubuntu-latest
