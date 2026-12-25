@@ -147,7 +147,7 @@ go run ./cmd/whisker run examples/hello.wsk
 go run ./cmd/whisker transpile examples/hello.wsk
 ```
 
-How a release is made is in [docs/releasing.md](docs/releasing.md).
+What a change is held to is in [docs/product.md](docs/product.md), [docs/design.md](docs/design.md) and [docs/threat-model.md](docs/threat-model.md). How a release is made is in [docs/releasing.md](docs/releasing.md).
 
 ### Build the site
 

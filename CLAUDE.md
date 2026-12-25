@@ -10,6 +10,11 @@ Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained s
 
 **Requires Go 1.27+.** The module path is `github.com/135yshr/whisker`; use it in imports.
 
+## Before a change, and after
+
+- What the change is held to: `docs/product.md` (what matters now), `docs/design.md` (principles), `docs/threat-model.md` (what `proved` rests on and what is not defended against).
+- How to check it: the `verify` skill (`.claude/skills/verify/`), which runs the built `whisker` as well as the tests.
+
 ## Common commands
 
 ```bash
