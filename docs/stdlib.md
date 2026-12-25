@@ -185,7 +185,8 @@ print(slice("こんにちは", 1, 3))           // んに
 
 ### Conversions
 
-The core has exactly seven conversions:
+The core has exactly seven conversions, and two functions more that cross
+between a `Rune` and an `Int`:
 
 | Function | Meaning |
 |----------|---------|
@@ -598,7 +599,7 @@ import go "io"
 resp := http.get("https://example.com/")?
 print(resp.statusCode)                       // 200
 page := io.readAll(resp.body)?
-resp.body.close()
+_ := resp.body.close()
 print(len(page) > 0)                          // true
 ```
 
@@ -628,9 +629,14 @@ print(show("{\"name\": "))                                              // unexp
 
 ### What a program cannot do
 
-- **Use a Go type as a value.** `time.second` is a constant and can be
-  multiplied, but `time.Duration(90)` names a type, and is a build error.
-- **Run in the playground.** It can load no Go package.
+- **Use a Go struct type as a value.** A type that is read as a number, text, a
+  `List` or a `Dict` is converted to by calling it, `time.Duration(90)`, but a
+  struct type such as `url.URL` has nothing to convert from, and `url.URL(x)` is
+  a compile error.
+- **Reach every Go package in the playground.** It has only the ones built into
+  it: `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`,
+  `encoding/json` and `time`. A program that imports any other needs the
+  `whisker` command.
 
 ### Imports Whisker refuses
 

@@ -34,7 +34,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value that is not read |
 | `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
-| `whisker check [-since <rev>] [-timeout d] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
+| `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
 
 A contract that no input can use shows nothing. When no input meets a
 function's `requires`, such as `x > 10` with `x < 5`, `verify` does not report
@@ -141,7 +141,7 @@ For a change, a person reads:
    again (or refused, which fails `check`).
 
 A pure function may call a Go function of the program's own module when Whisker
-reads all of it (no writes to slices from outside or that share their elements, no maps, floating point, loops other than a search or a fold, calls
+reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, loops of a form it does not read, calls
 outside the module or a dot import, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
@@ -153,7 +153,8 @@ verify has models of, can only be called from an `effect fn`; of `regexp`, Go
 that matches with a constant pattern is read too (see the
 [spec](spec.md#regexp)), and of `encoding/json`, `Marshal`, `MarshalIndent`,
 `Unmarshal` and `Valid` of the types the spec lists (see
-[`encoding/json`](spec.md#encodingjson)). `whisker
+[`encoding/json`](spec.md#encodingjson)), and of `time`, its calendar (see
+[Rules about dates and times](#rules-about-dates-and-times)). `whisker
 transpile` reads the module the same way, so it agrees with `run` and `check`.
 
 So guardrails can be added to existing Go without touching it: write a `.wsk`
@@ -413,8 +414,11 @@ person rather than merged.
 ### Writing rules the solver can prove
 
 - **Give each rule an exact contract when callers rely on its value.** A call
-  is replaced by the callee's contract, not its body, so a caller knows of a
-  callee's result only what its `ensures` says. Two calls with equal arguments
+  of a function with a contract is replaced by that contract, not its body, so a
+  caller knows of the result only what its `ensures` says. (A function with no
+  contract at all, which does not call itself, is expanded into its body
+  instead, up to 200 bodies in one function; past that a call promises
+  nothing.) Two calls with equal arguments
   are the same value, so a caller that calls a rule in its body and again in its
   `ensures` needs no more than a partial contract, but one that must prove
   something the contract does not say needs the rest: `ensures result == …` says
@@ -550,7 +554,9 @@ with their reason, as other unread Go is.
   is shown about its result, since there is no `ensures`. If it is outside what
   can be translated, it is reported as skipped and does not fail the check.
   A function that calls it is not proved, though: it rests on code that was not
-  checked, so it is reported as unknown and fails.
+  checked, so it is reported as skipped too, and fails the check when it has a
+  contract. (Where no input meets its `requires`, it is `unknown` instead, which
+  fails the check as well.)
 - **`guard` tells a tighter contract from a looser one only for simple
   clauses.** When a function's clauses changed and z3 is installed, `guard`
   asks it whether the new `requires` is implied by the old (it asks no more of
@@ -575,11 +581,13 @@ with their reason, as other unread Go is.
   pattern took off a parameter (the rest of a list, a field of a tree) or on a
   decreasing integer (functions that call each other are proved together only
   when they share such a parameter), floats inside lists, fields or dicts,
-  tuples inside fields or dicts, the length of a string, the length or keys of a
+  tuples inside fields or dicts, the length or keys of a
   dict, comparing dicts or values that hold one, dicts inside the elements of
   lists, inside the values of other dicts or in a type that contains itself, a
   type with no finite value, and builtins other than
-  `len`, `map`, `filter`, `fold`, `get`, `put` and `remove`. Without `-strict`, a
+  `len`, `map`, `parMap`, `filter`, `fold`, `get`, `put`, `remove`, `unwrapOr`,
+  the builtins of strings listed [above](#writing-rules-the-solver-can-prove),
+  `runesToString`, `runeToInt` and `intToRune`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a
   skipped function with no contract is only reported. A skipped function with an
@@ -592,8 +600,9 @@ with their reason, as other unread Go is.
 - **A counterexample may be unknown.** When an input breaks a contract only
   through what a callee promises, `verify` solves again with the input fixed and
   the callee's body in place of its contract, and reports a counterexample when
-  the contract still breaks. A callee that is recursive, or that cannot be
-  translated, cannot be put in place, and the answer stays unknown. The
+  the contract still breaks. A callee that calls itself is opened only as deep
+  as the input is long, and one that cannot be translated cannot be put in
+  place: where that is not enough, the answer stays unknown. The
   function is then run on that input, and on generated inputs, and a run that
   breaks the contract makes it a counterexample. Unknown fails the check.
 - **Overflow is proved only for what is translated.** Each `+`, `-`, `*`,

@@ -27,8 +27,11 @@
     A function computes its result from its arguments and does nothing else.
     One that prints, reads the clock or calls a Go package has to be written
     effect fn, and only an effect function, or the top level of a program, may
-    call it. The compiler checks this, and also refuses a value that is not
-    used: use it, or discard it on purpose with _ := f().
+    call it. The exceptions are Go functions Whisker can tell are pure: those of
+    your own Go module that it can read completely, and most of strings, unicode
+    and unicode/utf8 (the Playground allows neither). The compiler checks this,
+    and also refuses a value that is not used: use it, or discard it on purpose
+    with _ := f().
 - question: How does Whisker handle errors?
   answer: >-
     A function that can fail returns a Result[T, E], which is Ok(value) or
@@ -78,7 +81,8 @@
   answer: >-
     Yes. import go "path" reaches any Go package, and its members are written
     with a lowercase first letter, as strings.toUpper. A Go function whose
-    last result is an error gives a Result[T, String]. Files, HTTP and JSON are
+    last result is an error gives a Result[T, error], whose Err reads as the
+    error's message. Files, HTTP and JSON are
     Go's os, net/http and encoding/json, called from effect code. The Playground
     can call strings, strconv, math, unicode, unicode/utf8, regexp,
     encoding/json and time; a program that imports any other Go package

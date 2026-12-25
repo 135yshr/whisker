@@ -79,7 +79,7 @@ print((inc << double)(5))   // inc(double(5))
 
 ### Effects
 
-A function is pure by default: it computes its result from its arguments and does nothing else. A function that prints, reads the clock or calls Go has to say so with `effect`:
+A function is pure by default: it computes its result from its arguments and does nothing else. A function that prints, reads the clock or calls Go (but for the few Go functions named under [Imports](#imports)) has to say so with `effect`:
 
 ```whisker
 fn greeting(name String) String { "Hello, " + name + "!" }
@@ -431,7 +431,7 @@ A function named `propXxx` in a test file is a property: `whisker test` runs it 
 
 `import go` reaches any Go package, by its import path. Whisker has no packages of its own: reading a file, making an HTTP request or telling the time is done with the Go package for it (`os`, `net/http`, `time`). Go's members are written with a lowercase first letter, so `strings.ToUpper` is `strings.toUpper`. The Playground can call the Go packages built into it, `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time`; a program that imports any other package, as the example below does with `net/url`, needs the `whisker` command.
 
-A Go function whose last result is an `error` gives a `Result[T, String]`: handle it with `match`, or pass it on with `?`. Every call into Go is an effect, so it is made from the top of the program or from an `effect fn`.
+A Go function whose last result is an `error` gives a `Result[T, error]`: handle it with `match`, or pass it on with `?`. Its `Err` is the Go error, and reads as its message wherever a `String` goes. A call into Go is an effect, so it is made from the top of the program or from an `effect fn`. A pure function may call two kinds of Go function: one of your own Go module that Whisker can [read completely](/doc/spec/#go-functions-that-are-pure), and most of those of `strings`, `unicode` and `unicode/utf8`. In the Playground, which reads no Go, a pure function may call neither.
 
 ```whisker
 import go "strings"

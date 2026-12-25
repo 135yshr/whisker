@@ -34,7 +34,7 @@ error: check refused this change
 ## What Whisker is
 
 - **Functions are pure unless you say otherwise.** A function only computes a value. One that prints, reads a file or calls the network is written `effect fn`, and a pure function may not call it.
-- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not look at an `effect fn`, and a pure function it cannot translate (one that calls most string builtins, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract.
+- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not look at an `effect fn`, and a pure function it cannot translate (one that calls `toString` or `sort`, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract.
 - **It is Go underneath.** A program compiles to one native binary, and `import go "net/http"` brings in any Go package.
 - **One command does the rest.** `whisker` runs, builds, tests, formats and lints a program.
 
