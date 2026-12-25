@@ -192,10 +192,10 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		newSrc := ""
-		if data, err := os.ReadFile(t.path); err == nil {
+		if data, readErr := os.ReadFile(t.path); readErr == nil {
 			newSrc = string(data)
-		} else if !os.IsNotExist(err) {
-			cannotRead(stderr, t.name, err)
+		} else if !os.IsNotExist(readErr) {
+			cannotRead(stderr, t.name, readErr)
 			return 1
 		}
 		oldProg, perrs := whisker.Parse(oldSrc, t.name)

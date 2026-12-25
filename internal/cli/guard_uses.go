@@ -92,50 +92,64 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 	return out
 }
 
-// reachedNames answers the names of defs that says uses, directly or through
-// the definitions of defs it names, and each node on the way. A definition for
-// which stop answers true is not gone into, nor answered.
-func reachedNames(defs topNames, says []any, locals map[string]bool, stop func(string) bool, node func(any)) map[string]bool {
-	seen := map[string]bool{}
-	var walk func(name string)
-	visit := func(v any, own map[string]bool) {
-		if node != nil {
-			node(v)
-		}
-		eachName(reflect.ValueOf(v), func(name string) {
-			if !own[name] {
-				walk(name)
-			}
-		})
-	}
-	walk = func(name string) {
-		if seen[name] || stop != nil && stop(name) {
-			return
-		}
-		seen[name] = true
-		for _, typ := range defs.sums[name] {
-			walk(typ)
-		}
-		for _, s := range defs.defs[name] {
-			own := map[string]bool{}
-			if fn, ok := s.(*ast.FuncStmt); ok {
-				for _, p := range fn.Params {
-					own[p.Name] = true
-				}
-			}
-			visit(s, own)
-		}
-	}
-	for _, v := range says {
-		visit(v, locals)
-	}
-	return seen
-}
-
 // topNames is what the top level of a program declares: see topDefs.
 type topNames struct {
 	defs map[string][]ast.Stmt
 	sums map[string][]string
+	// uses are the names each definition uses, read when it is first asked
+	// for: many promises may rest on one.
+	uses map[string][]string
+}
+
+// usedBy are the names that the definition of name uses, but for its own
+// parameters, and the sum types that name is a variant of.
+func (t topNames) usedBy(name string) []string {
+	if used, ok := t.uses[name]; ok {
+		return used
+	}
+	used := slices.Clone(t.sums[name])
+	for _, s := range t.defs[name] {
+		own := map[string]bool{}
+		if fn, ok := s.(*ast.FuncStmt); ok {
+			for _, p := range fn.Params {
+				own[p.Name] = true
+			}
+		}
+		used = append(used, namesIn(s, own)...)
+	}
+	t.uses[name] = used
+	return used
+}
+
+// namesIn are the names node uses, once each, but for those that are its own.
+func namesIn(node any, own map[string]bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	eachName(reflect.ValueOf(node), func(name string) {
+		if !own[name] && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	})
+	return out
+}
+
+// reachedFrom answers the names that says uses, directly or through the
+// definitions of t it names. One for which stop answers true is not gone into,
+// nor answered.
+func (t topNames) reachedFrom(says []any, own map[string]bool, stop func(string) bool) map[string]bool {
+	seen := map[string]bool{}
+	left := namesIn(says, own)
+	for len(left) > 0 {
+		name := left[len(left)-1]
+		left = left[:len(left)-1]
+		if seen[name] || stop != nil && stop(name) {
+			continue
+		}
+		seen[name] = true
+		left = append(left, t.usedBy(name)...)
+	}
+	return seen
 }
 
 // topNamesOf is topDefs of p, and the packages p imports by the name it calls
@@ -151,7 +165,7 @@ func topNamesOf(p *ast.Program) topNames {
 			defs[name] = append(defs[name], s)
 		}
 	}
-	return topNames{defs: defs, sums: sums}
+	return topNames{defs: defs, sums: sums, uses: map[string][]string{}}
 }
 
 // guardUses reports what the promises of oldProg, a file, that newProg still
@@ -168,6 +182,7 @@ func guardUses(file string, oldProg, newProg, oldAll, newAll *ast.Program) []str
 	users := map[string][]string{}  // what uses each definition that changed
 	narrow := map[string][]string{} // what takes each type with fewer values
 	why := map[string]string{}
+	changed := map[string]bool{}
 	for _, p := range promisesOf(oldProg, newProg) {
 		var stop func(string) bool
 		if p.property {
@@ -179,8 +194,11 @@ func guardUses(file string, oldProg, newProg, oldAll, newAll *ast.Program) []str
 				return declared && (oldAll == oldProg || here.defs[name] == nil && here.sums[name] == nil)
 			}
 		}
-		for name := range reachedNames(was, p.says, p.locals, stop, nil) {
-			if usedDefChanged(was, now, name) {
+		for name := range was.reachedFrom(p.says, p.locals, stop) {
+			if _, asked := changed[name]; !asked {
+				changed[name] = usedDefChanged(was, now, name)
+			}
+			if changed[name] {
 				users[name] = append(users[name], p.what)
 			}
 		}
@@ -189,10 +207,12 @@ func guardUses(file string, oldProg, newProg, oldAll, newAll *ast.Program) []str
 			inputs[i] = t
 		}
 		onlyTypes := func(name string) bool { return !isTypeDef(was.defs[name]) }
-		for name := range reachedNames(was, inputs, nil, onlyTypes, nil) {
-			if reason := narrowed(was.defs[name], now.defs[name]); reason != "" {
+		for name := range was.reachedFrom(inputs, nil, onlyTypes) {
+			if _, asked := why[name]; !asked {
+				why[name] = narrowed(was.defs[name], now.defs[name])
+			}
+			if why[name] != "" {
 				narrow[name] = append(narrow[name], p.what)
-				why[name] = reason
 			}
 		}
 	}
@@ -347,23 +367,35 @@ func signatureChanges(was, now *ast.FuncStmt) []string {
 // tests.
 func goUses(prog *ast.Program, info *checker.TypeInfo) map[goRead][]string {
 	defs := topNamesOf(prog)
+	readBy := func(node any) []goRead {
+		var out []goRead
+		eachMember(reflect.ValueOf(node), func(m *ast.MemberExpr) {
+			for _, members := range []map[*ast.MemberExpr]types.GoMember{info.GoReadFuncs, info.GoReadMethods} {
+				if g, ok := members[m]; ok {
+					out = append(out, goRead{g.Path, g.Name})
+				}
+			}
+		})
+		return out
+	}
+	ofDef := map[string][]goRead{}
+	for name, stmts := range defs.defs {
+		ofDef[name] = readBy(stmts)
+	}
 	uses := map[goRead][]string{}
 	for _, p := range promisesOf(prog, prog) {
 		if p.property {
 			continue
 		}
-		reachedNames(defs, p.says, p.locals, nil, func(node any) {
-			eachMember(reflect.ValueOf(node), func(m *ast.MemberExpr) {
-				for _, members := range []map[*ast.MemberExpr]types.GoMember{info.GoReadFuncs, info.GoReadMethods} {
-					if g, ok := members[m]; ok {
-						r := goRead{g.Path, g.Name}
-						if !slices.Contains(uses[r], p.what) {
-							uses[r] = append(uses[r], p.what)
-						}
-					}
-				}
-			})
-		})
+		reads := readBy(p.says)
+		for name := range defs.reachedFrom(p.says, p.locals, nil) {
+			reads = append(reads, ofDef[name]...)
+		}
+		for _, r := range reads {
+			if !slices.Contains(uses[r], p.what) {
+				uses[r] = append(uses[r], p.what)
+			}
+		}
 	}
 	return uses
 }
@@ -443,7 +475,6 @@ func goShape(f *goreader.Func) string {
 		case reflect.TypeFor[goreader.Lit]():
 			l := v.Interface().(goreader.Lit)
 			if l.Sentinel != nil {
-				l.Int = nil
 				write(reflect.ValueOf(l.Sentinel))
 				return
 			}

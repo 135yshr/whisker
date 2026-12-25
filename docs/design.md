@@ -21,7 +21,12 @@ What a change to Whisker is held to. The language itself is in the
 
 - **Fail closed.** What cannot be shown is not reported as proved: it is
   `unknown`, `skipped` or a counterexample, and `check` fails on it for a pure
-  function with a contract. Contracts on an `effect fn` are not proved.
+  function with a contract, one declared inside another included. The contract of
+  an `effect fn` is not proved, and what is not proved is said: `verify` names
+  each, and `check` counts them where it says that all passed.
+- **A promise is more than its words.** What a clause uses is part of what it
+  promises, so `guard` compares that too, and a change it cannot judge is
+  reported for a person, not passed.
 - **A model is held to what it models.** Go that a proof reads is run against
   what the proof takes it to do, and a counterexample through Go is reported
   only when a run breaks on it too. The models of the standard library are
