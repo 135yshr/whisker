@@ -1,3 +1,8 @@
+# [v0.141.4](https://github.com/135yshr/whisker/compare/v0.141.3...v0.141.4) (2026-12-25)
+
+## 🐛 Bug Fixes
+- [`f6e22b1`](https://github.com/135yshr/whisker/commit/f6e22b1)  fix: take z3 4.13.3 or a later 4.13 only, and refuse the others (#312) (Issues: [`#312`](https://github.com/135yshr/whisker/issues/312))
+
 # [v0.141.3](https://github.com/135yshr/whisker/compare/v0.141.2...v0.141.3) (2026-12-25)
 
 ## 🐛 Bug Fixes
