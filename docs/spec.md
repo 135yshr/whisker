@@ -322,9 +322,9 @@ the language rather than a library are these:
 
 ```ebnf
 TypeExpr      = identifier [ TypeArgs ] | TupleTypeExpr | FuncTypeExpr .
-TypeArgs      = "[" TypeExpr { "," TypeExpr } "]" .
-TupleTypeExpr = "(" TypeExpr "," TypeExpr { "," TypeExpr } ")" .
-FuncTypeExpr  = [ "effect" ] "fn" "(" [ TypeExpr { "," TypeExpr } ] ")" [ ResultType ] .
+TypeArgs      = "[" TypeExpr { "," TypeExpr } [ "," ] "]" .
+TupleTypeExpr = "(" TypeExpr "," TypeExpr { "," TypeExpr } [ "," ] ")" .
+FuncTypeExpr  = [ "effect" ] "fn" "(" [ TypeExpr { "," TypeExpr } [ "," ] ] ")" [ ResultType ] .
 ResultType    = TypeExpr .
 ```
 

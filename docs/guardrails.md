@@ -417,7 +417,8 @@ person rather than merged.
   of a function with a contract is replaced by that contract, not its body, so a
   caller knows of the result only what its `ensures` says. (A function with no
   contract at all, which does not call itself, is expanded into its body
-  instead.) Two calls with equal arguments
+  instead, up to 200 bodies in one function; past that a call promises
+  nothing.) Two calls with equal arguments
   are the same value, so a caller that calls a rule in its body and again in its
   `ensures` needs no more than a partial contract, but one that must prove
   something the contract does not say needs the rest: `ensures result == …` says
@@ -554,7 +555,8 @@ with their reason, as other unread Go is.
   can be translated, it is reported as skipped and does not fail the check.
   A function that calls it is not proved, though: it rests on code that was not
   checked, so it is reported as skipped too, and fails the check when it has a
-  contract.
+  contract. (Where no input meets its `requires`, it is `unknown` instead, which
+  fails the check as well.)
 - **`guard` tells a tighter contract from a looser one only for simple
   clauses.** When a function's clauses changed and z3 is installed, `guard`
   asks it whether the new `requires` is implied by the old (it asks no more of
