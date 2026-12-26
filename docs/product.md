@@ -20,7 +20,8 @@ features come after these two hold:
    the machine is and however often it is run.
 2. A scheduled CI run shows when a result or the time it takes gets worse.
 
-Neither is shown to hold yet.
+Neither is shown to hold yet. The [verification watch](verification-watch.md)
+runs daily to show where they do not.
 
 ## What it is not
 

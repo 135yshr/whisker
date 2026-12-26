@@ -1,3 +1,8 @@
+# [v0.143.0](https://github.com/135yshr/whisker/compare/v0.142.1...v0.143.0) (2026-12-26)
+
+## ✨ New Features
+- [`aada705`](https://github.com/135yshr/whisker/commit/aada705)  feat: watch daily that verify and prove answer the same and have not slowed (#313) (Issues: [`#313`](https://github.com/135yshr/whisker/issues/313))
+
 # [v0.142.1](https://github.com/135yshr/whisker/compare/v0.142.0...v0.142.1) (2026-12-26)
 
 ## 🐛 Bug Fixes

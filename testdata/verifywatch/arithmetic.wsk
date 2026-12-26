@@ -1,0 +1,37 @@
+// Verified by the scheduled watch (scripts/verifywatch): arithmetic that has to
+// be shown free of overflow, a recursion that rests on its own contract, and a
+// contract that is broken.
+fn average(a Int, b Int) Int
+  requires a >= 0 && b >= a
+  ensures result >= a && result <= b
+{
+  a + (b - a) / 2
+}
+
+fn sumTo(n Int) Int
+  requires n >= 0 && n <= 1000
+  ensures result >= 0 && result <= n * 1000
+{
+  if n == 0 { 0 } else { n + sumTo(n - 1) }
+}
+
+fn triple(n Int) Int
+  requires n >= -1000 && n <= 1000
+  ensures result % 3 == 0
+{
+  n * 3
+}
+
+fn square(n Int) Int
+  requires n > -46341 && n < 46341
+  ensures result >= n
+{
+  n * n
+}
+
+fn broken(x Int) Int
+  requires x > 0
+  ensures result > 0
+{
+  if x == 5 { -3 } else { x }
+}
