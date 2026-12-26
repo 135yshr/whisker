@@ -1,22 +1,22 @@
-# Seconds each slow test took on a GitHub runner, written by
+# Seconds each slow test took alone on a GitHub runner, written by
 # go run ./scripts/verifywatch tests -update (see docs/verification-watch.md).
-github.com/135yshr/whisker/compiler.TestFuzzTakesRune 38
-github.com/135yshr/whisker/internal/cli.TestALemmaOfRecursionThatDoesNotFallFails 32
-github.com/135yshr/whisker/internal/cli.TestCheckProvesTheJSONTheoremsAgainstTheGoCode 42
-github.com/135yshr/whisker/internal/cli.TestCheckProvesThePasswordTheoremsAgainstTheGoCode 167
-github.com/135yshr/whisker/internal/cli.TestCheckProvesTheRegexpTheoremsAgainstTheGoCode 25
-github.com/135yshr/whisker/internal/cli.TestCheckProvesTheStringTheoremsAgainstTheGoCode 46
-github.com/135yshr/whisker/internal/cli.TestGuardReportsTheGoAPromiseReaches 29
-github.com/135yshr/whisker/internal/cli.TestProveCheckWithLean 32
-github.com/135yshr/whisker/internal/cli.TestProveComparesDicts 658
-github.com/135yshr/whisker/internal/cli.TestProveStopsWhereLeanDoesNotEvaluateInTime 42
-github.com/135yshr/whisker/internal/cli.TestProveTakesAProofOfThePasswordThatUsesTheLibrary 53
-github.com/135yshr/whisker/internal/cli.TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8 21
-github.com/135yshr/whisker/internal/cli.TestRecursionInALemmasContractOrInALoopIsRefused 25
-github.com/135yshr/whisker/internal/cli.TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls 42
-github.com/135yshr/whisker/internal/cli.TestVerifyAgreesWithTheRunOnFloats 79
-github.com/135yshr/whisker/pkg/interpreter.TestSelfTailCallsAreNotCounted 23
-github.com/135yshr/whisker/pkg/interpreter.TestTailCallAfterATryInABranchRunsInConstantDepth 51
-github.com/135yshr/whisker/pkg/leandiff.TestEveryArgumentOfADifferenceIsMadeSmaller 22
-github.com/135yshr/whisker/pkg/verify.TestTheFoldIsTheScript 21
-github.com/135yshr/whisker/pkg/verify.TestTheModelStopsAWriteAndAnArrayLenWhereGoDoes 37
+github.com/135yshr/whisker/compiler.TestFuzzTakesRune 0
+github.com/135yshr/whisker/internal/cli.TestALemmaOfRecursionThatDoesNotFallFails 4
+github.com/135yshr/whisker/internal/cli.TestCheckProvesTheJSONTheoremsAgainstTheGoCode 5
+github.com/135yshr/whisker/internal/cli.TestCheckProvesThePasswordTheoremsAgainstTheGoCode 54
+github.com/135yshr/whisker/internal/cli.TestCheckProvesTheRegexpTheoremsAgainstTheGoCode 5
+github.com/135yshr/whisker/internal/cli.TestCheckProvesTheStringTheoremsAgainstTheGoCode 6
+github.com/135yshr/whisker/internal/cli.TestGuardReportsTheGoAPromiseReaches 3
+github.com/135yshr/whisker/internal/cli.TestProveCheckWithLean 12
+github.com/135yshr/whisker/internal/cli.TestProveComparesDicts 69
+github.com/135yshr/whisker/internal/cli.TestProveStopsWhereLeanDoesNotEvaluateInTime 9
+github.com/135yshr/whisker/internal/cli.TestProveTakesAProofOfThePasswordThatUsesTheLibrary 26
+github.com/135yshr/whisker/internal/cli.TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8 18
+github.com/135yshr/whisker/internal/cli.TestRecursionInALemmasContractOrInALoopIsRefused 8
+github.com/135yshr/whisker/internal/cli.TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls 7
+github.com/135yshr/whisker/internal/cli.TestVerifyAgreesWithTheRunOnFloats 11
+github.com/135yshr/whisker/pkg/interpreter.TestSelfTailCallsAreNotCounted 1
+github.com/135yshr/whisker/pkg/interpreter.TestTailCallAfterATryInABranchRunsInConstantDepth 4
+github.com/135yshr/whisker/pkg/leandiff.TestEveryArgumentOfADifferenceIsMadeSmaller 4
+github.com/135yshr/whisker/pkg/verify.TestTheFoldIsTheScript 3
+github.com/135yshr/whisker/pkg/verify.TestTheModelStopsAWriteAndAnArrayLenWhereGoDoes 6
