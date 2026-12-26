@@ -44,6 +44,13 @@ func (t testTimes) run() error {
 	if len(took) == 0 {
 		return fmt.Errorf("%s has no test that ran", t.report)
 	}
+	// The log says how long each slow test took, so that the baseline can be
+	// written from it where the report cannot be downloaded.
+	for _, name := range slices.Sorted(maps.Keys(took)) {
+		if took[name] >= slowTest {
+			fmt.Fprintf(t.out, "took %s %.0f\n", name, took[name].Seconds())
+		}
+	}
 	if t.update {
 		var b strings.Builder
 		b.WriteString("# Seconds each slow test took on a GitHub runner, written by\n# go run ./scripts/verifywatch tests -update (see docs/verification-watch.md).\n")
