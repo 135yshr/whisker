@@ -133,8 +133,9 @@ func TestGoWhoseCopiesAreCountedIsTheSameGo(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+	path := goApp(t, "import go \"example.com/app/lib\"\nimport go \"example.com/app/own\"\n\n"+
 		"fn hop(n Int) Int\n  requires n > 0 && n < 100\n  ensures result == n + 5\n{\n  lib.hop(n)\n}\n\n"+
+		"fn more(n Int) Int\n  requires n > 0 && n < 100\n  ensures result == n + 1\n{\n  own.more(n)\n}\n\n"+
 		"print(hop(5))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", `package lib
 
@@ -154,8 +155,16 @@ func (s S) Merge(more []int64) []int64 {
 	return nil
 }
 `)
+	writeGuardFile(t, filepath.Dir(path), "own/own.go", `package own
+
+func helper[string ~int64](x string) string { return x + 1 }
+
+func More(n int64) int64 {
+	return n + 1
+}
+`)
 	out, errs, code := verifyIn(t, path)
-	if code != 0 || !strings.Contains(out, "proved: hop\n") {
+	if code != 0 || !strings.Contains(out, "proved: hop\n") || !strings.Contains(out, "proved: more\n") {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }

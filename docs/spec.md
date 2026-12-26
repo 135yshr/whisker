@@ -3573,7 +3573,8 @@ in Whisker and in the Go code of your module, and each number `range` lists.
 Reading or copying a long value counts by its length, as a turn that adds to a
 string or a list takes longer the longer it is: one step for every 256 bytes of a
 `String`, 32 elements of a `List` or 8 entries of a `Dict` that a builtin, an
-operator or a Go function is given or answers.
+operator or a Go function is given or answers. `sort` counts more, for each time
+it goes over the list.
 
 | The run | Its steps |
 | --- | --- |

@@ -67,13 +67,15 @@ func TestARunThatWroteBeforeItsStepsWereMadeIsStopped(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the program that is run is a shell script")
 	}
-	for said, stopped := range map[string]bool{"": true, "a note\n": true, "cut": true, "x\n" + steps.SpentMark + "\nand on": false} {
+	for said, stopped := range map[string]bool{
+		steps.SpentMark + "\n":               true,
+		"a note\n" + steps.SpentMark + "\n":  true,
+		"cut" + steps.SpentMark + "\n":       true,
+		"x\n" + steps.SpentMark + "\nand on": true,
+		"a note\n":                           false,
+	} {
 		var stderr bytes.Buffer
-		if !stopped {
-			stderr.WriteString(said)
-		} else {
-			stderr.WriteString(said + steps.SpentMark + "\n")
-		}
+		stderr.WriteString(said)
 		err := exec.Command("sh", "-c", fmt.Sprintf("exit %d", steps.SpentStatus)).Run()
 		if got := runStopped(err, &stderr); (got != nil) != stopped {
 			t.Errorf("%q: %v", said, got)

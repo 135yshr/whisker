@@ -109,7 +109,17 @@ func Sort(v Value) Value {
 		return Defectf("error: sort requires a %s, got %s", "List", typeNameOf(v))
 	}
 	// Comparing takes longer than the reading and copying Sized counts.
-	steps.Take(int64(len(list.Items) * bits.Len(uint(len(list.Items))) / 8))
+	rounds := int64(bits.Len(uint(len(list.Items))))
+	steps.Take(int64(len(list.Items)) * rounds / 8)
+	if steps.Counting() {
+		bytes := int64(0)
+		for _, item := range list.Items {
+			if s, ok := item.(*String); ok {
+				bytes += int64(len(s.Val))
+			}
+		}
+		steps.Take(bytes / 256 * rounds)
+	}
 	items := make([]Value, len(list.Items))
 	copy(items, list.Items)
 	// Checked even when there is nothing to compare, so that a List of one

@@ -38,12 +38,15 @@ const (
 var (
 	mode atomic.Int32
 	left atomic.Int64
+	// eighths is how many of them TakeEighths has yet to count as a step.
+	eighths atomic.Int64
 )
 
 // Give allows n steps from here on. The one after them panics with Out, and so
 // does each after that.
 func Give(n int64) {
 	left.Store(n)
+	eighths.Store(0)
 	mode.Store(panics)
 }
 
@@ -51,6 +54,7 @@ func Give(n int64) {
 // them writes SpentMark and ends the program, which nothing recovers.
 func ExitAfter(n int64) {
 	left.Store(n)
+	eighths.Store(0)
 	mode.Store(exits)
 }
 
@@ -79,6 +83,18 @@ func Take(n int64) {
 		os.Exit(SpentStatus)
 	}
 	panic(Out{})
+}
+
+// TakeEighths counts n eighths of a step. What is left of a step is not carried
+// over to the next steps given, so that a run counts the same after any other.
+func TakeEighths(n int64) {
+	if !Counting() {
+		return
+	}
+	if all := eighths.Add(n); all >= 8 {
+		eighths.Store(all % 8)
+		Take(all / 8)
+	}
 }
 
 // Size counts the steps of copying x, as Go code does on each turn of a loop

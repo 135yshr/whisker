@@ -69,9 +69,13 @@ func CountSteps(goCmd func(dir string, args ...string) *exec.Cmd, in string, roo
 		for slices.ContainsFunc(srcs, func(src []byte) bool { return bytes.Contains(src, []byte(name)) }) {
 			name += "X"
 		}
+		sizes, err := countsSizes(srcs)
+		if err != nil {
+			return nil, fmt.Errorf("error: %s: %w", p.Dir, err)
+		}
 		for i, src := range srcs {
 			file := filepath.Join(p.Dir, p.GoFiles[i])
-			counted, err := countSteps(file, src, name, stepsPath)
+			counted, err := countSteps(file, src, name, stepsPath, sizes)
 			if err != nil {
 				return nil, fmt.Errorf("error: %w", err)
 			}
@@ -92,8 +96,9 @@ func CountSteps(goCmd func(dir string, args ...string) *exec.Cmd, in string, roo
 const runtimeModule = "github.com/135yshr/whisker"
 
 // countSteps is src, a Go file, with the calls of Step and Size in it, of the
-// package stepsPath imported as name, or nil when it has no function to count. Every line stays the line it was.
-func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error) {
+// package stepsPath imported as name, or nil when it has no function to count.
+// Every line stays the line it was. Without sizes it has no calls of Size.
+func countSteps(file string, src []byte, name, stepsPath string, sizes bool) ([]byte, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -114,7 +119,7 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 	// A function that calls itself can be given a string longer each time, or
 	// answer one.
 	texts := func(t *ast.FuncType, b *ast.BlockStmt) {
-		if b == nil {
+		if b == nil || !sizes {
 			return
 		}
 		if isString(t.Results) {
@@ -134,6 +139,9 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 		}
 	}
 	copied := func(stmts []ast.Stmt) {
+		if !sizes {
+			return
+		}
 		for _, s := range stmts {
 			switch x, made := copies(s); {
 			case x == nil:
@@ -188,6 +196,72 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 	return out.Bytes(), nil
 }
 
+// countsSizes says that the names countSteps goes by mean what Go gives them in
+// a package of the files srcs: one may declare a type string, or a variable
+// append, of its own. A package that does is counted without sizes.
+func countsSizes(srcs [][]byte) (bool, error) {
+	own := false
+	named := func(exprs ...ast.Expr) {
+		for _, e := range exprs {
+			if n, ok := e.(*ast.Ident); ok {
+				own = own || slices.Contains([]string{"string", "append", "len", "min", "max"}, n.Name)
+			}
+		}
+	}
+	idents := func(names []*ast.Ident) {
+		for _, n := range names {
+			named(n)
+		}
+	}
+	for _, src := range srcs {
+		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+		if err != nil {
+			return false, err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ImportSpec:
+				if n.Name != nil {
+					named(n.Name)
+				}
+			case *ast.TypeSpec:
+				named(n.Name)
+			case *ast.ValueSpec:
+				idents(n.Names)
+			case *ast.FuncDecl:
+				if n.Recv == nil {
+					named(n.Name)
+					break
+				}
+				// The type parameters a method names again.
+				for _, r := range n.Recv.List {
+					ast.Inspect(r.Type, func(n ast.Node) bool {
+						switch n := n.(type) {
+						case *ast.IndexExpr:
+							named(n.Index)
+						case *ast.IndexListExpr:
+							named(n.Indices...)
+						}
+						return true
+					})
+				}
+			case *ast.Field:
+				idents(n.Names)
+			case *ast.AssignStmt:
+				if n.Tok == token.DEFINE {
+					named(n.Lhs...)
+				}
+			case *ast.RangeStmt:
+				if n.Tok == token.DEFINE {
+					named(n.Key, n.Value)
+				}
+			}
+			return true
+		})
+	}
+	return !own, nil
+}
+
 // copies is the expression whose value s, an assignment, copies as a whole, and
 // that a loop can have made long: the string s += t makes, or s = s + t, when
 // made is set, and the slice append adds to another. One append grows adds in
@@ -203,10 +277,20 @@ func copies(s ast.Stmt) (x ast.Expr, made bool) {
 		made = r.Op == token.ADD
 	case *ast.CallExpr:
 		if fn, ok := r.Fun.(*ast.Ident); ok && fn.Name == "append" && r.Ellipsis.IsValid() {
-			if last := r.Args[len(r.Args)-1]; isPlace(last) {
-				return last, false
+			last := r.Args[len(r.Args)-1]
+			if !isPlace(last) {
+				return nil, false
 			}
-			return nil, false
+			// last is read before the rest of the statement, so that must not
+			// change what p.xs is, or panic first with something else.
+			if _, name := last.(*ast.Ident); !name {
+				for _, e := range append([]ast.Expr{a.Lhs[0]}, r.Args[:len(r.Args)-1]...) {
+					if _, name := e.(*ast.Ident); !name {
+						return nil, false
+					}
+				}
+			}
+			return last, false
 		}
 	}
 	if !made && a.Tok != token.ADD_ASSIGN || !isPlace(a.Lhs[0]) {

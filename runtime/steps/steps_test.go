@@ -57,6 +57,18 @@ func TestStep(t *testing.T) {
 	if steps.Spent() || made(5) {
 		t.Error("the steps given again are not all there")
 	}
+	// Less than a step is not carried over to the next steps given.
+	for range 3 {
+		steps.Give(5)
+		steps.TakeEighths(7)
+		if steps.Left() != 5 {
+			t.Errorf("7 eighths left %d steps of 5", steps.Left())
+		}
+	}
+	steps.TakeEighths(10)
+	if steps.Left() != 3 {
+		t.Errorf("17 eighths left %d steps of 5", steps.Left())
+	}
 }
 
 // ExitAfter ends the program, which a recover does not stop.

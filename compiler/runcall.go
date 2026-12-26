@@ -295,12 +295,14 @@ const stepsPackage = whiskerModulePath + "/runtime/steps"
 // runStopped is the error of a run of runAlone that says nothing of what was
 // run: it made all its steps (see rttesting.RunSteps), as it does on every
 // machine, or it was interrupted (*verify.Interrupted). It is nil for any other.
+// The mark may stand anywhere in what the run wrote: another goroutine of the
+// Go it calls can write before the mark, and between it and the end.
 func runStopped(err error, stderr *bytes.Buffer) error {
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
 		return stopped
 	}
 	exit, ok := errors.AsType[*exec.ExitError](err)
-	if ok && exit.ExitCode() == steps.SpentStatus && strings.HasSuffix(strings.TrimSpace(stderr.String()), steps.SpentMark) {
+	if ok && exit.ExitCode() == steps.SpentStatus && strings.Contains(stderr.String(), steps.SpentMark) {
 		return fmt.Errorf("error: the run did not end within %d steps", rttesting.RunSteps)
 	}
 	return nil
