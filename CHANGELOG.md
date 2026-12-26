@@ -1,3 +1,13 @@
+# [v0.142.1](https://github.com/135yshr/whisker/compare/v0.142.0...v0.142.1) (2026-12-26)
+
+## 🐛 Bug Fixes
+- [`4fd5a20`](https://github.com/135yshr/whisker/commit/4fd5a20)  fix: verify reports no counterexample that rests on a call of the function itself (#315) (Issues: [`#315`](https://github.com/135yshr/whisker/issues/315))
+
+# [v0.142.0](https://github.com/135yshr/whisker/compare/v0.141.4...v0.142.0) (2026-12-26)
+
+## ✨ New Features
+- [`f31f0b2`](https://github.com/135yshr/whisker/commit/f31f0b2)  feat: verify gives z3 steps, not seconds, so a busy machine changes no answer (#314) (Issues: [`#314`](https://github.com/135yshr/whisker/issues/314))
+
 # [v0.141.4](https://github.com/135yshr/whisker/compare/v0.141.3...v0.141.4) (2026-12-25)
 
 ## 🐛 Bug Fixes

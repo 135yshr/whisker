@@ -10,8 +10,8 @@ import (
 // never does.
 //
 // So the same obligation is put again with two changes: every parameter is
-// fixed to the value the model gave it, and every call of another function is
-// replaced by that function's body. A callee's requires and ensures, and the
+// fixed to the value the model gave it, and every call of another function, or
+// of itself, is replaced by that function's body. A callee's requires and ensures, and the
 // divisors and overflows in it, and the divisors and overflows of the
 // function's own met before the obligation, are taken to hold on the path, since a run that broke one would
 // have stopped there and never reached the obligation. When that question is
@@ -30,8 +30,33 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, l
 		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect" && o.Kind != assertKind && o.Kind != clauseKind) {
 		return nil, false, nil
 	}
-	t := newTranslator(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1, false)
-	t.openSelf = v.treeInduction
+	unfolds := []int{unfoldFor(model, v.Params)}
+	if v.selfCalls || len(v.Group) > 0 {
+		// How often a recursion on an integer calls itself is not read off
+		// the input. One that calls itself at two places runs into maxOpened
+		// down the first of them, so a few calls of each are opened first,
+		// then as many as the input is long or deep.
+		unfolds = []int{fewCalls}
+		if long := unfoldFor(model, v.Params); long > fewCalls && long < maxUnfold {
+			unfolds = append(unfolds, long)
+		}
+		unfolds = append(unfolds, maxUnfold)
+	}
+	for _, unfold := range unfolds {
+		if inGo, ok, err = v.confirmOpen(z3, o, model, limit, inputs, unfold); ok || err != nil {
+			return inGo, ok, err
+		}
+	}
+	return nil, false, nil
+}
+
+// fewCalls is how many calls of a function on itself are opened at first.
+const fewCalls = 6
+
+// confirmOpen is confirm with a callee that calls itself opened unfold times.
+func (v *Verification) confirmOpen(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue, unfold int) (inGo []string, ok bool, err error) {
+	t := newTranslator(v.prog, v.info, v.fn, true, unfold, nil, -1, false)
+	t.openSelf = true
 	t.property = v.property
 	t.clauseOf, t.inputs = v.clauseOf, inputs
 	x, err := t.run()

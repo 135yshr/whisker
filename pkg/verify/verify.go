@@ -83,6 +83,10 @@ type Verification struct {
 	// treeInduction is set when the function calls itself, or one of its
 	// group, on a part of a value of a type that contains itself.
 	treeInduction bool
+	// selfCalls is set when the function calls itself, so that what it
+	// returned is known by its own contract alone: a counterexample of it is
+	// confirmed with those calls expanded (see confirm.go).
+	selfCalls bool
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
@@ -807,6 +811,8 @@ type translator struct {
 	// contains itself (see noteTreeInduction); openSelf is set on the
 	// translation that confirms a counterexample of one.
 	treeInduction, openSelf bool
+	// selfCalls is set once a call of the function on itself is accepted.
+	selfCalls bool
 
 	// goReads names the Go functions expanded (see gocall.go), and goTraces
 	// the returns of them met in the function's own body.
@@ -1363,7 +1369,7 @@ func (t *translator) finishVerification(v *Verification) {
 		v.Unicode = unicodeVersion
 	}
 	v.Lemmas, v.direct = t.lemmasUsed, t.direct
-	v.treeInduction = t.treeInduction
+	v.treeInduction, v.selfCalls = t.treeInduction, t.selfCalls
 	if t.proving != nil && t.provingOpen {
 		v.Induction, v.Measure = t.proving.Qualified, t.measureName
 	}
@@ -2832,6 +2838,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 			t.groupCalls = append(t.groupCalls, callee.Name)
 		}
 	} else if self {
+		t.selfCalls = true
 		if at := shorter(callee, args); at >= 0 {
 			if t.measure >= 0 {
 				return val{}, unsup("it calls itself (recursion) on a part of %s and on an integer, and a proof by induction has one measure", callee.Params[at].Name)
@@ -3093,6 +3100,10 @@ func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
 	return bvLit(v, s), true
 }
 
+// decreaseKind is the kind of an obligation that the measure of an induction
+// falls at a call.
+const decreaseKind = "decrease"
+
 // decreasing accepts a call of the function on itself that is not on the rest
 // of a list when an integer parameter with a lower bound is passed a smaller
 // value: the argument a' satisfies bound <= a' < a on the path to the call, as
@@ -3134,7 +3145,7 @@ func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
 	a, next := t.params[i].term, args[i].term
 	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
 	t.pendings = append(t.pendings, pending{
-		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		kind: decreaseKind, desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})
@@ -3176,7 +3187,7 @@ func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args 
 	a, next := t.params[i].term, args[i].term
 	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
 	t.pendings = append(t.pendings, pending{
-		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		kind: decreaseKind, desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})

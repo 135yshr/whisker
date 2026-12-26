@@ -93,3 +93,46 @@ func TestRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
 		})
 	}
 }
+
+// What the solver finds where a function calls itself rests on what the call
+// promises, not on what it returns, and an integer that does not fall at a call
+// breaks no contract. So neither is a counterexample until the calls, opened,
+// show the function breaks its contract on that input: each of these keeps its
+// contract on every input the solver can be made to find.
+func TestACounterexampleThatRestsOnASelfCallIsNotReportedUnconfirmed(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct{ src, fn string }{
+		"another measure falls": {"fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  if b == 0 { a } else { gcd(b, a % b) }\n}\n", "gcd"},
+		"with no ensures":       {"fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n{\n  if b == 0 { a } else { gcd(b, a % b) }\n}\n", "gcd"},
+		"a promise too weak":    {"fn sum(n Int) Int\n  requires n >= 0 && n <= 1000\n  ensures result >= n\n{\n  if n == 0 { 0 } else { n + sum(n - 1) }\n}\n", "sum"},
+		"never the value":       {"fn twice(n Int) Int\n  requires n >= 0 && n <= 50\n  ensures result != 7\n{\n  if n == 0 { 0 } else { 2 + twice(n - 1) }\n}\n", "twice"},
+		"the rest of a list":    {"fn count(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\n", "count"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if rep := solveWith(t, mustTranslate(t, tc.src, tc.fn)); rep.Status != verify.Unknown || len(rep.Args) == 0 {
+				t.Errorf("want unknown, with the input kept for a run, got %+v", rep)
+			}
+		})
+	}
+}
+
+// One the calls, opened, do break on is still reported, by what the function
+// returns and not only at the end of the recursion.
+func TestACounterexampleThroughASelfCallIsConfirmed(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct{ src, fn string }{
+		"the end":            {"fn f(n Int) Int\n  requires n >= 0\n  ensures result > 0\n{\n  if n == 0 { 0 } else { f(n - 1) }\n}\n", "f"},
+		"a call":             {"fn f(n Int) Int\n  requires n >= 0 && n <= 50\n  ensures result <= 9\n{\n  if n == 0 { 0 } else { if n == 5 { 100 + f(n - 1) } else { min9(f(n - 1)) } }\n}\n\nfn min9(n Int) Int { if n < 9 { n } else { 9 } }\n", "f"},
+		"the rest of a list": {"fn zero(xs List[Int]) Int\n  ensures result == len(xs)\n{\n  match xs {\n    [] => 0,\n    [_, ..rest] => zero(rest)\n  }\n}\n", "zero"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if rep := solveWith(t, mustTranslate(t, tc.src, tc.fn)); rep.Status != verify.Counterexample {
+				t.Errorf("want a counterexample, got %+v", rep)
+			}
+		})
+	}
+}
