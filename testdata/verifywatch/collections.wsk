@@ -1,0 +1,33 @@
+// Verified by the scheduled watch (scripts/verifywatch): a sum type, lists,
+// strings and a property. Every one is decided well inside the time limit.
+type Shape struct {
+  Circle(radius Int)
+  Square(width Int)
+  Empty
+}
+
+fn size(s Shape) Int
+  ensures result >= 0
+{
+  match s {
+    Circle(r) if r > 0 => r,
+    Square(w) if w > 0 => w,
+    _ => 0,
+  }
+}
+
+fn count(xs List[Int]) Int
+  ensures result >= 0
+  ensures result <= len(xs)
+{
+  match xs {
+    [] => 0,
+    [x, ..rest] => if x > 0 { 1 + count(rest) } else { count(rest) },
+  }
+}
+
+fn propUpperKeepsEmpty(s String) {
+  if len(s) == 0 {
+    assert(upper(s) == "")
+  }
+}

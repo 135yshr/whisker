@@ -1,0 +1,189 @@
+name: Verification watch
+
+# Every day, asks whether verify and prove still answer the same, and whether
+# they have become slower. See docs/verification-watch.md.
+
+on:
+  schedule:
+    - cron: "0 18 * * *" # 03:00 in Japan
+  workflow_dispatch:
+  # A change to the watch itself is tried before it is merged.
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/verification-watch.yml"
+      - "scripts/verifywatch/**"
+      - "testdata/verifywatch/**"
+
+permissions:
+  contents: read
+
+env:
+  LEAN_VERSION: "4.37.1"
+  LEAN_SHA256: "989267d989e6fa830df3106dc5fccddc97abf63e3ad9e19e697f47df62e5094c"
+
+jobs:
+  # Each watched file, asked again and again, on an idle and on a busy runner:
+  # every answer has to be the one in testdata/verifywatch/results.txt.
+  answers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        z3: ["4.13.3", "4.13.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3
+        env:
+          Z3_VERSION: ${{ matrix.z3 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install "z3-solver==$Z3_VERSION.0"
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/lean.zip" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.zip"
+          echo "$LEAN_SHA256  $RUNNER_TEMP/lean.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$LEAN_VERSION-linux/bin" >> "$GITHUB_PATH"
+
+      # Built in the checkout, so that it links this checkout's runtime.
+      - name: Build whisker
+        run: go build -o whisker ./cmd/whisker
+
+      - name: Compare the answers
+        run: go run ./scripts/verifywatch verdicts -whisker ./whisker
+
+  # The same files timed with this whisker and with the one of
+  # testdata/verifywatch/reference, in turn on one runner.
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/lean.zip" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.zip"
+          echo "$LEAN_SHA256  $RUNNER_TEMP/lean.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$LEAN_VERSION-linux/bin" >> "$GITHUB_PATH"
+
+      - name: Build whisker and the reference
+        run: |
+          go build -o whisker ./cmd/whisker
+          ref=$(grep -v '^#' testdata/verifywatch/reference)
+          git worktree add --detach "$RUNNER_TEMP/reference" "$ref"
+          cd "$RUNNER_TEMP/reference"
+          go build -o whisker ./cmd/whisker
+
+      - name: Compare the speed
+        run: go run ./scripts/verifywatch time -whisker ./whisker -ref "$RUNNER_TEMP/reference/whisker"
+
+  # All the tests, with z3 and Lean: CI leaves out the slow ones and those that
+  # need Lean. The slow ones are timed too, as the heaviest proofs are there.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/lean.zip" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.zip"
+          echo "$LEAN_SHA256  $RUNNER_TEMP/lean.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$LEAN_VERSION-linux/bin" >> "$GITHUB_PATH"
+
+      - name: Test everything
+        env:
+          WHISKER_REQUIRE_LEAN: "1"
+        run: |
+          status=0
+          go test -count=1 -json -timeout 90m ./... > "$RUNNER_TEMP/report.json" || status=$?
+          if [ "$status" != 0 ]; then
+            jq -rR 'fromjson? | select(.Action == "fail" and .Test != null) | "FAIL \(.Package) \(.Test)"' "$RUNNER_TEMP/report.json"
+            jq -rRj 'fromjson? | select(.Action == "output" or .Action == "build-output") | .Output' "$RUNNER_TEMP/report.json" | grep -E -A5 -- '--- FAIL|^FAIL|^panic|\.go:[0-9]+:' | head -400
+          fi
+          exit "$status"
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-test-report
+          path: ${{ runner.temp }}/report.json
+
+      - name: Compare the time of the slow tests
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/verifywatch tests -report "$RUNNER_TEMP/report.json"
+
+  # A failed scheduled or manual run is said in an issue, so that it is seen.
+  notify:
+    needs: [answers, speed, tests]
+    if: ${{ failure() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULTS: "answers: ${{ needs.answers.result }}, speed: ${{ needs.speed.result }}, tests: ${{ needs.tests.result }}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          title="Verification watch failed"
+          body="The verification watch failed on \`$REF_NAME\` ($RESULTS): $RUN_URL
+
+          What each job compares, and how to accept a change that is right: docs/verification-watch.md."
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
