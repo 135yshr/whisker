@@ -1,7 +1,8 @@
 package compiler
 
 import (
-	"time"
+	"cmp"
+	"errors"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -11,11 +12,12 @@ import (
 )
 
 // How many inputs the solver is asked for, for each function whose contract
-// is tried, and how long it is given for them all unless SetSolveTimeout says
-// otherwise: a build waits no longer than that for one function.
+// is tried, and the most steps it is given for them (see verify.Inputs): a
+// build, which only looks for inputs to try, does not wait on one function for
+// long.
 const (
-	solvedInputs        = 10
-	defaultSolveTimeout = 5 * time.Second
+	solvedInputs = 10
+	solveSteps   = 10_000_000
 )
 
 // SetSolver has the trials of contracts that BuildTest and TryContracts build
@@ -26,28 +28,38 @@ func (c *Compiler) SetSolver(z3 string) {
 	c.solver = z3
 }
 
-// SetSolveTimeout sets how long the solver is given to find the inputs of one
-// function, 5 seconds unless it is called. Each input is asked of a z3 of its
-// own, so on a busy machine fewer are found in the same time; those not found
-// are left to the generated inputs. A timeout of zero or less keeps the 5
-// seconds.
-func (c *Compiler) SetSolveTimeout(d time.Duration) {
-	c.solveTimeout = d
+// SetSolveLimit sets what the solver is given to find the inputs of one
+// function. Those not found in it are left to the generated inputs. No more
+// steps are taken than are by default.
+func (c *Compiler) SetSolveLimit(limit verify.Limit) {
+	c.solveLimit = limit
+}
+
+// SolveStopped says, of each function of the file built last whose inputs z3
+// was interrupted at, why.
+func (c *Compiler) SolveStopped() map[string]string {
+	return c.solveStopped
 }
 
 // inputSolver asks the compiler's solver for inputs of the functions of prog,
 // or is nil when there is no solver. A requires the solver cannot be asked
 // about gives none.
 func (c *Compiler) inputSolver(prog *ast.Program) codegen.InputSolver {
+	c.solveStopped = nil
 	if c.solver == "" {
 		return nil
 	}
-	timeout := c.solveTimeout
-	if timeout <= 0 {
-		timeout = defaultSolveTimeout
-	}
+	limit := c.solveLimit
+	limit.Steps = min(cmp.Or(limit.Steps, solveSteps), solveSteps)
 	return func(fn *ast.FuncStmt, info *checker.TypeInfo) [][]rt.Value {
-		inputs, err := verify.Inputs(prog, info, fn, c.solver, solvedInputs, timeout)
+		inputs, err := verify.Inputs(prog, info, fn, c.solver, solvedInputs, limit)
+		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+			if c.solveStopped == nil {
+				c.solveStopped = map[string]string{}
+			}
+			c.solveStopped[fn.Name] = stopped.Why
+			return inputs
+		}
 		if err != nil {
 			c.logger.Debug("no inputs from the solver", "func", fn.Name, "why", err)
 			return nil

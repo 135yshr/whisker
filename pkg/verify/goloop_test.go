@@ -61,7 +61,7 @@ func TestALoopThatOnlyMayPanicAgreesWithGo(t *testing.T) {
 	t.Parallel()
 	const lib = "package lib\n\nfunc DivAll(d, n int8) int {\n\tfor i := int8(1); i < n; i++ {\n\t\t_ = i / d\n\t}\n\treturn 1\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.DivAll")
-	m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases)
 	if err != nil {
 		t.Fatal(err)
 	}

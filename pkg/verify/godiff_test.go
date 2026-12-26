@@ -8,20 +8,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/runtime/rt"
 )
-
-// diffTime is the time the tests give DiffGoWithin for a proof, so that the
-// model is evaluated on each input in EvalTimeout(diffTime), five minutes,
-// where DiffGo gives it 30 seconds. An input takes a few seconds at most on
-// an idle machine, but the comparisons run in parallel, each with a solver
-// on every CPU, beside the other packages. More time changes no outcome a
-// test checks.
-const diffTime = 5 * time.Minute
 
 // goDiffModule writes the files into a module, reads the functions named, and
 // builds the comparison program for them. It skips without z3 or go.
@@ -106,7 +97,7 @@ func TestAGoFunctionAgreesWithItsModel(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -183,7 +174,7 @@ func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -207,7 +198,7 @@ func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -233,7 +224,7 @@ func TestAPackageThatImportsAPackageNamedForTheTableIsCompared(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -296,7 +287,7 @@ func TestTheComparisonProgramTakesAModulePathNoModuleHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
 	if err != nil || m != nil {
 		t.Errorf("mismatch %v, error %v", m, err)
 	}
@@ -330,7 +321,7 @@ func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
 	if err != nil || m != nil {
 		t.Errorf("mismatch %v, error %v", m, err)
 	}
@@ -341,7 +332,7 @@ func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
 func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
 	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": diffLib}, "lib.Div")
-	m, err := verify.DiffGoWithin(funcs[0], lyingRun{run}, z3, 42, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(funcs[0], lyingRun{run}, z3, 42, verify.DefaultGoCases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +355,7 @@ func TestAStructTheSolverWritesWithLetAgreesWithGo(t *testing.T) {
 	const lib = "package lib\n\ntype A struct{ X, Y int }\n\ntype B struct{ L, R A }\n\ntype C struct{ L, R B }\n\ntype D struct{ L, R C }\n\n" +
 		"func Build(n int) D {\n\ta := A{X: n, Y: n + 1}\n\tb := B{L: a, R: a}\n\tc := C{L: b, R: b}\n\treturn D{L: c, R: c}\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.Build")
-	m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, 10, diffTime)
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

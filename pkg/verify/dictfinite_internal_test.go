@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -47,7 +46,7 @@ func TestTheFiniteTemplateReachesADictInARecord(t *testing.T) {
 			if template := finiteTemplate(v.Params, v.dictKeys); !strings.Contains(template, `(store ((as const`) {
 				t.Fatalf("no dict is shaped:\n%s", template)
 			}
-			model, _ := v.finiteModel(z3, o, 30*time.Second)
+			model, _, _ := v.finiteModel(z3, o, Limit{})
 			if model == nil {
 				t.Fatal("no model of finitely many keys")
 			}

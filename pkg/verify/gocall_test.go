@@ -179,7 +179,7 @@ func goRunFiles(t *testing.T, files map[string]string, arch, src, fn string) ver
 	if err != nil {
 		t.Fatalf("%s: %v", fn, err)
 	}
-	rep, err := verify.Run(v, z3, solverTime)
+	rep, err := verify.Run(v, z3, verify.Limit{})
 	if err != nil {
 		t.Fatal(err)
 	}

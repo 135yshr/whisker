@@ -166,7 +166,7 @@ func TestJSONMethodsDecodeAsGoDoes(t *testing.T) {
 			case "DecS", "IsSent":
 				count = casesPickingAll(t, 121, len(jsonMethodInputs))
 			}
-			m, err := verify.DiffGoWithin(f, run, z3, 121, count, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 121, count)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}

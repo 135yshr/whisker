@@ -140,8 +140,8 @@ func TestTheIntegerImageKeepsWhatItCannotRead(t *testing.T) {
 	}
 }
 
-// An image that takes longer to make than the script's time is not waited
-// for: the script's own answer is given at its deadline.
+// An image that is still being made when the time is over is not waited for any
+// longer, and the script it might have shown unsat is not decided.
 func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
 	// Not parallel: it replaces the package variable prepareImage, and asserts on time.
 	z3, err := exec.LookPath("z3")
@@ -161,11 +161,11 @@ func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
 		"(assert (and (> x 0) (> y 0) (> z 0)))\n" +
 		"(assert (= (+ (* x x x) (* y y y)) (* z z z)))\n(check-sat)\n"
 	start := time.Now()
-	verdict, _, err := askIn(context.Background(), z3, script, time.Second)
-	if took := time.Since(start); took > 4*time.Second {
-		t.Fatalf("askIn took %s, with a time of 1s (verdict %q, %v)", took, verdict, err)
+	verdict, _, err := askIn(context.Background(), z3, script, Limit{Steps: 1000, Time: 3 * time.Second})
+	if took := time.Since(start); took > 20*time.Second {
+		t.Fatalf("askIn took %s, with a time of 3s (verdict %q, %v)", took, verdict, err)
 	}
-	if verdict == "unsat" {
-		t.Errorf("verdict %q", verdict)
+	if interrupted(err) == nil {
+		t.Errorf("verdict %q, %v, want it interrupted", verdict, err)
 	}
 }

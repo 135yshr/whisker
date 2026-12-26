@@ -1,9 +1,6 @@
 package verify
 
 import (
-	"context"
-	"time"
-
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -15,9 +12,10 @@ import (
 // `match` with a guard. The branches of a function written inside it, and of
 // the functions it calls, are not asked about.
 
-// branchTimeout is the most the solver is given for one branch: what it does
-// not decide by then is not reported.
-const branchTimeout = 2 * time.Second
+// branchShare is what part of the steps for a proof the solver is given for one
+// branch, as its fraction's denominator: what it does not decide by then is not
+// reported.
+const branchShare = 5
 
 // DeadBranch is a branch no input reaches.
 type DeadBranch struct {
@@ -86,19 +84,18 @@ func (t *translator) noteIf(s *ast.IfStmt, then bool) (leave func()) {
 // where no input meets the requires. proved says that v was proved, and so
 // were the contracts it rests on: only then is what its callees promise taken
 // into account.
-func (v *Verification) DeadBranches(z3 string, timeout time.Duration, proved bool) ([]DeadBranch, error) {
+func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]DeadBranch, error) {
 	if len(v.branches) == 0 {
 		return nil, nil
 	}
-	if timeout <= 0 || timeout > branchTimeout {
-		timeout = branchTimeout
-	}
-	failed, err := v.jsonFailed(context.Background(), z3, timeout)
+	// The lemmas are those the proof had.
+	failed, err := v.jsonFailed(z3, limit)
 	if err != nil {
 		return nil, err
 	}
+	limit = limit.share(branchShare)
 	unsat := func(script string) (bool, error) {
-		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, timeout)
+		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
 		return verdict == "unsat", err
 	}
 	under := make([]bool, len(v.branches)) // it, or what it is in, is dead

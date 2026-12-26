@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -34,13 +33,13 @@ func TestDeadBranchesNotDecided(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, answer := range []string{"unknown", "timeout"} {
+	for _, answer := range []string{"unknown", "unknown; echo '(:rlimit 4000000000)'"} {
 		z3 := filepath.Join(t.TempDir(), "z3")
 		script := "#!/bin/sh\ncat >/dev/null\necho " + answer + "\n"
 		if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		dead, err := v.DeadBranches(z3, time.Second, true)
+		dead, err := v.DeadBranches(z3, verify.Limit{}, true)
 		if err != nil || len(dead) != 0 {
 			t.Errorf("%s: got %v, %v, want no dead branch", answer, dead, err)
 		}

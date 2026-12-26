@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
@@ -29,8 +28,7 @@ func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := compiler.New(nil)
-	// The solver is given a minute (see enoughTimeToSolve).
-	_ = useSolver(c, time.Minute)
+	_ = useSolver(c)
 	bin := filepath.Join(dir, "m.bin")
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatal(err)
@@ -42,13 +40,4 @@ func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
 	if err := cmd.Run(); err != nil || !strings.Contains(out.String(), "PASS: contract of f (10 cases, 10 from z3)") {
 		t.Errorf("%v:\n%s", err, out.String())
 	}
-}
-
-// enoughTimeToSolve gives the solver a minute for each function's inputs, for
-// a test that counts the inputs it finds: each is asked of a z3 of its own,
-// and on a busy machine the five seconds it is given otherwise can run out
-// before the last.
-func enoughTimeToSolve(t *testing.T) {
-	t.Helper()
-	setEnv(t).solveTimeout = time.Minute
 }

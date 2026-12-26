@@ -3,7 +3,6 @@ package verify
 import (
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -14,7 +13,7 @@ import (
 // the new ones admit (requires_old implies requires_new), and for each such
 // input what the new `ensures` clauses promise is at least what the old ones
 // did (requires_old and ensures_new imply ensures_old). Both are asked of the
-// solver at z3, each given at most timeout, over the same parameters and the
+// solver at z3, each given at most limit, over the same parameters and the
 // same returned value, so a callee that sees the new contract cannot be given
 // less than it was promised before.
 //
@@ -28,25 +27,23 @@ import (
 // obligation, or a local. Those are left to a person.
 //
 // Each function is read with its own program's checker information, which is
-// what the translator reads the types of literals from.
+// what the translator reads the types of literals from. The error is that z3
+// was interrupted, so that it is not known.
 func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncStmt,
 	newProg *ast.Program, newInfo *checker.TypeInfo, newFn *ast.FuncStmt,
-	z3 string, timeout time.Duration) bool {
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
+	z3 string, limit Limit) (bool, error) {
 	ot, oreq, oens, err := contractOf(oldProg, oldInfo, oldFn)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	nt, nreq, nens, err := contractOf(newProg, newInfo, newFn)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	// One script speaks for both, so the two must have declared the same
 	// symbols of the same sorts: the same parameters, and the same result.
 	if !slices.Equal(ot.datatypes, nt.datatypes) || !slices.Equal(ot.funs, nt.funs) || !slices.Equal(ot.decls, nt.decls) {
-		return false
+		return false, nil
 	}
 	questions := []struct{ desc, assumed, goal string }{
 		{"requires", oreq, fmt.Sprintf("(not %s)", nreq)},
@@ -54,12 +51,15 @@ func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncSt
 	}
 	for _, q := range questions {
 		head := nt.head(newFn.Name, "contract tightened: "+q.desc, []string{q.assumed}, nil)
-		verdict, _, _, err := solve(z3, finish(head, q.goal), nil, nil, timeout)
+		verdict, _, _, err := solve(z3, finish(head, q.goal), nil, nil, limit)
+		if stopped := interrupted(err); stopped != nil {
+			return false, stopped
+		}
 		if err != nil || verdict != "unsat" {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // contractOf translates the clauses of fn alone: the conjunction of its
