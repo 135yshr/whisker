@@ -442,6 +442,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 // If a companion source file exists (e.g. math.wsk for math_test.wsk),
 // it is automatically prepended so the test can call its functions.
 func (c *Compiler) BuildTest(srcPath, outputPath string) error {
+	c.solveStopped = nil
 	source, err := os.ReadFile(srcPath)
 	if err != nil {
 		return &ReadError{Path: srcPath, Err: err}

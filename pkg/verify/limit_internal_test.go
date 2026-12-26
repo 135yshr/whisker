@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"math"
 	"os/exec"
 	"strings"
 	"testing"
@@ -155,9 +156,22 @@ func TestTheSolverEndsItself(t *testing.T) {
 		{Limit{Steps: 7, Time: 90 * time.Second}, "rlimit=7 -T:150 -in"},
 		{Limit{Steps: 7, Time: time.Millisecond}, "rlimit=7 -T:60 -in"},
 		{Limit{}, "rlimit=50000000 -T:1860 -in"},
+		// z3 counts the milliseconds in 32 bits, and the longest Duration has
+		// no minute left to add.
+		{Limit{Steps: 7, Time: 4294908 * time.Second}, "rlimit=7 -T:3600060 -in"},
+		{Limit{Steps: 7, Time: math.MaxInt64}, "rlimit=7 -T:3600060 -in"},
 	} {
 		if got := strings.Join(tc.limit.args(bvScript), " "); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.limit, got, tc.want)
 		}
+	}
+}
+
+// A z3 that ended itself for its time says nothing of the question.
+func TestASolverOutOfTimeIsAnInterruption(t *testing.T) {
+	// Not parallel: it runs a script it has just written.
+	z3 := fakeSolver(t, "echo timeout")
+	if verdict, _, err := askIn(context.Background(), z3, bvScript, Limit{}); interrupted(err) == nil {
+		t.Errorf("got %q, %v, want an interruption", verdict, err)
 	}
 }

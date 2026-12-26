@@ -337,7 +337,7 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) (string,
 			// A run that gets to the call makes it again, on the same
 			// arguments, for ever.
 			t.pendings = append(t.pendings, pending{
-				kind: "decrease", desc: fmt.Sprintf("%s is not on what %s was given, on which it would call itself for ever", at, f.Qualified),
+				kind: decreaseKind, desc: fmt.Sprintf("%s is not on what %s was given, on which it would call itself for ever", at, f.Qualified),
 				goal:   t.pc,
 				assume: t.assume, reached: len(t.reached),
 			})
@@ -362,7 +362,7 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) (string,
 	}
 	t.measureName = what
 	t.pendings = append(t.pendings, pending{
-		kind: "decrease", desc: fmt.Sprintf("%s decreases %s", at, what),
+		kind: decreaseKind, desc: fmt.Sprintf("%s decreases %s", at, what),
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", falls)),
 		assume: t.assume, reached: len(t.reached),
 	})

@@ -11,7 +11,9 @@ const countSrc = "fn count(xs List[Int]) Int\n  ensures result >= 0\n  ensures r
 
 // Without the bound by the length the same count cannot be proved: the rest's
 // count could be the largest number, and one more wraps. This is why the bound
-// is needed, and that no general "nothing overflows" is assumed.
+// is needed, and that no general "nothing overflows" is assumed. No list is a
+// counterexample either: what the solver finds rests on the count of the rest
+// being what it never is.
 func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
 	t.Parallel()
 	v := mustTranslate(t, `fn count(xs List[Int]) Int
@@ -24,8 +26,8 @@ func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
 }
 `, "count")
 	rep := solveWith(t, v)
-	if rep.Status != verify.Counterexample {
-		t.Errorf("want a counterexample, got %+v", rep)
+	if rep.Status != verify.Unknown || !strings.Contains(rep.Violates, "does not overflow") {
+		t.Errorf("want it unknown for the overflow, got %+v", rep)
 	}
 }
 

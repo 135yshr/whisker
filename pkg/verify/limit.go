@@ -84,10 +84,16 @@ func (l Limit) atLeast(steps uint32) Limit {
 
 // args are the arguments of a z3 that reads script from its standard input:
 // the steps, and a time to end itself at, a minute after it would have been
-// stopped, so that none is left running when whisker itself was killed.
+// stopped, so that none is left running for good when whisker itself was
+// killed.
 func (l Limit) args(script string) []string {
-	return []string{fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("-T:%d", int64((l.time()+time.Minute)/time.Second)), "-in"}
+	own := min(l.time(), longestTime) + time.Minute
+	return []string{fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("-T:%d", int64(own/time.Second)), "-in"}
 }
+
+// longestTime is the most z3 is told to end itself after: it counts the
+// milliseconds in 32 bits, and a time past them would end it at once.
+const longestTime = 1000 * time.Hour
 
 // within is parent, done when the time of l is over too.
 func (l Limit) within(parent context.Context) (context.Context, context.CancelFunc) {
