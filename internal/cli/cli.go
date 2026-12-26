@@ -1001,8 +1001,9 @@ AI is asked, each definition is evaluated in Lean and run compiled in Go on 100
 inputs (WHISKER_PROP_COUNT), the edges of its types first, then drawn from the seed.
 Where Go returns, Lean must give the same value; where Go stops on a defect, Lean
 must give .error of the same kind. Inputs its requires refuses, or that stop on a
-contract or run past Go's stack or 2 seconds, are left out and counted. Where the
-two differ, or Lean does not evaluate an input within 30 seconds (each input has its
+contract or run past Go's stack or a million steps (calls and turns of loops), are
+left out and counted. Where the
+two differ, or Lean does not evaluate an input within 5 minutes (each input has its
 own, after the 10 minutes Lean has to take the definitions), nothing is asked and
 the smallest such input is reported:
 
@@ -1071,7 +1072,7 @@ Flags:
   -tries <n>       How many times to ask the AI (default: 5)
   -seed <n>        Seed for the inputs the model is compared with Go on, and
                    the contracts are tried on (default: WHISKER_PROP_SEED, or
-                   drawn; printed with the count)
+                   1, the same each time; printed with the count)
   -no-try          Look for no counterexample: the AI is asked for every theorem
 
 The exit status is 0 when every theorem is proved, and 1 when the model differs
@@ -1114,7 +1115,8 @@ Each function is reported as one of:
   unknown: f (reason)                 z3 did not decide it in the steps it is given
                                       (-steps); the exit status is 1
   undecided: f (reason)               z3 was stopped before it had made its steps,
-                                      by -timeout or by the system: nothing is known
+                                      by -timeout or by the system, or a run of the
+                                      program before its own: nothing is known
                                       of f, so run it again; the exit status is 1
   skipped: f (reason)                 outside what is translated, such as a call of
                                       toString or sort, a list of floats, the
@@ -1129,7 +1131,7 @@ A branch of an if, or an arm of a match with a guard, that no input meeting the
 requires reaches is named after the function's lines, and does not change the
 exit status unless -strict is given:
   unreachable: a.wsk:3: else if x > 20 (no input reaches it)
-One z3 does not decide within 2 seconds is not named.
+One z3 does not decide is not named.
 
 A counterexample names the clause it breaks on the line under it, after the
 clause's requirement ID when it has one: breaks: PASSWORD-2 (ensures result).
@@ -1147,7 +1149,8 @@ A function that is skipped or unknown and has an ensures is then run, built as
 whisker run builds it but with none of its top level's effects. An input the
 solver found and could not confirm is run first; then 100 generated inputs
 (edges first) are tried, as whisker test tries a contract, with WHISKER_PROP_COUNT
-inputs when it is set. Each function is tried in a run of its own. An input on
+inputs when it is set. Each function is tried in a run of its own, which ends after
+a number of steps, calls and turns of loops, not after a time. An input on
 which a function it calls breaks that function's ensures is dropped, as the
 proof takes what a callee promises on trust. A run that breaks the contract,
 or stops on a defect, is a counterexample, with the exit status 1:
@@ -1176,7 +1179,8 @@ Flags:
                          undecided. To give a proof more, or less, use -steps
   -seed <n>              Seed for the inputs the Go functions read are compared on, and
                          for the inputs a contract is tried on (default: WHISKER_PROP_SEED,
-                         or drawn; printed with a difference and with a trial)
+                         or 1, the same each time; printed with a difference and
+                         with a trial)
   -no-try                Run nothing to try a function that is not proved: the status is
                          the proof's alone, and nothing is built for it
 

@@ -20,6 +20,7 @@ func (g *Generator) GenerateCalls(prog *ast.Program, targets []string) (code str
 		want[name] = true
 	}
 	g.markCalls = true
+	g.CountSteps()
 	if _, err = g.Generate(prog); err != nil {
 		return "", nil, err
 	}

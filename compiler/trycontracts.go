@@ -11,16 +11,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/verify"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
-
-// TrialTimeout is how long the run of TryContracts that tries one function
-// may take.
-const TrialTimeout = time.Minute
 
 // ContractTrials is what TryContracts came to: the trial of each function
 // tried, and why each of the others asked for could not be.
@@ -30,6 +26,9 @@ type ContractTrials struct {
 	// Stopped says, of each function whose inputs z3 was interrupted at
 	// finding, why: its trial ran fewer of them than it would have.
 	Stopped map[string]string
+	// Interrupted says, of each function whose trial was, why: nothing is
+	// known of it, and another run may tell.
+	Interrupted map[string]*verify.Interrupted
 }
 
 // TryContracts builds source, the program of the file at srcPath as it was
@@ -57,7 +56,7 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 		return nil, err
 	}
 	defer os.RemoveAll(site.dir)
-	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}}
+	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}}
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		g.SetInputSolver(c.inputSolver(p))
 		code, notTried, genErr := g.GenerateTrial(p, fns)
@@ -86,6 +85,10 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 	// the process, as a stack that overflows does, leaves the others alone.
 	for i, fn := range tried {
 		trial, why, err := runTrial(bin, fn, seed, count)
+		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+			out.Interrupted[fn] = stopped
+			continue
+		}
 		switch {
 		case err != nil:
 			// The trials made so far stand; the rest are not tried.
@@ -104,16 +107,16 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 
 // runTrial runs bin, a program of TryContracts, to try the contract of fn
 // alone, and answers the trial, or why the run did not give one. The error is
-// a run that could not be made at all.
+// a run that could not be made at all, or a *verify.Interrupted.
 func runTrial(bin, fn string, seed uint64, count int) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer
 	err = runAlone(bin, []string{
 		rttesting.EnvPropSeed + "=" + strconv.FormatUint(seed, 10),
 		rttesting.EnvPropCount + "=" + strconv.Itoa(count),
 		rttesting.EnvTrialFunc + "=" + fn,
-	}, TrialTimeout, &stdout, &stderr)
-	if errors.Is(err, errRunTimedOut) {
-		return nil, fmt.Sprintf("the run did not end within %s", TrialTimeout), nil
+	}, &stdout, &stderr)
+	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+		return nil, "", stopped
 	}
 	if none, ok := errors.AsType[*noRunDir](err); ok {
 		return nil, "", none.error

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -108,15 +109,24 @@ func (l Limit) stillRunning() error {
 // Interrupted is the error of a question z3 was stopped at before it answered
 // or made its steps: its time was over, or something ended it. It says nothing
 // of the question, and another run may answer it.
+//
+// It is also the error of a run of the program that was stopped so (see
+// RunInterrupted).
 type Interrupted struct {
 	// Why is what happened, as in "z3 was still running after 30m0s".
 	Why string
+	// Run says that it was a run of the program, which -timeout does not
+	// bound.
+	Run bool
 }
 
 func (e *Interrupted) Error() string { return "error: " + e.Detail() }
 
 // Detail is the error as a report says it.
 func (e *Interrupted) Detail() string {
+	if e.Run {
+		return e.Why + ", so nothing was decided: run it again, on a machine less busy"
+	}
 	return e.Why + ", so nothing was decided: run it again, on a machine less busy or with a longer -timeout"
 }
 
@@ -146,3 +156,42 @@ func endedEarly(runErr error) error {
 	}
 	return &Interrupted{Why: fmt.Sprintf("z3 was ended before it had answered (%v)", runErr)}
 }
+
+// RunTime is how long one run of a program verify or prove built may take. It
+// counts its steps (see runtime/steps), and is stopped after a number of them
+// on every machine alike: the time is for one that spends it elsewhere, as in a
+// loop of the standard library, and is far more than the steps take.
+const RunTime = 5 * time.Minute
+
+// RunOutOfTime is the error of a run, of what, stopped after limit.
+func RunOutOfTime(what string, limit time.Duration) error {
+	return &Interrupted{Why: fmt.Sprintf("%s was still running after %s", what, limit), Run: true}
+}
+
+// RunInterrupted is the error of a run, of what, that the machine ended, where
+// runErr is what running it came to and stderr what it wrote, and nil when it
+// did not: a signal from outside, as a system short of memory sends, or Go
+// finding no memory left. It says nothing of the program: on a machine with
+// more, the run goes on.
+func RunInterrupted(what string, runErr error, stderr []byte) error {
+	exit, ok := errors.AsType[*exec.ExitError](runErr)
+	if !ok {
+		return nil
+	}
+	if noMemory.Match(stderr) {
+		return &Interrupted{Why: what + " was ended before it was done (it found no more memory)", Run: true}
+	}
+	if exit.Exited() {
+		return nil
+	}
+	if status, ok := exit.Sys().(syscall.WaitStatus); ok && slices.Contains(crashes, status.Signal()) {
+		return nil
+	}
+	return &Interrupted{Why: fmt.Sprintf("%s was ended before it was done (%v)", what, runErr), Run: true}
+}
+
+// noMemory is how the Go runtime says that the system gave it no more memory, as
+// it starts too, or no thread, which needs some. A program that writes the same
+// itself is undecided too, which is no proof.
+var noMemory = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory|cannot (re)?map pages|` +
+	`failed to reserve page summary memory|failed to allocate aligned heap memory|memory reservation exceeds address space limit|newosproc)`)

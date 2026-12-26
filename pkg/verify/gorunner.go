@@ -41,15 +41,10 @@ type GoRunner struct {
 	// bins is the program that runs the functions of each package, by its
 	// import path.
 	bins map[string]string
-	// timeout is how long one run of a program may take; GoRunTimeout when
-	// it is zero.
+	// timeout is how long one run of a program may take; RunTime when it is
+	// zero.
 	timeout time.Duration
 }
-
-// GoRunTimeout is how long the comparison program is given to answer every
-// input of one function. The functions it runs have no loops, so it answers
-// at once unless something is wrong.
-const GoRunTimeout = 30 * time.Second
 
 // evalSteps is the fewest steps (see Limit) z3 is given to evaluate a model on
 // one input. It works out values, a search with one answer, and the most that
@@ -321,6 +316,10 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	if quoted := "module " + strconv.Quote(buildPath); strings.Contains(string(gomod), quoted) {
 		text = strings.Replace(string(gomod), quoted, "module "+strconv.Quote(modPath), 1)
 	}
+	text += fmt.Sprintf("\nrequire %s v0.0.0\n\nreplace %s => ./steps\n", goStepsModule, goStepsModule)
+	if werr := os.Mkdir(filepath.Join(dir, "steps"), 0o755); werr != nil {
+		return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
+	}
 	if werr := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(text), 0o644); werr != nil {
 		return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 	}
@@ -330,7 +329,14 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		}
 	}
 
-	overlay := map[string]string{}
+	var paths []string
+	for _, p := range g.pkgs {
+		paths = append(paths, p.path)
+	}
+	overlay, err := goreader.CountSteps(b.Go, b.Dir, paths, goStepsModule, dir)
+	if err != nil {
+		return "", err
+	}
 	var main strings.Builder
 	main.WriteString("package main\n\nimport (\n")
 	var tables strings.Builder
@@ -361,8 +367,9 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	main.WriteString("}\n")
 	// The driver is the same for every program: tables.go only lists the
 	// tables it calls into.
-	for name, text := range map[string]string{"tables.go": main.String(), "driver.go": goDriver} {
-		if werr := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); werr != nil {
+	for name, text := range map[string]string{"tables.go": main.String(), "driver.go": goDriver,
+		"steps/go.mod": "module " + goStepsModule + "\n", "steps/steps.go": fmt.Sprintf(goSteps, rttesting.CallSteps)} {
+		if werr := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(text), 0o644); werr != nil {
 			return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 		}
 	}
@@ -526,6 +533,8 @@ func readGoOutcome(f *goreader.Func, line string) (GoOutcome, error) {
 	switch kind {
 	case "ok":
 		return GoOutcome{Results: strings.Fields(rest)}, nil
+	case "slow":
+		return GoOutcome{Slow: true}, nil
 	case "panic":
 		what, msg, _ := strings.Cut(rest, " ")
 		text, err := strconv.Unquote(msg)
@@ -546,7 +555,7 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	}
 	timeout := r.timeout
 	if timeout == 0 {
-		timeout = GoRunTimeout
+		timeout = RunTime
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -567,7 +576,10 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err = cmd.Run()
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("error: the comparison program did not answer within %s on %s", timeout, f.Qualified)
+		return nil, RunOutOfTime("the program that compares "+f.Qualified+" with its model", timeout)
+	}
+	if stopped := RunInterrupted("the program that compares "+f.Qualified+" with its model", err, errs.Bytes()); stopped != nil {
+		return nil, stopped
 	}
 	if err != nil {
 		return nil, fmt.Errorf("error: the comparison program stopped on %s: %w\n%s", f.Qualified, err, strings.TrimSpace(errs.String()))
@@ -580,6 +592,9 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 		if err != nil {
 			return nil, err
 		}
+		if o.Slow {
+			return nil, fmt.Errorf("error: %s did not return within %d steps on %s", f.Qualified, rttesting.CallSteps, goArgs(f, cases[len(outcomes)]))
+		}
 		outcomes = append(outcomes, o)
 	}
 	if len(outcomes) != len(cases) {
@@ -588,13 +603,13 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	return outcomes, nil
 }
 
-// RunEach runs f on each of cases as Run does, but gives each input a time of
-// its own, perInput, and as much stack as a call of a Whisker function has
-// (rttesting.CallStack): an input that does not answer in its time, or that
+// RunEach runs f on each of cases as Run does, but gives each input as much
+// stack as a call of a Whisker function has (rttesting.CallStack): an input that
 // ends the program, as a stack that overflows does, is answered so
-// (GoOutcome.Slow, GoOutcome.Ended), and the inputs after it are run by the
-// program started again. The error is a program that could not be run, or
-// that answered what it was not asked.
+// (GoOutcome.Ended), and the inputs after it are run by the program started
+// again. So is one that makes all its steps (GoOutcome.Slow). The error is a
+// program that could not be run, that answered what it was not asked, or that
+// did not answer an input within perInput or was ended (*Interrupted).
 func (r *GoRunner) RunEach(f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]GoOutcome, error) {
 	bin, ok := r.bins[f.Pkg]
 	if !ok {
@@ -612,8 +627,7 @@ func (r *GoRunner) RunEach(f *goreader.Func, cases [][]rt.Value, perInput time.D
 }
 
 // runEachFrom runs the program once on cases, and answers the outcomes up to
-// and with the first that ended the program or did not answer in time, or of
-// all of them.
+// and with the first that ended the program, or of all of them.
 func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]GoOutcome, error) {
 	home, err := os.MkdirTemp("", "whisker-compare-*")
 	if err != nil {
@@ -666,6 +680,9 @@ func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time
 					return nil, fmt.Errorf("error: the comparison program wrote what cannot be read for %s: %w", f.Qualified, readErr)
 				}
 				werr := cmd.Wait()
+				if stopped := RunInterrupted("the program that runs "+f.Qualified, werr, errs.Bytes()); stopped != nil {
+					return nil, stopped
+				}
 				if werr == nil {
 					return nil, fmt.Errorf("error: the comparison program answered %d of %d inputs of %s", len(out), len(cases), f.Qualified)
 				}
@@ -684,13 +701,70 @@ func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time
 		case <-timer.C:
 			cancel()
 			_ = cmd.Wait()
-			return append(out, GoOutcome{Slow: true, Message: fmt.Sprintf("it did not answer within %s", perInput)}), nil
+			return nil, RunOutOfTime("a run of "+f.Qualified, perInput)
 		}
 	}
 	cancel()
 	_ = cmd.Wait()
 	return out, nil
 }
+
+// goStepsModule is a module beside each comparison program, which any package
+// may import, whatever internal boundary it is behind: its Step is what the
+// functions compared count their steps with (see goreader.CountSteps).
+const goStepsModule = "whisker.invalid/steps"
+
+// goSteps is that module, given how many steps an input has. The program runs
+// one input at a time.
+const goSteps = `package steps
+
+import (
+	"reflect"
+	"sync/atomic"
+)
+
+var left atomic.Int64
+
+type out struct{}
+
+// Reset gives the next input its steps, and Spent says that they were all made.
+func Reset() { left.Store(%d) }
+
+func Spent() bool { return left.Load() < 0 }
+
+// Step counts one, and panics on the one after the last.
+func Step() { take(1) }
+
+func take(n int) {
+	if left.Add(-int64(n)) < 0 {
+		panic(out{})
+	}
+}
+
+// Size is that of whisker's runtime/steps.
+func Size(x interface{}) { take(sizeOf(x)) }
+
+func Text(s string) string {
+	Size(s)
+	return s
+}
+
+func sizeOf(x interface{}) int {
+	switch x := x.(type) {
+	case string:
+		return len(x) / 256
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return 0
+	}
+	switch v := reflect.ValueOf(x); v.Kind() {
+	case reflect.String:
+		return v.Len() / 256
+	case reflect.Slice:
+		return v.Len() * int(v.Type().Elem().Size()) / 512
+	}
+	return 0
+}
+`
 
 // goDriver reads lines of a function's key and its arguments, calls the
 // function, and writes what it returned or how it panicked.
@@ -712,6 +786,8 @@ import (
 	"strings"
 	"time"
 	"unsafe"
+
+	"whisker.invalid/steps"
 )
 
 var funcs = map[string]reflect.Value{}
@@ -761,7 +837,12 @@ func main() {
 			fmt.Fprintf(out, "error no function %s\n", fields[0])
 			continue
 		}
-		fmt.Fprintln(out, call(fn, fields[1:]))
+		steps.Reset()
+		said := call(fn, fields[1:])
+		if steps.Spent() {
+			said = "slow"
+		}
+		fmt.Fprintln(out, said)
 		if each {
 			out.Flush()
 		}

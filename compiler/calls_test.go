@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
@@ -21,7 +20,7 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
 	src := "fn half(x Int, y Int) Int\n  requires x >= 0\n{\n  x / y\n}\n\n" +
-		"fn deep(n Int) Int {\n  if n <= 0 { 0 } else { 1 + deep(n - 1) }\n}\n\n" +
+		"fn deep(n Int) Int {\n  if n <= 0 { 0 } else { fold([n], 1, fn(a, x) { a + deep(x - 1) }) }\n}\n\n" +
 		"fn loop(n Int) Int {\n  if n <= 0 { 0 } else { loop(n - 1) }\n}\n\n" +
 		"fn shout(s String, n List[(Int, Bool)]) (String, Int) {\n  (s + \"!\", len(n))\n}\n\n" +
 		"fn moved(d Dict[Int]) Dict[Int] {\n  put(remove(d, \"a\"), \"b\", d[\"a\"])\n}\n\n" +
@@ -37,9 +36,6 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	// Long enough for the stack of deep to run out first on a machine the
-	// tests running in parallel keep busy, and for loop not to end in.
-	calls.Timeout = 5 * time.Second
 	if !strings.Contains(calls.NotServed["code"], "rune") || calls.NotServed["half"] != "" || calls.NotServed["moved"] != "" {
 		t.Errorf("not served: %v", calls.NotServed)
 	}
@@ -66,13 +62,13 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	if len(got) != 3 || got[0].Value != "3" || got[1].Status != compiler.CallStopped || !strings.Contains(got[1].Message, "stack") || got[2].Value != "5" {
 		t.Errorf("deep: %+v", got)
 	}
-	// A call of itself last is a loop in Go, which on the largest Int does
-	// not end in time.
+	// A call of itself last is a loop in Go, which on the largest Int makes
+	// all its steps.
 	got, err = calls.Run("loop", [][]string{{"9223372036854775807"}, {"2"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Status != compiler.CallTimedOut || got[1].Value != "0" {
+	if len(got) != 2 || got[0].Status != rttesting.CallSlow || got[1].Value != "0" {
 		t.Errorf("loop: %+v", got)
 	}
 
@@ -141,8 +137,8 @@ func TestBuildCallsBuildsTheBytesGiven(t *testing.T) {
 	}
 }
 
-// An answer too long to read is reported as soon as it is read, though a
-// call after it does not end: not as a call that did not end in time.
+// An answer too long to read is reported as what it is, though a call after it
+// makes all its steps.
 func TestBuildCallsReportsAnAnswerTooLongBeforeACallThatHangs(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
@@ -158,18 +154,10 @@ func TestBuildCallsReportsAnAnswerTooLongBeforeACallThatHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	// Far longer than the first call takes, even on a machine the tests
-	// running in parallel keep busy, so that an error that waited for the
-	// second call is told from one that did not.
-	calls.Timeout = 20 * time.Second
 	// The first call answers 2 to the 25th bytes; the second, on the largest
 	// Int, does not end.
-	start := time.Now()
 	got, err := calls.Run("answer", [][]string{{"25"}, {"9223372036854775807"}})
 	if err == nil || !strings.Contains(err.Error(), "the program that calls answer answered what cannot be read") {
 		t.Errorf("err %v, outcomes %+v", err, got)
-	}
-	if took := time.Since(start); took >= calls.Timeout {
-		t.Errorf("the error waited for the call after it: %s", took)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,15 +15,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/runtime/steps"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
-
-// RunCallTimeout is how long a run of RunCall may take.
-const RunCallTimeout = 30 * time.Second
 
 // RunCall builds source, the program of the file at srcPath as it was read,
 // as one that does nothing but call fn on args, each a Whisker expression,
@@ -37,8 +38,9 @@ const RunCallTimeout = 30 * time.Second
 // a broken contract, a division by zero or a Go function that panicked, what
 // it wrote to its error stream is answered; when it returns, "". An error is a
 // program that could not be built or run, one that stopped before fn was
-// called (on a binding it keeps), or a run that took longer than
-// RunCallTimeout. A program that links a package with initialization code,
+// called (on a binding it keeps), a run that made more than
+// rttesting.RunSteps steps, or one that was interrupted (*verify.Interrupted).
+// A program that links a package with initialization code,
 // of the user's module or of a module it requires (see
 // goreader.FindInitCode), is not run: that is an error too. The run is in an empty directory of its own, with nothing of the
 // environment but PATH and the temporary directory (see goreader.RunEnv).
@@ -176,7 +178,10 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 		return "", err
 	}
 	defer os.RemoveAll(site.dir)
-	goCode, err := c.compileProgToGo(prog, name, site)
+	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
+		g.CountSteps()
+		return g.Generate(p)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -184,15 +189,15 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 	if strings.Count(goCode, bound) != 1 {
 		return "", errors.New("error: Cannot mark the call in the program built to run it")
 	}
-	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))", mark), 1)
+	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))\n\trt.ExitAfterSteps(%d)", mark, rttesting.RunSteps), 1)
 	bin, err := c.buildDeclarations(site, goCode, "confirm")
 	if err != nil {
 		return "", err
 	}
 	var stdout, stderr bytes.Buffer
-	err = runAlone(bin, nil, RunCallTimeout, &stdout, &stderr)
-	if errors.Is(err, errRunTimedOut) {
-		return "", fmt.Errorf("error: the run did not end within %s", RunCallTimeout)
+	err = runAlone(bin, nil, &stdout, &stderr)
+	if stopped := runStopped(err, &stderr); stopped != nil {
+		return "", stopped
 	}
 	if none, ok := errors.AsType[*noRunDir](err); ok {
 		return "", none.error
@@ -244,7 +249,15 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 		return "", found
 	}
 	path := filepath.Join(site.dir, bin)
-	build := c.goCommand(site.dir, "build", "-o", path, ".")
+	args := []string{"build", "-o", path}
+	if site.userPath != "" {
+		overlay, oerr := c.countUserSteps(site)
+		if oerr != nil {
+			return "", oerr
+		}
+		args = append(args, "-overlay="+overlay)
+	}
+	build := c.goCommand(site.dir, append(args, ".")...)
 	var buildOut bytes.Buffer
 	build.Stderr = &buildOut
 	if err = build.Run(); err != nil {
@@ -253,8 +266,47 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	return path, nil
 }
 
-// errRunTimedOut is a run of runAlone that did not end in time.
-var errRunTimedOut = errors.New("the run did not end in time")
+// countUserSteps has the build of site count the steps of the user's Go (see
+// goreader.CountSteps), as the program made there counts its own, and answers
+// the overlay to build it with.
+func (c *Compiler) countUserSteps(site *buildSite) (string, error) {
+	dir, err := os.MkdirTemp(site.dir, "_steps")
+	if err != nil {
+		return "", fmt.Errorf("error: Cannot create a directory to count steps in: %w", err)
+	}
+	replace, err := goreader.CountSteps(c.goCommand, site.dir, []string{"."}, stepsPackage, dir)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		return "", err
+	}
+	file := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		return "", fmt.Errorf("error: Cannot write the overlay that counts steps: %w", err)
+	}
+	return file, nil
+}
+
+// stepsPackage is the package of the runtime that counts steps.
+const stepsPackage = whiskerModulePath + "/runtime/steps"
+
+// runStopped is the error of a run of runAlone that says nothing of what was
+// run: it made all its steps (see rttesting.RunSteps), as it does on every
+// machine, or it was interrupted (*verify.Interrupted). It is nil for any other.
+// The mark may stand anywhere in what the run wrote: another goroutine of the
+// Go it calls can write before the mark, and between it and the end.
+func runStopped(err error, stderr *bytes.Buffer) error {
+	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+		return stopped
+	}
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if ok && exit.ExitCode() == steps.SpentStatus && strings.Contains(stderr.String(), steps.SpentMark) {
+		return fmt.Errorf("error: the run did not end within %d steps", rttesting.RunSteps)
+	}
+	return nil
+}
 
 // noRunDir is a run of runAlone that had no directory to run in: its message
 // is the one to show as it is.
@@ -262,11 +314,11 @@ type noRunDir struct{ error }
 
 // runAlone runs bin in an empty directory of its own, with nothing of the
 // environment but what a program needs (see goreader.RunEnv) and env, for at
-// most timeout. The error is the run's own (an *exec.ExitError for a run that
+// most verify.RunTime. The error is the run's own (an *exec.ExitError for a run that
 // ended with a status other than 0, or one that kept it from starting),
-// errRunTimedOut, or a *noRunDir.
-func runAlone(bin string, env []string, timeout time.Duration, stdout, stderr *bytes.Buffer) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+// a *verify.Interrupted for one that was stopped, or a *noRunDir.
+func runAlone(bin string, env []string, stdout, stderr *bytes.Buffer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), runTime)
 	defer cancel()
 	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
 	if err != nil {
@@ -278,10 +330,16 @@ func runAlone(bin string, env []string, timeout time.Duration, stdout, stderr *b
 	run.Stdout, run.Stderr = stdout, stderr
 	err = run.Run()
 	if ctx.Err() != nil {
-		return errRunTimedOut
+		return verify.RunOutOfTime("the run", runTime)
+	}
+	if stopped := verify.RunInterrupted("the run", err, stderr.Bytes()); stopped != nil {
+		return stopped
 	}
 	return err
 }
+
+// runTime is verify.RunTime. A variable, so that a test can make it short.
+var runTime = verify.RunTime
 
 // declarationsOf is what a program declares, with nothing it does: imports,
 // functions and types, and the bindings of its top level whose value is plain

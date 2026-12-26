@@ -55,9 +55,9 @@ func (g *Generator) genBuiltinValue(name string) (string, bool) {
 	default:
 		args := make([]string, arity)
 		for i := range args {
-			args[i] = fmt.Sprintf("__a[%d]", i)
+			args[i] = g.sized(fmt.Sprintf("__a[%d]", i))
 		}
-		body = fmt.Sprintf("%s(%s)", call, strings.Join(args, ", "))
+		body = g.sized(fmt.Sprintf("%s(%s)", call, strings.Join(args, ", ")))
 	}
 	return fmt.Sprintf("rt.BuiltinFunc(%q, %d, func(__a ...rt.Value) rt.Value { return %s })",
 		name, arity, body), true

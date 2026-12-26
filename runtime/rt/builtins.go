@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // Seed states one entry of a fuzz corpus, and answers with ().
@@ -207,7 +209,12 @@ func UIntToInt(v Value) Value {
 
 // ToString converts a value to a string.
 func ToString(v Value) Value {
-	return NewString(v.String())
+	s := v.String()
+	if _, ok := v.(*String); !ok {
+		// Writing the parts of a value takes longer than copying a string.
+		steps.Take(int64(len(s) / 32))
+	}
+	return NewString(s)
 }
 
 // refuseFailure ends the program when a builtin is handed a failure: the

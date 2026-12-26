@@ -47,12 +47,15 @@ type GoOutcome struct {
 	Limit bool
 	// Ended is set, by GoRunner.RunEach, when the input ended the program,
 	// as a stack that overflows does, with Message the first line it wrote
-	// to standard error; Slow when it did not answer in the time an input
-	// has.
+	// to standard error; Slow when it made all the steps an input has
+	// (rttesting.CallSteps).
 	Ended, Slow bool
 }
 
 func (o GoOutcome) String() string {
+	if o.Slow {
+		return "does not end within its steps"
+	}
 	if o.Panic != "" {
 		return "panics: " + o.Message
 	}

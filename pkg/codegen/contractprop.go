@@ -93,6 +93,7 @@ func (g *Generator) GenerateTrial(prog *ast.Program, targets []string) (code str
 	for _, name := range targets {
 		want[name] = true
 	}
+	g.CountSteps()
 	if _, err = g.Generate(prog); err != nil {
 		return "", nil, err
 	}

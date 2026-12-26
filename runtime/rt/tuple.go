@@ -33,6 +33,7 @@ func tupleEqual(a, b *Tuple) bool {
 		return false
 	}
 	for i := range a.Elems {
+		walked(a.Elems[i])
 		r := Equal(a.Elems[i], b.Elems[i])
 		if !r.(*Bool).Val {
 			return false

@@ -20,11 +20,9 @@ import (
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/verify"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
-
-// CallTimeout is how long one call of a program of BuildCalls may take.
-const CallTimeout = 30 * time.Second
 
 // Calls is a program of BuildCalls: built once, it calls the functions it was
 // built for on the inputs it is given, as many times as asked.
@@ -32,28 +30,21 @@ type Calls struct {
 	// NotServed says, of each function asked for that the program cannot
 	// call, why.
 	NotServed map[string]string
-	// Timeout is how long one call may take: CallTimeout when it is zero.
-	Timeout  time.Duration
-	dir, bin string
+	dir, bin  string
 }
 
 // CallOutcome is what one call came to: Status is one of the answers of
 // rttesting.ServeCalls (rttesting.CallOK, ...), CallStopped for a call that
-// ended the program, or CallTimedOut for one that did not end in time. Value
+// ended the program. Value
 // is the value a call that returned gave, as a token; Kind the kind of a
 // defect; Message what a call that did not return said.
 type CallOutcome struct {
 	Status, Value, Kind, Message string
 }
 
-// The outcomes of a call that ServeCalls cannot answer itself.
-const (
-	// CallStopped is a call that ended the program, as a stack that
-	// overflows does.
-	CallStopped = "stopped"
-	// CallTimedOut is a call that did not end within the time a call has.
-	CallTimedOut = "timeout"
-)
+// CallStopped is the outcome of a call that ended the program, as a stack that
+// overflows does, which ServeCalls cannot answer itself.
+const CallStopped = "stopped"
 
 // BuildCalls builds source, the program of the file at srcPath as it was
 // read, as one that does nothing but call fns, pure functions of it, on the
@@ -134,10 +125,11 @@ const (
 
 // Run calls fn on each of args, the arguments of a call written as tokens
 // (see rttesting.EncodeValue), and answers what each call came to. A call
-// that ends the program, or does not end in time, is answered so, and the
-// calls after it are made by the program started again. Many calls are shared
-// among a few runs of the program at once. The error is a program that could
-// not be run, or that answered what it was not asked or what cannot be read.
+// that ends the program is answered so, and the calls after it are made by the
+// program started again; one that makes rttesting.CallSteps steps is
+// rttesting.CallSlow. Many calls are shared among a few runs of the program at
+// once. The error is a program that could not be run, that answered what it was
+// not asked or what cannot be read, or a *verify.Interrupted.
 func (cs *Calls) Run(fn string, args [][]string) ([]CallOutcome, error) {
 	if why, ok := cs.NotServed[fn]; ok {
 		return nil, fmt.Errorf("error: %s cannot be called: %s", fn, why)
@@ -183,8 +175,7 @@ func (cs *Calls) runAll(fn string, args [][]string) ([]CallOutcome, error) {
 }
 
 // runFrom runs the program once on the calls of args, and answers the
-// outcomes up to and with the first that ended the program or did not end in
-// time, or of all of them.
+// outcomes up to and with the first that ended the program, or of all of them.
 func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 	var in strings.Builder
 	for _, a := range args {
@@ -233,12 +224,8 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		// What is left unread would hold the program up.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
-	timeout := cs.Timeout
-	if timeout == 0 {
-		timeout = CallTimeout
-	}
 	var out []CallOutcome
-	timer := time.NewTimer(timeout)
+	timer := time.NewTimer(runTime)
 	defer timer.Stop()
 	for len(out) < len(args) {
 		select {
@@ -251,7 +238,9 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 					_ = cmd.Wait()
 					return nil, fmt.Errorf("error: the program that calls %s answered what cannot be read: %w", fn, readErr)
 				}
-				_ = cmd.Wait()
+				if stopped := verify.RunInterrupted("the program that calls "+fn, cmd.Wait(), stderr.Bytes()); stopped != nil {
+					return nil, stopped
+				}
 				said := firstLineOf(strings.TrimSpace(stderr.String()))
 				if said == "" {
 					said = "the program ended"
@@ -263,11 +252,11 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 				return nil, fmt.Errorf("error: the program that calls %s answered what it was not asked: %w", fn, err)
 			}
 			out = append(out, o)
-			timer.Reset(timeout)
+			timer.Reset(runTime)
 		case <-timer.C:
 			cancel()
 			_ = cmd.Wait()
-			return append(out, CallOutcome{Status: CallTimedOut, Message: fmt.Sprintf("the call did not end within %s", timeout)}), nil
+			return nil, verify.RunOutOfTime("a call of "+fn, runTime)
 		}
 	}
 	cancel()
@@ -292,7 +281,7 @@ func readCallOutcome(line string) (CallOutcome, error) {
 	switch {
 	case o.Status == rttesting.CallOK && len(parts) == 2:
 		o.Value = parts[1]
-	case o.Status == rttesting.CallRefused && len(parts) == 1:
+	case (o.Status == rttesting.CallRefused || o.Status == rttesting.CallSlow) && len(parts) == 1:
 	case o.Status == rttesting.CallDefect && len(parts) == 3:
 		o.Kind, o.Message = parts[1], unquote(parts[2])
 	case (o.Status == rttesting.CallContract || o.Status == rttesting.CallError) && len(parts) == 2:

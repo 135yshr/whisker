@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // replaying counts the replays in progress (see parRun). While one is, a
@@ -26,8 +28,9 @@ var replaying atomic.Int32
 func parRun(n int, call func(i int) Value) []Value {
 	from := Where()
 	result := make([]Value, n)
-	if replaying.Load() > 0 {
-		// A defect is being replayed (below), and a replay runs in order: the
+	if replaying.Load() > 0 || steps.Counting() {
+		// The steps of the run are counted, and are the same each time only in
+		// order; or a defect is being replayed (below), and a replay runs in order: the
 		// first call that fails is the leftmost, so nothing needs sorting out
 		// afterwards, and a nested par does not replay itself again.
 		for i := range result {

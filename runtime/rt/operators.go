@@ -182,6 +182,7 @@ func listEqual(a, b *List) bool {
 		return false
 	}
 	for i := range a.Items {
+		walked(a.Items[i])
 		r := Equal(a.Items[i], b.Items[i])
 		if !r.(*Bool).Val {
 			return false
@@ -209,6 +210,7 @@ func structEqual(a, b *Struct) bool {
 		return false
 	}
 	for _, name := range a.FieldNames {
+		walked(a.Fields[name])
 		r := Equal(a.Fields[name], b.Fields[name])
 		if !r.(*Bool).Val {
 			return false

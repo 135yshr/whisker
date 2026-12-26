@@ -637,6 +637,7 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but %s", o.rep.Detail, o.rep.Violates, why)}
 		}
 		switch {
+		case o.interruptedBy(err):
 		case err != nil:
 			if found {
 				unconfirmed(fmt.Sprintf("a run of %s could not be made to confirm it: %s", call, firstLine(err.Error())))
@@ -646,7 +647,9 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 				unconfirmed(fmt.Sprintf("the property holds when %s is run, so it is not reported as a counterexample", call))
 			}
 		default:
-			if why := cannotMakeProperty(p, fn.Name, o); why != "" {
+			if why := cannotMakeProperty(p, fn.Name, o); o.rep.Status == verify.Undecided {
+				continue
+			} else if why != "" {
 				if found {
 					unconfirmed(fmt.Sprintf("the arguments of %s cannot be made (%s), so it is not reported as a counterexample", call, why))
 				}

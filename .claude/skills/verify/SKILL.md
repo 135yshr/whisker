@@ -75,14 +75,15 @@ For a change that can affect a proof, compare repeated runs, with the machine
 idle and busy:
 
 ```sh
-for i in $(seq 1 10); do ./whisker verify -seed 1 "$SCRATCH/try.wsk" 2>&1 | sha256sum; done | sort | uniq -c
+for i in $(seq 1 10); do ./whisker verify "$SCRATCH/try.wsk" 2>&1 | sha256sum; done | sort | uniq -c
 ```
 
 First run it once with `-strict` and see `proved` for the function in question:
 ten identical skips or failures compare equal too. Then one line means every run
 agreed. More than one is a bug, even when each answer looks reasonable. Larger `-steps` or a longer
-`-timeout` is not a fix for it. `undecided` says that something stopped z3 before it
-had made its steps (see "How much z3 is given" in `docs/spec.md`).
+`-timeout` is not a fix for it. `undecided` says that something stopped z3, or a run of the
+program, before it had made its steps (see "How much z3 is given" and "How much a
+run is given" in `docs/spec.md`).
 
 ## 5. Tests
 

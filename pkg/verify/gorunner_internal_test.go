@@ -14,7 +14,7 @@ import (
 )
 
 // A comparison program that does not answer in time is stopped, and the
-// comparison is an error, which leaves the proof unknown.
+// comparison is an error, which leaves the proof undecided.
 func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
 	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
 	if runtime.GOOS == "windows" {
@@ -28,7 +28,7 @@ func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
 	f := &goreader.Func{Pkg: "example.com/app/calc", Name: "Max", Qualified: "calc.Max"}
 	start := time.Now()
 	_, err := r.Run(f, [][]rt.Value{{rt.NewInt(1)}})
-	if err == nil || !strings.Contains(err.Error(), "did not answer within 200ms") {
+	if err == nil || !strings.Contains(err.Error(), "still running after 200ms") {
 		t.Fatalf("got %v", err)
 	}
 	if took := time.Since(start); took > 10*time.Second {

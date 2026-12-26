@@ -261,12 +261,9 @@ func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
-	// Under the load of other tests an input that runs out of stack can run
-	// out of 2s first, and is then left out as slow (#238): it has a minute.
-	setEnv(t).goPerCall = time.Minute
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn down(n Int) Int\n  ensures true\n{\n  lib.down(n)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
-		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n-1) + 1\n}\n")
+		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tvar held [64]int\n\theld[n%64] = 1\n\treturn Down(n-1) + held[n%64]\n}\n")
 	setenv(t, "WHISKER_PROP_COUNT", "5")
 	ai, calls := countingAI("")
 	withAI(t, ai)

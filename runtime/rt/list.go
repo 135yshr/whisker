@@ -2,7 +2,10 @@ package rt
 
 import (
 	"iter"
+	"math"
 	"sort"
+
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // sortedKeys returns a Dict's keys in order.
@@ -170,6 +173,8 @@ func Range(start, end Value) Value {
 	if e.Val <= s.Val {
 		return NewList()
 	}
+	// The one builtin whose work a number alone makes as large as it likes.
+	steps.Take(int64(min(uint64(e.Val)-uint64(s.Val), math.MaxInt64)))
 	result := make([]Value, 0, min(uint64(e.Val)-uint64(s.Val), 1<<16))
 	for i := s.Val; i < e.Val; i++ {
 		result = append(result, NewInt(i))
