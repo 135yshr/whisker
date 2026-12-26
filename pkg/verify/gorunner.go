@@ -718,7 +718,10 @@ const goStepsModule = "whisker.invalid/steps"
 // one input at a time.
 const goSteps = `package steps
 
-import "sync/atomic"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 var left atomic.Int64
 
@@ -730,10 +733,31 @@ func Reset() { left.Store(%d) }
 func Spent() bool { return left.Load() < 0 }
 
 // Step counts one, and panics on the one after the last.
-func Step() {
-	if left.Add(-1) < 0 {
+func Step() { take(1) }
+
+func take(n int) {
+	if left.Add(-int64(n)) < 0 {
 		panic(out{})
 	}
+}
+
+// Size is that of whisker's runtime/steps.
+func Size(x interface{}) { take(sizeOf(x)) }
+
+func sizeOf(x interface{}) int {
+	switch x := x.(type) {
+	case string:
+		return len(x) / 256
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return 0
+	}
+	switch v := reflect.ValueOf(x); v.Kind() {
+	case reflect.String:
+		return v.Len() / 256
+	case reflect.Slice:
+		return v.Len() * int(v.Type().Elem().Size()) / 512
+	}
+	return 0
 }
 `
 

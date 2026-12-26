@@ -1,8 +1,11 @@
 package rt
 
 import (
+	"math/bits"
 	"sort"
 	"strings"
+
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // Upper returns s with every letter in upper case.
@@ -105,6 +108,8 @@ func Sort(v Value) Value {
 	if !ok {
 		return Defectf("error: sort requires a %s, got %s", "List", typeNameOf(v))
 	}
+	// Comparing takes longer than the reading and copying Sized counts.
+	steps.Take(int64(len(list.Items) * bits.Len(uint(len(list.Items))) / 8))
 	items := make([]Value, len(list.Items))
 	copy(items, list.Items)
 	// Checked even when there is nothing to compare, so that a List of one

@@ -100,3 +100,28 @@ func TestVerifyTriesTheInputsAfterASlowOne(t *testing.T) {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
+
+// A turn that copies all it has made so far takes longer each time, and counts
+// more: the trial ends by its steps, long before the time a run has.
+func TestATrialCountsWhatEachTurnCopies(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	for name, src := range map[string]string{
+		"a string": "fn grow(n Int, acc String) String {\n  if n <= 0 { acc } else { grow(n - 1, acc + \"-\") }\n}\n\n" +
+			"fn size(n Int) Int\n  ensures result >= 0\n{\n  len(grow(n, \"\"))\n}\n",
+		"a list": "fn grow(n Int, acc List[Int]) List[Int] {\n  if n <= 0 { acc } else { grow(n - 1, append(acc, n)) }\n}\n\n" +
+			"fn size(n Int) Int\n  ensures result >= 0\n{\n  len(grow(n, []))\n}\n",
+		"a string that is searched": "fn twice(n Int, acc String) String {\n  if n <= 0 { acc } else { twice(n - 1, acc + acc) }\n}\n\n" +
+			"fn scan(n Int, s String, hits Int) Int {\n  if n <= 0 { hits } else { scan(n - 1, s, if contains(s, \"b\") { hits + 1 } else { hits }) }\n}\n\n" +
+			"fn size(n Int) Int\n  ensures result >= 0\n{\n  scan(n, twice(20, \"a\"), 0)\n}\n",
+	} {
+		start := time.Now()
+		out, _ := verifyFile(t, dialect.Whisker, src)
+		if !strings.Contains(out, "did not break it") || !strings.Contains(out, "more did not end within the steps a run has") {
+			t.Errorf("%s:\n%s", name, out)
+		}
+		if took := time.Since(start); took > 2*time.Minute {
+			t.Errorf("%s took %v", name, took)
+		}
+	}
+}

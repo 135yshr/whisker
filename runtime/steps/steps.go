@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"sync/atomic"
 )
 
@@ -78,4 +79,25 @@ func Take(n int64) {
 		os.Exit(SpentStatus)
 	}
 	panic(Out{})
+}
+
+// Size counts the steps of copying x, as Go code does on each turn of a loop
+// that makes a string or a slice longer: a share of its length, and none for
+// what is neither.
+func Size(x any) { Take(sizeOf(x)) }
+
+func sizeOf(x any) int64 {
+	switch x := x.(type) {
+	case string:
+		return int64(len(x) / 256)
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return 0
+	}
+	switch v := reflect.ValueOf(x); v.Kind() {
+	case reflect.String:
+		return int64(v.Len() / 256)
+	case reflect.Slice:
+		return int64(v.Len()) * int64(v.Type().Elem().Size()) / 512
+	}
+	return 0
 }

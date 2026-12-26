@@ -8,7 +8,8 @@ import (
 // What a run that verify or prove makes of a program may do, in steps (see
 // package steps): a run past it is one that is not waited for. They are far more
 // than a function takes on an input worth trying. A step of a checked function
-// takes up to half a microsecond, most where it calls itself a million deep, so
+// takes up to half a microsecond, most where it calls itself a million deep, and
+// work that grows with a value counts by its size (see rt.Sized), so
 // a run takes some 20 seconds at most: a machine many times slower, or busier, is
 // still far from verify.RunTime, which would change the answer.
 const (

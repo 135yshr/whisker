@@ -1533,6 +1533,9 @@ func (g *Generator) genTypedBinary(e *ast.BinaryExpr) string {
 		}
 		return boxed
 	}
+	if g.countSteps && (g.isText(e.Left) || g.isText(e.Right)) {
+		left, right = "rt.SizedText("+left+")", "rt.SizedText("+right+")"
+	}
 	switch e.Op {
 	case token.PLUS:
 		return fmt.Sprintf("(%s + %s)", left, right)
@@ -1562,6 +1565,16 @@ func (g *Generator) genTypedBinary(e *ast.BinaryExpr) string {
 		return fmt.Sprintf("(%s || %s)", left, right)
 	}
 	return g.genBinary(e)
+}
+
+// isText says that e is a String held as Go's.
+func (g *Generator) isText(e ast.Expr) bool {
+	t, ok := g.operandKind(e)
+	if !ok {
+		return false
+	}
+	_, text := types.Unwrap(t).(types.StringType)
+	return text
 }
 
 // checkedIntOp names the runtime helper that does an int operator's work.
@@ -1668,10 +1681,10 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		}
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
-			args[i] = g.boxValue(a)
+			args[i] = g.sized(g.boxValue(a))
 		}
 		b, _ := builtins.Lookup(ident.Name)
-		call := fmt.Sprintf("%s(%s)", b.Go, strings.Join(args, ", "))
+		call := g.sized(fmt.Sprintf("%s(%s)", b.Go, strings.Join(args, ", ")))
 		// If the builtin has a known return type and we're in a typed context, unbox
 		if retType, ok := builtinRetTypes[ident.Name]; ok {
 			return unboxToNative(call, retType)
@@ -2305,6 +2318,9 @@ func (g *Generator) genBinary(e *ast.BinaryExpr) string {
 		return fmt.Sprintf("rt.Compose(%s, %s)", l, r)
 	case token.COMPOSE_L:
 		return fmt.Sprintf("rt.Compose(%s, %s)", r, l)
+	case token.AND, token.OR:
+	default:
+		l, r = g.sized(l), g.sized(r)
 	}
 	switch e.Op {
 	case token.PLUS:
@@ -2381,8 +2397,12 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 		if b, ok := builtins.Lookup(ident.Name); ok {
 			if strings.HasPrefix(b.Go, "rt_testing.") {
 				g.ensureImport("testing")
+				return fmt.Sprintf("%s(%s)", b.Go, argStr)
 			}
-			return fmt.Sprintf("%s(%s)", b.Go, argStr)
+			for i := range args {
+				args[i] = g.sized(args[i])
+			}
+			return g.sized(fmt.Sprintf("%s(%s)", b.Go, strings.Join(args, ", ")))
 		}
 		if ks, ok := g.structDefs[ident.Name]; ok {
 			return g.genConstructCall(ident, ks, argStr)
@@ -2455,7 +2475,7 @@ func (g *Generator) genMemberCall(call *ast.CallExpr, member *ast.MemberExpr, ra
 	if _, ok := g.modelCall(member); ok {
 		return g.genMemberCallPlain(call, member, rawArgs)
 	}
-	return g.goRunes(g.genMemberCallPlain(call, member, rawArgs), g.callType(call))
+	return g.goRunes(g.sized(g.genMemberCallPlain(call, member, rawArgs)), g.callType(call))
 }
 
 func (g *Generator) genMemberCallPlain(call *ast.CallExpr, member *ast.MemberExpr, rawArgs []ast.Expr) string {
@@ -2467,7 +2487,7 @@ func (g *Generator) genMemberCallPlain(call *ast.CallExpr, member *ast.MemberExp
 			args[i] = "rt.Out()"
 			continue
 		}
-		args[i] = g.genExpr(a)
+		args[i] = g.sized(g.genExpr(a))
 	}
 	argStr := strings.Join(args, ", ")
 	callMember := func(objCode string) string {
@@ -3088,6 +3108,15 @@ func (g *Generator) step() string {
 		return ""
 	}
 	return "\trt.Step()\n"
+}
+
+// sized is value, the code of a rt.Value a builtin, an operator or Go is given
+// or answers, counted by its size in a program that counts its steps.
+func (g *Generator) sized(value string) string {
+	if !g.countSteps {
+		return value
+	}
+	return "rt.Sized(" + value + ")"
 }
 
 // genTestName writes the name of a test given as a literal: {name} in it is

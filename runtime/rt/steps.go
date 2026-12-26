@@ -9,3 +9,25 @@ func Step() { steps.Step() }
 
 // ExitAfterSteps ends the program once it has made n steps from here on.
 func ExitAfterSteps(n int64) { steps.ExitAfter(n) }
+
+// Sized is v, once the steps of reading or copying it are counted: a builtin
+// or an operator that is given a large value, or answers one, takes as long as
+// the value is large, and is one step of the program's own else. Generated code
+// that counts steps calls it on both. The shares are what a step's time does.
+func Sized(v Value) Value {
+	switch v := v.(type) {
+	case *String:
+		SizedText(v.Val)
+	case *List:
+		steps.Take(int64(len(v.Items) / 32))
+	case *Map:
+		steps.Take(int64(len(v.Items) / 8))
+	}
+	return v
+}
+
+// SizedText is Sized of a string held as Go's.
+func SizedText(s string) string {
+	steps.Take(int64(len(s) / 256))
+	return s
+}

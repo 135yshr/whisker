@@ -3570,6 +3570,10 @@ counterexample, to try a contract on generated inputs, and to compare a model
 with Go. What ends such a run is not time either, but steps, which the program
 counts as it runs: a call of a function is one, and so is each turn of a loop,
 in Whisker and in the Go code of your module, and each number `range` lists.
+Reading or copying a long value counts by its length, as a turn that adds to a
+string or a list takes longer the longer it is: one step for every 256 bytes of a
+`String`, 32 elements of a `List` or 8 entries of a `Map` that a builtin, an
+operator or a Go function is given or answers.
 
 | The run | Its steps |
 | --- | --- |
@@ -3583,7 +3587,8 @@ A counterexample whose run does not end in them is not confirmed, so the functio
 is `unknown`. `parMap` and `parN` do their work in order in such a run, so that it
 makes the same steps each time.
 
-The standard library, and the modules your module requires, are not counted. A run
+What the standard library and the modules your module requires do inside is not
+counted. A run
 that spends its time in one is stopped after 5 minutes, and that, like a run the
 system ended or gave no more memory, leaves the function `undecided`:
 

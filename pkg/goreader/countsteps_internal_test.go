@@ -77,3 +77,52 @@ func whiskerSteps() { steps.Step();}
 		t.Error("the import is not on the line of the package")
 	}
 }
+
+// What a turn or a call copies of a string or a slice made longer by each is
+// counted by its length. The rest of the code is as it was.
+func TestCountStepsOfCopies(t *testing.T) {
+	t.Parallel()
+	src := `package lib
+
+func F(n int, sep string, _ string, k, l string) (out string) {
+	var xs []int
+	for range n {
+		out += sep // more
+		out = out + sep
+		xs = append([]int{n}, xs...)
+		xs = append(xs, n)
+	}
+	switch p := (T{}); {
+	case n > 1:
+		p.s += sep; n += 1
+		a[n] += sep
+	}
+	return
+}
+`
+	want := `package lib; import steps "a/steps"
+
+func F(n int, sep string, _ string, k, l string) (out string) { steps.Step(); steps.Size(sep); steps.Size(k); steps.Size(l);
+	var xs []int
+	for range n { steps.Step();
+		out += sep; steps.Size(out) // more
+		out = out + sep; steps.Size(out)
+		xs = append([]int{n}, xs...); steps.Size(xs)
+		xs = append(xs, n)
+	}
+	switch p := (T{}); {
+	case n > 1:
+		p.s += sep; steps.Size(p.s); n += 1; steps.Size(n)
+		a[n] += sep
+	}
+	return
+}
+`
+	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps")
+	if err != nil || string(got) != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "lib.go", got, 0); err != nil {
+		t.Error(err)
+	}
+}
