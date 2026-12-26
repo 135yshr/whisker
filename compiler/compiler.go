@@ -27,6 +27,7 @@ import (
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/mutation"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // Compiler orchestrates the compilation pipeline.
@@ -41,9 +42,9 @@ type Compiler struct {
 	// solver is the path of z3, when the trials of contracts run the inputs
 	// it finds first (see SetSolver).
 	solver string
-	// solveSteps is how much the solver is given for one function's inputs,
-	// or zero for the default (see SetSolveSteps).
-	solveSteps uint32
+	// solveLimit is what the solver is given for one function's inputs (see
+	// SetSolveLimit).
+	solveLimit verify.Limit
 	// solveStopped says, of each function whose inputs z3 was interrupted
 	// at finding, why.
 	solveStopped map[string]string

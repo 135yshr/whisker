@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/verify"
@@ -24,8 +25,9 @@ func runCheckCommand(args []string) {
 func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	since, hasSince := "", false
 	// A bad -steps or -timeout is a usage error: nothing runs. Each is given to
-	// verify as it was written.
+	// verify and guard as it was written.
 	var limit verify.Limit
+	var limitArgs []string
 	verifyArgs := []string{"-strict"}
 	allowEmpty, noTry, noLean := false, false, false
 	var patterns []string
@@ -35,6 +37,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			return 1
 		} else if n > 0 {
 			verifyArgs = append(verifyArgs, args[i:i+n]...)
+			limitArgs = append(limitArgs, args[i:i+n]...)
 			i += n - 1
 			continue
 		}
@@ -87,7 +90,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 					fmt.Fprintf(stderr, "error: %v\nerror: check refused this change\n", err)
 					return 1
 				}
-				if len(gone) > 0 && runGuard(e, append([]string{"-since", since}, look...), stdout, stderr) != 0 {
+				if len(gone) > 0 && runGuard(e, slices.Concat([]string{"-since", since}, look), stdout, stderr) != 0 {
 					fmt.Fprintf(stderr, "error: check refused this change\n")
 					return 1
 				}
@@ -102,7 +105,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 
 	status, atRun := runVerifyCounting(e, verifyArgs, stdout, stderr)
 	if hasSince {
-		guardArgs := append([]string{"-since", since}, patterns...)
+		guardArgs := slices.Concat([]string{"-since", since}, limitArgs, patterns)
 		if runGuard(e, guardArgs, stdout, stderr) != 0 {
 			status = 1
 		}

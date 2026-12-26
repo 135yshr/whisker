@@ -685,7 +685,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	ctx, cancel := limit.within(context.Background())
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, b.String(), limit.arg(b.String()), "-in")
+	runErr := runSolver(ctx, z3, &out, b.String(), limit.args(b.String())...)
 	if ctx.Err() != nil {
 		return GoOutcome{}, limit.stillRunning()
 	}

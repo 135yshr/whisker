@@ -7,9 +7,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -338,6 +340,10 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		if err := c.RunTest(f); err != nil {
 			hasFailure = true
 			reportTestError(errOut, err)
+		}
+		stopped := c.SolveStopped()
+		for _, fn := range slices.Sorted(maps.Keys(stopped)) {
+			fmt.Fprintf(errOut, "note: the contract of %s is tried on fewer inputs than z3 can find: %s\n", fn, stopped[fn])
 		}
 	}
 	if hasFailure {
@@ -1179,7 +1185,7 @@ Examples:
   whisker verify -strict ./...
   whisker verify -steps 200M ./...`,
 
-		"guard": `Usage: whisker guard -since <rev> [files/patterns...]
+		"guard": `Usage: whisker guard -since <rev> [-steps <n>] [-timeout <duration>] [files/patterns...]
 
 Report what a change loosened. A person reviews a program's declarations (what a
 function promises and what it may do) and the machine checks the rest; guard
@@ -1213,6 +1219,10 @@ file changed.
 Flags:
   -since <rev>           The git revision to compare with (required), such as
                          HEAD, main or a commit; -since=<rev> works too
+  -steps <n>             As in verify: how much z3 may do to prove that a changed
+                         contract asks no more and promises no less
+  -timeout <duration>    As in verify: the time z3 may run on each question
+                         (default: 30m)
 
 Examples:
   whisker guard -since HEAD
@@ -1251,7 +1261,8 @@ all, check refuses and says so once; -allow-empty makes that a pass.
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -steps <n>             As in verify: how much z3 may do on each question
-                         (default: 50M)
+                         (default: 50M on integers and Bools alone, and 25M on the
+                         rest)
   -timeout <duration>    As in verify: the time z3 may run on each question
                          (default: 30m)
   -no-try                Pass -no-try to verify: a function that is not proved is not run

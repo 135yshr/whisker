@@ -76,3 +76,41 @@ func TestVerifySaysWhichBranchesZ3WasInterruptedAt(t *testing.T) {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
+
+// A counterexample stands though z3 was interrupted at another clause, before
+// it or after it.
+func TestVerifyReportsACounterexampleBesideAnInterruption(t *testing.T) {
+	// Not parallel: it sets the PATH.
+	killedOn(t, "bv9999 ")
+	stopped, broken := "  ensures result != 9999\n", "  ensures result != 77\n"
+	for _, clauses := range []string{stopped + broken, broken + stopped} {
+		out, code := verifyFile(t, dialect.Whisker, "fn f(x Int) Int\n"+clauses+"{\n  x\n}\n")
+		if code != 1 || !strings.Contains(out, "counterexample: f (x = 77)") || strings.Contains(out, "undecided") {
+			t.Errorf("code %d for\n%s:\n%s", code, clauses, out)
+		}
+	}
+}
+
+// check gives guard its -steps and -timeout, as it does verify.
+func TestGuardIsGivenALimit(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	const src = "fn f(x Int) Int\n  requires x > 1\n  ensures result > 1\n{\n  x\n}\n"
+	dir := guardRepo(t, map[string]string{"f.wsk": src})
+	writeGuardFile(t, dir, "f.wsk", strings.Replace(src, "x > 1", "x >= 2", 1))
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{nil, 0},
+		{[]string{"-steps", "1"}, 1},
+		{[]string{"-steps=50M", "-timeout", "5m"}, 0},
+	} {
+		if out, errs, code := guardIn(t, dir, append([]string{"-since", "HEAD"}, tc.args...)...); code != tc.code {
+			t.Errorf("%v: code %d, want %d\n%s%s", tc.args, code, tc.code, out, errs)
+		}
+	}
+	if _, errs, code := guardIn(t, dir, "-since", "HEAD", "-steps", "none"); code != 1 || !strings.Contains(errs, "error: -steps ") {
+		t.Errorf("code %d: %s", code, errs)
+	}
+}

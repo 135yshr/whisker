@@ -121,3 +121,43 @@ kill -9 $$`)
 		t.Errorf("got %q, %v, want it interrupted", verdict, err)
 	}
 }
+
+// A script z3 fails on does not hide that its integer image is unsat, whichever
+// of the two is answered first.
+func TestAnUnsatImageStandsBesideAScriptThatFails(t *testing.T) {
+	// Not parallel: it replaces the package variable prepareImage, and runs scripts it has just written.
+	saved := prepareImage
+	prepareImage = func(string) string { return "; image\n(check-sat)\n" }
+	defer func() { prepareImage = saved }()
+	const script = "(declare-datatypes ((GoTime 0)) (((gt (gt_sec Int)))))\n(check-sat)\n"
+	for name, body := range map[string]string{
+		"the script first": `case "$script" in *"; image"*) sleep 0.5; echo unsat; exit ;; esac; kill -SEGV $$`,
+		"the image first":  `case "$script" in *"; image"*) echo unsat; exit ;; esac; sleep 0.5; kill -SEGV $$`,
+	} {
+		if verdict, _, err := askIn(context.Background(), fakeSolver(t, body), script, Limit{}); err != nil || verdict != "unsat" {
+			t.Errorf("%s: got %q, %v, want unsat", name, verdict, err)
+		}
+	}
+	z3 := fakeSolver(t, `case "$script" in *"; image"*) echo unknown; exit ;; esac; kill -SEGV $$`)
+	if verdict, _, err := askIn(context.Background(), z3, script, Limit{}); err == nil || interrupted(err) != nil {
+		t.Errorf("got %q, %v, want the failure of the script", verdict, err)
+	}
+}
+
+// z3 is told to end by itself too, a minute after it would have been stopped:
+// one whose whisker was killed is not left running.
+func TestTheSolverEndsItself(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		limit Limit
+		want  string
+	}{
+		{Limit{Steps: 7, Time: 90 * time.Second}, "rlimit=7 -T:150 -in"},
+		{Limit{Steps: 7, Time: time.Millisecond}, "rlimit=7 -T:60 -in"},
+		{Limit{}, "rlimit=50000000 -T:1860 -in"},
+	} {
+		if got := strings.Join(tc.limit.args(bvScript), " "); got != tc.want {
+			t.Errorf("%+v: %s, want %s", tc.limit, got, tc.want)
+		}
+	}
+}

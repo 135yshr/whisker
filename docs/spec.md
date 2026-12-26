@@ -3533,12 +3533,14 @@ release of z3. So what decides when z3 gives up on a question is not time but
 steps, which z3 counts itself (its `rlimit`). A question on integers and `Bool`s
 alone is given 50 million, and one with strings, lists, records, floats or Go
 loops, whose steps take longer, 25 million. `-steps` gives every question as
-many as it says instead: `-steps 200M` is 200 million, and the most is `4294M`.
+many as it says instead, in `verify`, `check` and `guard`: `-steps 200M` is 200
+million, and the most is `4294M`.
 A question z3 gives up on is given up on at the same step each time. How long
 that takes depends on the machine and the question: seconds as a rule, and some
 minutes for a few that z3 does not decide, on dates or on the length of a string
-say. `prove`, which only looks for counterexamples with z3, gives every question
-10 million. Where z3 is asked a question in two ways at once, which way it
+say. Two things z3 is used for prove nothing, and are given less: `prove` looks
+for a counterexample in 10 million for each question, and the inputs a contract
+is tried on are looked for in 10 million at most for each function. Where z3 is asked a question in two ways at once, which way it
 answers first changes nothing either.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
@@ -3554,7 +3556,8 @@ undecided: f (z3 was still running after 30m0s, so nothing was decided: run it a
 The exit status is 1, and nothing is tried on generated inputs. A function that
 relies on it is `unknown` (`it relies on the contract of f, which is undecided`).
 In `guard` a change z3 was stopped at is reported as one it did not prove, with a
-note that says so. To give a proof more, use `-steps`: a longer `-timeout`
+note that says so. A counterexample found beside a question z3 was stopped at is
+still reported. To give a proof more, use `-steps`: a longer `-timeout`
 alone does not.
 
 ##### Branches no input reaches
@@ -3577,7 +3580,9 @@ The branches are the two sides of an `if` (`else after if c` names an `else`)
 and an arm of a `match` with a guard (`match guard g`). The line is information:
 it changes neither what the function is reported as nor the exit status, since a
 branch kept as a defence is no mistake. Under `-strict`, so in `whisker check`,
-it makes the exit status 1.
+it makes the exit status 1. Where z3 is [stopped](#how-much-z3-is-given) at the
+question, that is an error, and the exit status is 1 with or without `-strict`,
+since which branches are reached is not known then.
 
 For each branch z3 is asked once whether it is taken, in a fifth of the
 [steps](#how-much-z3-is-given) a proof is given, and a branch it does not decide
@@ -3673,8 +3678,8 @@ directory. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
 `WHISKER_PROP_SEED`) draws the same inputs again. z3 works out the model on
-each input in 30 million [steps](#how-much-z3-is-given), or in the `-steps` when
-they are more; one it does not work out in them leaves the proof `unknown`, and never proves it:
+each input in 30 million [steps](#how-much-z3-is-given), or in what a proof is
+given when that is more; one it does not work out in them leaves the proof `unknown`, and never proves it:
 
 ```text
 unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)

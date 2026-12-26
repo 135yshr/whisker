@@ -62,7 +62,7 @@ func (l Limit) steps(script string) uint32 {
 }
 
 // bitVectorsAlone reports whether script is one in a logic of bit vectors. An
-// integer image (see intimage.go) says no logic.
+// integer image (see intimage.go) is not.
 func bitVectorsAlone(script string) bool {
 	return strings.Contains(script, "(set-logic QF_BV)\n") || strings.Contains(script, "(set-logic QF_UFBV)\n")
 }
@@ -82,8 +82,12 @@ func (l Limit) atLeast(steps uint32) Limit {
 	return l
 }
 
-// arg is the argument that gives z3 the steps for script.
-func (l Limit) arg(script string) string { return fmt.Sprintf("rlimit=%d", l.steps(script)) }
+// args are the arguments of a z3 that reads script from its standard input:
+// the steps, and a time to end itself at, a minute after it would have been
+// stopped, so that none is left running when whisker itself was killed.
+func (l Limit) args(script string) []string {
+	return []string{fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("-T:%d", int64((l.time()+time.Minute)/time.Second)), "-in"}
+}
 
 // within is parent, done when the time of l is over too.
 func (l Limit) within(parent context.Context) (context.Context, context.CancelFunc) {

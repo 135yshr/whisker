@@ -274,7 +274,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	confirmProperties(p, order, outcomes, v.try)
 	if v.try {
 		runCandidates(p.path, source, functions, outcomes)
-		if err := tryUnproved(p.path, source, functions, outcomes, v.settings); err != nil {
+		if err := tryUnproved(p.path, source, functions, outcomes, v.settings, v.limit); err != nil {
 			report(v.stderr, err)
 			return false, err
 		}

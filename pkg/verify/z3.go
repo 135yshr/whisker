@@ -137,11 +137,14 @@ func supportedSolver(v string) bool {
 	return err == nil && n >= 3
 }
 
+// versionTimeout is how long z3 may take to say its version.
+const versionTimeout = time.Minute
+
 // solverVersion is the version the z3 at path says it is, as in "4.13.3" of
 // "Z3 version 4.13.3 - 64 bit", or "" when it says none. The error is why it
 // could not be asked.
 func solverVersion(path string) (string, error) {
-	ctx, cancel := Limit{}.within(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
 	var out bytes.Buffer
 	if err := runSolver(ctx, path, &out, "", "--version"); err != nil {
@@ -180,7 +183,7 @@ func Run(v *Verification, z3 string, limit Limit) (Report, error) {
 	return rep, err
 }
 
-func run(v *Verification, z3 string, limit Limit) (Report, error) {
+func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
@@ -189,6 +192,19 @@ func run(v *Verification, z3 string, limit Limit) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	// Where z3 was interrupted at an obligation, another may still be broken by
+	// a real input, and a counterexample is one whatever the rest are. Without
+	// one, nothing is known of the function.
+	var stopped error
+	stop := func(err error) bool {
+		stopped = cmp.Or(stopped, interrupted(err))
+		return interrupted(err) != nil
+	}
+	defer func() {
+		if err == nil && stopped != nil && out.Status != Counterexample {
+			out, err = Report{}, stopped
+		}
+	}()
 	for _, o := range v.Obligations {
 		o.Script, o.head = dropJSONLemmas(o.Script, failed), dropJSONLemmas(o.head, failed)
 		byteWise := readsBytes(o.Script)
@@ -216,6 +232,9 @@ func run(v *Verification, z3 string, limit Limit) (Report, error) {
 			}
 		}
 		if err != nil {
+			if stop(err) {
+				continue
+			}
 			return Report{}, err
 		}
 		if byteWise && verdict == "sat" && model == nil {
@@ -268,6 +287,9 @@ func run(v *Verification, z3 string, limit Limit) (Report, error) {
 					again, agree, err = v.finiteModel(z3, o, limit)
 				}
 				if err != nil {
+					if stop(err) {
+						continue
+					}
 					return Report{}, err
 				}
 				if again == nil {
@@ -304,6 +326,9 @@ func run(v *Verification, z3 string, limit Limit) (Report, error) {
 			if checked {
 				answer, found, at, err := v.checkInput(z3, o, model, limit)
 				if err != nil {
+					if stop(err) {
+						continue
+					}
 					return Report{}, err
 				}
 				switch answer {
@@ -342,6 +367,9 @@ func run(v *Verification, z3 string, limit Limit) (Report, error) {
 			if len(reliesOn) > 0 && !checked {
 				confirmed, ok, err := v.confirm(z3, o, model, limit, nil)
 				if err != nil {
+					if stop(err) {
+						continue
+					}
 					return Report{}, err
 				}
 				if !ok {
@@ -484,8 +512,9 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 		return askLemmas(parent, z3, script, limit)
 	}
 	// The script and its integer image (intimage.go) are put to the solver
-	// at once. The script's answer is taken; the image's only when it is
-	// unsat, which is the script's too, and is then taken first. The image
+	// at once. The script's sat or unsat is taken; the image's only when it is
+	// unsat, which is the script's too, and is then taken whatever became of
+	// the script. The image
 	// is made while the script is asked, and is given the script's limit too.
 	ctx, cancel := limit.within(parent)
 	defer cancel()
@@ -519,13 +548,20 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	for range 2 {
 		select {
 		case a := <-answers:
+			if errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, context.Canceled) {
+				// It ended with ctx, whose end is seen here or there first.
+				if err := parent.Err(); err != nil {
+					return "", "", err
+				}
+				return "", "", limit.stillRunning()
+			}
 			switch {
 			case a.image && a.err == nil && a.verdict == "unsat":
 				return "unsat", "", nil
 			case a.image:
 				stopped = interrupted(a.err)
-			case a.verdict == "sat" || a.verdict == "unsat" || a.err != nil && interrupted(a.err) == nil:
-				return a.verdict, a.rest, a.err
+			case a.err == nil && (a.verdict == "sat" || a.verdict == "unsat"):
+				return a.verdict, a.rest, nil
 			default:
 				kept = a
 			}
@@ -652,7 +688,7 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	ctx, cancel := limit.within(parent)
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", limit.arg(script), "-in")
+	runErr := runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", limit.args(script)...)
 	if err := parent.Err(); err != nil {
 		return "", "", err
 	}

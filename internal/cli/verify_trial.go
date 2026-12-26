@@ -14,9 +14,10 @@ import (
 // of the file at path as it was read, on generated inputs (see
 // compiler.TryContracts), with the inputs z3 finds to satisfy their requires
 // run first (see useSolver). A test stands in a trial.
-var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
 	c := compiler.New(nil)
 	_ = useSolver(c)
+	c.SetSolveLimit(limit)
 	return c.TryContracts(path, source, fns, seed, count)
 }
 
@@ -94,9 +95,9 @@ func withoutPosition(line string) string {
 // for a run to check. A run that breaks it is a counterexample, found by a
 // run. One no input broke keeps its status, since a trial is not a proof,
 // and says what was tried, as does one that could not be tried. The inputs
-// are drawn as settings say; the error is a setting that is not valid, which
+// are drawn as settings say, and limit is what z3 is given to find some; the error is a setting that is not valid, which
 // stops the whole run.
-func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
+func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings, limit verify.Limit) error {
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
@@ -113,7 +114,7 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, source, fns, seed, count)
+	trials, err := tryContracts(path, source, fns, seed, count, limit)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())

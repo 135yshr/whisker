@@ -10,6 +10,7 @@ import (
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // modThousand is satisfied by one int in a thousand, in no shape a trial
@@ -86,7 +87,7 @@ func TestTheSolverFindsNothingInTooFewSteps(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
-	c.SetSolveSteps(1)
+	c.SetSolveLimit(verify.Limit{Steps: 1})
 	got, err := c.TryContracts(path, readSource(t, path), []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)

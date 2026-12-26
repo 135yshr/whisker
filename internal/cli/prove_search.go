@@ -89,7 +89,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		confirmByRun(s.path, s.ex.source, order, outcomes, true)
 		runCandidates(s.path, s.ex.source, order, outcomes)
 	}
-	if err := tryUnproved(s.path, s.ex.source, order, outcomes, s.settings); err != nil {
+	if err := tryUnproved(s.path, s.ex.source, order, outcomes, s.settings, verify.Limit{}); err != nil {
 		report(stderr, err)
 		return searched{}, false
 	}

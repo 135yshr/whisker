@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"cmp"
 	"errors"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -10,9 +11,14 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-// solvedInputs is how many inputs the solver is asked for, for each function
-// whose contract is tried.
-const solvedInputs = 10
+// How many inputs the solver is asked for, for each function whose contract
+// is tried, and the most steps it is given for them (see verify.Inputs): a
+// build, which only looks for inputs to try, does not wait on one function for
+// long.
+const (
+	solvedInputs = 10
+	solveSteps   = 10_000_000
+)
 
 // SetSolver has the trials of contracts that BuildTest and TryContracts build
 // run first the inputs the solver at z3 finds to satisfy each function's
@@ -22,21 +28,29 @@ func (c *Compiler) SetSolver(z3 string) {
 	c.solver = z3
 }
 
-// SetSolveSteps sets how many steps the solver is given to find the inputs of
-// one function (see verify.Inputs). Those not found in them are left to the generated inputs. Zero
-// keeps the default.
-func (c *Compiler) SetSolveSteps(n uint32) {
-	c.solveSteps = n
+// SetSolveLimit sets what the solver is given to find the inputs of one
+// function. Those not found in it are left to the generated inputs. No more
+// steps are taken than are by default.
+func (c *Compiler) SetSolveLimit(limit verify.Limit) {
+	c.solveLimit = limit
+}
+
+// SolveStopped says, of each function of the file built last whose inputs z3
+// was interrupted at, why.
+func (c *Compiler) SolveStopped() map[string]string {
+	return c.solveStopped
 }
 
 // inputSolver asks the compiler's solver for inputs of the functions of prog,
 // or is nil when there is no solver. A requires the solver cannot be asked
 // about gives none.
 func (c *Compiler) inputSolver(prog *ast.Program) codegen.InputSolver {
+	c.solveStopped = nil
 	if c.solver == "" {
 		return nil
 	}
-	limit := verify.Limit{Steps: c.solveSteps}
+	limit := c.solveLimit
+	limit.Steps = min(cmp.Or(limit.Steps, solveSteps), solveSteps)
 	return func(fn *ast.FuncStmt, info *checker.TypeInfo) [][]rt.Value {
 		inputs, err := verify.Inputs(prog, info, fn, c.solver, solvedInputs, limit)
 		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
