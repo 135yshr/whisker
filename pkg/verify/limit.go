@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -167,12 +168,20 @@ func RunOutOfTime(what string, limit time.Duration) error {
 	return &Interrupted{Why: fmt.Sprintf("%s was still running after %s", what, limit), Run: true}
 }
 
-// RunInterrupted is the error of a run, of what, that a signal from outside
-// ended, where runErr is what running it came to, and nil when none did: a
-// system short of memory ends one so, and it says nothing of the program.
-func RunInterrupted(what string, runErr error) error {
+// RunInterrupted is the error of a run, of what, that the machine ended, where
+// runErr is what running it came to and stderr what it wrote, and nil when it
+// did not: a signal from outside, as a system short of memory sends, or Go
+// finding no memory left. It says nothing of the program: on a machine with
+// more, the run goes on.
+func RunInterrupted(what string, runErr error, stderr []byte) error {
 	exit, ok := errors.AsType[*exec.ExitError](runErr)
-	if !ok || exit.Exited() {
+	if !ok {
+		return nil
+	}
+	if noMemory.Match(stderr) {
+		return &Interrupted{Why: what + " was ended before it was done (it found no more memory)", Run: true}
+	}
+	if exit.Exited() {
 		return nil
 	}
 	if status, ok := exit.Sys().(syscall.WaitStatus); ok && slices.Contains(crashes, status.Signal()) {
@@ -180,3 +189,7 @@ func RunInterrupted(what string, runErr error) error {
 	}
 	return &Interrupted{Why: fmt.Sprintf("%s was ended before it was done (%v)", what, runErr), Run: true}
 }
+
+// noMemory is how the Go runtime says that the system gave it no more memory. A
+// program that writes the same itself is undecided too, which is no proof.
+var noMemory = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory|cannot map pages)`)

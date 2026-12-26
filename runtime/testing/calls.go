@@ -149,12 +149,16 @@ func answer(byName map[string]CallTarget, line string) string {
 	}
 	// An argument that no program could make, a record breaking the clauses of
 	// its type, is refused as one the function's own requires refuses is.
+	steps.Give(CallSteps)
 	_, unmet, broken := drawInput(func() []rt.Value {
 		for i, v := range args {
 			checkDecoded(t.TypeNames[i], v)
 		}
 		return args
 	})
+	if steps.Spent() {
+		return CallSlow
+	}
 	if unmet != "" {
 		return CallRefused
 	}

@@ -578,7 +578,7 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	if ctx.Err() != nil {
 		return nil, RunOutOfTime("the program that compares "+f.Qualified+" with its model", timeout)
 	}
-	if stopped := RunInterrupted("the program that compares "+f.Qualified+" with its model", err); stopped != nil {
+	if stopped := RunInterrupted("the program that compares "+f.Qualified+" with its model", err, errs.Bytes()); stopped != nil {
 		return nil, stopped
 	}
 	if err != nil {
@@ -680,7 +680,7 @@ func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time
 					return nil, fmt.Errorf("error: the comparison program wrote what cannot be read for %s: %w", f.Qualified, readErr)
 				}
 				werr := cmd.Wait()
-				if stopped := RunInterrupted("the program that runs "+f.Qualified, werr); stopped != nil {
+				if stopped := RunInterrupted("the program that runs "+f.Qualified, werr, errs.Bytes()); stopped != nil {
 					return nil, stopped
 				}
 				if werr == nil {

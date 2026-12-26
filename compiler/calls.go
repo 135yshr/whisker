@@ -238,7 +238,7 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 					_ = cmd.Wait()
 					return nil, fmt.Errorf("error: the program that calls %s answered what cannot be read: %w", fn, readErr)
 				}
-				if stopped := verify.RunInterrupted("the program that calls "+fn, cmd.Wait()); stopped != nil {
+				if stopped := verify.RunInterrupted("the program that calls "+fn, cmd.Wait(), stderr.Bytes()); stopped != nil {
 					return nil, stopped
 				}
 				said := firstLineOf(strings.TrimSpace(stderr.String()))

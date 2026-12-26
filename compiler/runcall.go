@@ -330,7 +330,7 @@ func runAlone(bin string, env []string, stdout, stderr *bytes.Buffer) error {
 	if ctx.Err() != nil {
 		return verify.RunOutOfTime("the run", runTime)
 	}
-	if stopped := verify.RunInterrupted("the run", err); stopped != nil {
+	if stopped := verify.RunInterrupted("the run", err, stderr.Bytes()); stopped != nil {
 		return stopped
 	}
 	return err

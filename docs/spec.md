@@ -3569,12 +3569,12 @@ Beside z3, `verify`, `check` and `prove` run the program, compiled: to confirm a
 counterexample, to try a contract on generated inputs, and to compare a model
 with Go. What ends such a run is not time either, but steps, which the program
 counts as it runs: a call of a function is one, and so is each turn of a loop,
-in Whisker and in the Go code of your module.
+in Whisker and in the Go code of your module, and each number `range` lists.
 
 | The run | Its steps |
 | --- | --- |
 | confirming a counterexample, or running an input z3 found | 100 million |
-| trying the contract of a function | 100 million for all its inputs, 1 million for each |
+| trying the contract of a function | 100 million for all its inputs, 1 million for each, and 10 million to make one, with the clauses of its type |
 | comparing a function with its model, on each input | 1 million |
 
 An input a trial does not end on in its steps shows nothing, and is counted
@@ -3585,7 +3585,7 @@ makes the same steps each time.
 
 The standard library, and the modules your module requires, are not counted. A run
 that spends its time in one is stopped after 5 minutes, and that, like a run the
-system ended, leaves the function `undecided`:
+system ended or gave no more memory, leaves the function `undecided`:
 
 ```text
 undecided: f (the run was still running after 5m0s, so nothing was decided: run it again, on a machine less busy)
@@ -3711,8 +3711,8 @@ variable that is `_` is one too: `for i, _ := range g[j]` stops on `j`.
 A program that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
-directory. An input Go does not end on in its [steps](#how-much-a-run-is-given)
-is not compared. When they
+directory. One that does not end on an input in its [steps](#how-much-a-run-is-given)
+is not compared, and leaves the proof `unknown`. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
 `WHISKER_PROP_SEED`) draws other inputs than seed 1 does. z3 works out the model on

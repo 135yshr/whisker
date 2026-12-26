@@ -3,10 +3,12 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -44,5 +46,38 @@ func TestAnInterruptedRunLeavesTheFunctionUndecided(t *testing.T) {
 	want := "the run was still running after 5m0s, so nothing was decided: run it again, on a machine less busy"
 	if o.skipped != "" || o.rep.Func != "f" || o.rep.Status != verify.Undecided || o.rep.Detail != want {
 		t.Errorf("got %+v", o)
+	}
+}
+
+// A run that the machine had no more memory for says nothing of the function
+// either, though Go ends it with a status of its own. One the program ended does.
+func TestARunOutOfMemoryIsAnInterruption(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	for said, interrupted := range map[string]bool{
+		"fatal error: runtime: out of memory":                      true,
+		"runtime: x\nfatal error: runtime: cannot allocate memory": true,
+		"fatal error: stack overflow":                              false,
+		"error: out of memory":                                     false,
+	} {
+		err := exec.Command("go", "tool", "no-such-tool").Run()
+		if got := verify.RunInterrupted("the run", err, []byte(said)); (got != nil) != interrupted {
+			t.Errorf("%q: got %v", said, got)
+		}
+	}
+}
+
+// An input that makes all its steps leaves the ones after it to be tried: the
+// clause of a type, which calls a function, has steps of its own.
+func TestVerifyTriesTheInputsAfterASlowOne(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	out, code := verifyFile(t, dialect.Whisker, "type R struct { lo Int, hi Int }\n  requires ok(lo, hi)\n\n"+
+		"fn ok(lo Int, hi Int) Bool { lo <= hi }\n\n"+
+		"fn walk(n Int) Int {\n  if n <= 0 { 0 } else { walk(n - 1) }\n}\n\n"+
+		"fn f(r R) String\n  ensures result != \"7\"\n{\n  w := if r.hi % 5 == 0 { walk(2000000) } else { 0 }\n"+
+		"  toString(if r.hi % 10 == 3 { 7 } else { w })\n}\n")
+	if code != 1 || !strings.Contains(out, "counterexample: f (") {
+		t.Errorf("code %d:\n%s", code, out)
 	}
 }

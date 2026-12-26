@@ -56,13 +56,21 @@ func CountSteps(goCmd func(dir string, args ...string) *exec.Cmd, in string, roo
 			p.Module.Path == runtimeModule {
 			continue
 		}
-		for _, name := range p.GoFiles {
-			file := filepath.Join(p.Dir, name)
-			src, err := os.ReadFile(file)
-			if err != nil {
+		// The name of the import is one no file of the package has, since what
+		// one declares they all see.
+		srcs, name := make([][]byte, len(p.GoFiles)), "whiskerSteps"
+		for i, base := range p.GoFiles {
+			var err error
+			if srcs[i], err = os.ReadFile(filepath.Join(p.Dir, base)); err != nil {
 				return nil, fmt.Errorf("error: %w", err)
 			}
-			counted, err := countSteps(file, src, stepsPath)
+		}
+		for slices.ContainsFunc(srcs, func(src []byte) bool { return bytes.Contains(src, []byte(name)) }) {
+			name += "X"
+		}
+		for i, src := range srcs {
+			file := filepath.Join(p.Dir, p.GoFiles[i])
+			counted, err := countSteps(file, src, name, stepsPath)
 			if err != nil {
 				return nil, fmt.Errorf("error: %w", err)
 			}
@@ -82,25 +90,14 @@ func CountSteps(goCmd func(dir string, args ...string) *exec.Cmd, in string, roo
 // the program that calls it.
 const runtimeModule = "github.com/135yshr/whisker"
 
-// countSteps is src, a Go file, with the calls of Step in it, or nil when it
-// has no function to count. Every line stays the line it was.
-func countSteps(file string, src []byte, stepsPath string) ([]byte, error) {
+// countSteps is src, a Go file, with the calls of Step in it, of the package
+// stepsPath imported as name, or nil when it has no function to count. Every line stays the line it was.
+func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
-	name := "whiskerSteps"
-	for bytes.Contains(src, []byte(name)) {
-		name += "X"
-	}
-	jumped := map[string]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		if b, ok := n.(*ast.BranchStmt); ok && b.Tok == token.GOTO {
-			jumped[b.Label.Name] = true
-		}
-		return true
-	})
 	offset := func(p token.Pos) int { return fset.PositionFor(p, false).Offset }
 	var at []int
 	body := func(b *ast.BlockStmt) {
@@ -118,15 +115,10 @@ func countSteps(file string, src []byte, stepsPath string) ([]byte, error) {
 			body(n.Body)
 		case *ast.RangeStmt:
 			body(n.Body)
-		case *ast.LabeledStmt:
-			// A loop made with goto. A label a break or a continue names
-			// stays on its statement, whose own body counts.
-			switch n.Stmt.(type) {
-			case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-			default:
-				if jumped[n.Label.Name] {
-					at = append(at, offset(n.Colon)+1)
-				}
+		case *ast.BranchStmt:
+			// A loop made with goto.
+			if n.Tok == token.GOTO {
+				at = append(at, offset(n.Pos()))
 			}
 		}
 		return true

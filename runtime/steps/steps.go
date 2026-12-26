@@ -10,6 +10,7 @@ package steps
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sync/atomic"
 )
@@ -64,9 +65,12 @@ func Spent() bool { return Counting() && left.Load() < 0 }
 func Left() int64 { return max(left.Load(), 0) }
 
 // Step counts one step.
-func Step() {
+func Step() { Take(1) }
+
+// Take counts n steps, of work that is done in one go.
+func Take(n int64) {
 	m := mode.Load()
-	if m == off || left.Add(-1) >= 0 {
+	if m == off || left.Add(-min(n, math.MaxInt32)) >= 0 {
 		return
 	}
 	if m == exits {

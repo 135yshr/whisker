@@ -86,7 +86,8 @@ func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
 	path := filepath.Join(dir, "a.wsk")
 	for name, text := range map[string]string{
 		"a.wsk": src, "go.mod": "module example.com/app\n\ngo 1.27\n",
-		"lib/lib.go": "package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tvar a, b, c [64]int\n\ta[n%64] = n\n\tb[n%64] = n\n\tc[n%64] = n\n\treturn Down(n-1) + a[(n+1)%64] + b[(n+1)%64] + c[(n+1)%64]\n}\n",
+		"lib/taken.go": "package lib\n\n// The name the build would import the counter as.\nfunc whiskerSteps() {}\n\nvar _ = whiskerSteps\n",
+		"lib/lib.go":   "package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tvar a, b, c [64]int\n\ta[n%64] = n\n\tb[n%64] = n\n\tc[n%64] = n\n\treturn Down(n-1) + a[(n+1)%64] + b[(n+1)%64] + c[(n+1)%64]\n}\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)

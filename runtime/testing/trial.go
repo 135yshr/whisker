@@ -46,7 +46,8 @@ type ContractTrial struct {
 	// Solved), run before the generated ones.
 	Solved int `json:"solved,omitempty"`
 	// Slow is how many of the inputs made all the steps an input has (see
-	// TrialInputSteps), so that what the function does on them is not known.
+	// TrialInputSteps), or those of making it, so that what the function does on
+	// them is not known.
 	Slow int `json:"slow,omitempty"`
 	// Args is, for a failure, the smallest input found that breaks the
 	// contract, as `x = 1, y = 2`, and Original the input first found, when
@@ -138,7 +139,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	solved, generated := 0, 0
 	for trial.Cases < count && generated < count*attemptsPerCase && !b.spent() {
 		fromSolver := solved < len(plan.solved)
-		args, unmet, broken := drawInput(func() []rt.Value {
+		args, unmet, broken, slow := b.make(func() []rt.Value {
 			if !fromSolver {
 				return plan.generate(r, generated)
 			}
@@ -155,6 +156,10 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			generated++
 		}
 		trial.Attempts++
+		if slow {
+			trial.Slow++
+			continue
+		}
 		if broken != nil {
 			trial.Outcome, trial.Message = TrialError, "an input could not be made: "+broken.Msg
 			return trial
