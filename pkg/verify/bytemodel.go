@@ -258,10 +258,10 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 			found = &a
 		}
 	}
+	undecided()
 	if stopped != nil {
 		return "", nil, false, stopped
 	}
-	undecided()
 	if found != nil {
 		return found.again, found.model, found.agree, nil
 	}

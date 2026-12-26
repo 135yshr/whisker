@@ -91,18 +91,22 @@ func withoutPosition(line string) string {
 }
 
 // tryUnproved tries, on generated inputs, the contract of each function of
-// source, the file at path as it was read, that verify did not prove, skipped or unknown, and that has an ensures
-// for a run to check. A run that breaks it is a counterexample, found by a
+// source, the file at path as it was read, that verify did not prove, skipped
+// or unknown, and that has an ensures for a run to check. A run that breaks it is a counterexample, found by a
 // run. One no input broke keeps its status, since a trial is not a proof,
 // and says what was tried, as does one that could not be tried. The inputs
-// are drawn as settings say, and limit is what z3 is given to find some; the error is a setting that is not valid, which
-// stops the whole run.
+// are drawn as settings say, and limit is what z3 is given to find some; the
+// error is a setting that is not valid, which stops the whole run.
 func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings, limit verify.Limit) error {
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
 		// Where there is no input, a trial has none to try.
 		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
+			continue
+		}
+		if o.early != nil {
+			o.triedAs(fn.Name, o.early)
 			continue
 		}
 		fns = append(fns, fn.Name)
@@ -122,39 +126,44 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 		return nil
 	}
 	for _, name := range fns {
-		o := outcomes[name]
-		if stopped := trials.Interrupted[name]; stopped != nil {
-			o.rep.Func = name
-			o.interruptedBy(stopped)
-			continue
-		}
-		if why := trials.NotTried[name]; why != "" {
-			o.trial = "not tried: " + why
-			continue
-		}
-		t, ok := trials.Trials[name]
-		if !ok {
-			continue
-		}
-		switch t.Outcome {
-		case rttesting.TrialFailed:
-			o.brokeOn(t)
-		case rttesting.TrialPassed:
-			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
-			if t.Solved > 0 {
-				o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
-			}
-			if t.Slow > 0 {
-				o.trial += fmt.Sprintf("; %d more did not end within the steps a run has", t.Slow)
-			}
-			if why := trials.Stopped[name]; why != "" {
-				o.trial += "; fewer inputs than z3 can find (" + why + ")"
-			}
-		default:
-			o.trial = "not tried: " + t.Message
-		}
+		outcomes[name].triedAs(name, trials)
 	}
 	return nil
+}
+
+// triedAs says in o, the outcome of the function name, what became of its
+// trial among trials.
+func (o *outcome) triedAs(name string, trials *compiler.ContractTrials) {
+	if stopped := trials.Interrupted[name]; stopped != nil {
+		o.rep.Func = name
+		o.interruptedBy(stopped)
+		return
+	}
+	if why := trials.NotTried[name]; why != "" {
+		o.trial = "not tried: " + why
+		return
+	}
+	t, ok := trials.Trials[name]
+	if !ok {
+		return
+	}
+	switch t.Outcome {
+	case rttesting.TrialFailed:
+		o.brokeOn(t)
+	case rttesting.TrialPassed:
+		o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
+		if t.Solved > 0 {
+			o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
+		}
+		if t.Slow > 0 {
+			o.trial += fmt.Sprintf("; %d more did not end within the steps a run has", t.Slow)
+		}
+		if why := trials.Stopped[name]; why != "" {
+			o.trial += "; fewer inputs than z3 can find (" + why + ")"
+		}
+	default:
+		o.trial = "not tried: " + t.Message
+	}
 }
 
 // brokeOn makes o the counterexample the trial t found.
@@ -171,8 +180,9 @@ func (o *outcome) brokeOn(t rttesting.ContractTrial) {
 }
 
 // tryBeforeProving tries the contract of fn as tryUnproved does, and makes o
-// the counterexample when an input breaks it. Whatever else the trial comes to says nothing yet: tryUnproved
-// tries what is not proved in the end, and says why one could not be tried.
+// the counterexample when an input breaks it. Whatever else the trial comes to
+// says nothing yet, and is kept for tryUnproved, which says it of what is not
+// proved in the end. A trial that was interrupted is made again then.
 func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, settings *propSettings, limit verify.Limit) {
 	seed, count, err := settings.get()
 	if err != nil {
@@ -184,5 +194,9 @@ func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, 
 	}
 	if t, ok := trials.Trials[fn.Name]; ok && t.Outcome == rttesting.TrialFailed {
 		o.brokeOn(t)
+		return
+	}
+	if trials.Interrupted[fn.Name] == nil {
+		o.early = trials
 	}
 }

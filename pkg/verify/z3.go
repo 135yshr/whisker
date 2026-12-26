@@ -575,6 +575,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 				if err := parent.Err(); err != nil {
 					return "", "", err
 				}
+				undecided()
 				return "", "", limit.stillRunning()
 			}
 			switch {
@@ -592,6 +593,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 			if err := parent.Err(); err != nil {
 				return "", "", err
 			}
+			undecided()
 			return "", "", limit.stillRunning()
 		}
 	}
@@ -665,10 +667,10 @@ func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict,
 			}
 		}
 	}
+	undecided()
 	if stopped != nil {
 		return "", "", stopped
 	}
-	undecided()
 	return kept.verdict, kept.rest, kept.err
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -379,5 +380,23 @@ func TestATryBeforeTheProofLosesNoProof(t *testing.T) {
 	untried, _ := verifyFile(t, dialect.Whisker, none, "-steps", "1M", "-no-try")
 	if tried != untried || !strings.Contains(tried, "no input meets requires") {
 		t.Errorf("%s\nand with -no-try:\n%s", tried, untried)
+	}
+}
+
+// A function z3 does not decide with all its steps either is not run on its
+// inputs again: what the first trial came to is said.
+func TestATryBeforeTheProofIsMadeOnce(t *testing.T) {
+	// Not parallel: it stands in every trial.
+	needTrial(t)
+	made, saved := 0, tryContracts
+	t.Cleanup(func() { tryContracts = saved })
+	tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+		made++
+		return saved(path, source, fns, seed, count, limit)
+	}
+	const hard = "fn f(a Int, b Int, c Int) Int\n  requires a > 0 && b > 0 && c > 0 && a < 999 && b < 999 && c < 999\n  ensures result != 0\n{\n  a * a * a + b * b * b - c * c * c\n}\n"
+	out, _ := verifyFile(t, dialect.Whisker, hard, "-steps", "100000")
+	if made != 1 || !strings.Contains(out, "unknown: f ") || !strings.Contains(out, "did not break it, ") {
+		t.Errorf("%d trials\n%s", made, out)
 	}
 }

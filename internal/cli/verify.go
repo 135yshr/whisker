@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -324,6 +325,9 @@ type outcome struct {
 	// counterexample found so, the inputs that did not break it, or why it
 	// was not tried.
 	trial string
+	// early is that trial, when it was made before the proof and broke nothing
+	// (see tryBeforeProving).
+	early *compiler.ContractTrials
 	// found says that the counterexample was found by that trial.
 	found bool
 	// v is the translation of the function, when there is one, whose
