@@ -64,6 +64,15 @@ verify testdata/verifywatch/evenodd.wsk
   proved: point
   proved: stored
   proved: type Range
+verify testdata/verifywatch/recursion.wsk
+  exit 1
+  proved: gcd
+  proved: upTo
+  proved: ack
+  counterexample: inTurns
+  breaks: runtime: goroutine stack exceeds 1000000000-byte limit
+  counterexample: short
+  breaks: ensures result <= 5
 verify testdata/verifywatch/theorems.wsk
   exit 0
   proved: clamp
