@@ -561,7 +561,15 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		again := true
 		if tryFirst != nil && len(fn.Ensures) > 0 {
 			rep, err = verify.Run(v, z3, limit.Early(firstShare))
-			if again = err == nil && rep.OutOfSteps && rep.Status != verify.Proved && rep.Status != verify.Counterexample; again {
+			switch {
+			case err != nil || rep.Status == verify.Proved || rep.Status == verify.Counterexample:
+				again = false
+			case rep.Status == verify.Undecided:
+				// Whether another question had run out of these steps before
+				// this one was interrupted is chance.
+			case !rep.OutOfSteps:
+				again = false
+			default:
 				tryFirst(fn, o)
 				if o.found {
 					o.restOn(v)

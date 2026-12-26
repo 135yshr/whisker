@@ -3787,8 +3787,9 @@ left to that callee.
 A run often breaks a wrong contract at once, where z3 makes all its steps and
 finds nothing. So z3 is given a fifth of its [steps](#how-much-z3-is-given)
 first. A function that a question ran out of them on is tried on inputs, and
-only when none breaks it does z3 start again, with all of its steps. `-no-try`
-gives it all of them at once, and proves the same functions.
+only when none breaks it does z3 start again, with all of its steps, as it does
+when it was interrupted. `-no-try` gives it all of them at once, and proves the
+same functions.
 
 The contract of a function that is tried is put to the test as `whisker test`
 does it (see [Contracts](#contracts)): on 100 generated inputs, edges first

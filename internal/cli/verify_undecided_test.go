@@ -60,6 +60,29 @@ func TestVerifySaysWhatZ3WasInterruptedAt(t *testing.T) {
 	}
 }
 
+// A function z3 was interrupted at with the first of its steps is asked again
+// with all of them: with those one of its questions may be answered before.
+func TestAFunctionInterruptedAtFirstIsAskedAgain(t *testing.T) {
+	// Not parallel: it sets the PATH.
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver that stands in is a shell script")
+	}
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *rlimit=1000000\\ *) kill -9 $$ ;; esac\nexec '" + z3 + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "z3"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	src := "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n"
+	if out, code := verifyFile(t, dialect.Whisker, src, "-steps", "5M"); code != 0 || !strings.Contains(out, "proved: f\n") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
 // A proof stands where z3 was interrupted only at whether a branch is reached,
 // but verify says that is not known and does not pass.
 func TestVerifySaysWhichBranchesZ3WasInterruptedAt(t *testing.T) {
