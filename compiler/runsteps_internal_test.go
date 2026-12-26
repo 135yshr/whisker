@@ -43,7 +43,7 @@ func TestARunIsStoppedByItsSteps(t *testing.T) {
 	path := endlessFile(t)
 	c := New(nil)
 	_, err := c.RunCall(path, []byte(endless), "spin", []string{"-1"}, nil, nil)
-	if _, stopped := errors.AsType[*verify.Interrupted](err); err == nil || stopped || !strings.Contains(err.Error(), "did not end within 100000000 steps") {
+	if _, stopped := errors.AsType[*verify.Interrupted](err); err == nil || stopped || !strings.Contains(err.Error(), "did not end within 50000000 steps") {
 		t.Errorf("got %v", err)
 	}
 	trials, err := c.TryContracts(path, []byte(endless), []string{"spin"}, 1, 20)

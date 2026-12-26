@@ -3573,8 +3573,8 @@ in Whisker and in the Go code of your module, and each number `range` lists.
 
 | The run | Its steps |
 | --- | --- |
-| confirming a counterexample, or running an input z3 found | 100 million |
-| trying the contract of a function | 100 million for all its inputs, 1 million for each, and 10 million to make one, with the clauses of its type |
+| confirming a counterexample, or running an input z3 found | 50 million |
+| trying the contract of a function | 20 million for all its inputs, 1 million for each, and 5 million to make one, with the clauses of its type |
 | comparing a function with its model, on each input | 1 million |
 
 An input a trial does not end on in its steps shows nothing, and is counted

@@ -7,17 +7,22 @@ import (
 
 // What a run that verify or prove makes of a program may do, in steps (see
 // package steps): a run past it is one that is not waited for. They are far more
-// than a function takes on an input worth trying, and take a few seconds at most.
+// than a function takes on an input worth trying. A step of a checked function
+// takes up to half a microsecond, most where it calls itself a million deep, so
+// a run takes some 20 seconds at most: a machine many times slower, or busier, is
+// still far from verify.RunTime, which would change the answer.
 const (
-	// RunSteps is for the run of one call, on the input a proof failed on.
-	RunSteps = 100_000_000
+	// RunSteps is for the run of one call, on the input a proof failed on. One
+	// that calls itself for ever is to run out of stack first, which confirms
+	// it: Go lets a stack grow to 512 MB, 33 million of its smallest frames.
+	RunSteps = 50_000_000
 	// TrialSteps is for the trial of one function, on all its inputs,
 	// TrialInputSteps for a call on one of them, and TrialMakeSteps for making
 	// one: the clauses of a type can call functions, on many values before one
 	// meets them.
-	TrialSteps      = 100_000_000
+	TrialSteps      = 20_000_000
 	TrialInputSteps = 1_000_000
-	TrialMakeSteps  = 10_000_000
+	TrialMakeSteps  = 5_000_000
 	// CallSteps is for a call on one input that prove holds the Lean model
 	// to. Lean evaluates the same input more slowly.
 	CallSteps = 1_000_000
