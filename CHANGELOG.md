@@ -1,3 +1,8 @@
+# [v0.144.0](https://github.com/135yshr/whisker/compare/v0.143.1...v0.144.0) (2026-12-26)
+
+## ✨ New Features
+- [`d13059e`](https://github.com/135yshr/whisker/commit/d13059e)  feat: end the runs verify and prove make by steps, on the same inputs each time (#316) (Issues: [`#316`](https://github.com/135yshr/whisker/issues/316))
+
 # [v0.143.1](https://github.com/135yshr/whisker/compare/v0.143.0...v0.143.1) (2026-12-26)
 
 ## 🔒 Security Issues
