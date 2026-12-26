@@ -26,15 +26,21 @@ const (
 // budget is the steps a trial has left, nil for one that counts none.
 type budget struct{ left, given int64 }
 
-// spent says that none are left.
-func (b *budget) spent() bool { return b != nil && b.left <= 0 }
+// spent says that none are left, now that some of those given were made.
+func (b *budget) spent() bool { return b != nil && b.unmade() <= 0 }
+
+// unmade is what is left once the steps made of those given are taken off.
+func (b *budget) unmade() int64 {
+	if b.given == 0 {
+		return b.left
+	}
+	return b.left - (b.given - steps.Left())
+}
 
 // give allows at most n steps from here on, and takes what was made of those
 // given before off what is left.
 func (b *budget) give(n int64) {
-	if b.given > 0 {
-		b.left -= b.given - steps.Left()
-	}
+	b.left = b.unmade()
 	b.given = min(b.left, n)
 	steps.Give(b.given)
 }

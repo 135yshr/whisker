@@ -22,9 +22,24 @@ func made(n int) (out bool) {
 	return false
 }
 
+// again runs one test in a process of its own, with env set.
+func again(test, env string) ([]byte, error) {
+	cmd := exec.Command(os.Args[0], "-test.run=^"+test+"$")
+	cmd.Env = append(os.Environ(), env)
+	return cmd.CombinedOutput()
+}
+
 // The steps given may all be made; the one after them panics, and so does each
 // after that, whatever recovered the first.
 func TestStep(t *testing.T) {
+	// What is counted is of the process: with -count=2 the second test would
+	// find what the first left.
+	if os.Getenv("STEPS_FRESH") == "" {
+		if out, err := again("TestStep", "STEPS_FRESH=1"); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+		return
+	}
 	if made(1000) || steps.Spent() || steps.Counting() {
 		t.Error("steps are counted before any are given")
 	}
@@ -51,9 +66,7 @@ func TestExitAfter(t *testing.T) {
 		made(4)
 		os.Exit(0)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestExitAfter$")
-	cmd.Env = append(os.Environ(), "STEPS_EXIT=1")
-	out, err := cmd.CombinedOutput()
+	out, err := again("TestExitAfter", "STEPS_EXIT=1")
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || exit.ExitCode() != steps.SpentStatus || !strings.HasPrefix(string(out), steps.SpentMark+"\n") {
 		t.Errorf("%v: %s", err, out)

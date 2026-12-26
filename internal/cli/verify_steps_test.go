@@ -24,6 +24,7 @@ const slowOnLarge = "fn fib(n Int) Int\n  ensures result >= 0\n{\n  t := toStrin
 func TestVerifyTriesTheSameInputsEachTime(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
+	setenv(t, "WHISKER_PROP_SEED", "")
 	first, code := verifyFile(t, dialect.Whisker, slowOnLarge)
 	if code != 0 || !strings.Contains(first, "seed 1;") || !strings.Contains(first, "more did not end within the steps a run has") {
 		t.Errorf("code %d:\n%s", code, first)
@@ -58,6 +59,8 @@ func TestARunOutOfMemoryIsAnInterruption(t *testing.T) {
 	for said, interrupted := range map[string]bool{
 		"fatal error: runtime: out of memory":                      true,
 		"runtime: x\nfatal error: runtime: cannot allocate memory": true,
+		"fatal error: failed to reserve page summary memory":       true,
+		"fatal error: newosproc":                                   true,
 		"fatal error: stack overflow":                              false,
 		"error: out of memory":                                     false,
 	} {

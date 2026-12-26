@@ -190,6 +190,8 @@ func RunInterrupted(what string, runErr error, stderr []byte) error {
 	return &Interrupted{Why: fmt.Sprintf("%s was ended before it was done (%v)", what, runErr), Run: true}
 }
 
-// noMemory is how the Go runtime says that the system gave it no more memory. A
-// program that writes the same itself is undecided too, which is no proof.
-var noMemory = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory|cannot map pages)`)
+// noMemory is how the Go runtime says that the system gave it no more memory, as
+// it starts too, or no thread, which needs some. A program that writes the same
+// itself is undecided too, which is no proof.
+var noMemory = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory|cannot (re)?map pages|` +
+	`failed to reserve page summary memory|failed to allocate aligned heap memory|memory reservation exceeds address space limit|newosproc)`)
