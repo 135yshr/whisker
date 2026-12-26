@@ -15,7 +15,10 @@ func Down(n int) int {
 	if n <= 0 {
 		return 0
 	}
-	return Down(n-1) + 1
+	// A frame large enough for the stack to end before the steps do.
+	var held [64]int
+	held[n%64] = n
+	return Down(n-1) + 1 + held[(n+1)%64]
 }
 
 func Spin(n int) int {
@@ -27,11 +30,11 @@ func Spin(n int) int {
 }
 `
 
-// RunEach gives each input a time and a stack of its own: an input that does
-// not end in its time, or that runs out of stack, is answered so, and the
+// RunEach gives each input steps and a stack of its own: an input that does
+// not end within its steps, or that runs out of stack, is answered so, and the
 // inputs after it are run and answered as ever.
 func TestRunEachAnswersAnInputThatHangsOrRunsOutOfStackAndGoesOn(t *testing.T) {
-	// Not parallel: each input has 1s to answer, which a loaded machine can take just to start the program.
+	t.Parallel()
 	_, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": eachLib}, "lib.Down", "lib.Spin")
 	byName := map[string]*goreader.Func{}
 	for _, f := range funcs {
@@ -45,7 +48,7 @@ func TestRunEachAnswersAnInputThatHangsOrRunsOutOfStackAndGoesOn(t *testing.T) {
 		return out
 	}
 
-	got, err := run.RunEach(byName["Down"], ints(3, 1<<40, 5), 10*time.Second)
+	got, err := run.RunEach(byName["Down"], ints(3, 1<<40, 5), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,16 +57,12 @@ func TestRunEachAnswersAnInputThatHangsOrRunsOutOfStackAndGoesOn(t *testing.T) {
 		t.Errorf("Down: %+v", got)
 	}
 
-	start := time.Now()
-	got, err = run.RunEach(byName["Spin"], ints(3, 1<<62, 4), time.Second)
+	got, err = run.RunEach(byName["Spin"], ints(3, 1<<62, 4), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 3 || strings.Join(got[0].Results, " ") != "3" || !got[1].Slow || got[1].Ended ||
 		strings.Join(got[2].Results, " ") != "6" {
 		t.Errorf("Spin: %+v", got)
-	}
-	if took := time.Since(start); took > 20*time.Second {
-		t.Errorf("the input that does not end was not stopped: %s", took)
 	}
 }

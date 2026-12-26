@@ -48,7 +48,7 @@ type model struct {
 	plant    func(string) string
 	perInput time.Duration
 	// goPerCall is the time a run of a function on one input is given in
-	// Go (leandiff.GoCallTimeout when 0).
+	// Go before it is interrupted (verify.RunTime when 0).
 	goPerCall time.Duration
 }
 
@@ -136,12 +136,13 @@ type modelRun struct {
 	calls *compiler.Calls
 }
 
-// goCallTime is the time a run of a function on one input is given in Go.
+// goCallTime is how long a run of a Go function on one input may take before it
+// is interrupted: its steps stop it sooner (see goreader.CountSteps).
 func (m model) goCallTime() time.Duration {
 	if m.goPerCall != 0 {
 		return m.goPerCall
 	}
-	return leandiff.GoCallTimeout
+	return verify.RunTime
 }
 
 func (r *modelRun) close() {
@@ -171,7 +172,6 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 		if err != nil {
 			return nil, err
 		}
-		calls.Timeout = r.m.goCallTime()
 		r.calls = calls
 	}
 	args := make([][]string, len(cases))
@@ -195,7 +195,7 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 			out[i] = leandiff.Outcome{Skip: leandiff.SkipContract}
 		case rttesting.CallDefect:
 			out[i] = leandiff.Outcome{Stopped: true, Kind: o.Kind, Message: o.Message}
-		case compiler.CallTimedOut:
+		case rttesting.CallSlow:
 			out[i] = leandiff.Outcome{Skip: leandiff.SkipSlow}
 		case compiler.CallStopped:
 			if strings.Contains(o.Message, "stack") {
@@ -242,7 +242,7 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 		}
 		r.goRun = run
 	}
-	// Each input has the time and the stack a call of a Whisker function
+	// Each input has the steps and the stack a call of a Whisker function
 	// has, so that one that does not end, or recurses far deeper than any
 	// test would, is left out and the rest are still compared. A run that
 	// stands in for Go in a test has no such limits.

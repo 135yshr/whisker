@@ -49,6 +49,10 @@ func propConfig(getenv func(string) string) (seed uint64, count int, err error) 
 	return uint64(time.Now().UnixNano()), count, nil
 }
 
+// FixedSeed is the seed verify and prove draw inputs from when none is given:
+// the same each time, so that the same code gets the same answer.
+const FixedSeed = 1
+
 // PropCount reads the case count from the environment, DefaultPropCount when
 // it is not set: for a run whose seed is given some other way.
 func PropCount() (int, error) {

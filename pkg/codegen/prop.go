@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // propFunc is a prop_ function found in a test file: its parameters, the
@@ -95,6 +96,7 @@ func (g *Generator) addPropFunc(fn *ast.FuncStmt) error {
 // input the solver found falsifies the property as `whisker test` would.
 func (g *Generator) GenerateProperty(prog *ast.Program, name string, args []ast.Expr) (string, error) {
 	g.only, g.onlyArgs = name, args
+	g.CountSteps()
 	return g.GenerateTest(prog)
 }
 
@@ -104,8 +106,8 @@ func (g *Generator) emitPropertyRun(pf propFunc) string {
 	for i, a := range g.onlyArgs {
 		args[i] = g.genExprBoxed(a)
 	}
-	return fmt.Sprintf("\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t}))\n",
-		pf.name, pf.name, pf.name, strings.Join(args, ", "))
+	return fmt.Sprintf("\trt.ExitAfterSteps(%d)\n\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t}))\n",
+		rttesting.RunSteps, pf.name, pf.name, pf.name, strings.Join(args, ", "))
 }
 
 // emitPropCall writes the call that runs one prop_ function from main.

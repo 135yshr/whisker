@@ -45,6 +45,9 @@ type ContractTrial struct {
 	// Solved is how many of the Cases were inputs the solver found (see
 	// Solved), run before the generated ones.
 	Solved int `json:"solved,omitempty"`
+	// Slow is how many of the inputs made all the steps an input has (see
+	// TrialInputSteps), so that what the function does on them is not known.
+	Slow int `json:"slow,omitempty"`
 	// Args is, for a failure, the smallest input found that breaks the
 	// contract, as `x = 1, y = 2`, and Original the input first found, when
 	// shrinking changed it.
@@ -81,7 +84,7 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, true, hints)
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, true, &budget{left: TrialSteps}, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -99,12 +102,13 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // really tried, and the trial is skipped. hints, what the requires says of
 // the inputs, narrow the generators and give inputs to run first (see Hint).
 func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
-	return trialContract(fnName, names, typeNames, fn, seed, count, false, hints)
+	return trialContract(fnName, names, typeNames, fn, seed, count, false, nil, hints)
 }
 
 // trialContract is TrialContract, dropping as well, when trustCallees is set,
-// an input on which another function breaks its ensures.
-func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool, hints []Hint) ContractTrial {
+// an input on which another function breaks its ensures, and ending with the
+// steps of b, when it is not nil.
+func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool, b *budget, hints []Hint) ContractTrial {
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
@@ -116,7 +120,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	gens := plan.gens
 	prop := func(args []rt.Value) *Failure {
-		f := callProp(fn, args)
+		f, _ := b.call(fn, args)
 		if dropped(args, f) {
 			// Treated as a pass, shrinking is not led onto an input that is
 			// dropped.
@@ -132,7 +136,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// the solver found are tried on top of the attempts the generated ones are
 	// given, so that refused ones do not leave the generated none.
 	solved, generated := 0, 0
-	for trial.Cases < count && generated < count*attemptsPerCase {
+	for trial.Cases < count && generated < count*attemptsPerCase && !b.spent() {
 		fromSolver := solved < len(plan.solved)
 		args, unmet, broken := drawInput(func() []rt.Value {
 			if !fromSolver {
@@ -159,7 +163,11 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			refusedBy[unmet]++
 			continue
 		}
-		f := callProp(fn, args)
+		f, slow := b.call(fn, args)
+		if slow {
+			trial.Slow++
+			continue
+		}
 		if dropped(args, f) {
 			if isPrecondition(fnName, f) {
 				refusedBy[f.Violation.Clause]++
@@ -185,7 +193,12 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			return trial
 		}
 	}
-	if trial.Cases < count && (trial.Attempts-trial.Cases)*discardDen >= trial.Attempts*discardNum {
+	if trial.Cases == 0 && trial.Slow > 0 {
+		trial.Outcome = TrialSkipped
+		trial.Message = fmt.Sprintf("no input that satisfied requires was done within %d steps, so the contract was not tried", TrialInputSteps)
+		return trial
+	}
+	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < count && refused*discardDen >= trial.Attempts*discardNum {
 		trial.Outcome = TrialSkipped
 		kept := "satisfied requires"
 		if trustCallees {

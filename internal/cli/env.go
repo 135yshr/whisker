@@ -37,7 +37,7 @@ type runEnv struct {
 	plant    func(string) string
 	perInput time.Duration
 	// goPerCall is the time a run of a function on one input is given in
-	// Go: leandiff.GoCallTimeout when 0.
+	// Go before it is interrupted: verify.RunTime when 0.
 	goPerCall time.Duration
 }
 

@@ -38,10 +38,10 @@ import (
 )
 
 // InputTimeout is how long Lean is given to evaluate a definition on one
-// input, and StartTimeout how long it is given to take the definitions before
+// input, far more than one that Go does within its steps takes, and StartTimeout how long it is given to take the definitions before
 // it evaluates the first: as long as prove gives it to check a file.
 const (
-	InputTimeout = 30 * time.Second
+	InputTimeout = 5 * time.Minute
 	StartTimeout = 10 * time.Minute
 )
 
@@ -83,14 +83,10 @@ const (
 	SkipStack    = "ran out of stack in Go"
 )
 
-// SkipSlow is the reason an input is not compared that the program did not
-// answer in GoCallTimeout.
-var SkipSlow = "did not end in Go within " + GoCallTimeout.String()
-
-// GoCallTimeout is how long a run of a Whisker function on one input is
-// given: an input on which it calls itself far deeper than any test would, in
-// a call Go makes a loop of, does not end for years, and is not compared.
-const GoCallTimeout = 2 * time.Second
+// SkipSlow is the reason an input is not compared on which the program made all
+// the steps it has: one on which it calls itself far deeper than any test
+// would, in a call Go makes a loop of, does not end for years.
+var SkipSlow = fmt.Sprintf("did not end in Go within %d steps", rttesting.CallSteps)
 
 // Config is what Compare compares.
 type Config struct {

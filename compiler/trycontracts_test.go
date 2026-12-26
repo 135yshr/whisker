@@ -79,11 +79,21 @@ func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
 func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
-	src := "fn deep(n Int) Int\n  ensures result >= 0\n{\n  if n <= 0 { 0 } else { deep(n - 1) }\n}\n\n" +
+	// Frames large enough for the stack to end before the steps of an input do.
+	src := "import go \"example.com/app/lib\"\n\nfn deep(n Int) Int\n  ensures result >= 0\n{\n  lib.down(n)\n}\n\n" +
 		"fn same(x Int) Int\n  ensures result == x\n{\n  x\n}\n"
-	path := filepath.Join(t.TempDir(), "a.wsk")
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.wsk")
+	for name, text := range map[string]string{
+		"a.wsk": src, "go.mod": "module example.com/app\n\ngo 1.27\n",
+		"lib/lib.go": "package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tvar a, b, c [64]int\n\ta[n%64] = n\n\tb[n%64] = n\n\tc[n%64] = n\n\treturn Down(n-1) + a[(n+1)%64] + b[(n+1)%64] + c[(n+1)%64]\n}\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"deep", "same"}, 7, 20)
 	if err != nil {

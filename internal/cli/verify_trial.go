@@ -38,7 +38,7 @@ func runCandidates(path string, source []byte, order []*ast.FuncStmt, outcomes m
 			continue
 		}
 		said, err := runCall(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
-		if err != nil || said == "" {
+		if o.interruptedBy(err) || err != nil || said == "" {
 			continue
 		}
 		broken, clause := violatedIn(said)
@@ -123,6 +123,11 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	}
 	for _, name := range fns {
 		o := outcomes[name]
+		if stopped := trials.Interrupted[name]; stopped != nil {
+			o.rep.Func = name
+			o.interruptedBy(stopped)
+			continue
+		}
 		if why := trials.NotTried[name]; why != "" {
 			o.trial = "not tried: " + why
 			continue
@@ -146,6 +151,9 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 			if t.Solved > 0 {
 				o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
+			}
+			if t.Slow > 0 {
+				o.trial += fmt.Sprintf("; %d more did not end within the steps a run has", t.Slow)
 			}
 			if why := trials.Stopped[name]; why != "" {
 				o.trial += "; fewer inputs than z3 can find (" + why + ")"

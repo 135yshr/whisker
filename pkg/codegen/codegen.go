@@ -21,6 +21,9 @@ type Generator struct {
 	// markCalls is set for the program GenerateCalls writes, whose contracted
 	// functions say where their contracts are checked (see markClauses).
 	markCalls bool
+	// countSteps is set for a program verify or prove runs, which counts what
+	// it does (see CountSteps).
+	countSteps bool
 	// pipeCalls holds the type of the call a pipe stands for: the call is made
 	// up by the generator, so the checker has no type for it.
 	pipeCalls map[*ast.CallExpr]types.Type
@@ -897,7 +900,7 @@ func tailParam(name string) string { return "__tail_" + goIdent(name) }
 // the body it is written, however Go constructs nest around it.
 func (g *Generator) genTailLoop(fn *ast.FuncStmt, body string) string {
 	var b strings.Builder
-	b.WriteString("__tail:\n\tfor {\n")
+	b.WriteString("__tail:\n\tfor {\n" + g.step())
 	for _, p := range fn.Params {
 		fmt.Fprintf(&b, "\t%s := %s\n\t_ = %s\n", goIdent(p.Name), tailParam(p.Name), goIdent(p.Name))
 	}
@@ -3071,7 +3074,20 @@ func (g *Generator) located(stmt ast.Stmt, code string) string {
 // from. A body that never returns normally — one that fails — never restores it,
 // which is what keeps a failure reported against the line it happened on.
 func (g *Generator) callerPrologue() string {
-	return "\t__caller := rt.Where()\n\t_ = __caller\n"
+	return "\t__caller := rt.Where()\n\t_ = __caller\n" + g.step()
+}
+
+// CountSteps has the program made count each call of its functions and each
+// turn of a tail call's loop, so that a run of it is stopped after a number of
+// them and not after a time (see runtime/steps).
+func (g *Generator) CountSteps() { g.countSteps = true }
+
+// step is the line that counts a step, "" in a program that counts none.
+func (g *Generator) step() string {
+	if !g.countSteps {
+		return ""
+	}
+	return "\trt.Step()\n"
 }
 
 // genTestName writes the name of a test given as a literal: {name} in it is

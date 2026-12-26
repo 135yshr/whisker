@@ -2686,8 +2686,8 @@ compiled in Go on the same inputs, and the two must agree. A Whisker
 function's inputs are drawn as a `propXxx` function's are, and a Go function's
 as `verify` draws them (see [Verify](#verify)): 100 for each definition
 (`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
-drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; one is drawn when
-neither is given). Where Go returns, Lean must give the same value, `.ok` of it
+drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; it is 1 when neither is
+given, so every run compares the same inputs). Where Go returns, Lean must give the same value, `.ok` of it
 for a definition that gives an Except. Where Go stops on a defect, Lean must
 give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
 negative shift count, `.nil`, `.index` for an index or a slice out of range,
@@ -2695,12 +2695,13 @@ negative shift count, `.nil`, `.index` for an index or a slice out of range,
 called. An input the function's `requires` refuses, one on which it stops on an
 `ensures`, or in the clauses of one, or while it works out its own `requires`,
 one that runs Go out
-of its 64 MB of stack, and one Go does not end on within 2 seconds are left
+of its 64 MB of stack, and one Go does not end on within a million
+[steps](#how-much-a-run-is-given) are left
 out, and counted. When the two agree on every input compared, a line on
 standard error says how many were, and the AI is asked:
 
 ```text
-compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Clamp on 100 inputs (seed 5)
+compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Clamp on 100 inputs (seed 1)
 ```
 
 When they differ, the AI is not asked, nothing is written, the exit status is
@@ -2714,14 +2715,14 @@ error: The Lean model does not do what the program does, so no proof is asked fo
 ```
 
 Lean is given 10 minutes to take the definitions, as long as it has to check
-the file, and then 30 seconds for each input, each its own, however many there
-are. A Lean that does not take the definitions in time is stopped, and the
+the file, and then 5 minutes for each input, each its own, however many there
+are: far more than an input takes that Go is done with in its steps. A Lean that does not take the definitions in time is stopped, and the
 definitions it was to evaluate are named. An input it does not evaluate in
 its time is reported in the same way (`not evaluated by Lean: countdown
-(countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
+(countdown.wsk:1) on n = 7 did not end within 5m0s, so it is not compared with
 Go (seed 5)`), and the exit status is 1. So is the first it does not
 evaluate in time while a difference is made smaller, on a line of its own
-under the difference (`... did not end within 30s while the difference was
+under the difference (`... did not end within 5m0s while the difference was
 made smaller, so it is not compared with Go`): shrinking goes on from an
 input tried before it that still differs, and ends there when none does. So it is, with
 nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
@@ -3562,6 +3563,40 @@ note that says so. A counterexample found beside a question z3 was stopped at is
 still reported. To give a proof more, use `-steps`: a longer `-timeout`
 alone does not.
 
+##### How much a run is given
+
+Beside z3, `verify`, `check` and `prove` run the program, compiled: to confirm a
+counterexample, to try a contract on generated inputs, and to compare a model
+with Go. What ends such a run is not time either, but steps, which the program
+counts as it runs: a call of a function is one, and so is each turn of a loop,
+in Whisker and in the Go code of your module.
+
+| The run | Its steps |
+| --- | --- |
+| confirming a counterexample, or running an input z3 found | 100 million |
+| trying the contract of a function | 100 million for all its inputs, 1 million for each |
+| comparing a function with its model, on each input | 1 million |
+
+An input a trial does not end on in its steps shows nothing, and is counted
+(`tried: 97 generated inputs did not break it, seed 1; 3 more did not end within the steps a run has`).
+A counterexample whose run does not end in them is not confirmed, so the function
+is `unknown`. `parMap` and `parN` do their work in order in such a run, so that it
+makes the same steps each time.
+
+The standard library, and the modules your module requires, are not counted. A run
+that spends its time in one is stopped after 5 minutes, and that, like a run the
+system ended, leaves the function `undecided`:
+
+```text
+undecided: f (the run was still running after 5m0s, so nothing was decided: run it again, on a machine less busy)
+```
+
+The inputs are the same each time too: they are drawn from seed 1, unless `-seed`
+or `WHISKER_PROP_SEED` gives another. Another seed tries other inputs, so it can
+find what seed 1 does not. (`whisker test` draws a new seed each time.) What still
+differs from run to run is what the program itself makes differ: Go code that
+reads the clock, or the order of a map, or starts goroutines.
+
 ##### Branches no input reaches
 
 `verify` names each branch of a function it verifies, or of a property, that no
@@ -3676,10 +3711,11 @@ variable that is `_` is one too: `for i, _ := range g[j]` stops on `j`.
 A program that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
-directory. When they
+directory. An input Go does not end on in its [steps](#how-much-a-run-is-given)
+is not compared. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
-`WHISKER_PROP_SEED`) draws the same inputs again. z3 works out the model on
+`WHISKER_PROP_SEED`) draws other inputs than seed 1 does. z3 works out the model on
 each input in 30 million [steps](#how-much-z3-is-given), or in what a proof is
 given when that is more; one it does not work out in them leaves the proof `unknown`, and never proves it:
 
@@ -3726,7 +3762,7 @@ run`, as above, unless what it breaks is the `ensures` of a callee, which is
 left to that callee. Then its contract is tried as `whisker test` tries one (see
 [Contracts](#contracts)): on 100 generated inputs, edges first
 (`WHISKER_PROP_COUNT` sets how many), drawn from the seed `-seed` gives (or
-`WHISKER_PROP_SEED`, or one drawn), narrowed by the bounds and orders its
+`WHISKER_PROP_SEED`, or 1), narrowed by the bounds and orders its
 `requires` states, after the inputs z3 finds to satisfy the `requires`, and an
 input the function's own `requires` still
 refuses dropped and not counted (the same `requires` broken by a call the
@@ -3756,11 +3792,13 @@ tests](#property-tests)), it takes none, 90% or more of the inputs were
 dropped (the line names the `requires` clause that dropped the most), or the
 program could not be built or run (a function that uses a
 top-level binding that is left out, for one). Each function is tried in a run
-of its own, for at most a minute, so one that never returns, or that ends the
+of its own, in the [steps a run is given](#how-much-a-run-is-given), so one that
+returns on no input in them, or that ends the
 program (a recursion that overflows the stack), is `not tried` and leaves the
 others to their runs. A function that calls itself at two places, as one that
-counts Fibonacci numbers does, can take a minute or more on a large input: a
-`requires` that bounds the input, or `-no-try`, is quicker. `-no-try` leaves the runs out: nothing is built, and the
+counts Fibonacci numbers does, makes all the steps of an input on a large one,
+which is then not tried: a `requires` that bounds the input keeps to the ones it
+ends on. `-no-try` leaves the runs out: nothing is built, and the
 status is the proof's alone. An input on which a deeper call breaks the contract
 first is then `unknown`, where a run would have found it.
 

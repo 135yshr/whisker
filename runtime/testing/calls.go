@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/135yshr/whisker/runtime/rt"
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // A program `prove` builds runs pure functions of a program on inputs it is
@@ -53,6 +54,8 @@ const (
 	CallContract = "contract"
 	// CallError is a call that could not be made: why follows, quoted.
 	CallError = "error"
+	// CallSlow is a call that made CallSteps steps and was stopped.
+	CallSlow = "slow"
 )
 
 // DefectContract is the kind of a CallDefect that stopped on the requires of a
@@ -162,11 +165,14 @@ func answer(byName map[string]CallTarget, line string) string {
 	entry.Store(&t.Name)
 	entered.Store(false)
 	checking.Store(0)
+	steps.Give(CallSteps)
 	f := callProp(func(a ...rt.Value) rt.Value {
 		result = t.Fn(a...)
 		return result
 	}, args)
 	switch {
+	case steps.Spent():
+		return CallSlow
 	case f == nil:
 		return CallOK + "\t" + EncodeValue(result)
 	case isRefusal(t.Name, t.Params, args, f):

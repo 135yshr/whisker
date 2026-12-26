@@ -24,8 +24,7 @@ import (
 //
 // It answers what `whisker test` says of the failure, or "" when the property
 // holds on args. An error is a program that could not be built or run, one that
-// stopped before the property was run, or a run that took longer than
-// RunCallTimeout.
+// stopped before the property was run, or a run stopped as one of RunCall is.
 func (c *Compiler) RunProperty(srcPath string, source, test []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 	return c.runProperty(srcPath, source, test, fn, false, args, raw, runes)
 }
@@ -110,9 +109,9 @@ func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, e
 		return "", err
 	}
 	var stdout, stderr bytes.Buffer
-	err = runAlone(bin, nil, RunCallTimeout, &stdout, &stderr)
-	if errors.Is(err, errRunTimedOut) {
-		return "", fmt.Errorf("error: the run did not end within %s", RunCallTimeout)
+	err = runAlone(bin, nil, &stdout, &stderr)
+	if stopped := runStopped(err, &stderr); stopped != nil {
+		return "", stopped
 	}
 	if none, ok := errors.AsType[*noRunDir](err); ok {
 		return "", none.error

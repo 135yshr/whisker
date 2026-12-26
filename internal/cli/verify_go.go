@@ -3,11 +3,11 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
@@ -62,12 +62,13 @@ var runProperty = func(path string, source, test []byte, fn string, args []strin
 // answers "" when they can, or when no parameter holds a value of a type with
 // requires clauses, so that there is nothing to ask. A run that breaks before
 // the arguments are made says nothing of the function. It is asked by a run of
-// their own, since the function may make a value of the same type itself.
+// their own, since the function may make a value of the same type itself. One
+// that was interrupted leaves o undecided.
 func cannotMake(path string, source []byte, fn string, o *outcome) string {
 	if !o.rep.ClauseArgs {
 		return ""
 	}
-	return whyNotMade(compiler.New(nil).RunArguments(path, source, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
+	return o.whyNotMade(compiler.New(nil).RunArguments(path, source, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
 }
 
 // cannotMakeProperty is cannotMake of a property of p.
@@ -79,15 +80,27 @@ func cannotMakeProperty(p program, fn string, o *outcome) string {
 	if p.test != nil {
 		path = inferSourceFile(path)
 	}
-	return whyNotMade(compiler.New(nil).RunPropertyArguments(path, p.source, p.test, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
+	return o.whyNotMade(compiler.New(nil).RunPropertyArguments(path, p.source, p.test, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
 }
 
 // whyNotMade reads what a run of the arguments alone answered.
-func whyNotMade(said string, err error) string {
+func (o *outcome) whyNotMade(said string, err error) string {
+	o.interruptedBy(err)
 	if err != nil {
 		return firstLine(err.Error())
 	}
 	return firstLine(said)
+}
+
+// interruptedBy makes o undecided when err is that a run was interrupted, and
+// reports whether it is: what the run would have come to is not known, and
+// another run of verify may tell.
+func (o *outcome) interruptedBy(err error) bool {
+	stopped, ok := errors.AsType[*verify.Interrupted](err)
+	if ok {
+		o.skipped, o.rep = "", verify.Report{Func: o.rep.Func, Status: verify.Undecided, Detail: stopped.Detail()}
+	}
+	return ok
 }
 
 // propSettings is the seed and the number of inputs that the Go functions of
@@ -117,7 +130,7 @@ func (s *propSettings) get() (seed uint64, count int, err error) {
 		case s.given != nil:
 			s.seed = *s.given
 		default:
-			s.seed, _, s.err = s.propConfig()
+			s.seed, s.err = s.envSeed()
 		}
 	}
 	return s.seed, s.count, s.err
@@ -139,22 +152,22 @@ func (s *propSettings) propCount() (int, error) {
 	return n, nil
 }
 
-// propConfig is rttesting.PropConfig, read from the settings' environment.
-func (s *propSettings) propConfig() (seed uint64, count int, err error) {
-	if s.getenv == nil {
-		return rttesting.PropConfig()
+// envSeed is the seed of the settings' environment, rttesting.FixedSeed when it
+// names none.
+func (s *propSettings) envSeed() (uint64, error) {
+	getenv := s.getenv
+	if getenv == nil {
+		getenv = os.Getenv
 	}
-	if count, err = s.propCount(); err != nil {
-		return 0, 0, err
+	v := getenv(rttesting.EnvPropSeed)
+	if v == "" {
+		return rttesting.FixedSeed, nil
 	}
-	if v := s.getenv(rttesting.EnvPropSeed); v != "" {
-		n, perr := strconv.ParseUint(v, 10, 64)
-		if perr != nil {
-			return 0, 0, fmt.Errorf("error: the seed must be a non-negative whole number, got %q", v)
-		}
-		return n, count, nil
+	n, err := strconv.ParseUint(v, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("error: the seed must be a non-negative whole number, got %q", v)
 	}
-	return uint64(time.Now().UnixNano()), count, nil
+	return n, nil
 }
 
 // goComparer compares the Go functions the proofs of a file read with their
@@ -207,8 +220,7 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 		m, err := c.compare(funcs, f)
 		if err != nil {
 			if o.rep.Status == verify.Proved || o.rep.NoInput {
-				if i, ok := errors.AsType[*verify.Interrupted](err); ok {
-					o.rep = verify.Report{Func: o.rep.Func, Status: verify.Undecided, Detail: i.Detail()}
+				if o.interruptedBy(err) {
 					return nil
 				}
 				o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
@@ -318,6 +330,7 @@ func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes ma
 		call := showCall(fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
 		said, err := runCall(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
 		switch {
+		case o.interruptedBy(err):
 		case err != nil:
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, InGo: o.rep.InGo,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go could not be made to confirm it: %s",
@@ -333,7 +346,9 @@ func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes ma
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go stops on the requires of %s, which the input does not satisfy there, so it is not reported as a counterexample",
 					o.rep.Detail, o.rep.Violates, call, fn.Name)}
 		default:
-			if why := cannotMake(path, source, fn.Name, o); why != "" {
+			if why := cannotMake(path, source, fn.Name, o); o.rep.Status == verify.Undecided {
+				continue
+			} else if why != "" {
 				o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
 					Detail: fmt.Sprintf("the solver found %s, which breaks %s, but the arguments of %s cannot be made (%s), so it is not reported as a counterexample",
 						o.rep.Detail, o.rep.Violates, call, why)}
