@@ -163,7 +163,7 @@ not an event
 	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER p.TestSlow: 250s, was 100s") {
 		t.Fatalf("a slower test: %v\n%s", err, out)
 	}
-	write(t, baseline, "p.TestSlow 100\np.TestRemoved 40\n")
+	write(t, baseline, "p.TestSlow 250\np.TestRemoved 40\n")
 	var gone strings.Builder
 	if err := run([]string{"tests", "-report", report, "-baseline", baseline}, &gone); !errors.Is(err, errChanged) || !strings.Contains(gone.String(), "GONE p.TestRemoved") {
 		t.Fatalf("a test that did not run: %v\n%s", err, gone.String())

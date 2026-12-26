@@ -21,6 +21,9 @@ var corpus = []string{"examples/*.wsk", "testdata/whisker/*.wsk", "testdata/veri
 // caseLimit bounds one run of whisker, so that one that hangs is reported.
 const caseLimit = 10 * time.Minute
 
+// stillRunning starts the verdict of a run that caseLimit cut off.
+const stillRunning = "exit none (still running"
+
 // testCase is one question put to whisker.
 type testCase struct {
 	name string // as results.txt has it: "verify FILE" or "prove FILE"
@@ -78,7 +81,7 @@ func ask(whisker, dir string, c testCase) (answer, error) {
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
-		status = fmt.Sprintf("exit none (still running after %s)", caseLimit)
+		status = fmt.Sprintf("%s after %s)", stillRunning, caseLimit)
 	case errors.As(err, &exit):
 		status = "exit " + strconv.Itoa(exit.ExitCode())
 	case err != nil:

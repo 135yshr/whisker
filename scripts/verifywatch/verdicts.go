@@ -72,6 +72,13 @@ func (v verdicts) run() error {
 	}
 
 	if v.update {
+		// A run that never ends is not an answer to hold later runs to.
+		for _, c := range all {
+			if strings.HasPrefix(got[c.name][0], stillRunning) {
+				fmt.Fprintf(v.out, "%s did not end: the baseline is not written\n", c.name)
+				return errChanged
+			}
+		}
 		if len(unsteady) > 0 {
 			fmt.Fprintf(v.out, "%d cases do not answer the same every time: the baseline is not written\n", len(unsteady))
 			return errChanged
