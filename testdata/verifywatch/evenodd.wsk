@@ -1,0 +1,33 @@
+// Verified by the scheduled watch (scripts/verifywatch): a pair of functions
+// that call each other, a record whose type has a requires clause, and a
+// dictionary.
+type Range struct {
+  lo Int
+  hi Int
+} requires lo <= hi
+
+fn isEven(n Int) Bool
+  requires n >= 0
+  ensures n == 0 && result || n > 0
+{
+  if n == 0 { true } else { isOdd(n - 1) }
+}
+
+fn isOdd(n Int) Bool
+  requires n >= 0
+  ensures n == 0 && !result || n > 0
+{
+  if n == 0 { false } else { isEven(n - 1) }
+}
+
+fn point(n Int) Range
+  ensures result.lo == n && result.hi == n
+{
+  Range(n, n)
+}
+
+fn stored(d Dict[Int], k String) Int
+  ensures result == 1
+{
+  unwrapOr(get(put(d, k, 1), k), 0)
+}
