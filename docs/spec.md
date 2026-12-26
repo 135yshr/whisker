@@ -3148,15 +3148,14 @@ as one, as for a function that calls nothing. When it is not, or the solver does
 not decide it, the answer stays `unknown`: the solver's input depended on
 what a callee promises and not on what it does. A callee that calls itself is
 opened inside itself as many times as the input is long (the most elements any
-parameter holds, and one more), and a path that would go deeper is cut as one no
+parameter holds, and one more, up to 64), and a path that would go deeper is cut as one no
 run reaches, so the answer stays `unknown` there. It also stays `unknown` when a
 callee cannot be expanded: its body is outside what is translated, or expanding
-it comes back to a function being expanded. A call of the function itself on the
-rest of a list is left as it is. A function that calls itself, or a function of
-its group, on a field of a struct or a sum type (below) is opened as a callee
-is, as deep as the input is nested, so its counterexample is reported only when
-that confirms it; one that does not is `unknown`, and is run as any input of an
-`unknown` is. A
+it comes back to a function being expanded. A function that calls itself, or a function of
+its group (below), is one of the callees here: the solver was given what the
+call promises and not what it returns, so the call is opened as any other is, up
+to 64 deep. A counterexample is reported only when that confirms it; one that
+does not is `unknown`, and is run as any input of an `unknown` is. A
 clause of the function's own contract, the `requires` of a callee, or a
 divisor or an overflow of the function's own is confirmed. So a division by zero
 or an overflow that a callee's contract lets through is reported as that
@@ -3226,7 +3225,10 @@ not assumed of it, so it cannot make the path to that call impossible. What the 
 requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
-disproved or `unknown`, never proved. A function recurses on the parts of a
+`unknown`, never proved. That alone is no counterexample, since the function may
+end by another measure (`gcd(b, a % b)`, where `b` falls and `a` need not). The
+input it fails on is run, and one on which the function never ends is
+reported. A function recurses on the parts of a
 parameter or on an integer, not both, and a call in a contract is not accepted.
 
 Functions that call each other (a strongly connected component of the call
@@ -3250,8 +3252,8 @@ reads: where that is not proved, no member is. Where a member is skipped because
 it calls a function that is skipped and promises nothing, the others are skipped
 too if that member has no `ensures`, and `unknown` if it has one. A
 counterexample in a member rests on the contracts of the others,
-so it is `unknown` too, as for a callee, unless the group recurses on the parts
-of a struct or a sum type, where the others are opened to confirm it. A group
+so the calls are opened to confirm it, as for a callee, and it is `unknown` where
+that does not. A group
 that has no such measure (a
 call that is not on a falling argument, or one in a contract) is `unknown`,
 each member resting on the other's contract. Any other recursion is out of
@@ -3492,7 +3494,7 @@ in memory, so a length the solver could pick above it is not one a program can
 have. That bound is what lets a count over a list be proved not to wrap:
 with `ensures result >= 0` and `ensures result <= len(xs)` on a recursive count,
 the induction hypothesis bounds the count of the rest by its length, and one
-more still fits. Without the second clause the same count is disproved, for the
+more still fits. Without the second clause the same count is `unknown`, for the
 count of the rest might be the largest `Int`, and the `+ 1` could overflow. No
 other assumption about overflow is made. A function of the program named `len` is that function, not the
 builtin.

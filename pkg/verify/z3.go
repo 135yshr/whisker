@@ -319,6 +319,20 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 				continue
 			}
+			// An integer that does not fall at a call of itself is no breach of
+			// the contract: the function may still end, by another measure, and
+			// return what it promises. Another obligation may be broken by a
+			// real input, and the input is kept for a run to decide.
+			if o.Kind == decreaseKind && v.Induction == "" {
+				if rep.Status == Proved {
+					args, raw, runes := modelArgs(v.Params, model)
+					rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+						Detail: fmt.Sprintf("the proof is by induction on an integer that falls at each call, and on %s it does not; that alone breaks no contract",
+							formatModel(v.Params, model)),
+						Args: args, Raw: raw, Runes: runes}
+				}
+				continue
+			}
 			inGo := traced(o.traces, model)
 			// Parameters that hold values of types with clauses take only
 			// what a program can make.
@@ -358,7 +372,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 			}
 			reliesOn = append(reliesOn, v.Group...)
-			if v.treeInduction {
+			if v.selfCalls || v.treeInduction {
 				reliesOn = append(reliesOn, v.Func)
 			}
 			if o.rests && v.Induction != "" {
