@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -32,8 +33,12 @@ type Limit struct {
 	Time  time.Duration
 
 	// part is in how many equal parts the steps are split, of which this is
-	// one (see share), and least the fewest there are (see atLeast).
+	// one (see Share), and least the fewest there are (see atLeast).
 	part, least uint32
+	// early is the part of the steps a first try has (see early), and short is
+	// set when a question that was not decided made all it had.
+	early uint32
+	short *atomic.Bool
 }
 
 // DefaultSteps is what z3 is given for a question on bit vectors alone, and
@@ -59,7 +64,7 @@ func (l Limit) steps(script string) uint32 {
 			n = DefaultSteps
 		}
 	}
-	return max(n/max(l.part, 1), l.least, 1)
+	return max(n/max(l.part, 1)/max(l.early, 1), l.least, 1)
 }
 
 // bitVectorsAlone reports whether script is one in a logic of bit vectors. An
@@ -70,11 +75,45 @@ func bitVectorsAlone(script string) bool {
 
 func (l Limit) time() time.Duration { return cmp.Or(l.Time, DefaultTime) }
 
-// share is one of n equal parts of the steps of l. The time is not split: it
+// Share is one of n equal parts of the steps of l. The time is not split: it
 // is for a z3 that does not end.
-func (l Limit) share(n int) Limit {
+func (l Limit) Share(n int) Limit {
 	l.part = max(l.part, 1) * uint32(max(n, 1))
 	return l
+}
+
+// Early is l for a first try, with one of n parts of the steps. Unlike a Share it
+// is one that all its steps can follow: see Report.OutOfSteps.
+func (l Limit) Early(n int) Limit {
+	l.early = uint32(max(n, 1))
+	return l
+}
+
+// whole is l with all the steps, in a first try too.
+func (l Limit) whole() Limit {
+	l.early = 0
+	return l
+}
+
+// apart is l for one of the ways a question is asked in at once, and what to
+// call when none of them decided it. Of a question one way decided, whether
+// another had run out of its steps by then would depend on the machine.
+func (l Limit) apart() (each Limit, undecided func()) {
+	of := l.short
+	l.short = new(atomic.Bool)
+	own := l.short
+	return l, func() {
+		if of != nil && own.Load() {
+			of.Store(true)
+		}
+	}
+}
+
+// ranOut notes that a question made all its steps.
+func (l Limit) ranOut() {
+	if l.short != nil {
+		l.short.Store(true)
+	}
 }
 
 // atLeast is l with no fewer than steps.

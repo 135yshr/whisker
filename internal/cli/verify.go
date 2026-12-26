@@ -355,6 +355,10 @@ func (o *outcome) notProved() string {
 // name no function has.
 func typeKey(ct verify.ClauseType) string { return "type " + ct.Key }
 
+// firstShare is the part of its steps z3 is given for a question before the
+// function is run on inputs.
+const firstShare = 5
+
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the
 // functions it calls on trust, so it only stands if theirs do: a function whose
 // callee was skipped, disproved, undecided, or is part of a cycle of such
@@ -366,7 +370,12 @@ func typeKey(ct verify.ClauseType) string { return "type " + ct.Key }
 // A proof that reads Go rests on the model of each Go function it reads, so
 // each is compared with Go compiled (cmp): a proof on a model that differs
 // is not taken.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, limit verify.Limit, cmp *goComparer) (map[string]*outcome, error) {
+//
+// tryFirst, when it is not nil, runs a function on inputs (see
+// tryBeforeProving). One z3 does not decide in the first steps of limit is run
+// before z3 is given all of them: a wrong contract is mostly broken by a run at
+// once, where z3 makes all its steps and finds nothing.
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, limit verify.Limit, cmp *goComparer, tryFirst func(*ast.FuncStmt, *outcome)) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -544,7 +553,21 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.reads, o.v = v.ReadsGo, v
-		rep, err := verify.Run(v, z3, limit)
+		var rep verify.Report
+		again := true
+		if tryFirst != nil && len(fn.Ensures) > 0 {
+			rep, err = verify.Run(v, z3, limit.Early(firstShare))
+			if again = err == nil && rep.OutOfSteps && rep.Status != verify.Proved && rep.Status != verify.Counterexample; again {
+				tryFirst(fn, o)
+				if o.found {
+					o.restOn(v)
+					return o
+				}
+			}
+		}
+		if again {
+			rep, err = verify.Run(v, z3, limit)
+		}
 		if err != nil {
 			fatal = err
 			return o

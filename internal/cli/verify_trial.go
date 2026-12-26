@@ -138,15 +138,7 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 		}
 		switch t.Outcome {
 		case rttesting.TrialFailed:
-			o.skipped = ""
-			raw := map[string]string{}
-			for placeholder, value := range t.Raw {
-				raw[placeholder] = string(value)
-			}
-			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks,
-				Args: t.Argv, Raw: raw}
-			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
-			o.found = true
+			o.brokeOn(t)
 		case rttesting.TrialPassed:
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 			if t.Solved > 0 {
@@ -163,4 +155,34 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 		}
 	}
 	return nil
+}
+
+// brokeOn makes o the counterexample the trial t found.
+func (o *outcome) brokeOn(t rttesting.ContractTrial) {
+	raw := map[string]string{}
+	for placeholder, value := range t.Raw {
+		raw[placeholder] = string(value)
+	}
+	o.skipped = ""
+	o.rep = verify.Report{Func: t.Func, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks,
+		Args: t.Argv, Raw: raw}
+	o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
+	o.found = true
+}
+
+// tryBeforeProving tries the contract of fn as tryUnproved does, and makes o
+// the counterexample when an input breaks it. Whatever else the trial comes to says nothing yet: tryUnproved
+// tries what is not proved in the end, and says why one could not be tried.
+func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, settings *propSettings, limit verify.Limit) {
+	seed, count, err := settings.get()
+	if err != nil {
+		return
+	}
+	trials, err := tryContracts(path, source, []string{fn.Name}, seed, count, limit)
+	if err != nil {
+		return
+	}
+	if t, ok := trials.Trials[fn.Name]; ok && t.Outcome == rttesting.TrialFailed {
+		o.brokeOn(t)
+	}
 }

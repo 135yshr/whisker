@@ -93,7 +93,7 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 	if err != nil {
 		return nil, err
 	}
-	limit = limit.share(branchShare)
+	limit = limit.Share(branchShare)
 	unsat := func(script string) (bool, error) {
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
 		return verdict == "unsat", err

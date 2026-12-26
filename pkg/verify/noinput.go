@@ -64,7 +64,7 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 // it says, and they are all named. So are those the solver does not tell apart
 // in its share of limit, which is split evenly over the questions.
 func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, limit Limit) (string, error) {
-	share := limit.share(len(t.reqTerms) + len(v.Types))
+	share := limit.Share(len(t.reqTerms) + len(v.Types))
 	kept := make([]int, len(t.reqTerms))
 	for i := range kept {
 		kept[i] = i

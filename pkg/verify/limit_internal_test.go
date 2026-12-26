@@ -27,10 +27,10 @@ func TestALimitIsNeverNone(t *testing.T) {
 	}{
 		{"the default", Limit{}, DefaultSteps, DefaultMixedSteps, DefaultTime},
 		{"given", short, 3, 3, time.Second},
-		{"a share of the default", Limit{}.share(5), DefaultSteps / 5, DefaultMixedSteps / 5, DefaultTime},
-		{"a share of a share", Limit{Steps: 100}.share(5).share(2), 10, 10, DefaultTime},
-		{"a share of too few", short.share(7), 1, 1, time.Second},
-		{"a share between none", short.share(0), 3, 3, time.Second},
+		{"a share of the default", Limit{}.Share(5), DefaultSteps / 5, DefaultMixedSteps / 5, DefaultTime},
+		{"a share of a share", Limit{Steps: 100}.Share(5).Share(2), 10, 10, DefaultTime},
+		{"a share of too few", short.Share(7), 1, 1, time.Second},
+		{"a share between none", short.Share(0), 3, 3, time.Second},
 		{"at least, under it", short.atLeast(7), 7, 7, time.Second},
 		{"at least, over it", Limit{}.atLeast(7), DefaultSteps, DefaultMixedSteps, DefaultTime},
 	} {

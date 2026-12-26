@@ -3557,9 +3557,8 @@ loops, whose steps take longer, 25 million. `-steps` gives every question as
 many as it says instead, in `verify`, `check` and `guard`: `-steps 200M` is 200
 million, and the most is `4294M`.
 A question z3 gives up on is given up on at the same step each time. How long
-that takes depends on the machine and the question: seconds as a rule, and some
-minutes for a few that z3 does not decide, on dates or on the length of a string
-say. Two things z3 is used for prove nothing, and are given less: `prove` looks
+that takes depends on the machine and the question: seconds as a rule, and a
+minute or more for a few that z3 does not decide. Two things z3 is used for prove nothing, and are given less: `prove` looks
 for a counterexample in 10 million for each question, and the inputs a contract
 is tried on are looked for in 10 million at most for each function. Where z3 is asked a question in two ways at once, which way it
 answers first changes nothing either.
@@ -3783,8 +3782,16 @@ none of the top level's effects. When the solver found an input it could not
 confirm, because it rested on what a callee promises, the function is run on
 that input first, and a run that breaks is a counterexample `confirmed by a
 run`, as above, unless what it breaks is the `ensures` of a callee, which is
-left to that callee. Then its contract is tried as `whisker test` tries one (see
-[Contracts](#contracts)): on 100 generated inputs, edges first
+left to that callee.
+
+A run often breaks a wrong contract at once, where z3 makes all its steps and
+finds nothing. So z3 is given a fifth of its [steps](#how-much-z3-is-given)
+first. A function that a question ran out of them on is tried on inputs, and
+only when none breaks it does z3 start again, with all of its steps. `-no-try`
+gives it all of them at once, and proves the same functions.
+
+The contract of a function that is tried is put to the test as `whisker test`
+does it (see [Contracts](#contracts)): on 100 generated inputs, edges first
 (`WHISKER_PROP_COUNT` sets how many), drawn from the seed `-seed` gives (or
 `WHISKER_PROP_SEED`, or 1), narrowed by the bounds and orders its
 `requires` states, after the inputs z3 finds to satisfy the `requires`, and an

@@ -259,16 +259,20 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	}
 	v.verified += len(order)
 	cmp := &goComparer{gp: gp, z3: v.z3, settings: v.settings, limit: v.limit}
-	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.limit, cmp)
-	release()
-	if fatal != nil {
-		fmt.Fprintln(v.stderr, fatal)
-		return false, fatal
-	}
 	// A run of a function of a test file is made of that file alone.
 	source := p.source
 	if p.test != nil {
 		source = p.test
+	}
+	var tryFirst func(*ast.FuncStmt, *outcome)
+	if v.try {
+		tryFirst = func(fn *ast.FuncStmt, o *outcome) { tryBeforeProving(p.path, source, fn, o, v.settings, v.limit) }
+	}
+	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.limit, cmp, tryFirst)
+	release()
+	if fatal != nil {
+		fmt.Fprintln(v.stderr, fatal)
+		return false, fatal
 	}
 	confirmInGo(p.path, source, functions, outcomes)
 	confirmProperties(p, order, outcomes, v.try)

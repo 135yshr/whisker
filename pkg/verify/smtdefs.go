@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -143,3 +144,75 @@ func oneLine(d string) string {
 	}
 	return b.String()
 }
+
+// withoutUnused is script without the definitions and declarations of functions
+// and constants that no command of it, nor what they are defined by, names: they
+// say nothing of what is asked, and z3 takes longer to read them than to answer
+// a question on an input known.
+func withoutUnused(script string) string {
+	forms := topForms(script)
+	named := map[string]bool{}
+	name := func(text string) {
+		for _, s := range smtSymbol.FindAllString(text, -1) {
+			named[s] = true
+		}
+	}
+	for _, f := range forms {
+		if !formDefines.MatchString(f) {
+			name(f)
+		}
+	}
+	// What a form names is defined above it, or in it.
+	var kept []string
+	for _, f := range slices.Backward(forms) {
+		if m := formDefines.FindStringSubmatch(f); m != nil {
+			if !named[m[1]] {
+				continue
+			}
+			name(f)
+		}
+		kept = append(kept, f)
+	}
+	slices.Reverse(kept)
+	return strings.Join(kept, "")
+}
+
+// topForms is script cut before each of its outermost parentheses that opens:
+// what stands between two of them goes with the first.
+func topForms(script string) []string {
+	var forms []string
+	from, depth := 0, 0
+	for i := 0; i < len(script); i++ {
+		switch script[i] {
+		case '"', '|':
+			// A quote in a string is written twice, as two strings side by side.
+			n := strings.IndexByte(script[i+1:], script[i])
+			if n < 0 {
+				return append(forms, script[from:])
+			}
+			i += n + 1
+		case ';':
+			n := strings.IndexByte(script[i:], '\n')
+			if n < 0 {
+				return append(forms, script[from:])
+			}
+			i += n
+		case '(':
+			if depth == 0 && i > from {
+				forms = append(forms, script[from:i])
+				from = i
+			}
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	return append(forms, script[from:])
+}
+
+// formDefines is a form that says what one symbol is and asserts nothing: with
+// define-funs-rec one says several, and is kept.
+var (
+	formDefines = regexp.MustCompile(`^\((?:define-fun-rec|define-fun|declare-fun|declare-const)\s+([^\s()"]+)\s`)
+	smtSymbol   = regexp.MustCompile(`[^\s()"]+`)
+)

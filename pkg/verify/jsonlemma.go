@@ -647,8 +647,12 @@ func dropJSONLemmas(script string, failed map[string]bool) string {
 }
 
 // jsonProved are the scripts of lemmas' proofs the solver has been put, by
-// the solver, its limit and the script: whether it proved the lemma.
+// the solver, its limit and the script: a jsonProof.
 var jsonProved sync.Map
+
+// jsonProof is what became of one: whether the solver proved the lemma, or made
+// all its steps, which is told of each function that rests on it.
+type jsonProof struct{ held, ranOut bool }
 
 // jsonFailed are the keys of the lemmas of v whose proofs fail, or rest on
 // one that fails. The proofs are put to the solver at once, and each is put
@@ -669,7 +673,10 @@ func (v *Verification) jsonFailed(z3 string, limit Limit) (map[string]bool, erro
 			defer func() { <-turn }()
 			id := z3 + "\x00" + fmt.Sprint(limit.steps(p.script)) + "\x00" + p.script
 			if h, ok := jsonProved.Load(id); ok {
-				held[i] = h.(bool)
+				p := h.(jsonProof)
+				if held[i] = p.held; p.ranOut {
+					limit.ranOut()
+				}
 				return
 			}
 			verdict, _, err := askOnce(context.Background(), z3, p.script, limit)
@@ -678,7 +685,7 @@ func (v *Verification) jsonFailed(z3 string, limit Limit) (map[string]bool, erro
 				return
 			}
 			held[i] = verdict == "unsat"
-			jsonProved.Store(id, held[i])
+			jsonProved.Store(id, jsonProof{held: held[i], ranOut: verdict == "limit"})
 		}()
 	}
 	wg.Wait()
