@@ -1,0 +1,142 @@
+package verify
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Limit is what z3 is given for one question.
+//
+// What decides is Steps. z3 counts what it does (its rlimit), and the count at
+// which it answers, or gives up, is the same on a fast machine and a slow one,
+// idle or busy, so a proof does not become unknown because the machine was
+// busy, nor the other way round. How long the steps take depends on the
+// machine and the question.
+//
+// Time is there so that verify ends whatever becomes of z3, which does not
+// count every step it makes. It depends on the machine, so running into it
+// decides nothing (see Interrupted), and the default is set far enough off
+// that a busy machine does not come near it.
+//
+// A field that is zero is the default.
+type Limit struct {
+	Steps uint32
+	Time  time.Duration
+
+	// part is in how many equal parts the steps are split, of which this is
+	// one (see share), and least the fewest there are (see atLeast).
+	part, least uint32
+}
+
+// DefaultSteps is what z3 is given for a question on bit vectors alone, and
+// DefaultMixedSteps for any other: one with strings, lists, floats, loops or
+// integers without bounds, whose steps take longer, and the longer the more
+// have been made, when the integers are large. Each is what the proofs an idle
+// machine found in ten seconds needed, and a little more.
+//
+// DefaultTime is over seven times what the slowest question took to make as
+// many on an idle machine, four minutes.
+const (
+	DefaultSteps      = 50_000_000
+	DefaultMixedSteps = 25_000_000
+	DefaultTime       = 30 * time.Minute
+)
+
+// steps is how many steps z3 is given for script.
+func (l Limit) steps(script string) uint32 {
+	n := l.Steps
+	if n == 0 {
+		n = DefaultMixedSteps
+		if bitVectorsAlone(script) {
+			n = DefaultSteps
+		}
+	}
+	return max(n/max(l.part, 1), l.least, 1)
+}
+
+// bitVectorsAlone reports whether script is one in a logic of bit vectors. An
+// integer image (see intimage.go) is not.
+func bitVectorsAlone(script string) bool {
+	return strings.Contains(script, "(set-logic QF_BV)\n") || strings.Contains(script, "(set-logic QF_UFBV)\n")
+}
+
+func (l Limit) time() time.Duration { return cmp.Or(l.Time, DefaultTime) }
+
+// share is one of n equal parts of the steps of l. The time is not split: it
+// is for a z3 that does not end.
+func (l Limit) share(n int) Limit {
+	l.part = max(l.part, 1) * uint32(max(n, 1))
+	return l
+}
+
+// atLeast is l with no fewer than steps.
+func (l Limit) atLeast(steps uint32) Limit {
+	l.least = steps
+	return l
+}
+
+// args are the arguments of a z3 that reads script from its standard input:
+// the steps, and a time to end itself at, a minute after it would have been
+// stopped, so that none is left running when whisker itself was killed.
+func (l Limit) args(script string) []string {
+	return []string{fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("-T:%d", int64((l.time()+time.Minute)/time.Second)), "-in"}
+}
+
+// within is parent, done when the time of l is over too.
+func (l Limit) within(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, l.time())
+}
+
+// stillRunning is the error of a z3 stopped when the time of l was over.
+func (l Limit) stillRunning() error {
+	return &Interrupted{Why: fmt.Sprintf("z3 was still running after %s", l.time())}
+}
+
+// Interrupted is the error of a question z3 was stopped at before it answered
+// or made its steps: its time was over, or something ended it. It says nothing
+// of the question, and another run may answer it.
+type Interrupted struct {
+	// Why is what happened, as in "z3 was still running after 30m0s".
+	Why string
+}
+
+func (e *Interrupted) Error() string { return "error: " + e.Detail() }
+
+// Detail is the error as a report says it.
+func (e *Interrupted) Detail() string {
+	return e.Why + ", so nothing was decided: run it again, on a machine less busy or with a longer -timeout"
+}
+
+// interrupted is err when it is that z3 was interrupted, and nil otherwise.
+func interrupted(err error) error {
+	if i, ok := errors.AsType[*Interrupted](err); ok {
+		return i
+	}
+	return nil
+}
+
+// crashes are the signals a z3 with a bug ends itself by.
+var crashes = []syscall.Signal{syscall.SIGSEGV, syscall.SIGBUS, syscall.SIGABRT, syscall.SIGILL, syscall.SIGFPE, syscall.SIGTRAP}
+
+// endedEarly is the error of a z3 that a signal ended, where runErr is what
+// running it came to, and nil when none did. A signal from outside, as a system
+// short of memory sends, interrupted it. One it ended itself by, as it does on a
+// question it has a bug in, is no interruption: it does the same each time, and
+// to run it again is of no use.
+func endedEarly(runErr error) error {
+	exit, ok := errors.AsType[*exec.ExitError](runErr)
+	if !ok || exit.Exited() {
+		return nil
+	}
+	if status, ok := exit.Sys().(syscall.WaitStatus); ok && slices.Contains(crashes, status.Signal()) {
+		return fmt.Errorf("error: z3 ended without an answer: %v", runErr)
+	}
+	return &Interrupted{Why: fmt.Sprintf("z3 was ended before it had answered (%v)", runErr)}
+}

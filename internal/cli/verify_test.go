@@ -193,6 +193,48 @@ func TestVerifyTimeoutFlag(t *testing.T) {
 	}
 }
 
+func TestVerifyStepsFlag(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]uint32{"1": 1, "250000": 250_000, "50M": 50_000_000, "4294M": 4_294_000_000, "4294967295": 4_294_967_295} {
+		if got, err := parseSteps(text); err != nil || got != want {
+			t.Errorf("%s: %d, %v, want %d", text, got, err, want)
+		}
+	}
+	for _, args := range [][]string{{"-steps", "0"}, {"-steps", "0M"}, {"-steps", "-1"}, {"-steps", "M"}, {"-steps", "1.5M"}, {"-steps", "10s"}, {"-steps", "4295M"}, {"-steps", "4294967296"}, {"-steps", "99999999999999999999M"}, {"-steps="}, {"-steps"}, {"-steps=many"}} {
+		var out, errOut bytes.Buffer
+		if code := runVerify(envOf(t), args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "error: -steps ") {
+			t.Errorf("verify %q: code %d, %s", args, code, errOut.String())
+		}
+		if _, errs, code := checkIn(t, args...); code != 1 || !strings.Contains(errs, "error: -steps ") {
+			t.Errorf("check %q: code %d, %s", args, code, errs)
+		}
+	}
+}
+
+// What is proved depends on -steps, in verify and in check alike, and not on
+// the time it takes.
+func TestStepsDecideWhatIsProved(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	src := "fn f(x Int) Int\n  requires x > -1000 && x < 1000\n  ensures result >= 0\n{\n  x * x\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, steps := range []string{"-steps=100", "-steps=50M"} {
+		want, status := "proved: f\n", 0
+		if steps == "-steps=100" {
+			want, status = "unknown: f (the solver did not decide it in 100 steps)\n", 1
+		}
+		if out, errs, code := verifyIn(t, "-no-try", steps, path); code != status || !strings.Contains(out, want) {
+			t.Errorf("verify %s: code %d\n%s%s", steps, code, out, errs)
+		}
+		if out, errs, code := checkIn(t, "-no-try", steps, path); code != status || !strings.Contains(out, want) {
+			t.Errorf("check %s: code %d\n%s%s", steps, code, out, errs)
+		}
+	}
+}
+
 func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
 	t.Setenv("PATH", t.TempDir())

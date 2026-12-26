@@ -218,7 +218,7 @@ func TestTheClausesOfATypeByThemselves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rep, err := verify.Run(v, z3, solverTime)
+			rep, err := verify.Run(v, z3, verify.Limit{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -239,7 +239,7 @@ func TestAPropertyTakesValuesThatMeetTheClauses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rep, err := verify.Run(v, z3, solverTime)
+	rep, err := verify.Run(v, z3, verify.Limit{})
 	if err != nil {
 		t.Fatal(err)
 	}

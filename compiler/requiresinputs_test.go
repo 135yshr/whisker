@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // modThousand is satisfied by one int in a thousand, in no shape a trial
@@ -43,9 +43,6 @@ func TestWhiskerTestRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
-	// Ten inputs take ten runs of z3, which a busy machine slows: the test
-	// gives them all the time they need, and asks for the count they find.
-	c.SetSolveTimeout(time.Minute)
 	bin := filepath.Join(dir, "m.bin")
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
@@ -69,9 +66,6 @@ func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
-	// Ten inputs take ten runs of z3, which a busy machine slows: the test
-	// gives them all the time they need, and asks for the count they find.
-	c.SetSolveTimeout(time.Minute)
 	got, err := c.TryContracts(path, readSource(t, path), []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -81,10 +75,10 @@ func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 }
 
-// The time the solver is given for a function's inputs is the compiler's to
-// set: in less than it takes to ask, it finds none, and the trial runs
+// The steps the solver is given for a function's inputs are the compiler's to
+// set: in fewer than it takes to ask, it finds none, and the trial runs
 // generated inputs alone.
-func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
+func TestTheSolverFindsNothingInTooFewSteps(t *testing.T) {
 	t.Parallel()
 	z3 := needSolver(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
@@ -93,7 +87,7 @@ func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
-	c.SetSolveTimeout(time.Nanosecond)
+	c.SetSolveLimit(verify.Limit{Steps: 1})
 	got, err := c.TryContracts(path, readSource(t, path), []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)

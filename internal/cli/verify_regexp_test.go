@@ -42,7 +42,7 @@ func TestCheckProvesTheRegexpTheoremsAgainstTheGoCode(t *testing.T) {
 	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := regexpApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, "-timeout", "120s", path)
+	out, errs, code := checkIn(t, path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -78,7 +78,7 @@ func TestAPlantedBugInTheRegexpPackagesIsACounterexampleGoConfirms(t *testing.T)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			path := regexpApp(t, c.file, c.edit)
-			out, errs, code := verifyIn(t, "-timeout", "30s", path)
+			out, errs, code := verifyIn(t, path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}

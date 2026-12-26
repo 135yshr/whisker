@@ -27,6 +27,9 @@ const TrialTimeout = time.Minute
 type ContractTrials struct {
 	Trials   map[string]rttesting.ContractTrial
 	NotTried map[string]string
+	// Stopped says, of each function whose inputs z3 was interrupted at
+	// finding, why: its trial ran fewer of them than it would have.
+	Stopped map[string]string
 }
 
 // TryContracts builds source, the program of the file at srcPath as it was
@@ -64,6 +67,7 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 	if err != nil {
 		return nil, err
 	}
+	out.Stopped = c.solveStopped
 	var tried []string
 	for _, stmt := range prog.Stmts {
 		if fn, ok := stmt.(*ast.FuncStmt); ok && slices.Contains(fns, fn.Name) && out.NotTried[fn.Name] == "" {

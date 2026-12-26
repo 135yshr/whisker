@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -32,13 +31,6 @@ func wantScript(t *testing.T, v *verify.Verification, parts ...string) {
 	}
 }
 
-// solverTime is the time a test gives the solver for each obligation. A
-// proof here takes a second or two on an idle machine; the rest is room for
-// the tests that run in parallel, and for the other packages, which share
-// the machine. More time changes no verdict a test checks, only how long a
-// solver may take to reach it.
-const solverTime = 60 * time.Second
-
 // solveWith runs the verification through z3 when it is installed, and skips
 // otherwise.
 func solveWith(t *testing.T, v *verify.Verification) verify.Report {
@@ -47,7 +39,7 @@ func solveWith(t *testing.T, v *verify.Verification) verify.Report {
 	if err != nil {
 		t.Skip("z3 is not installed")
 	}
-	rep, err := verify.Run(v, z3, solverTime)
+	rep, err := verify.Run(v, z3, verify.Limit{})
 	if err != nil {
 		t.Fatal(err)
 	}

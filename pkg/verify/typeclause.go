@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -621,13 +620,14 @@ const (
 // the ones the function never reads too. It is asked with the callees' bodies
 // in place of their contracts, as confirm does. When it is not so, the
 // obligation is asked again with the clauses of those values said, which are
-// true of any input: unsat then proves it.
-func (v *Verification) checkInput(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) (answer inputAnswer, found map[string]sexp, inGo []string) {
+// true of any input: unsat then proves it. The error is that z3 was interrupted.
+func (v *Verification) checkInput(z3 string, o Obligation, model map[string]sexp, limit Limit) (answer inputAnswer, found map[string]sexp, inGo []string, err error) {
 	var known []inputValue
 	v.inputValues(model, &known)
 	for range maxInputRounds {
-		if inGo, ok := v.confirm(z3, o, model, timeout, known); ok {
-			return inputReal, model, inGo
+		inGo, ok, err := v.confirm(z3, o, model, limit, known)
+		if ok || err != nil {
+			return inputReal, model, inGo, err
 		}
 		t := newTranslator(v.prog, v.info, v.fn, false, 0, nil, -1, false)
 		t.property, t.clauseOf, t.inputs = v.property, v.clauseOf, known
@@ -642,20 +642,25 @@ func (v *Verification) checkInput(z3 string, o Obligation, model map[string]sexp
 				continue
 			}
 			asked = true
-			verdict, m, agree, err := solve(z3, xo.Script, withTraces(x.Params, xo.traces), x.bytesArgs, timeout)
+			verdict, m, agree, err := solve(z3, xo.Script, withTraces(x.Params, xo.traces), x.bytesArgs, limit)
+			if stopped := interrupted(err); stopped != nil {
+				return inputUnknown, nil, nil, stopped
+			}
 			if err != nil || verdict != "unsat" {
 				proved = false
 			}
 			if err == nil && verdict == "sat" && agree {
 				if isFinite, ok := finite(x.Params, m); !ok || !isFinite {
-					m, _ = x.finiteModel(z3, xo, timeout)
+					if m, _, err = x.finiteModel(z3, xo, limit); err != nil {
+						return inputUnknown, nil, nil, err
+					}
 				}
 				next = m
 				break
 			}
 		}
 		if asked && proved {
-			return inputProved, nil, nil
+			return inputProved, nil, nil, nil
 		}
 		if next == nil {
 			break
@@ -663,13 +668,14 @@ func (v *Verification) checkInput(z3 string, o Obligation, model map[string]sexp
 		added := v.inputValues(next, &known)
 		model = next
 		if !added {
-			if inGo, ok := v.confirm(z3, o, model, timeout, known); ok {
-				return inputReal, model, inGo
+			inGo, ok, err := v.confirm(z3, o, model, limit, known)
+			if ok || err != nil {
+				return inputReal, model, inGo, err
 			}
 			break
 		}
 	}
-	return inputUnknown, nil, nil
+	return inputUnknown, nil, nil, nil
 }
 
 // orTrue is the condition under which a value is there, which is always when

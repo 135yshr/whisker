@@ -39,10 +39,6 @@ type runEnv struct {
 	// goPerCall is the time a run of a function on one input is given in
 	// Go: leandiff.GoCallTimeout when 0.
 	goPerCall time.Duration
-	// solveTimeout is how long the solver is given to find the inputs of
-	// one function that a trial runs first: zero for the compiler's own (see
-	// useSolver).
-	solveTimeout time.Duration
 }
 
 // env reads the variable name of the environment.
@@ -113,5 +109,5 @@ func (e *runEnv) lookLeanFor() error {
 // read from this environment, with the seed given with -seed when given is
 // not nil.
 func (e *runEnv) propSettings(given *uint64) *propSettings {
-	return &propSettings{given: given, getenv: e.getenv, solveTimeout: e.solveTimeout}
+	return &propSettings{given: given, getenv: e.getenv}
 }

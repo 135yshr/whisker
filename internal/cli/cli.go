@@ -7,12 +7,13 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -330,7 +331,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
-	if err := useSolver(c, 0); unsupportedSolver(err) {
+	if err := useSolver(c); unsupportedSolver(err) {
 		fmt.Fprintf(errOut, "note: %s, so the contracts are tried on generated inputs alone\n", solverReason(err))
 	}
 	hasFailure := false
@@ -339,6 +340,10 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		if err := c.RunTest(f); err != nil {
 			hasFailure = true
 			reportTestError(errOut, err)
+		}
+		stopped := c.SolveStopped()
+		for _, fn := range slices.Sorted(maps.Keys(stopped)) {
+			fmt.Fprintf(errOut, "note: the contract of %s is tried on fewer inputs than z3 can find: %s\n", fn, stopped[fn])
 		}
 	}
 	if hasFailure {
@@ -349,16 +354,13 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 // useSolver has the contracts c tries run first the inputs z3 finds to
 // satisfy each function's requires, when a z3 that can be used is on the PATH
 // (see verify.FindSolver). Without one they run generated inputs alone, as
-// they do on a machine with no z3, and why is returned. timeout is how long
-// the solver is given for one function's inputs; zero keeps the compiler's own
-// (see compiler.SetSolveTimeout).
-func useSolver(c *compiler.Compiler, timeout time.Duration) error {
+// they do on a machine with no z3, and why is returned.
+func useSolver(c *compiler.Compiler) error {
 	z3, err := verify.FindSolver()
 	if err != nil {
 		return err
 	}
 	c.SetSolver(z3)
-	c.SetSolveTimeout(timeout)
 	return nil
 }
 
@@ -1087,7 +1089,7 @@ Examples:
   whisker prove -check SumTo.lean sumto.wsk
   whisker prove sumto.wsk -ai "my-llm --model big" -tries 10`,
 
-		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [-no-try] [files/patterns...]
+		"verify": `Usage: whisker verify [-strict] [-steps <n>] [-timeout <duration>] [-seed <n>] [-no-try] [files/patterns...]
 
 Prove that no input breaks a contract. For each pure function that has a
 contract (requires / ensures), whisker asks the z3 solver
@@ -1109,7 +1111,11 @@ is verified, as with ./... ; "." reads only the current directory.
 Each function is reported as one of:
   proved: f                           no input breaks its contract
   counterexample: f (x = -128)        this input does; the exit status is 1
-  unknown: f (reason)                 z3 did not decide in time; the exit status is 1
+  unknown: f (reason)                 z3 did not decide it in the steps it is given
+                                      (-steps); the exit status is 1
+  undecided: f (reason)               z3 was stopped before it had made its steps,
+                                      by -timeout or by the system: nothing is known
+                                      of f, so run it again; the exit status is 1
   skipped: f (reason)                 outside what is translated, such as a call of
                                       toString or sort, a list of floats, the
                                       length of a dict, or recursion other than
@@ -1161,8 +1167,13 @@ Flags:
                          reported). Check purity strictly too: a pure function may not
                          call a value of no known type, or a method of a Go value. A branch no
                          input reaches is a failure too
-  -timeout <duration>    Time given to z3 for each obligation of a function, so a
-                         function with several can take several times as long (default: 10s)
+  -steps <n>             How much z3 may do on each question before it is unknown, in
+                         steps z3 counts itself (default: 50M, for 50 million, on
+                         integers and Bools alone, and 25M on the rest). The answer is
+                         the same on a slow or busy machine, which takes longer over it
+  -timeout <duration>    Time z3 may run on each question (default: 30m). It is there
+                         for a z3 that does not end: one that runs into it is
+                         undecided. To give a proof more, or less, use -steps
   -seed <n>              Seed for the inputs the Go functions read are compared on, and
                          for the inputs a contract is tried on (default: WHISKER_PROP_SEED,
                          or drawn; printed with a difference and with a trial)
@@ -1172,9 +1183,9 @@ Flags:
 Examples:
   whisker verify abs.wsk
   whisker verify -strict ./...
-  whisker verify -timeout 30s ./...`,
+  whisker verify -steps 200M ./...`,
 
-		"guard": `Usage: whisker guard -since <rev> [files/patterns...]
+		"guard": `Usage: whisker guard -since <rev> [-steps <n>] [-timeout <duration>] [files/patterns...]
 
 Report what a change loosened. A person reviews a program's declarations (what a
 function promises and what it may do) and the machine checks the rest; guard
@@ -1208,13 +1219,17 @@ file changed.
 Flags:
   -since <rev>           The git revision to compare with (required), such as
                          HEAD, main or a commit; -since=<rev> works too
+  -steps <n>             As in verify: how much z3 may do to prove that a changed
+                         contract asks no more and promises no less
+  -timeout <duration>    As in verify: the time z3 may run on each question
+                         (default: 30m)
 
 Examples:
   whisker guard -since HEAD
   whisker guard -since main ./...
   whisker guard -since=v1.2.0 abs.wsk`,
 
-		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-no-lean] [-allow-empty] [files/patterns...]
+		"check": `Usage: whisker check [-since <rev>] [-steps <n>] [-timeout <duration>] [-no-try] [-no-lean] [-allow-empty] [files/patterns...]
 
 The one gate to put in CI or an agent hook. It runs three steps on the same files,
 and always runs each, so every problem is shown and not only the first:
@@ -1245,8 +1260,11 @@ all, check refuses and says so once; -allow-empty makes that a pass.
 
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
-  -timeout <duration>    Time given to z3 for each obligation (default: 10s);
-                         -timeout=<duration> works too
+  -steps <n>             As in verify: how much z3 may do on each question
+                         (default: 50M on integers and Bools alone, and 25M on the
+                         rest)
+  -timeout <duration>    As in verify: the time z3 may run on each question
+                         (default: 30m)
   -no-try                Pass -no-try to verify: a function that is not proved is not run
   -no-lean               Do not check the proof files, and say so (for a machine
                          with no Lean)

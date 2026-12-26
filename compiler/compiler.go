@@ -27,6 +27,7 @@ import (
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/mutation"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // Compiler orchestrates the compilation pipeline.
@@ -41,9 +42,12 @@ type Compiler struct {
 	// solver is the path of z3, when the trials of contracts run the inputs
 	// it finds first (see SetSolver).
 	solver string
-	// solveTimeout is how long the solver is given for one function's
-	// inputs, or zero for the default (see SetSolveTimeout).
-	solveTimeout time.Duration
+	// solveLimit is what the solver is given for one function's inputs (see
+	// SetSolveLimit).
+	solveLimit verify.Limit
+	// solveStopped says, of each function whose inputs z3 was interrupted
+	// at finding, why.
+	solveStopped map[string]string
 	// goPins holds the versions the program pinned its Go imports to, by
 	// import path. It is read where the program is, and used where the build's
 	// go.mod is written. An import with no pin is left for the toolchain to

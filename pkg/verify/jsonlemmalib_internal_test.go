@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 )
 
@@ -283,7 +282,7 @@ func TestTheJSONLemmasHold(t *testing.T) {
 	for _, p := range proofs {
 		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
-			verdict, rest, err := askOnce(context.Background(), z3, p.script, 60*time.Second)
+			verdict, rest, err := askOnce(context.Background(), z3, p.script, Limit{})
 			if err != nil || verdict != "unsat" {
 				t.Errorf("z3 answered %s %v %.300s", verdict, err, rest)
 			}

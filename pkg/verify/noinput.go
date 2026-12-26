@@ -1,11 +1,9 @@
 package verify
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 )
@@ -20,13 +18,12 @@ import (
 // noInput asks whether v, whose every obligation holds, has no input. It
 // answers the translation of the requires alone that shows there is none, and
 // what to say of it; nil when there is an input, or none is shown not to be.
-// All it asks takes one timeout, not one for each question.
-func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification, string, error) {
+// Each question of whether there is an input is given limit, and those that
+// name the clauses share one between them.
+func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, error) {
 	if v.fn == nil || v.property || len(v.fn.Requires) == 0 && !v.takesClauses() {
 		return nil, "", nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 	// The values of types with clauses that a model's parameters hold, in a
 	// list, a dict or a variant too, are known to meet them: with that said,
 	// the solver is asked for another input, as checkInput does.
@@ -38,16 +35,16 @@ func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification,
 		if err != nil {
 			return nil, "", nil
 		}
-		failed, err := x.jsonFailed(ctx, z3, timeout)
+		failed, err := x.jsonFailed(z3, limit)
 		if err != nil {
 			return nil, "", err
 		}
-		verdict, model, _, err := solveIn(ctx, z3, dropJSONLemmas(x.Obligations[0].Script, failed), x.Params, x.bytesArgs, timeout)
+		verdict, model, _, err := solve(z3, dropJSONLemmas(x.Obligations[0].Script, failed), x.Params, x.bytesArgs, limit)
 		if err != nil {
 			return nil, "", err
 		}
 		if verdict == "unsat" {
-			detail, err := x.unmet(ctx, t, z3, failed, timeout)
+			detail, err := x.unmet(t, z3, failed, limit)
 			return x, detail, err
 		}
 		if verdict != "sat" || !v.takesClauses() || !x.inputValues(model, &known) {
@@ -64,22 +61,21 @@ func (v *Verification) noInput(z3 string, timeout time.Duration) (*Verification,
 // would not without any one of them: each is left out in turn, and stays out
 // while the rest are still unsatisfiable. A clause that can stop says, to the
 // ones after it, that it did not, so leaving one out would not take back all
-// it says, and they are all named. So are those not left out when ctx is done.
-func (v *Verification) unmet(ctx context.Context, t *translator, z3 string, failed map[string]bool, timeout time.Duration) (string, error) {
+// it says, and they are all named. So are those the solver does not tell apart
+// in its share of limit, which is split evenly over the questions.
+func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, limit Limit) (string, error) {
+	share := limit.share(len(t.reqTerms) + len(v.Types))
 	kept := make([]int, len(t.reqTerms))
 	for i := range kept {
 		kept[i] = i
 	}
 	unsat := func(clauses []int, reached []string) (bool, error) {
-		if ctx.Err() != nil {
-			return false, nil
-		}
 		terms := make([]string, len(clauses))
 		for i, c := range clauses {
 			terms[i] = t.reqTerms[c]
 		}
 		script := finish(t.head(t.fn.Name, "requires", terms, reached), "true")
-		verdict, _, _, err := solveIn(ctx, z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, timeout)
+		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, share)
 		return verdict == "unsat", err
 	}
 	if len(t.pendings) == 0 {

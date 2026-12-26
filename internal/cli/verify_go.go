@@ -100,10 +100,6 @@ type propSettings struct {
 	// getenv reads the environment the settings are taken from: the
 	// process's own when nil (see runEnv).
 	getenv func(string) string
-	// solveTimeout is how long the solver is given to find the inputs of
-	// one function that the trial runs first, zero for the compiler's own
-	// (see useSolver).
-	solveTimeout time.Duration
 
 	read  bool
 	seed  uint64
@@ -169,10 +165,10 @@ type goComparer struct {
 	gp       types.GoPackages
 	z3       string
 	settings *propSettings
-	// timeout is the time the solver is given for a proof (-timeout): the
-	// models are evaluated in it too when it is the longer (see
-	// verify.EvalTimeout).
-	timeout time.Duration
+	// limit is what the solver is given for a proof (-steps, -timeout): the
+	// models are evaluated in it too when it is more than their own (see
+	// verify.DiffGoWithin).
+	limit verify.Limit
 
 	run      verify.GoRun
 	builtFor []*goreader.Func
@@ -211,6 +207,10 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 		m, err := c.compare(funcs, f)
 		if err != nil {
 			if o.rep.Status == verify.Proved || o.rep.NoInput {
+				if i, ok := errors.AsType[*verify.Interrupted](err); ok {
+					o.rep = verify.Report{Func: o.rep.Func, Status: verify.Undecided, Detail: i.Detail()}
+					return nil
+				}
 				o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
 					Detail: "the Go functions it reads could not be compared with Go: " + firstLine(err.Error())}
 			}
@@ -274,7 +274,7 @@ func (c *goComparer) compare(funcs []*goreader.Func, f *goreader.Func) (*verify.
 	if err != nil {
 		return nil, err
 	}
-	m, err := verify.DiffGoWithin(f, c.run, c.z3, seed, count, c.timeout)
+	m, err := verify.DiffGoWithin(f, c.run, c.z3, seed, count, c.limit)
 	if err != nil {
 		return nil, err
 	}

@@ -32,7 +32,7 @@ func TestAskOnceNamesWhyTheSolverCouldNotRun(t *testing.T) {
 		"not executable": {plain, "permission denied"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := askOnce(context.Background(), z3.path, "(check-sat)\n", time.Second)
+			_, _, err := askOnce(context.Background(), z3.path, "(check-sat)\n", Limit{})
 			if err == nil || !strings.Contains(err.Error(), "error: z3 could not run") || !strings.Contains(err.Error(), z3.cause) {
 				t.Fatalf("got %v, want the run error naming %q", err, z3.cause)
 			}
@@ -51,7 +51,7 @@ func TestAskOnceNamesTheExitOfASolverThatSaidNothing(t *testing.T) {
 	if err := os.WriteFile(z3, []byte("#!/bin/sh\ncat >/dev/null\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := askOnce(context.Background(), z3, "(check-sat)\n", time.Second)
+	_, _, err := askOnce(context.Background(), z3, "(check-sat)\n", Limit{})
 	if err == nil || !strings.Contains(err.Error(), "error: z3 ended without an answer") || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("got %v, want the exit named", err)
 	}
@@ -84,7 +84,7 @@ func TestAskOnceStartsASolverThatWasBusy(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		busy.Close()
 	}()
-	verdict, _, err := askOnce(context.Background(), z3, "(check-sat)\n", time.Second)
+	verdict, _, err := askOnce(context.Background(), z3, "(check-sat)\n", Limit{})
 	if err != nil || verdict != "unsat" {
 		t.Fatalf("got %q, %v, want unsat", verdict, err)
 	}

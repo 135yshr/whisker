@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 // What Go reads of a string with s[i] is byte_at, of which the solver is told
@@ -80,7 +79,7 @@ func byteParams(params []Param, script string) []Param {
 // parameter it reads bytes of as the bytes the model gives it. verdict is the
 // solver's; ok is false when there is no model, or a string is longer than
 // maxRebuilt; err is set when the solver could not be run or read the script.
-func rebuild(ctx context.Context, z3, script string, params []Param, timeout time.Duration) (verdict string, model map[string]sexp, ok bool, err error) {
+func rebuild(ctx context.Context, z3, script string, params []Param, limit Limit) (verdict string, model map[string]sexp, ok bool, err error) {
 	strs := byteParams(params, script)
 	var sb strings.Builder
 	sb.WriteString(script)
@@ -98,7 +97,7 @@ func rebuild(ctx context.Context, z3, script string, params []Param, timeout tim
 		}
 		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(asked, " "))
 	}
-	verdict, rest, err := askIn(ctx, z3, sb.String(), timeout)
+	verdict, rest, err := askIn(ctx, z3, sb.String(), limit)
 	if err != nil || verdict != "sat" {
 		return verdict, nil, false, err
 	}
@@ -194,30 +193,27 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 // "unsat", "sat" with a model whose strings are their bytes, "sat" with no
 // model when the solver breaks the obligation only for strings that are not
 // their bytes, or the solver's verdict on the whole script when it decides
-// nothing. The scripts are given timeout, as any other obligation is, and the
-// input put again what is left of it and half of timeout more: a model the
-// solver finds near the end of its time is still checked, and the whole,
-// a solver that does not stop at its own time included, is stopped at one and
-// a half times timeout. One script that is unsat is the answer at once, an
-// input still being put again or not. An error of the solver on either
-// script is the answer, unless the other one is unsat.
-func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+// nothing. Each script is given limit, as any other obligation is, and so is
+// the input put again. One script that is unsat is the answer at once, an
+// input still being put again or not. Where both give an input that breaks
+// the obligation, the one of the script without what ties the bytes is taken,
+// whichever came first, so that it is the same on each run. An error of the
+// solver on either script is the answer, unless the other one settles it.
+func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
 	type tried struct {
-		verdict  string
-		model    map[string]sexp
-		ok, full bool
-		err      error
+		verdict string // of the script
+		// again is the verdict of the input put again, "" when none was.
+		again string
+		model map[string]sexp
+		agree bool
+		full  bool
+		err   error
 	}
-	type put struct {
-		verdict string
-		model   map[string]sexp
-		agree   bool
-		err     error
-	}
-	deadline := time.Now().Add(timeout + timeout/2)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	params := withTraces(v.Params, o.traces)
+	// The model of a script is put again beside the other still running, so
+	// that that one being unsat ends both.
 	answers := make(chan tried, 2)
 	for _, full := range []bool{true, false} {
 		script := o.Script
@@ -225,49 +221,47 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 			script = withoutStrAt(script)
 		}
 		go func() {
-			got, candidate, ok, rerr := rebuild(ctx, z3, script, params, timeout)
-			answers <- tried{got, candidate, ok, full, rerr}
+			got, candidate, ok, rerr := rebuild(ctx, z3, script, params, limit)
+			if got == "unsat" || rerr != nil || !ok {
+				answers <- tried{verdict: got, full: full, err: rerr}
+				return
+			}
+			gv, gm, ga, gerr := v.grounded(ctx, z3, o, candidate, limit)
+			answers <- tried{verdict: got, again: gv, model: gm, agree: ga, full: full, err: gerr}
 		}()
 	}
-	// Each model is put again beside the script still running, so that it
-	// being unsat ends both.
-	again := make(chan put, 2)
 	whole := "unknown"
-	var failed error
-	for racing, putting := 2, 0; racing > 0 || putting > 0; {
-		select {
-		case a := <-answers:
-			racing--
-			if a.full {
-				whole = a.verdict
-			}
-			if a.verdict == "unsat" {
-				return "unsat", nil, false, nil
-			}
-			if a.err != nil {
-				failed = cmp.Or(failed, a.err)
-				continue
-			}
-			if a.ok {
-				putting++
-				go func() {
-					gv, gm, ga, gerr := v.grounded(ctx, z3, o, a.model, time.Until(deadline))
-					again <- put{gv, gm, ga, gerr}
-				}()
-			}
-		case g := <-again:
-			putting--
-			if g.err != nil || g.verdict == "sat" {
-				return g.verdict, g.model, g.agree, g.err
-			}
+	var failed, stopped error
+	var found *tried
+	for range 2 {
+		a := <-answers
+		if a.full {
+			whole = a.verdict
 		}
+		switch {
+		case a.verdict == "unsat" && a.err == nil:
+			return "unsat", nil, false, nil
+		case a.err != nil:
+			failed = cmp.Or(failed, a.err)
+			stopped = cmp.Or(stopped, interrupted(a.err))
+		case a.again == "sat" && !a.full:
+			return a.again, a.model, a.agree, nil
+		case a.again == "sat":
+			found = &a
+		}
+	}
+	if stopped != nil {
+		return "", nil, false, stopped
+	}
+	if found != nil {
+		return found.again, found.model, found.agree, nil
 	}
 	if failed != nil {
 		return "", nil, false, failed
 	}
 	// A sat of the whole script with no model of strings that are their
 	// bytes names no input either, so the short strings are tried then too.
-	if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cv == "sat" || cerr != nil && whole != "sat" {
+	if cv, cm, ca, cerr := v.tryCandidates(z3, o, limit); cv == "sat" || cerr != nil && whole != "sat" {
 		return cv, cm, ca, cerr
 	}
 	return whole, nil, false, nil
@@ -283,13 +277,17 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 // obligation with it breaks it without it too, and the solver works out the
 // rest of a script whose inputs are known at once.
 
-// maxCandidates is how many inputs are tried, candidateTime the longest each
-// is given, and candidateWorkers how many are put at once.
+// maxCandidates is how many inputs are tried, and candidateWorkers how many
+// are put at once.
 const (
 	maxCandidates    = 20
-	candidateTime    = 10 * time.Second
 	candidateWorkers = 3
 )
+
+// candidateShare is the part of an obligation's limit each input is given:
+// one in as many as there are batches, so that an obligation left unknown
+// costs about twice what it did at most.
+const candidateShare = (maxCandidates + candidateWorkers - 1) / candidateWorkers
 
 // byteAtDefined is byte_at as the byte each character of a string is.
 const byteAtDefined = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
@@ -368,7 +366,7 @@ var (
 // tryCandidates puts o again for each candidate input, every parameter fixed
 // to it, and answers the first that breaks it: "sat" and its model, or
 // "unknown" when none does or the parameters are not all strings.
-func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+func (v *Verification) tryCandidates(z3 string, o Obligation, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
 	if len(v.Params) == 0 {
 		return "unknown", nil, false, nil
 	}
@@ -383,12 +381,8 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		// has had what the inputs would give it.
 		return "unknown", nil, false, nil
 	}
-	// The inputs share one timeout, so an obligation left unknown costs at
-	// most twice what it did, and are put a few at a time. Of those that
-	// break it, the first in order is the counterexample, the same on each
-	// run.
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+	// The inputs are put a few at a time. Of those that break it, the first
+	// in order is the counterexample, the same on each run.
 	type answer struct {
 		verdict string
 		model   map[string]sexp
@@ -398,10 +392,6 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 	inputs := candidateStrings(o.head, o.goal, v.regexpSamples)
 	var fallback *answer
 	for start := 0; start < len(inputs); start += candidateWorkers {
-		left := time.Until(deadlineOf(ctx))
-		if left <= 0 {
-			break
-		}
 		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
 		answers := make([]answer, len(batch))
 		var wg sync.WaitGroup
@@ -416,11 +406,16 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 			// toBytes, which the solver does not work out of a string.
 			script := stripMarked(head+fixParams(v.Params, candidate)+groundStrings(v.Params, candidate, head, nil)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
 			wg.Go(func() {
-				cv, cm, ca, cerr := solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, min(left, candidateTime))
+				cv, cm, ca, cerr := solve(z3, script, withTraces(v.Params, o.traces), v.bytesArgs, limit.share(candidateShare))
 				answers[i] = answer{cv, cm, ca, cerr}
 			})
 		}
 		wg.Wait()
+		for _, a := range answers {
+			if stopped := interrupted(a.err); stopped != nil {
+				return "", nil, false, stopped
+			}
+		}
 		// An input that breaks the obligation is the answer though the
 		// solver failed on another of the batch: one whose model agrees with
 		// its strings, or else, once every input is tried, the first that
@@ -451,22 +446,13 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 }
 
 // grounded puts the obligation again with every parameter fixed to candidate
-// and every byte of its strings stated, in what is left of the time, left. A
+// and every byte of its strings stated. A
 // byte of a string that changes with the index of a loop cannot be stated, so
 // then nothing is decided.
-func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, candidate map[string]sexp, left time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, candidate map[string]sexp, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
 	if v.byteLoopRead {
 		return "unknown", nil, false, nil
 	}
-	if left <= 0 {
-		return "timeout", nil, false, nil
-	}
 	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
-	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, left)
-}
-
-// deadlineOf is the deadline of ctx, which has one.
-func deadlineOf(ctx context.Context) time.Time {
-	d, _ := ctx.Deadline()
-	return d
+	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, limit)
 }

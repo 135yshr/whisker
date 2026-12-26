@@ -23,7 +23,7 @@ func run(t *testing.T, src, fn string) verify.Report {
 	if err != nil {
 		t.Fatalf("%s: %v", fn, err)
 	}
-	rep, err := verify.Run(v, z3, solverTime)
+	rep, err := verify.Run(v, z3, verify.Limit{})
 	if err != nil {
 		t.Fatal(err)
 	}
