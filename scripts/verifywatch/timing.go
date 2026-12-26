@@ -58,6 +58,7 @@ func (t timing) run() error {
 	// The least time of a case is the one least disturbed by other work.
 	before, now := make([]time.Duration, len(all)), make([]time.Duration, len(all))
 	differs := make([]bool, len(all))
+	asks := make([]bool, len(all))
 	for rep := range t.reps {
 		for i, c := range all {
 			var a, b answer
@@ -76,6 +77,7 @@ func (t timing) run() error {
 				}
 			}
 			differs[i] = differs[i] || !slices.Equal(a.verdict, b.verdict)
+			asks[i] = asks[i] || len(a.verdict) > 1
 			if rep == 0 || a.took < before[i] {
 				before[i] = a.took
 			}
@@ -88,7 +90,16 @@ func (t timing) run() error {
 
 	var sumBefore, sumNow time.Duration
 	slower, apart := 0, 0
+	// Most cases have nothing to prove, so the ones that do are counted by
+	// themselves: they are where the prover's time goes.
+	proofs, proofsApart := 0, 0
 	for i, c := range all {
+		if asks[i] {
+			proofs++
+			if differs[i] {
+				proofsApart++
+			}
+		}
 		// A case the two answer differently does other work: its times say
 		// nothing of speed. The verdicts command says what changed.
 		if differs[i] {
@@ -104,9 +115,9 @@ func (t timing) run() error {
 		}
 	}
 	fmt.Fprintf(t.out, "total of %d cases: %s, was %s; %d not compared\n", len(all)-apart, round(sumNow), round(sumBefore), apart)
-	if apart > len(all)/4 {
+	if apart > len(all)/4 || proofsApart > proofs/4 {
 		slower++
-		fmt.Fprintln(t.out, "SLOWER cannot be told: more than a quarter of the cases are not compared, so record a newer reference (see docs/verification-watch.md)")
+		fmt.Fprintln(t.out, "SLOWER cannot be told: more than a quarter of the cases, or of those with a verdict, are not compared, so record a newer reference (see docs/verification-watch.md)")
 	}
 	if totalLimit.exceeded(sumBefore, sumNow) {
 		slower++

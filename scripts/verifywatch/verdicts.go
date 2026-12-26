@@ -139,7 +139,9 @@ func (v verdicts) run() error {
 // or z3 was ended before it had decided (-timeout, or a short memory).
 func cutOff(verdict []string) bool {
 	return strings.HasPrefix(verdict[0], stillRunning) ||
-		slices.ContainsFunc(verdict, func(l string) bool { return strings.HasPrefix(l, "undecided:") })
+		slices.ContainsFunc(verdict, func(l string) bool {
+			return strings.HasPrefix(l, "undecided:") || strings.Contains(l, "nothing was decided")
+		})
 }
 
 // difference writes the lines of before and after that the other lacks.

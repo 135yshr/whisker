@@ -71,6 +71,7 @@ func ask(whisker, dir string, c testCase) (answer, error) {
 	// The property tests of the corpus draw their inputs from the same seed.
 	cmd.Env = append(os.Environ(), "WHISKER_PROP_SEED=1")
 	cmd.WaitDelay = time.Second
+	killTree(cmd)
 	cmd.Dir = dir
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
@@ -96,7 +97,7 @@ func ask(whisker, dir string, c testCase) (answer, error) {
 var verdictPrefixes = []string{
 	"proved", "counterexample:", "breaks:", "unknown", "undecided:", "skipped", "refused", "unreachable", "not proved", "error:",
 	// What a proof left out or rests on: it can grow while "proved" stays.
-	"checked when it runs", "no pure function", "differs from Go:", "rests on model:",
+	"checked when it runs", "no pure function", "reads Go:", "uses lemmas:", "a lemma of", "differs from Go:", "rests on model:",
 }
 
 // foundInput is the input a line says the solver found.
@@ -109,7 +110,10 @@ func verdictLines(output string) []string {
 	var out []string
 	for line := range strings.Lines(output) {
 		line = strings.TrimSpace(line)
-		if !slices.ContainsFunc(verdictPrefixes, func(p string) bool { return strings.HasPrefix(line, p) }) {
+		// Of prove's notes, only what a proof rests on is part of the answer: the
+		// others say where files are kept.
+		rests := strings.HasPrefix(line, "note:") && strings.Contains(line, "rests on the ensures")
+		if !rests && !slices.ContainsFunc(verdictPrefixes, func(p string) bool { return strings.HasPrefix(line, p) }) {
 			continue
 		}
 		if strings.HasPrefix(line, "counterexample:") {

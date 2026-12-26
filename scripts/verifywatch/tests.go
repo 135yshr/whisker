@@ -40,7 +40,9 @@ var testLimit = limit{ratio: 2, added: 30 * time.Second}
 // goTest runs the test name alone.
 func goTest(name string) ([]byte, error) {
 	dot := strings.LastIndex(name, ".")
-	if dot < 0 {
+	// A name comes from a file or a report: what is not a package of this
+	// module is not handed to go, which could read it as a flag.
+	if dot < 0 || !strings.HasPrefix(name, "github.com/135yshr/whisker/") {
 		return nil, fmt.Errorf("%q does not name a package and a test", name)
 	}
 	cmd := exec.Command("go", "test", "-count=1", "-json", "-timeout", "30m",
@@ -58,11 +60,14 @@ func (t testTimes) run() error {
 	slower, gone, failed := 0, 0, 0
 	for _, name := range slices.Sorted(maps.Keys(before)) {
 		report, runErr := t.measure(name)
-		times, err := testDurations(bytes.NewReader(report))
+		times, whole, err := testDurations(bytes.NewReader(report))
 		if err != nil {
 			return err
 		}
-		now, ran := times[name]
+		// The time of the package's run, which the test alone is all of: the
+		// test's own Elapsed leaves its parallel subtests out.
+		_, ran := times[name]
+		now := whole
 		var exit *exec.ExitError
 		switch {
 		case errors.As(runErr, &exit):
@@ -86,7 +91,7 @@ func (t testTimes) run() error {
 		}
 	}
 	fmt.Fprintf(t.out, "%d slow tests timed, %d slower, %d gone, %d failed\n", len(took), slower, gone, failed)
-	if failed > 0 || !t.update && (slower > 0 || gone > 0) {
+	if failed > 0 || gone > 0 || !t.update && slower > 0 {
 		return errChanged
 	}
 	if !t.update {
@@ -112,7 +117,7 @@ func (t testTimes) tests() (map[string]time.Duration, error) {
 			return nil, err
 		}
 		defer f.Close()
-		all, err := testDurations(f)
+		all, _, err := testDurations(f)
 		if err != nil {
 			return nil, err
 		}
@@ -120,8 +125,20 @@ func (t testTimes) tests() (map[string]time.Duration, error) {
 		if len(all) == 0 {
 			return nil, fmt.Errorf("%s has no slow test", t.report)
 		}
+		// A test the baseline names stays in it, whether or not the report has
+		// it: one that did not run says so when it is timed.
+		named, err := t.named()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		maps.Copy(all, named)
 		return all, nil
 	}
+	return t.named()
+}
+
+// named answers the tests the baseline names.
+func (t testTimes) named() (map[string]time.Duration, error) {
 	data, err := os.ReadFile(t.baseline)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the baseline: %w", err)
@@ -146,9 +163,12 @@ func (t testTimes) tests() (map[string]time.Duration, error) {
 }
 
 // testDurations reads the time of each top-level test that passed or failed,
-// named by its package and name.
-func testDurations(r io.Reader) (map[string]time.Duration, error) {
-	out := map[string]time.Duration{}
+// named by its package and name, and the time of the package that ran last. A
+// test's time is its own or that of its subtests added up, whichever is more:
+// go test leaves parallel subtests out of their parent's.
+func testDurations(r io.Reader) (map[string]time.Duration, time.Duration, error) {
+	out, parts := map[string]time.Duration{}, map[string]time.Duration{}
+	var whole time.Duration
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, 16<<20)
 	for lines.Scan() {
@@ -160,9 +180,22 @@ func testDurations(r io.Reader) (map[string]time.Duration, error) {
 		if json.Unmarshal(lines.Bytes(), &event) != nil {
 			continue
 		}
-		if (event.Action == "pass" || event.Action == "fail") && event.Test != "" && !strings.Contains(event.Test, "/") {
-			out[event.Package+"."+event.Test] = time.Duration(event.Elapsed * float64(time.Second))
+		if event.Action != "pass" && event.Action != "fail" {
+			continue
+		}
+		took := time.Duration(event.Elapsed * float64(time.Second))
+		parent, rest, sub := strings.Cut(event.Test, "/")
+		switch {
+		case event.Test == "":
+			whole = took
+		case !sub:
+			out[event.Package+"."+parent] = took
+		case !strings.Contains(rest, "/"):
+			parts[event.Package+"."+parent] += took
 		}
 	}
-	return out, lines.Err()
+	for name, took := range out {
+		out[name] = max(took, parts[name])
+	}
+	return out, whole, lines.Err()
 }

@@ -156,12 +156,15 @@ func TestTestTimes(t *testing.T) {
 				return nil, nil
 			}
 			test := strings.TrimPrefix(name, "p.")
-			return []byte("not an event\n" + event(test+"/part", "900") + event(test, seconds)), nil
+			// The test's own time leaves its parallel subtests out, so the
+			// package's is the one that counts.
+			whole := `{"Action":"pass","Package":"p","Elapsed":` + seconds + "}\n"
+			return []byte("not an event\n" + event(test+"/part", "900") + event(test, "0") + whole), nil
 		}
 		err := c.run()
 		return out.String(), err
 	}
-	write(t, report, event("TestSlow", "100")+event("TestSlow/part", "90")+event("TestQuick", "1"))
+	write(t, report, event("TestSlow", "0")+event("TestSlow/a", "15")+event("TestSlow/b", "15")+event("TestQuick", "1"))
 	if out, err := ask(map[string]string{"p.TestSlow": "60"}, testTimes{report: report, update: true}); err != nil {
 		t.Fatalf("update: %v\n%s", err, out)
 	}
@@ -172,6 +175,16 @@ func TestTestTimes(t *testing.T) {
 	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER p.TestSlow: 130s, was 60s") {
 		t.Fatalf("a slower test: %v\n%s", err, out)
 	}
+	// An update keeps a test the report does not have, and writes nothing when
+	// one does not run: a line is taken out by hand.
+	write(t, report, event("TestOther", "30"))
+	both := map[string]string{"p.TestSlow": "61", "p.TestOther": "30"}
+	if out, err = ask(both, testTimes{report: report, update: true}); err != nil || !strings.Contains(out, "took p.TestSlow 61") {
+		t.Fatalf("update from a report without it: %v\n%s", err, out)
+	}
+	if out, err = ask(map[string]string{"p.TestOther": "30"}, testTimes{report: report, update: true}); !errors.Is(err, errChanged) {
+		t.Fatalf("update with a test that did not run: %v\n%s", err, out)
+	}
 	out, err = ask(nil, testTimes{})
 	if !errors.Is(err, errChanged) || !strings.Contains(out, "GONE p.TestSlow") {
 		t.Fatalf("a test that did not run: %v\n%s", err, out)
@@ -180,6 +193,10 @@ func TestTestTimes(t *testing.T) {
 
 // An answer that was cut off is not written to the baseline.
 func TestCutOff(t *testing.T) {
+	interrupted := []string{"exit 1", "proved: f", "error: whether an input reaches each branch of f is not known: z3 was ended, so nothing was decided"}
+	if !cutOff(interrupted) {
+		t.Errorf("cutOff(%q) = false", interrupted)
+	}
 	for want, verdict := range map[bool][]string{
 		true:  {"exit 1", "undecided: f (z3 was ended before it had answered)"},
 		false: {"exit 1", "unknown: g (it relies on the contract of f, which is undecided)"},

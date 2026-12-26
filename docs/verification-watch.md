@@ -37,13 +37,17 @@ that touches `testdata/verifywatch/` runs the watch.
   `testdata/verifywatch/reference`.
 - **A slow test became slower for a good reason, or there is a new one:** take
   the `took` lines of the `tests` job's log into `testdata/verifywatch/tests.txt`,
+  without the word `took`,
   or download the `go-test-report` artifact and run
   `go run ./scripts/verifywatch tests -update -report report.json`, which times
   the slow ones on your machine. Times of another machine than a GitHub runner
-  move the limits.
+  move the limits. An update never drops a test: take
+  the line of one that was removed out by hand.
 
 ## What it does not see
 
+- A test is timed only when `tests.txt` names it. A new slow test, or one that
+  has grown slow, is not noticed until it is added.
 - `prove` is watched with committed proofs only. No AI is asked.
 - A change in speed smaller than the limits, and one in a case that takes a few
   milliseconds, is not seen.
