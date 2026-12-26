@@ -69,13 +69,13 @@ func CountSteps(goCmd func(dir string, args ...string) *exec.Cmd, in string, roo
 		for slices.ContainsFunc(srcs, func(src []byte) bool { return bytes.Contains(src, []byte(name)) }) {
 			name += "X"
 		}
-		sizes, err := countsSizes(srcs)
+		own, err := redeclared(srcs)
 		if err != nil {
 			return nil, fmt.Errorf("error: %s: %w", p.Dir, err)
 		}
 		for i, src := range srcs {
 			file := filepath.Join(p.Dir, p.GoFiles[i])
-			counted, err := countSteps(file, src, name, stepsPath, sizes)
+			counted, err := countSteps(file, src, name, stepsPath, own)
 			if err != nil {
 				return nil, fmt.Errorf("error: %w", err)
 			}
@@ -97,8 +97,11 @@ const runtimeModule = "github.com/135yshr/whisker"
 
 // countSteps is src, a Go file, with the calls of Step and Size in it, of the
 // package stepsPath imported as name, or nil when it has no function to count.
-// Every line stays the line it was. Without sizes it has no calls of Size.
-func countSteps(file string, src []byte, name, stepsPath string, sizes bool) ([]byte, error) {
+// Every line stays the line it was. own is what its package redeclares: where
+// that is string or append, it has no calls of Size, which might not compile,
+// or not count what they are to.
+func countSteps(file string, src []byte, name, stepsPath string, own map[string]bool) ([]byte, error) {
+	sizes := !own["string"] && !own["append"]
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -143,7 +146,7 @@ func countSteps(file string, src []byte, name, stepsPath string, sizes bool) ([]
 			return
 		}
 		for _, s := range stmts {
-			switch x, made := copies(s); {
+			switch x, made := copies(s, own); {
 			case x == nil:
 			case made:
 				at = append(at, insert{offset(s.End()), "; " + name + ".Size(" + string(src[offset(x.Pos()):offset(x.End())]) + ")"})
@@ -196,15 +199,17 @@ func countSteps(file string, src []byte, name, stepsPath string, sizes bool) ([]
 	return out.Bytes(), nil
 }
 
-// countsSizes says that the names countSteps goes by mean what Go gives them in
-// a package of the files srcs: one may declare a type string, or a variable
-// append, of its own. A package that does is counted without sizes.
-func countsSizes(srcs [][]byte) (bool, error) {
-	own := false
+// redeclared is which of the names countSteps goes by do not mean everywhere
+// what Go gives them in a package of the files srcs: one may declare a type
+// string, or a variable append, of its own.
+func redeclared(srcs [][]byte) (map[string]bool, error) {
+	own := map[string]bool{}
 	named := func(exprs ...ast.Expr) {
 		for _, e := range exprs {
 			if n, ok := e.(*ast.Ident); ok {
-				own = own || slices.Contains([]string{"string", "append", "len", "min", "max"}, n.Name)
+				if slices.Contains([]string{"string", "append", "len", "min", "max"}, n.Name) {
+					own[n.Name] = true
+				}
 			}
 		}
 	}
@@ -213,10 +218,19 @@ func countsSizes(srcs [][]byte) (bool, error) {
 			named(n)
 		}
 	}
+	fields := func(lists ...*ast.FieldList) {
+		for _, l := range lists {
+			if l != nil {
+				for _, f := range l.List {
+					idents(f.Names)
+				}
+			}
+		}
+	}
 	for _, src := range srcs {
 		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -226,9 +240,11 @@ func countsSizes(srcs [][]byte) (bool, error) {
 				}
 			case *ast.TypeSpec:
 				named(n.Name)
+				fields(n.TypeParams)
 			case *ast.ValueSpec:
 				idents(n.Names)
 			case *ast.FuncDecl:
+				fields(n.Recv)
 				if n.Recv == nil {
 					named(n.Name)
 					break
@@ -245,8 +261,8 @@ func countsSizes(srcs [][]byte) (bool, error) {
 						return true
 					})
 				}
-			case *ast.Field:
-				idents(n.Names)
+			case *ast.FuncType:
+				fields(n.TypeParams, n.Params, n.Results)
 			case *ast.AssignStmt:
 				if n.Tok == token.DEFINE {
 					named(n.Lhs...)
@@ -259,7 +275,7 @@ func countsSizes(srcs [][]byte) (bool, error) {
 			return true
 		})
 	}
-	return !own, nil
+	return own, nil
 }
 
 // copies is the expression whose value s, an assignment, copies as a whole, and
@@ -267,7 +283,7 @@ func countsSizes(srcs [][]byte) (bool, error) {
 // made is set, and the slice append adds to another. One append grows adds in
 // place, as a rule. It is nil when there is none, or none that can be written
 // once more and mean the same.
-func copies(s ast.Stmt) (x ast.Expr, made bool) {
+func copies(s ast.Stmt, own map[string]bool) (x ast.Expr, made bool) {
 	a, ok := s.(*ast.AssignStmt)
 	if !ok || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
 		return nil, false
@@ -297,7 +313,7 @@ func copies(s ast.Stmt) (x ast.Expr, made bool) {
 		return nil, false
 	}
 	// What the statement calls may change which place x.f or x[i] is.
-	if _, name := a.Lhs[0].(*ast.Ident); !name && calls(a.Rhs[0]) {
+	if _, name := a.Lhs[0].(*ast.Ident); !name && calls(a.Rhs[0], own) {
 		return nil, false
 	}
 	return a.Lhs[0], true
@@ -326,12 +342,12 @@ func isPlace(e ast.Expr) bool {
 }
 
 // calls says that e calls a function, but for the conversion of a string and
-// the like.
-func calls(e ast.Expr) (found bool) {
+// the like, where they are Go's and not of the package's own.
+func calls(e ast.Expr, own map[string]bool) (found bool) {
 	ast.Inspect(e, func(n ast.Node) bool {
 		if c, ok := n.(*ast.CallExpr); ok {
 			fn, ok := c.Fun.(*ast.Ident)
-			found = found || !ok || !slices.Contains([]string{"string", "len", "min", "max"}, fn.Name)
+			found = found || !ok || !slices.Contains([]string{"string", "len", "min", "max"}, fn.Name) || own[fn.Name]
 		}
 		return !found
 	})

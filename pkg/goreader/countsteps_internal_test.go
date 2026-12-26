@@ -3,6 +3,8 @@ package goreader
 import (
 	"go/parser"
 	"go/token"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -63,14 +65,14 @@ func body(x int) int
 
 func whiskerSteps() { steps.Step();}
 `
-	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps", true)
+	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps", nil)
 	if err != nil || string(got) != want {
 		t.Errorf("%v\n%s", err, got)
 	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "lib.go", got, 0); err != nil {
 		t.Error(err)
 	}
-	if none, err := countSteps("t.go", []byte("package lib\n\ntype T struct{}\n"), "steps", "a/steps", true); none != nil || err != nil {
+	if none, err := countSteps("t.go", []byte("package lib\n\ntype T struct{}\n"), "steps", "a/steps", nil); none != nil || err != nil {
 		t.Errorf("a file with no function: %s, %v", none, err)
 	}
 	if !strings.Contains(string(got), "package lib;") {
@@ -156,7 +158,7 @@ func R(n int) string { steps.Step();
 	return R(g())
 }
 `
-	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps", true)
+	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps", nil)
 	if err != nil || string(got) != want {
 		t.Errorf("%v\n%s", err, got)
 	}
@@ -166,30 +168,42 @@ func R(n int) string { steps.Step();
 }
 
 // A package that gives string or append a meaning of its own is counted
-// without sizes, which would not compile or not mean the same.
-func TestCountsSizes(t *testing.T) {
+// without sizes, which would not compile or not mean the same. One that names
+// a parameter min, or a field string, is counted as any other.
+func TestRedeclared(t *testing.T) {
 	t.Parallel()
-	for src, want := range map[string]bool{
-		"func f(s string) string { return s + s }":                        true,
-		"type T struct{}\n\nfunc (T) len(x int) int { y := x; return y }": true,
-		"func f(x int) (len int) { return x }":                            false,
-		"type string int":                                                 false,
-		"func f[string ~int](x string) string { return x + 1 }":           false,
-		"type T[A any] struct{ a A }\n\nfunc (t T[string]) f() {}":        false,
-		"type T[A, B any] struct{ a A }\n\nfunc (t *T[A, string]) f() {}": false,
-		"func append(a, b []int) []int { return a }":                      false,
-		"func f() { append := 1; _ = append }":                            false,
-		"func f() { for string := range 3 { _ = string } }":               false,
-		"var min, max = 1, 2":                                             false,
-		"func f() { g := func(string int) {}; g(1) }":                     false,
+	for src, want := range map[string]string{
+		"func f(s string) string { return s + s }":                                 "",
+		"type T struct{ string, len int }\n\nfunc (T) len(x int) int { return x }": "",
+		"type I interface{ append(int) }":                                          "",
+		"func f(x int) (len int) { return x }":                                     "len",
+		"func clamp(x, min, max int) int { return x }":                             "max min",
+		"type string int": "string",
+		"func f[string ~int](x string) string { return x + 1 }":                "string",
+		"type P[string any] struct{ a string }":                                "string",
+		"type T[A any] struct{ a A }\n\nfunc (t T[string]) f() {}":             "string",
+		"type T[A, B any] struct{ a A }\n\nfunc (t *T[A, string]) f() {}":      "string",
+		"type T int\n\nfunc (append T) f() {}":                                 "append",
+		"func append(a, b []int) []int { return a }":                           "append",
+		"func f() { append := 1; _ = append }":                                 "append",
+		"func f() { for string := range 3 { _ = string } }":                    "string",
+		"func f(x any) { switch string := x.(type) { case int: _ = string } }": "string",
+		"func f() { g := func(string int) {}; g(1) }":                          "string",
 	} {
-		got, err := countsSizes([][]byte{[]byte("package lib\n"), []byte("package lib\n\n" + src + "\n")})
-		if err != nil || got != want {
-			t.Errorf("%s: %v, %v", src, got, err)
+		own, err := redeclared([][]byte{[]byte("package lib\n"), []byte("package lib\n\n" + src + "\n")})
+		if got := strings.Join(slices.Sorted(maps.Keys(own)), " "); err != nil || got != want {
+			t.Errorf("%s: %q, %v", src, got, err)
 		}
 	}
-	got, err := countSteps("lib.go", []byte("package lib\n\nfunc f(a string) string { a += a; return a + a }\n"), "steps", "a/steps", false)
+	got, err := countSteps("lib.go", []byte("package lib\n\nfunc f(a string) string { a += a; return a + a }\n"), "steps", "a/steps", map[string]bool{"string": true})
 	if want := "package lib; import steps \"a/steps\"\n\nfunc f(a string) string { steps.Step(); a += a; return a + a }\n"; err != nil || string(got) != want {
 		t.Errorf("%v\n%s", err, got)
+	}
+	src := "package lib\n\nfunc f(p *T, a string) { p.s += len(a) }\n"
+	for own, sized := range map[string]bool{"min": true, "len": false} {
+		got, err := countSteps("lib.go", []byte(src), "steps", "a/steps", map[string]bool{own: true})
+		if err != nil || strings.Contains(string(got), "steps.Size(p.s)") != sized || !strings.Contains(string(got), "steps.Size(a)") {
+			t.Errorf("own %s: %v\n%s", own, err, got)
+		}
 	}
 }
