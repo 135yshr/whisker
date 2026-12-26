@@ -25,8 +25,8 @@ counterexample is left out.
 
 ## When a change is right
 
-Run these from the root of the repository, with z3 4.13 and Lean on the PATH,
-and put the changed file in the same pull request as the change. A pull request
+Run these from the root of the repository, with z3 4.13 and Lean on the PATH
+and `./whisker` built from the change (`make build`), and put the changed file in the same pull request as the change. A pull request
 that touches `testdata/verifywatch/` runs the watch.
 
 - **An answer changed:** `go run ./scripts/verifywatch verdicts -update`. It

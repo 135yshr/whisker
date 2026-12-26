@@ -169,6 +169,10 @@ jobs:
     # A job that runs out of time ends as cancelled, not as failed.
     if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
+    # Two runs that fail at once do not each open an issue.
+    concurrency:
+      group: verification-watch-notify
+      cancel-in-progress: false
     permissions:
       issues: write
     steps:
