@@ -1,3 +1,8 @@
+# [v0.142.1](https://github.com/135yshr/whisker/compare/v0.142.0...v0.142.1) (2026-12-26)
+
+## 🐛 Bug Fixes
+- [`4fd5a20`](https://github.com/135yshr/whisker/commit/4fd5a20)  fix: verify reports no counterexample that rests on a call of the function itself (#315) (Issues: [`#315`](https://github.com/135yshr/whisker/issues/315))
+
 # [v0.142.0](https://github.com/135yshr/whisker/compare/v0.141.4...v0.142.0) (2026-12-26)
 
 ## ✨ New Features
