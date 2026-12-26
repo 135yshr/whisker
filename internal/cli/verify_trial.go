@@ -182,7 +182,7 @@ func (o *outcome) brokeOn(t rttesting.ContractTrial) {
 // tryBeforeProving tries the contract of fn as tryUnproved does, and makes o
 // the counterexample when an input breaks it. Whatever else the trial comes to
 // says nothing yet, and is kept for tryUnproved, which says it of what is not
-// proved in the end. A trial that was interrupted is made again then.
+// proved in the end. One that was cut short, or not made, is made again then.
 func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, settings *propSettings, limit verify.Limit) {
 	seed, count, err := settings.get()
 	if err != nil {
@@ -196,7 +196,7 @@ func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, 
 		o.brokeOn(t)
 		return
 	}
-	if trials.Interrupted[fn.Name] == nil {
+	if trials.Interrupted[fn.Name] == nil && trials.NotTried[fn.Name] == "" && trials.Stopped[fn.Name] == "" {
 		o.early = trials
 	}
 }

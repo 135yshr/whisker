@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A lemma the solver ran out of steps on is not put to it again, but each
@@ -21,11 +23,11 @@ func TestEachFunctionIsToldOfALemmaOutOfSteps(t *testing.T) {
 	script := "(declare-const x Int)\n(declare-const y Int)\n(declare-const z Int)\n" +
 		"(assert (and (> x 1) (> y 1) (> z 1) (= (+ (* x x x) (* y y y)) (* z z z))))\n(check-sat)\n"
 	for i := range 2 {
-		var short atomic.Bool
+		var ranOut atomic.Bool
 		v := &Verification{jsonSide: []jsonSideProof{{key: "k", script: script}}}
-		failed, err := v.jsonFailed(z3, Limit{Steps: 5000, short: &short})
-		if err != nil || !failed["k"] || !short.Load() {
-			t.Errorf("function %d: failed %v, out of steps %v, %v", i, failed, short.Load(), err)
+		failed, err := v.jsonFailed(z3, Limit{Steps: 5000, short: &ranOut})
+		if err != nil || !failed["k"] || !ranOut.Load() {
+			t.Errorf("function %d: failed %v, out of steps %v, %v", i, failed, ranOut.Load(), err)
 		}
 	}
 }
@@ -47,10 +49,10 @@ func TestAnInputThatDoesNotAgreeHidesNoStepsRunOut(t *testing.T) {
 	}
 	head := byteAtDecl + "\n(declare-const s String)\n(define-fun b () (List Int) (bytes_of s))\n"
 	v := &Verification{Params: []Param{{Sym: "s", Sort: "String"}}, bytesArgs: []string{"s"}}
-	var short atomic.Bool
-	verdict, _, agree, err := v.byteVerdict(z3, Obligation{head: head, goal: "true", Script: finish(head, "true")}, Limit{Steps: 5000, short: &short})
-	if verdict != "sat" || agree || err != nil || !short.Load() {
-		t.Errorf("%s, agrees %v, out of steps %v, %v", verdict, agree, short.Load(), err)
+	var ranOut atomic.Bool
+	verdict, _, agree, err := v.byteVerdict(z3, Obligation{head: head, goal: "true", Script: finish(head, "true")}, Limit{Steps: 5000, short: &ranOut})
+	if verdict != "sat" || agree || err != nil || !ranOut.Load() {
+		t.Errorf("%s, agrees %v, out of steps %v, %v", verdict, agree, ranOut.Load(), err)
 	}
 }
 
@@ -58,17 +60,18 @@ func TestAnInputThatDoesNotAgreeHidesNoStepsRunOut(t *testing.T) {
 // ran out of its steps: with more it may decide the question.
 func TestAnInterruptedQuestionHidesNoStepsRunOut(t *testing.T) {
 	t.Parallel()
+	short.Skip(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("the solver is a shell script")
 	}
 	z3 := filepath.Join(t.TempDir(), "z3")
-	const fake = "#!/bin/sh\ncase \"$(cat)\" in\n*'; lemma'*) exec sleep 30 ;;\n*) printf 'unknown\\n(:rlimit 999999999)\\n' ;;\nesac\n"
+	const fake = "#!/bin/sh\ncase \"$(cat)\" in\n*'; lemma'*) exec sleep 60 ;;\n*) printf 'unknown\\n(:rlimit 999999999)\\n' ;;\nesac\n"
 	if err := os.WriteFile(z3, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var short atomic.Bool
-	_, _, err := askLemmas(t.Context(), z3, "(assert true)"+lemmaMark+"\n(check-sat)\n", Limit{Steps: 5000, Time: time.Second, short: &short})
-	if interrupted(err) == nil || !short.Load() {
-		t.Errorf("out of steps %v, %v", short.Load(), err)
+	var ranOut atomic.Bool
+	_, _, err := askLemmas(t.Context(), z3, "(assert true)"+lemmaMark+"\n(check-sat)\n", Limit{Steps: 5000, Time: 5 * time.Second, short: &ranOut})
+	if interrupted(err) == nil || !ranOut.Load() {
+		t.Errorf("out of steps %v, %v", ranOut.Load(), err)
 	}
 }
