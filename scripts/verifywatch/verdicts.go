@@ -86,13 +86,9 @@ func (v verdicts) run() error {
 		}
 		// What was not asked keeps what the baseline has.
 		if !v.prove {
-			withProofs, err := cases(true)
-			if err != nil {
-				return err
-			}
-			for _, c := range withProofs {
-				if lines, ok := want[c.name]; ok && strings.HasPrefix(c.name, "prove ") {
-					got[c.name] = lines
+			for name, lines := range want {
+				if strings.HasPrefix(name, "prove ") {
+					got[name] = lines
 				}
 			}
 		}

@@ -164,7 +164,7 @@ func TestTestTimes(t *testing.T) {
 		err := c.run()
 		return out.String(), err
 	}
-	write(t, report, event("TestSlow", "0")+event("TestSlow/a", "15")+event("TestSlow/b", "15")+event("TestQuick", "1"))
+	write(t, report, event("TestSlow", "0")+event("TestSlow/a", "15")+event("TestSlow/b", "0")+event("TestSlow/b/c", "15")+event("TestQuick", "1"))
 	if out, err := ask(map[string]string{"p.TestSlow": "60"}, testTimes{report: report, update: true}); err != nil {
 		t.Fatalf("update: %v\n%s", err, out)
 	}

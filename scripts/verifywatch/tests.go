@@ -122,9 +122,6 @@ func (t testTimes) tests() (map[string]time.Duration, error) {
 			return nil, err
 		}
 		maps.DeleteFunc(all, func(_ string, d time.Duration) bool { return d < slowTest })
-		if len(all) == 0 {
-			return nil, fmt.Errorf("%s has no slow test", t.report)
-		}
 		// A test the baseline names stays in it, whether or not the report has
 		// it: one that did not run says so when it is timed.
 		named, err := t.named()
@@ -132,6 +129,9 @@ func (t testTimes) tests() (map[string]time.Duration, error) {
 			return nil, err
 		}
 		maps.Copy(all, named)
+		if len(all) == 0 {
+			return nil, fmt.Errorf("%s has no slow test", t.report)
+		}
 		return all, nil
 	}
 	return t.named()
@@ -167,7 +167,8 @@ func (t testTimes) named() (map[string]time.Duration, error) {
 // test's time is its own or that of its subtests added up, whichever is more:
 // go test leaves parallel subtests out of their parent's.
 func testDurations(r io.Reader) (map[string]time.Duration, time.Duration, error) {
-	out, parts := map[string]time.Duration{}, map[string]time.Duration{}
+	// Each test and subtest that ended, by package, then by its name with "/".
+	ended := map[string]map[string]time.Duration{}
 	var whole time.Duration
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, 16<<20)
@@ -184,18 +185,31 @@ func testDurations(r io.Reader) (map[string]time.Duration, time.Duration, error)
 			continue
 		}
 		took := time.Duration(event.Elapsed * float64(time.Second))
-		parent, rest, sub := strings.Cut(event.Test, "/")
-		switch {
-		case event.Test == "":
+		if event.Test == "" {
 			whole = took
-		case !sub:
-			out[event.Package+"."+parent] = took
-		case !strings.Contains(rest, "/"):
-			parts[event.Package+"."+parent] += took
+			continue
 		}
+		if ended[event.Package] == nil {
+			ended[event.Package] = map[string]time.Duration{}
+		}
+		ended[event.Package][event.Test] = took
 	}
-	for name, took := range out {
-		out[name] = max(took, parts[name])
+	out := map[string]time.Duration{}
+	for pkg, tests := range ended {
+		// Longest names first, so that a test has all its subtests' time when
+		// it is added to its own parent's.
+		names := slices.SortedFunc(maps.Keys(tests), func(a, b string) int {
+			return strings.Count(b, "/") - strings.Count(a, "/")
+		})
+		parts := map[string]time.Duration{}
+		for _, name := range names {
+			took := max(tests[name], parts[name])
+			if i := strings.LastIndex(name, "/"); i >= 0 {
+				parts[name[:i]] += took
+			} else {
+				out[pkg+"."+name] = took
+			}
+		}
 	}
 	return out, whole, lines.Err()
 }

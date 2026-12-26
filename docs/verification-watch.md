@@ -2,8 +2,8 @@
 
 The [Verification watch](../.github/workflows/verification-watch.yml) workflow
 runs every day and can be started by hand (Actions, Verification watch, Run
-workflow). When it fails, it opens the issue "Verification watch failed", or
-comments on the one that is open.
+workflow). When a scheduled or manual run fails, it opens the issue
+"Verification watch failed", or comments on the one that is open.
 
 ## What it compares
 
@@ -35,14 +35,15 @@ that touches `testdata/verifywatch/` runs the watch.
   Without Lean, `-prove=false` keeps the answers of `prove` as they are.
 - **`whisker` became slower for a good reason:** put a newer commit of `main` in
   `testdata/verifywatch/reference`.
-- **A slow test became slower for a good reason, or there is a new one:** take
-  the `took` lines of the `tests` job's log into `testdata/verifywatch/tests.txt`,
-  without the word `took`,
-  or download the `go-test-report` artifact and run
+- **A slow test became slower for a good reason:** take the `took` lines of the
+  `tests` job's log into `testdata/verifywatch/tests.txt`, without the word
+  `took`.
+- **A new slow test:** the log does not name it. Download the `go-test-report`
+  artifact and run
   `go run ./scripts/verifywatch tests -update -report report.json`, which times
   the slow ones on your machine. Times of another machine than a GitHub runner
-  move the limits. An update never drops a test: take
-  the line of one that was removed out by hand.
+  move the limits. An update never drops a test: take the line of one that was
+  removed out by hand.
 
 ## What it does not see
 

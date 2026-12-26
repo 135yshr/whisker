@@ -2,6 +2,7 @@
 # go run ./scripts/verifywatch tests -update (see docs/verification-watch.md).
 github.com/135yshr/whisker/compiler.TestANamedGoStringTypeThatIsAnErrorGoesWhereGoWantsAnError 3
 github.com/135yshr/whisker/compiler.TestAnArgumentOfUnknownTypeIsHeldToTheParameters 2
+github.com/135yshr/whisker/compiler.TestFuzzTakesRune 1
 github.com/135yshr/whisker/compiler.TestWhiskerGoldenFiles 24
 github.com/135yshr/whisker/internal/cli.TestALemmaOfRecursionThatDoesNotFallFails 15
 github.com/135yshr/whisker/internal/cli.TestAPlantedBugInTheJSONPackagesIsNotProved 105
@@ -11,6 +12,7 @@ github.com/135yshr/whisker/internal/cli.TestAPlantedBugInTheStringPackagesIsACou
 github.com/135yshr/whisker/internal/cli.TestCheckDoesNotProveTheTimeTheoremsWithABug 20
 github.com/135yshr/whisker/internal/cli.TestCheckProvesTheJSONTheoremsAgainstTheGoCode 16
 github.com/135yshr/whisker/internal/cli.TestCheckProvesThePasswordTheoremsAgainstTheGoCode 25
+github.com/135yshr/whisker/internal/cli.TestCheckProvesTheRegexpTheoremsAgainstTheGoCode 17
 github.com/135yshr/whisker/internal/cli.TestCheckProvesTheStringTheoremsAgainstTheGoCode 17
 github.com/135yshr/whisker/internal/cli.TestGuardReportsTheGoAPromiseReaches 16
 github.com/135yshr/whisker/internal/cli.TestProveCheckWithLean 26
@@ -31,6 +33,7 @@ github.com/135yshr/whisker/pkg/goreader.TestEncodingJSONIsNotReadWithoutJSONv2 3
 github.com/135yshr/whisker/pkg/goreader.TestWhatJSONDoesBeyondItsModelIsRefused 4
 github.com/135yshr/whisker/pkg/goreader.TestWhatOfTimeIsNotTheCalendarIsRefused 1
 github.com/135yshr/whisker/pkg/goreader.TestWhatRegexpDoesBesidesMatchingIsRefused 2
+github.com/135yshr/whisker/pkg/interpreter.TestSelfTailCallsAreNotCounted 1
 github.com/135yshr/whisker/pkg/interpreter.TestTailCallAfterATryInABranchRunsInConstantDepth 4
 github.com/135yshr/whisker/pkg/leandiff.TestEveryArgumentOfADifferenceIsMadeSmaller 15
 github.com/135yshr/whisker/pkg/leandiff.TestTheStringBuiltinsAgreeWithTheRuntime 16
@@ -41,6 +44,7 @@ github.com/135yshr/whisker/pkg/verify.TestAPanicInALoopBeforeTheCutIsNotTakenToS
 github.com/135yshr/whisker/pkg/verify.TestAParameterIsAppendedTo 2
 github.com/135yshr/whisker/pkg/verify.TestEveryGoConstructAgreesWithGo 65
 github.com/135yshr/whisker/pkg/verify.TestJSONMethodsDecodeAsGoDoes 12
+github.com/135yshr/whisker/pkg/verify.TestTheFoldIsTheScript 4
 github.com/135yshr/whisker/pkg/verify.TestTheJSONDecoderAgreesWithGo 66
 github.com/135yshr/whisker/pkg/verify.TestTheJSONModelsAgreeWithGo 49
 github.com/135yshr/whisker/pkg/verify.TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes 7
