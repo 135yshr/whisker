@@ -81,7 +81,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 	} else {
 		limit := verify.Limit{Steps: searchSteps}
 		cmp := &goComparer{gp: s.ex.gp, z3: z3, settings: s.settings, limit: limit}
-		outcomes, err = verifyAll(s.ex.prog, s.ex.info, order, z3, limit, cmp)
+		outcomes, err = verifyAll(s.ex.prog, s.ex.info, order, z3, limit, cmp, nil)
 		if err != nil {
 			report(stderr, err)
 			return searched{}, false

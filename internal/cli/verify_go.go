@@ -324,7 +324,7 @@ func confirmInGo(path string, source []byte, order []*ast.FuncStmt, outcomes map
 func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, all bool) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 && !all {
+		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || o.found || len(o.reads) == 0 && !all {
 			continue
 		}
 		call := showCall(fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)

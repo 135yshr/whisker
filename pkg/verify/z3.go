@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -67,6 +68,10 @@ type Report struct {
 	// clauses of the parameters' types, so nothing was there to prove. What
 	// Detail says of that rests on what the requires read alone.
 	NoInput bool
+	// OutOfSteps says that z3 made all the steps it was given on a question and
+	// did not decide it: with more, what is not proved may be. Without it, more
+	// steps change nothing.
+	OutOfSteps bool
 	// ClauseArgs says that a parameter is, or holds, a value of a type with
 	// requires clauses, which the arguments of Args may not be able to make.
 	ClauseArgs bool
@@ -162,11 +167,13 @@ func solverVersion(path string) (string, error) {
 // model is read back as the parameters' values. A question z3 was interrupted
 // at makes the report Undecided, unless what was asked beside it settles it.
 func Run(v *Verification, z3 string, limit Limit) (Report, error) {
+	var short atomic.Bool
+	limit.short = &short
 	rep, err := run(v, z3, limit)
 	if err == nil && rep.Status == Proved {
 		var x *Verification
 		var detail string
-		if x, detail, err = v.noInput(z3, limit); x != nil && err == nil {
+		if x, detail, err = v.noInput(z3, limit.whole()); x != nil && err == nil {
 			rep = Report{Func: v.Func, Status: Unknown, Detail: detail, NoInput: true}
 			// What the body reads says nothing of whether there is an input,
 			// so v rests only on what its requires do.
@@ -179,7 +186,7 @@ func Run(v *Verification, z3 string, limit Limit) (Report, error) {
 		rep, err = Report{Func: v.Func, Status: Undecided, Detail: i.Detail()}, nil
 	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
-	rep.ClauseArgs = v.takesClauses()
+	rep.ClauseArgs, rep.OutOfSteps = v.takesClauses(), short.Load()
 	return rep, err
 }
 
@@ -538,6 +545,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 		image         bool
 	}
 	answers := make(chan answer, 2)
+	limit, undecided := limit.apart()
 	go func() {
 		v, r, e := askLemmas(ctx, z3, script, limit)
 		answers <- answer{v, r, e, false}
@@ -567,6 +575,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 				if err := parent.Err(); err != nil {
 					return "", "", err
 				}
+				undecided()
 				return "", "", limit.stillRunning()
 			}
 			switch {
@@ -584,9 +593,11 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 			if err := parent.Err(); err != nil {
 				return "", "", err
 			}
+			undecided()
 			return "", "", limit.stillRunning()
 		}
 	}
+	undecided()
 	return kept.verdict, kept.rest, cmp.Or(kept.err, stopped)
 }
 
@@ -632,6 +643,7 @@ func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict,
 		lemmas        bool
 	}
 	answers := make(chan answer, 2)
+	limit, undecided := limit.apart()
 	with := stripMarked(script, definitionMark)
 	opaque := with != script
 	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark, instanceMark)} {
@@ -655,6 +667,7 @@ func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict,
 			}
 		}
 	}
+	undecided()
 	if stopped != nil {
 		return "", "", stopped
 	}
@@ -724,6 +737,7 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 		return "", "", limit.stillRunning()
 	case "unknown":
 		if used >= uint64(limit.steps(script)) {
+			limit.ranOut()
 			return "limit", rest, nil
 		}
 		return first, rest, nil

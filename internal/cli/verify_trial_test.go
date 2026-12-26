@@ -7,8 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // skippedBreaks is skipped by verify (it calls toString), and its contract
@@ -299,5 +305,98 @@ func TestVerifyReportsNoCounterexampleThatRestsOnASelfCall(t *testing.T) {
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "1")
 	if code != 1 || !strings.Contains(out, "unknown: gcd (") || !strings.Contains(out, "counterexample: up (n = ") || !strings.Contains(out, "confirmed by a run") {
 		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// A function z3 does not decide in the first of its steps is run on inputs
+// before z3 makes the rest, and once an input breaks it z3 is asked no more.
+func TestVerifyTriesBeforeZ3MakesAllItsSteps(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	z3, err := verify.FindSolver()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// z3 needs some 22 million steps.
+	prog, errs := whisker.Parse("fn square(n Int) Int\n  requires n > -46341 && n < 46341\n  ensures result >= n\n{\n  n * n\n}\n", "a.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	info, cerrs := checker.New().Check(prog)
+	if len(cerrs) > 0 {
+		t.Fatal(cerrs)
+	}
+	fn := prog.Stmts[len(prog.Stmts)-1].(*ast.FuncStmt)
+	for _, breaks := range []bool{true, false} {
+		tried := 0
+		out, err := verifyAll(prog, info, []*ast.FuncStmt{fn}, z3, verify.Limit{Steps: 1_000_000}, &goComparer{}, func(_ *ast.FuncStmt, o *outcome) {
+			tried++
+			if breaks {
+				o.brokeOn(rttesting.ContractTrial{Func: "square", Args: "n = 0"})
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := out["square"]
+		if want := map[bool]verify.Status{true: verify.Counterexample, false: verify.Unknown}[breaks]; tried != 1 || o.rep.Status != want {
+			t.Errorf("breaks %v: tried %d times, %+v", breaks, tried, o.rep)
+		}
+	}
+}
+
+// What a string's length is compared with is the length of another: z3 decides
+// it by integers, where the bits of the lengths took it all its steps.
+func TestVerifyProvesTheLengthOfAString(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	out, code := verifyFile(t, dialect.Whisker, "fn tagged(s String) String\n  ensures len(result) > len(s)\n{\n  s + \"!\"\n}\n\n"+
+		"fn bare(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(s)\n}\n", "-steps", "2M", "-no-try")
+	if code != 0 || out != "proved: tagged\nproved: bare\n" {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// A function z3 needs more than the first of its steps for is proved with all
+// of them, whichever question ran out of the first, and one with no input is
+// said to have none.
+func TestATryBeforeTheProofLosesNoProof(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"invariant lib.countPos at \"lib/lib.go:5\"\n  c >= 0 && c <= i && i >= 0 && i <= len(xs)\n\n"+
+		"fn f(xs List[Int]) Int\n  ensures result >= 0 && result <= len(xs)\n{\n  lib.countPos(xs)\n}\n\n"+
+		"print(f([1]))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", "package lib\n\nfunc CountPos(xs []int) int {\n\tc, i := 0, 0\n\tfor i < len(xs) {\n\t\tif xs[i] > 0 {\n\t\t\tc++\n\t\t}\n\t\ti++\n\t}\n\treturn c\n}\n")
+	for _, steps := range []string{"1M", "2M"} {
+		out, errs, code := verifyIn(t, "-steps", steps, path)
+		if code != 0 || !strings.Contains(out, "proved: f\n") {
+			t.Errorf("with %s steps: code %d\n%s%s", steps, code, out, errs)
+		}
+	}
+	const none = "fn f(n Int, m Int) Int\n  requires n > 1 && m > 1 && n < 60000 && m < 60000\n  requires n * m == 104729\n  ensures result == n\n{\n  n\n}\n"
+	tried, _ := verifyFile(t, dialect.Whisker, none, "-steps", "1M")
+	untried, _ := verifyFile(t, dialect.Whisker, none, "-steps", "1M", "-no-try")
+	if tried != untried || !strings.Contains(tried, "no input meets requires") {
+		t.Errorf("%s\nand with -no-try:\n%s", tried, untried)
+	}
+}
+
+// A function z3 does not decide with all its steps either is not run on its
+// inputs again: what the first trial came to is said.
+func TestATryBeforeTheProofIsMadeOnce(t *testing.T) {
+	// Not parallel: it stands in every trial.
+	needTrial(t)
+	made, saved := 0, tryContracts
+	t.Cleanup(func() { tryContracts = saved })
+	tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+		made++
+		return saved(path, source, fns, seed, count, limit)
+	}
+	const hard = "fn f(a Int, b Int, c Int) Int\n  requires a > 0 && b > 0 && c > 0 && a < 999 && b < 999 && c < 999\n  ensures result != 0\n{\n  a * a * a + b * b * b - c * c * c\n}\n"
+	out, _ := verifyFile(t, dialect.Whisker, hard, "-steps", "100000")
+	if made != 1 || !strings.Contains(out, "unknown: f ") || !strings.Contains(out, "did not break it, ") {
+		t.Errorf("%d trials\n%s", made, out)
 	}
 }

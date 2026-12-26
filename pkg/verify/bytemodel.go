@@ -215,6 +215,8 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	// The model of a script is put again beside the other still running, so
 	// that that one being unsat ends both.
 	answers := make(chan tried, 2)
+	all := limit
+	limit, undecided := all.apart()
 	for _, full := range []bool{true, false} {
 		script := o.Script
 		if !full {
@@ -245,11 +247,18 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 			failed = cmp.Or(failed, a.err)
 			stopped = cmp.Or(stopped, interrupted(a.err))
 		case a.again == "sat" && !a.full:
+			// Taken before the other script ended. When it is no
+			// counterexample, whether that one had run out of steps by now is
+			// chance, so it counts as if it had.
+			if !a.agree {
+				all.ranOut()
+			}
 			return a.again, a.model, a.agree, nil
 		case a.again == "sat":
 			found = &a
 		}
 	}
+	undecided()
 	if stopped != nil {
 		return "", nil, false, stopped
 	}
@@ -261,7 +270,10 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	}
 	// A sat of the whole script with no model of strings that are their
 	// bytes names no input either, so the short strings are tried then too.
-	if cv, cm, ca, cerr := v.tryCandidates(z3, o, limit); cv == "sat" || cerr != nil && whole != "sat" {
+	limit, undecided = all.apart()
+	cv, cm, ca, cerr := v.tryCandidates(z3, o, limit)
+	undecided()
+	if cv == "sat" || cerr != nil && whole != "sat" {
 		return cv, cm, ca, cerr
 	}
 	return whole, nil, false, nil
@@ -406,7 +418,7 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, limit Limit) (verd
 			// toBytes, which the solver does not work out of a string.
 			script := stripMarked(head+fixParams(v.Params, candidate)+groundStrings(v.Params, candidate, head, nil)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
 			wg.Go(func() {
-				cv, cm, ca, cerr := solve(z3, script, withTraces(v.Params, o.traces), v.bytesArgs, limit.share(candidateShare))
+				cv, cm, ca, cerr := solve(z3, script, withTraces(v.Params, o.traces), v.bytesArgs, limit.Share(candidateShare))
 				answers[i] = answer{cv, cm, ca, cerr}
 			})
 		}

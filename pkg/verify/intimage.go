@@ -31,11 +31,13 @@ import (
 const imageTwin = "!i"
 
 // intImageWanted reports whether script is one an integer image is asked of:
-// one with the time model.
+// one with the time model, or one that takes the length of a string, which is
+// an integer to z3 and an Int of 64 bits to the program.
 func intImageWanted(script string) bool {
 	// readSexps reads a symbol quoted with bars without them, which the
 	// image could not write back.
-	return strings.Contains(script, "(declare-datatypes ((GoTime 0))") && !strings.Contains(script, "|")
+	mixes := strings.Contains(script, "(declare-datatypes ((GoTime 0))") || strings.Contains(script, "((_ int2bv 64) (str.len ")
+	return mixes && !strings.Contains(script, "|")
 }
 
 // imageSort is a sort of the script: a bit vector of bits, Int, Bool,

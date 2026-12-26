@@ -111,6 +111,22 @@ func TestAGoFunctionAgreesWithItsModel(t *testing.T) {
 	}
 }
 
+// A string of many different characters takes z3 no more steps to evaluate a
+// model on than it is given: the inputs of this seed hold one that took it
+// nine times as many.
+func TestAModelOfALoopOverALongStringIsEvaluated(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("../../internal/cli/testdata/password/password.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z3, funcs, run := goDiffModule(t, map[string]string{"password/password.go": string(src)}, "password.NewPassword")
+	m, err := verify.DiffGo(funcs[0], run, z3, 1798312407469841589, verify.DefaultGoCases)
+	if err != nil || m != nil {
+		t.Errorf("mismatch %v, error %v", m, err)
+	}
+}
+
 // The comparison program runs what Go does: a division by zero, a negative
 // shift and a call of panic each stop it the way they stop Go.
 func TestTheComparisonProgramRunsGo(t *testing.T) {

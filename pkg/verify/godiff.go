@@ -555,7 +555,9 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 // byteAtOf is byteAtDef with the bytes of each string of the input written
 // out: the same function, but one that a loop over an input's bytes reads as
 // bit vectors, where the solver would otherwise work out the characters of a
-// string at an index it picks, which is slow.
+// string at an index it picks, which is slow. It is said as a recursive
+// function, though it is none: z3 writes any other out in full in each
+// function that calls it, and in each of those, as it reads them.
 func byteAtOf(inputs map[string]bool) string {
 	if len(inputs) == 0 {
 		return byteAtDef
@@ -569,7 +571,7 @@ func byteAtOf(inputs map[string]bool) string {
 			body = fmt.Sprintf("(ite (and (= i (_ bv%d 64)) (= s %s)) (_ bv%d 8) %s)", k, lit, v[k], body)
 		}
 	}
-	return "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) " + body + ")"
+	return "(define-fun-rec byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) " + body + ")"
 }
 
 // byteAtDecl declares byte_at, which a proof knows only some bytes of (see
@@ -684,11 +686,12 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
+	script := withoutUnused(b.String())
 	limit := m.evalLimit.atLeast(evalSteps)
 	ctx, cancel := limit.within(context.Background())
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, b.String(), limit.args(b.String())...)
+	runErr := runSolver(ctx, z3, &out, script, limit.args(script)...)
 	if ctx.Err() != nil {
 		return GoOutcome{}, limit.stillRunning()
 	}
@@ -697,6 +700,9 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	}
 	answers := readSexps(out.String())
 	fail := func() (GoOutcome, error) {
+		if len(answers) > 0 && answers[0].isAtom() && answers[0].atom == "unknown" {
+			return GoOutcome{}, fmt.Errorf("error: z3 did not evaluate the model of %s in %d steps on %s", m.f.Qualified, limit.steps(script), goArgs(m.f, c))
+		}
 		if runErr == nil {
 			runErr = fmt.Errorf("it answered %d of the %d questions of the input %s", len(answers), 2+len(checks), goArgs(m.f, c))
 		}

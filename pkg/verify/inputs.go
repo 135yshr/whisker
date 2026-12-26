@@ -71,7 +71,7 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 			return false
 		}
 		script := o.head + finite.String() + blocked.String() + extra + finish("", o.goal)
-		verdict, model, _, serr := solve(z3, script, v.Params, nil, limit.share(inputShares))
+		verdict, model, _, serr := solve(z3, script, v.Params, nil, limit.Share(inputShares))
 		stopped = interrupted(serr)
 		if verdict == "limit" {
 			undecided++
