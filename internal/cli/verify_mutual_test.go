@@ -179,3 +179,36 @@ fn pong(n Int) Bool
 		})
 	}
 }
+
+// A group is proved on another parameter than the first that could be its
+// measure, and not where none falls at every call round it.
+func TestAGroupIsProvedOnAnotherMeasure(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	src := `fn ga(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result >= 0
+{
+  if b == 0 { a } else { gb(b, a % b) }
+}
+fn gb(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result >= 0
+{
+  if b == 0 { a } else { ga(b, a % b) }
+}
+`
+	out, code := verifyFile(t, dialect.Whisker, src)
+	if !strings.Contains(out, "proved: ga") || !strings.Contains(out, "proved: gb") || code != 0 {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+	for name, wrong := range map[string]string{
+		"in turns":        strings.ReplaceAll(src, "a % b", "a"),
+		"a false promise": strings.Replace(src, "result >= 0", "result <= 5", 1),
+	} {
+		out, code = verifyFile(t, dialect.Whisker, wrong, "-no-try")
+		if strings.Contains(out, "proved: ") || code == 0 {
+			t.Errorf("%s: code %d:\n%s", name, code, out)
+		}
+	}
+}

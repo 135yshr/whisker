@@ -79,6 +79,25 @@ func AnyCounted(xs []int) int {
 	}
 	return 0
 }
+
+// Near ends, as n comes nearer to 0, but n neither falls nor rises at every
+// call.
+func Near(n int) int {
+	if n == 0 {
+		return 100
+	}
+	if n > 0 {
+		return Near(-n)
+	}
+	return Near(-n - 1)
+}
+
+func Gcd(a, b int) int {
+	if b == 0 {
+		return a
+	}
+	return Gcd(b, a%b)
+}
 `
 
 // check proves a lemma of a Go function that calls itself by induction, and a
@@ -113,14 +132,14 @@ func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
-		"fn up(n Int) Int\n  requires n >= 0\n  ensures result >= 100\n{\n  lib.up(n)\n}\n\n"+
+		"fn near(n Int) Int\n  requires n >= -100 && n <= 100\n  ensures result == 100\n{\n  lib.near(n)\n}\n\n"+
 		"fn same(n Int) Int\n  ensures result == 0\n{\n  lib.same(n)\n}\n\n"+
-		"print(up(5))\n")
+		"print(near(5))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", recGo)
 	out, errs, code := verifyIn(t, path)
 	for _, want := range []string{
-		// Up stops, but not by a measure that falls: it is not proved.
-		"unknown: up (the solver found n = 3, which breaks the call of lib.Up at lib/lib.go:32 decreases n",
+		// Near stops, but by no measure that is tried: it is not proved.
+		", which breaks the call of lib.Near at lib/lib.go:83 decreases n",
 		// Same calls itself for ever, which a run shows.
 		"counterexample: same (n = -1)\n  breaks: the call of lib.Same at lib/lib.go:25 is not on what lib.Same was given, on which it would call itself for ever\n  confirmed by a run: runtime: goroutine stack exceeds",
 	} {

@@ -169,7 +169,7 @@ func solverVersion(path string) (string, error) {
 func Run(v *Verification, z3 string, limit Limit) (Report, error) {
 	var short atomic.Bool
 	limit.short = &short
-	rep, err := run(v, z3, limit)
+	rep, err := runOrdered(v, z3, limit)
 	if err == nil && rep.Status == Proved {
 		var x *Verification
 		var detail string
@@ -187,11 +187,15 @@ func Run(v *Verification, z3 string, limit Limit) (Report, error) {
 	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
 	rep.ClauseArgs, rep.OutOfSteps = v.takesClauses(), short.Load()
+	if rep.Status == Skipped && rep.OutOfSteps {
+		rep.Detail += "; the solver made all its steps before it had tried every measure"
+	}
 	return rep, err
 }
 
 func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 	rep := Report{Func: v.Func, Status: Proved}
+	v.falls = 0
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
 	}
@@ -277,6 +281,9 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 		}
 		switch verdict {
 		case "unsat":
+			if o.Kind == decreaseKind {
+				v.falls++
+			}
 		case "sat":
 			for _, p := range v.Params {
 				if _, ok := model[p.Sym]; !ok {

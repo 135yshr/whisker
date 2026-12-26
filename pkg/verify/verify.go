@@ -156,7 +156,16 @@ type Verification struct {
 	// many it makes, and reach asks of each whether some input gets to it.
 	property   bool
 	assertions int
-	reach      []string
+	// again translates the function on an order of its parameters, or, with
+	// none, to look for one (see order.go), and falls is how many calls the
+	// measure was shown to fall at when it was last run. unordered is why no
+	// measure was read off the source, where none was, and member is set for
+	// one of a group, whose measure is found for all of them.
+	again     func(order []component) (*Verification, error)
+	falls     int
+	unordered string
+	member    bool
+	reach     []string
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
@@ -213,6 +222,8 @@ type Obligation struct {
 	// itself returns, which only its lemmas say: a counterexample to it may
 	// not be a real one.
 	rests bool
+	// rec is what is asked of the call it is about to find an order.
+	rec *recCall
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -654,6 +665,8 @@ type pending struct {
 	reached int
 	// path is, for an assertion, the path condition it is met under.
 	path string
+	// rec is what is asked of a call to find an order (see order.go).
+	rec *recCall
 }
 
 func assumed(reqs []string, n int) []string {
@@ -795,8 +808,13 @@ type translator struct {
 	// on one measure only: two measures that each decrease on their own calls
 	// do not make the pair terminate (f(r, xs) and f(ys, s) take turns).
 	measure int
-	listRec bool
-	listAt  int
+	// order is the measure where one was looked for, and probe is set on the
+	// translation that looks; unordered is why none was read off the source.
+	order     []component
+	probe     bool
+	unordered string
+	listRec   bool
+	listAt    int
 
 	// group holds the names of the functions proved together with fn, fn
 	// included, when it is one of a group of mutually recursive functions; a
@@ -1014,10 +1032,33 @@ func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncS
 // contract is not opened (see translates).
 func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int, standalone bool) (*Verification, error) {
 	t := newTranslator(prog, info, fn, expand, unfold, group, measure, standalone)
-	if !expand {
-		t.proving = t.lemmaTarget(fn)
+	if expand {
+		return t.run()
 	}
-	return t.run()
+	t.proving = t.lemmaTarget(fn)
+	v, err := t.run()
+	if err != nil {
+		return nil, err
+	}
+	v.member = group != nil
+	v.again = func(order []component) (*Verification, error) {
+		return translateOn(prog, info, fn, unfold, group, order, standalone)
+	}
+	return v, nil
+}
+
+// translateOn is translateIn on the given order, or, with none, to look for
+// one (see order.go).
+func translateOn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, unfold int, group map[string]bool, order []component, standalone bool) (*Verification, error) {
+	t := newTranslator(prog, info, fn, false, unfold, group, -1, standalone)
+	t.proving = t.lemmaTarget(fn)
+	t.order, t.probe = order, len(order) == 0
+	v, err := t.run()
+	if err != nil {
+		return nil, err
+	}
+	v.member = group != nil
+	return v, nil
 }
 
 // newTranslator is the translator of fn, a function of prog, as translateIn
@@ -1370,6 +1411,7 @@ func (t *translator) finishVerification(v *Verification) {
 	}
 	v.Lemmas, v.direct = t.lemmasUsed, t.direct
 	v.treeInduction, v.selfCalls = t.treeInduction, t.selfCalls
+	v.unordered = t.unordered
 	if t.proving != nil && t.provingOpen {
 		v.Induction, v.Measure = t.proving.Qualified, t.measureName
 	}
@@ -1556,7 +1598,7 @@ func (t *translator) obligations(v *Verification, reqTerms []string) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces, rests: t.rests(p.goal),
+			traces: traces, rests: t.rests(p.goal), rec: p.rec,
 		})
 		if p.kind == assertKind {
 			v.assertions++
@@ -2605,6 +2647,7 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		if e.Op == token.PERCENT {
 			op = pick("bvsrem", "bvurem")
 		}
+		t.dividedFacts(s, l.term, r.term)
 		return val{term: fmt.Sprintf("(%s %s %s)", op, l.term, r.term), sort: s}, nil
 	}
 	return val{}, unsup("the operator in %s is not supported", ast.ExprString(e))
@@ -2839,27 +2882,12 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		}
 	} else if self {
 		t.selfCalls = true
-		if at := shorter(callee, args); at >= 0 {
-			if t.measure >= 0 {
-				return val{}, unsup("it calls itself (recursion) on a part of %s and on an integer, and a proof by induction has one measure", callee.Params[at].Name)
-			}
-			if t.listAt == 0 {
-				t.listAt = at + 1
-			}
-			if args[t.listAt-1].suffixOf != callee.Params[t.listAt-1].Name {
-				word := "a part"
-				if args[at].sort.isList() {
-					word = "the rest"
-				}
-				return val{}, unsup("it calls itself (recursion) on %s of %s and on %s of %s, and a proof by induction has one measure", word, callee.Params[t.listAt-1].Name, word, callee.Params[at].Name)
-			}
-			t.listRec = true
-			t.noteTreeInduction(t.params[t.listAt-1].sort)
-		} else {
-			var err error
-			if falls, err = t.decreasing(shown, args); err != nil {
+		var err error
+		if falls, err = t.selfFalls(callee, args, shown); err != nil {
+			if !t.noMeasure(err, args, "the call "+ast.ExprString(shown)) {
 				return val{}, err
 			}
+			falls = "false"
 		}
 	}
 
@@ -2937,6 +2965,36 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc, falls}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// selfFalls accepts a call of the function on itself, and answers where the
+// measure falls at it.
+func (t *translator) selfFalls(callee *ast.FuncStmt, args []val, shown ast.Expr) (string, error) {
+	if !t.inContract && len(t.params) == len(args) {
+		if falls, ok, err := t.stepOf("the call "+ast.ExprString(shown), t.params, args, paramNames(callee)); ok {
+			return falls, err
+		}
+	}
+	at := shorter(callee, args)
+	if at < 0 {
+		return t.decreasing(shown, args)
+	}
+	if t.measure >= 0 {
+		return "", unsup("it calls itself (recursion) on a part of %s and on an integer, and a proof by induction has one measure", callee.Params[at].Name)
+	}
+	if t.listAt == 0 {
+		t.listAt = at + 1
+	}
+	if args[t.listAt-1].suffixOf != callee.Params[t.listAt-1].Name {
+		word := "a part"
+		if args[at].sort.isList() {
+			word = "the rest"
+		}
+		return "", unsup("it calls itself (recursion) on %s of %s and on %s of %s, and a proof by induction has one measure", word, callee.Params[t.listAt-1].Name, word, callee.Params[at].Name)
+	}
+	t.listRec = true
+	t.noteTreeInduction(t.params[t.listAt-1].sort)
+	return "true", nil
 }
 
 // apply stands for what a callee returns on the arguments: an application of an
@@ -3118,7 +3176,7 @@ const decreaseKind = "decrease"
 // does not decrease it fails its obligation. It answers where the measure
 // falls.
 func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
-	refuse := unsup("it calls itself (recursion) on something other than a part that a pattern took off a parameter, in that parameter's place (the rest of a list, or a field), or an integer that decreases from a lower bound")
+	refuse := unsup("it calls itself (recursion) on something other than a part that a pattern took off a parameter, in that parameter's place (the rest of a list, or a field), an integer that falls or rises at every call, or a list or a string whose length falls at every call")
 	if t.inContract || t.listRec || len(t.params) != len(args) {
 		return "", refuse
 	}
@@ -3160,6 +3218,11 @@ func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
 // round the group is on a smaller value. It answers where the measure falls.
 func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) (string, error) {
 	refuse := unsup("it and %s call each other (recursion), and a call must be on a part that a pattern took off a parameter (the rest of a list, or a field) or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
+	if t.inBody && !t.inContract && len(t.params) == len(args) {
+		if falls, ok, err := t.stepOf("the call "+ast.ExprString(shown), t.params, args, paramNames(t.fn)); ok {
+			return falls, err
+		}
+	}
 	i := t.measure
 	if !t.inBody || t.inContract || i < 0 || i >= len(args) || i >= len(t.params) {
 		return "", refuse
