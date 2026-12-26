@@ -30,7 +30,8 @@ and `./whisker` built from the change (`make build`), and put the changed file i
 that touches `testdata/verifywatch/` runs the watch.
 
 - **An answer changed:** `go run ./scripts/verifywatch verdicts -update`. It
-  writes nothing while a case answers differently from one run to the next.
+  writes nothing while a case answers differently from one run to the next, or
+  ends without an answer (`undecided`).
   Without Lean, `-prove=false` keeps the answers of `prove` as they are.
 - **`whisker` became slower for a good reason:** put a newer commit of `main` in
   `testdata/verifywatch/reference`.

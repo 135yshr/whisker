@@ -94,7 +94,7 @@ func ask(whisker, dir string, c testCase) (answer, error) {
 // verdictPrefixes start the lines of whisker's output that say what became of
 // a function, a property, a type or a theorem.
 var verdictPrefixes = []string{
-	"proved", "counterexample:", "breaks:", "unknown", "skipped", "refused", "unreachable", "not proved", "error:",
+	"proved", "counterexample:", "breaks:", "unknown", "undecided:", "skipped", "refused", "unreachable", "not proved", "error:",
 	// What a proof left out or rests on: it can grow while "proved" stays.
 	"checked when it runs", "no pure function", "differs from Go:", "rests on model:",
 }

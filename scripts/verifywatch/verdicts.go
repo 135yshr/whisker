@@ -72,10 +72,11 @@ func (v verdicts) run() error {
 	}
 
 	if v.update {
-		// A run that never ends is not an answer to hold later runs to.
+		// A run that never ends, or that was cut off before it decided, is not
+		// an answer to hold later runs to.
 		for _, c := range all {
-			if strings.HasPrefix(got[c.name][0], stillRunning) {
-				fmt.Fprintf(v.out, "%s did not end: the baseline is not written\n", c.name)
+			if cutOff(got[c.name]) {
+				fmt.Fprintf(v.out, "%s was not decided: the baseline is not written\n", c.name)
 				return errChanged
 			}
 		}
@@ -132,6 +133,13 @@ func (v verdicts) run() error {
 		return errChanged
 	}
 	return nil
+}
+
+// cutOff reports whether the run ended without an answer: it was still running,
+// or z3 was ended before it had decided (-timeout, or a short memory).
+func cutOff(verdict []string) bool {
+	return strings.HasPrefix(verdict[0], stillRunning) ||
+		slices.ContainsFunc(verdict, func(l string) bool { return strings.HasPrefix(l, "undecided:") })
 }
 
 // difference writes the lines of before and after that the other lacks.

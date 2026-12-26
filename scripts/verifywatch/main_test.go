@@ -177,3 +177,15 @@ func TestTestTimes(t *testing.T) {
 		t.Fatalf("a test that did not run: %v\n%s", err, out)
 	}
 }
+
+// An answer that was cut off is not written to the baseline.
+func TestCutOff(t *testing.T) {
+	for want, verdict := range map[bool][]string{
+		true:  {"exit 1", "undecided: f (z3 was ended before it had answered)"},
+		false: {"exit 1", "unknown: g (it relies on the contract of f, which is undecided)"},
+	} {
+		if got := cutOff(verdict); got != want {
+			t.Errorf("cutOff(%q) = %v", verdict, got)
+		}
+	}
+}
