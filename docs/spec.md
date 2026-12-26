@@ -2633,7 +2633,8 @@ with the tries when it did not, followed by what Lean said of its proof in the
 last try and what was found of its function. A theorem whose proof Lean takes
 is `failed:` too while a theorem it rests on, that of an `ensures` of a
 function it calls (another one of its own, where the function calls itself), is not proved: `failed: top_ensures_1 (it rests on
-post_ensures_1, which is not proved)`. Its proof is kept. Where the function
+post_ensures_1, which is not proved)`. So is one whose proof uses another
+theorem of the file that is not proved. Its proof is kept. Where the function
 called is in the file a test file tests, whose contracts are proved with that
 file, a note says so, with `-check` too: `note: top_ensures_1 rests on the
 ensures of post, which this does not prove: whisker prove foo.wsk does`. What was wrong with the last
@@ -2950,13 +2951,30 @@ own termination proof, so the AI is not asked for one, and a section that
 gives one is turned away; that of a loop with only a condition, or none,
 carries none, and the AI is asked for one as for a recursive function. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
-uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
+uses `sorry`, `admit`, `stop`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means
 or what Lean checks: a notation, macro or syntax, an instance, an `open`, a
-`set_option`, an attribute other than `@[simp]`, or a `#` command. A name in
-`«»` made of letters, digits and `_` only, such as `«axiom»` for a function
-called `axiom`, is a name and may be used; a `«»` with anything else in it is
-read as if the marks were not there. The answer is taken only when Lean ends with status 0 and reports no error
+`set_option`, an attribute other than `@[simp]`, a `#` command, or a
+definition, which `where` and `let rec` declare too. So is one that would have
+Lean run code or read a file while it checks the proof: the option `native` of a
+tactic, a `(config := ...)` that is not options set to values, `include_str`,
+`by_elab`, `run_tac`, `bv_decide`, `IO.` or a name of Lean's own namespace
+`Lean`. `whisker` reads the text as Lean's tokenizer does, and turns away what it
+does not know. Then Lean parses the whole file and runs nothing in it, and only a
+file it could parse whole is checked: after an error, Lean would go on at the next
+place where a command may start, even inside a word or a comment, and run what it
+reads there. A proof Lean cannot parse is reported, and the others are checked with a
+`sorry` in its place. A comment or a string must end in the section it starts in, since
+one left open would hide the statement after it; a string is written `"..."`
+only, with no `s!"..."` or `r"..."`; and a number, a character or a string has a
+space between it and a word. A `/--` comment, a `@[simp]` and a word such as
+`protected` stand ahead of a theorem of the lemmas. A name in `«»` made of letters, digits and `_`
+only, such as `«axiom»` for a function called `axiom`, is a name and may be used;
+a `«»` with anything else in it is turned away.
+The same rules hold for the proof files `prove -check` and
+`check` read. Lean itself is given its own variables, `PATH`, `HOME` and the
+like of your environment, and not the rest. Lean is also given each statement a second time, ahead of the lemmas and of every proof
+of a theorem, and says whether the theorem of that name still states it. The answer is taken only when Lean gets to the end of the file, ends with status 0 and reports no error
 and no `sorry`, and `#print axioms` shows
 that every theorem and definition rests on Lean's own axioms (`propext`,
 `Classical.choice`, `Quot.sound`) alone.

@@ -73,70 +73,15 @@ func (f *File) ParseReply(reply string) (Proofs, error) {
 	return p, nil
 }
 
-// forbidden are the words no proof may use. Some leave a proof unfinished or
-// take something on trust (sorry, axiom, native_decide); the rest could change
-// what a statement of the file means, or what Lean checks, without touching
-// the statement's text: a new notation or instance, an option that turns the
-// kernel's check off, a command run while the file is read.
-var forbidden = []string{
-	"sorry", "admit", "axiom", "axioms", "native_decide", "ofReduceBool", "ofReduceNat",
-	"notation", "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
-	"infix", "infixl", "infixr", "prefix", "postfix",
-	"instance", "attribute", "set_option", "open", "export", "import",
-	"namespace", "section", "end", "variable", "universe", "mutual",
-	"def", "abbrev", "structure", "inductive", "class", "opaque", "unsafe", "partial",
-	"implemented_by", "extern", "local", "scoped",
-	"run_cmd", "run_tac", "run_elab", "run_meta", "initialize", "builtin_initialize",
-	"deriving", "debug", "example",
-}
-
-var (
-	word       = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_'!?.]*`)
-	hashCmd    = regexp.MustCompile(`#[A-Za-z]`)
-	attributes = regexp.MustCompile(`@\[([^\]]*)\]`)
-	// quoted is a name in «»: an identifier whatever its letters spell, so
-	// «axiom», the name of a function called axiom, is no axiom command.
-	// Only letters, digits and _ may stand between the marks. Wherever Lean
-	// reads such a span, in a comment, a string or as a name, it holds no
-	// command; a span with anything else in it, a space, a comment mark, a
-	// quote or a #, is scanned as it is, so /- « -/ axiom x : False /- » -/,
-	// which Lean reads as an axiom between two comments, is turned away.
-	quoted = regexp.MustCompile(`«[\p{L}\p{N}_]+»`)
-)
+// terminationStart is what a termination proof starts with.
+var terminationStart = regexp.MustCompile(`^(?:termination_by\??|decreasing_by)(?:[^A-Za-z0-9_'!?.]|$)`)
 
 // Check reports the first thing in the proofs that cannot be taken, whatever
 // Lean would make of it.
 func (p Proofs) Check() error {
 	check := func(where, text string, theorems bool) error {
-		// A line of the markers would end the part, or start another, when
-		// the proof file is read again.
-		for line := range strings.SplitSeq(text, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), markPrefix) {
-				return fmt.Errorf("%s has a line that starts with %s, as the markers of a proof file do", where, markPrefix)
-			}
-		}
-		// The spaces keep the words on each side apart, as Lean reads them:
-		// axiom«x» is axiom and then a name, not one word.
-		text = quoted.ReplaceAllString(text, " name ")
-		if hashCmd.MatchString(text) {
-			return fmt.Errorf("%s runs a # command", where)
-		}
-		for _, m := range attributes.FindAllStringSubmatch(text, -1) {
-			if strings.TrimSpace(m[1]) != "simp" {
-				return fmt.Errorf("%s gives the attribute @[%s]; only @[simp] may be given", where, m[1])
-			}
-		}
-		for _, w := range word.FindAllString(text, -1) {
-			// A dotted name is checked a part at a time: Lean.ofReduceBool is
-			// as much ofReduceBool as the bare name is.
-			for part := range strings.SplitSeq(w, ".") {
-				if slices.Contains(forbidden, part) {
-					return fmt.Errorf("%s uses %q, which a proof here may not use", where, part)
-				}
-				if !theorems && (part == "theorem" || part == "lemma") {
-					return fmt.Errorf("%s declares a theorem; theorems of your own go in the lemmas section", where)
-				}
-			}
+		if err := refuse(text, theorems); err != nil {
+			return fmt.Errorf("%s %w", where, err)
 		}
 		return nil
 	}
@@ -145,7 +90,7 @@ func (p Proofs) Check() error {
 	}
 	for _, name := range sortedKeys(p.Termination) {
 		t := strings.TrimSpace(p.Termination[name])
-		if !strings.HasPrefix(t, "termination_by") && !strings.HasPrefix(t, "decreasing_by") {
+		if !terminationStart.MatchString(t) {
 			return fmt.Errorf("the termination proof of %s must start with termination_by or decreasing_by", name)
 		}
 		if err := check("the termination proof of "+name, t, false); err != nil {

@@ -134,9 +134,9 @@ func TestAnAnswerThatUsesTheLibraryIsTaken(t *testing.T) {
 }
 
 // [AC4] Lean.ofReduceBool reached through a proof is refused as before, with
-// the library imported: decide +native names no word the rules turn away, and
-// the axiom Lean gives what it evaluates natively, in place of ofReduceBool,
-// is not one of Lean's own.
+// the library imported: the rules turn decide +native away before Lean sees
+// it, and the axiom Lean gives what it evaluates natively, in place of
+// ofReduceBool, is not one of Lean's own.
 func TestOfReduceBoolIsRefusedWithTheLibraryImported(t *testing.T) {
 	t.Parallel()
 	f := exportWhisker(t, "fn same(x Bool) Bool\n  ensures result == x\n{\n  x\n}\n")
@@ -144,8 +144,8 @@ func TestOfReduceBoolIsRefusedWithTheLibraryImported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = p.Check(); err != nil {
-		t.Fatalf("the rules turn it away before Lean sees it: %v", err)
+	if err = p.Check(); err == nil {
+		t.Error("the rules take it")
 	}
 	v, err := f.Check(context.Background(), f.Assemble(p), realLean(t))
 	if err != nil {

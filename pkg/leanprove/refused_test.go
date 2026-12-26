@@ -110,9 +110,9 @@ func TestProveDoesNotKeepAProofThatRestsOnATheoremRefused(t *testing.T) {
 	lean := func(_ context.Context, src string) (Run, error) {
 		said := fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n", lineOf(t, src, "theorem sumTo_ensures_1 "))
 		if strings.Contains(src, "  simp [sumTo_mul_two]\n") {
-			return Run{Output: said + axiomsWithSorry}, nil
+			return Run{Output: said, Axioms: axiomsWithSorry}, nil
 		}
-		return Run{Output: said + "'Whisker.sumTo' does not depend on any axioms\n'Whisker.sumTo_ensures_1' depends on axioms: [sorryAx]\n'Whisker.sumTo_ensures_2' depends on axioms: [propext]\n"}, nil
+		return Run{Output: said, Axioms: "'Whisker.sumTo' does not depend on any axioms\n'Whisker.sumTo_ensures_1' depends on axioms: [sorryAx]\n'Whisker.sumTo_ensures_2' depends on axioms: [propext]\n"}, nil
 	}
 	var log strings.Builder
 	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log, Refused: []string{"sumTo_ensures_1"}})

@@ -254,9 +254,16 @@ func TestCheckTakesAnOrdinaryProof(t *testing.T) {
 	}
 }
 
-// fakeLean answers with output for every file.
+// fakeLean answers with output for every file, the last lines of it for the
+// axioms.
 func fakeLean(output string) Lean {
-	return func(context.Context, string) (Run, error) { return Run{Output: output}, nil }
+	at := 0
+	if i := strings.Index("\n"+output, "\n'"); i >= 0 {
+		at = i
+	}
+	return func(context.Context, string) (Run, error) {
+		return Run{Output: output[:at], Axioms: output[at:]}, nil
+	}
 }
 
 const cleanAxioms = `'Whisker.sumTo' does not depend on any axioms
@@ -296,7 +303,7 @@ func TestFileCheckAsksForTheAxiomsOfEveryDeclaration(t *testing.T) {
 	var seen string
 	lean := func(_ context.Context, src string) (Run, error) {
 		seen = src
-		return Run{Output: cleanAxioms}, nil
+		return Run{Axioms: cleanAxioms}, nil
 	}
 	if _, err := f.Check(context.Background(), f.Source, lean); err != nil {
 		t.Fatal(err)
@@ -323,9 +330,9 @@ func TestProveShowsTheAIWhatWentWrongAndTriesAgain(t *testing.T) {
 	}
 	lean := func(_ context.Context, src string) (Run, error) {
 		if strings.Contains(src, "sumTo_mul_two") {
-			return Run{Output: cleanAxioms}, nil
+			return Run{Axioms: cleanAxioms}, nil
 		}
-		return Run{Output: "Proof.lean:17:2: error: omega could not prove the goal\n" + cleanAxioms, Status: 1}, nil
+		return Run{Output: "Proof.lean:17:2: error: omega could not prove the goal\n", Axioms: cleanAxioms, Status: 1}, nil
 	}
 	out, err := Prove(context.Background(), f, ai, lean, Options{Tries: 5, LeanVersion: "Lean (version 4.22.0)"})
 	if err != nil {
@@ -426,7 +433,7 @@ func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
 func TestFileCheckDoesNotTakeALeanThatFailed(t *testing.T) {
 	t.Parallel()
 	f := readSumTo(t)
-	lean := func(context.Context, string) (Run, error) { return Run{Output: cleanAxioms, Status: 1}, nil }
+	lean := func(context.Context, string) (Run, error) { return Run{Axioms: cleanAxioms, Status: 1}, nil }
 	v, err := f.Check(context.Background(), f.Source, lean)
 	if err != nil {
 		t.Fatal(err)
@@ -445,7 +452,7 @@ func TestProveSaysWhatWentWrongAfterAnEmptyAnswer(t *testing.T) {
 		return "", nil
 	}
 	lean := func(context.Context, string) (Run, error) {
-		return Run{Output: "Proof.lean:17:8: warning: declaration uses 'sorry'\n" + cleanAxioms}, nil
+		return Run{Output: "Proof.lean:17:8: warning: declaration uses 'sorry'\n", Axioms: cleanAxioms}, nil
 	}
 	if _, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2}); err != nil {
 		t.Fatal(err)
@@ -465,15 +472,13 @@ func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
 		return "### lemmas\n" + strings.Repeat("-- padding padding padding\n", 2000) + "### proof sumTo_ensures_1\nomega\n", nil
 	}
 	// Lean finds the error on the line of the proof, far past the room for
-	// the file.
+	// the file. at is that line in the file, which Lean is given with the
+	// statements ahead of the lemmas.
 	var at int
 	lean := func(_ context.Context, source string) (Run, error) {
-		for i, l := range strings.Split(source, "\n") {
-			if l == "  omega" {
-				at = i + 1
-			}
-		}
-		return Run{Output: fmt.Sprintf("Proof.lean:%d:2: error: omega could not prove the goal\n%s", at, cleanAxioms), Status: 1}, nil
+		line := lineOf(t, source, "  omega")
+		at = line - (lineOf(t, source, markLemmas) - lineOf(t, source, "axiom "))
+		return Run{Output: fmt.Sprintf("Proof.lean:%d:2: error: omega could not prove the goal\n", line), Axioms: cleanAxioms, Status: 1}, nil
 	}
 	if _, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2}); err != nil {
 		t.Fatal(err)

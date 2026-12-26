@@ -26,8 +26,7 @@ func leanRefusing(word string) Lean {
 				fmt.Fprintf(&b, "P.lean:%d:8: warning: declaration uses 'sorry'\n", i+1)
 			}
 		}
-		b.WriteString(cleanAxioms)
-		return Run{Output: b.String(), Status: status}, nil
+		return Run{Output: b.String(), Axioms: cleanAxioms, Status: status}, nil
 	}
 }
 
