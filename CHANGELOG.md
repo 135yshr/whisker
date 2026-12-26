@@ -1,3 +1,8 @@
+# [v0.143.1](https://github.com/135yshr/whisker/compare/v0.143.0...v0.143.1) (2026-12-26)
+
+## 🔒 Security Issues
+- [`34c4139`](https://github.com/135yshr/whisker/commit/34c4139)  fix: turn away a proof that has Lean run code, or that changes a statement (#317) (Issues: [`#317`](https://github.com/135yshr/whisker/issues/317))
+
 # [v0.143.0](https://github.com/135yshr/whisker/compare/v0.142.1...v0.143.0) (2026-12-26)
 
 ## ✨ New Features
