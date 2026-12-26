@@ -200,7 +200,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	if trial.Cases == 0 && trial.Slow > 0 {
 		trial.Outcome = TrialSkipped
-		trial.Message = fmt.Sprintf("no input that satisfied requires was done within %d steps, so the contract was not tried", TrialInputSteps)
+		trial.Message = "no input that satisfied requires was done within the steps a run has, so the contract was not tried"
 		return trial
 	}
 	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < count && refused*discardDen >= trial.Attempts*discardNum {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,21 @@ func TestARunOutOfMemoryIsAnInterruption(t *testing.T) {
 		err := exec.Command("go", "tool", "no-such-tool").Run()
 		if got := verify.RunInterrupted("the run", err, []byte(said)); (got != nil) != interrupted {
 			t.Errorf("%q: got %v", said, got)
+		}
+	}
+}
+
+// Nor does one a signal from outside ended, as the system sends one when it is
+// short of memory. One of a crash is the program's own.
+func TestARunASignalEndedIsAnInterruption(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the program that is ended is a shell script")
+	}
+	for signal, interrupted := range map[string]bool{"KILL": true, "TERM": true, "SEGV": false} {
+		err := exec.Command("sh", "-c", "kill -"+signal+" $$").Run()
+		if got := verify.RunInterrupted("the run", err, nil); (got != nil) != interrupted {
+			t.Errorf("%s: %v: got %v", signal, err, got)
 		}
 	}
 }
