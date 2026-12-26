@@ -142,7 +142,7 @@ verify testdata/whisker/contract_types.wsk
   exit 1
   proved: lineCount
   skipped: corners (parameter s: the type Shape is not supported: its field r: a Float is not something a field can hold yet)
-  unknown: size (the solver found t = Node(Node(Leaf, 0, Leaf), 0, Leaf), but it relies on the contract of size and not on what it does, so this may not be a real counterexample)
+  unknown: size (the solver found an input, but it relies on the contract of size and not on what it does, so this may not be a real counterexample)
   skipped: total (keys of a Dict is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have)
   skipped: runIt (parameter b: the type Box is not supported: its field run: the type fn(Int) Int is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are))
 verify testdata/whisker/contract_types_test.wsk
