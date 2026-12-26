@@ -300,7 +300,7 @@ func runStopped(err error, stderr *bytes.Buffer) error {
 		return stopped
 	}
 	exit, ok := errors.AsType[*exec.ExitError](err)
-	if ok && exit.ExitCode() == steps.SpentStatus && strings.HasPrefix(stderr.String(), steps.SpentMark) {
+	if ok && exit.ExitCode() == steps.SpentStatus && strings.HasSuffix(strings.TrimSpace(stderr.String()), steps.SpentMark) {
 		return fmt.Errorf("error: the run did not end within %d steps", rttesting.RunSteps)
 	}
 	return nil

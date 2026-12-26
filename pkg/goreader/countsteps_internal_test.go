@@ -96,8 +96,23 @@ func F(n int, sep string, _ string, k, l string) (out string) {
 	case n > 1:
 		p.s += sep; n += 1
 		a[n] += sep
+		a[f()] += sep
+		a[a[0]] = n + 1
+		a[p.n] += 1
+		*q += f()
+		b[0].s += string(r) + "x"
+		n := append(xs, n...)
 	}
 	return
+}
+
+func R(n int) string {
+	g := func() int { return n + 1 }
+	if n > 1 {
+		return ("a" +
+			R(n-1))
+	}
+	return R(g())
 }
 `
 	want := `package lib; import steps "a/steps"
@@ -107,15 +122,30 @@ func F(n int, sep string, _ string, k, l string) (out string) { steps.Step(); st
 	for range n { steps.Step();
 		out += sep; steps.Size(out) // more
 		out = out + sep; steps.Size(out)
-		xs = append([]int{n}, xs...); steps.Size(xs)
+		steps.Size(xs); xs = append([]int{n}, xs...)
 		xs = append(xs, n)
 	}
 	switch p := (T{}); {
 	case n > 1:
 		p.s += sep; steps.Size(p.s); n += 1; steps.Size(n)
-		a[n] += sep
+		a[n] += sep; steps.Size(a[n])
+		a[f()] += sep
+		a[a[0]] = n + 1
+		a[p.n] += 1
+		*q += f()
+		b[0].s += string(r) + "x"; steps.Size(b[0].s)
+		steps.Size(n); n := append(xs, n...)
 	}
 	return
+}
+
+func R(n int) string { steps.Step();
+	g := func() int { steps.Step(); return n + 1 }
+	if n > 1 {
+		return steps.Text(("a" +
+			R(n-1)))
+	}
+	return R(g())
 }
 `
 	got, err := countSteps("lib.go", []byte(src), "steps", "a/steps")

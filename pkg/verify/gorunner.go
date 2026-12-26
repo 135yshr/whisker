@@ -744,6 +744,11 @@ func take(n int) {
 // Size is that of whisker's runtime/steps.
 func Size(x interface{}) { take(sizeOf(x)) }
 
+func Text(s string) string {
+	Size(s)
+	return s
+}
+
 func sizeOf(x interface{}) int {
 	switch x := x.(type) {
 	case string:

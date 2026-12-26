@@ -86,6 +86,12 @@ func Take(n int64) {
 // what is neither.
 func Size(x any) { Take(sizeOf(x)) }
 
+// Text is s, once Size counted it.
+func Text(s string) string {
+	Size(s)
+	return s
+}
+
 func sizeOf(x any) int64 {
 	switch x := x.(type) {
 	case string:

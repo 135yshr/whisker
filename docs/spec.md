@@ -3572,14 +3572,14 @@ counts as it runs: a call of a function is one, and so is each turn of a loop,
 in Whisker and in the Go code of your module, and each number `range` lists.
 Reading or copying a long value counts by its length, as a turn that adds to a
 string or a list takes longer the longer it is: one step for every 256 bytes of a
-`String`, 32 elements of a `List` or 8 entries of a `Map` that a builtin, an
+`String`, 32 elements of a `List` or 8 entries of a `Dict` that a builtin, an
 operator or a Go function is given or answers.
 
 | The run | Its steps |
 | --- | --- |
 | confirming a counterexample, or running an input z3 found | 50 million |
 | trying the contract of a function | 20 million for all its inputs, 1 million for each, and 5 million to make one, with the clauses of its type |
-| comparing a function with its model, on each input | 1 million |
+| comparing a function with its model, on each input | 1 million, and as many to make the input, with the clauses of its type |
 
 An input a trial does not end on in its steps shows nothing, and is counted
 (`tried: 97 generated inputs did not break it, seed 1; 3 more did not end within the steps a run has`).

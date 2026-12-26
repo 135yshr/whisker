@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -123,5 +124,38 @@ func TestATrialCountsWhatEachTurnCopies(t *testing.T) {
 		if took := time.Since(start); took > 2*time.Minute {
 			t.Errorf("%s took %v", name, took)
 		}
+	}
+}
+
+// Counting what Go copies leaves it the Go it was: it builds where it declares
+// a name twice, and it reads no place an assignment made another.
+func TestGoWhoseCopiesAreCountedIsTheSameGo(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn hop(n Int) Int\n  requires n > 0 && n < 100\n  ensures result == n + 5\n{\n  lib.hop(n)\n}\n\n"+
+		"print(hop(5))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", `package lib
+
+type S struct{ xs []int64 }
+
+func Hop(n int64) int64 {
+	xs := make([]int64, 2)
+	xs[xs[0]] = n + 5
+	return xs[0]
+}
+
+func (s S) Merge(more []int64) []int64 {
+	if len(more) > 0 {
+		s := append([]int64{}, s.xs...)
+		return append(s, more...)
+	}
+	return nil
+}
+`)
+	out, errs, code := verifyIn(t, path)
+	if code != 0 || !strings.Contains(out, "proved: hop\n") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }

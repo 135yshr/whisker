@@ -111,10 +111,16 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 			at = append(at, insert{offset(b.Lbrace) + 1, step})
 		}
 	}
-	// A function that calls itself can be given a string longer each time.
+	// A function that calls itself can be given a string longer each time, or
+	// answer one.
 	texts := func(t *ast.FuncType, b *ast.BlockStmt) {
 		if b == nil {
 			return
+		}
+		if isString(t.Results) {
+			for _, sum := range returnedSums(b) {
+				at = append(at, insert{offset(sum.Pos()), name + ".Text("}, insert{offset(sum.End()), ")"})
+			}
 		}
 		for _, p := range t.Params.List {
 			if typ, ok := p.Type.(*ast.Ident); !ok || typ.Name != "string" {
@@ -127,12 +133,15 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 			}
 		}
 	}
-	// What a statement copies of a value that may have grown is counted after
-	// it, by the length of the value.
 	copied := func(stmts []ast.Stmt) {
 		for _, s := range stmts {
-			for _, x := range copies(s) {
-				at = append(at, insert{offset(s.End()), "; " + name + ".Size(" + x + ")"})
+			switch x, made := copies(s); {
+			case x == nil:
+			case made:
+				at = append(at, insert{offset(s.End()), "; " + name + ".Size(" + string(src[offset(x.Pos()):offset(x.End())]) + ")"})
+			default:
+				// Before it: the statement may declare another x.
+				at = append(at, insert{offset(s.Pos()), name + ".Size(" + string(src[offset(x.Pos()):offset(x.End())]) + "); "})
 			}
 		}
 	}
@@ -179,42 +188,97 @@ func countSteps(file string, src []byte, name, stepsPath string) ([]byte, error)
 	return out.Bytes(), nil
 }
 
-// copies is the names whose values s, an assignment, copies as a whole, and
-// that a loop can have made long: the string s += t makes, or s = s + t, and
-// the slice append adds to another. One append grows adds in place, as a rule.
-func copies(s ast.Stmt) []string {
+// copies is the expression whose value s, an assignment, copies as a whole, and
+// that a loop can have made long: the string s += t makes, or s = s + t, when
+// made is set, and the slice append adds to another. One append grows adds in
+// place, as a rule. It is nil when there is none, or none that can be written
+// once more and mean the same.
+func copies(s ast.Stmt) (x ast.Expr, made bool) {
 	a, ok := s.(*ast.AssignStmt)
 	if !ok || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
-		return nil
-	}
-	var names []string
-	add := func(e ast.Expr) {
-		switch e := e.(type) {
-		case *ast.Ident:
-			if e.Name != "_" {
-				names = append(names, e.Name)
-			}
-		case *ast.SelectorExpr:
-			if x, ok := e.X.(*ast.Ident); ok {
-				names = append(names, x.Name+"."+e.Sel.Name)
-			}
-		}
+		return nil, false
 	}
 	switch r := ast.Unparen(a.Rhs[0]).(type) {
 	case *ast.BinaryExpr:
-		if r.Op == token.ADD || a.Tok == token.ADD_ASSIGN {
-			add(a.Lhs[0])
-		}
+		made = r.Op == token.ADD
 	case *ast.CallExpr:
 		if fn, ok := r.Fun.(*ast.Ident); ok && fn.Name == "append" && r.Ellipsis.IsValid() {
-			add(r.Args[len(r.Args)-1])
-		} else if a.Tok == token.ADD_ASSIGN {
-			add(a.Lhs[0])
-		}
-	default:
-		if a.Tok == token.ADD_ASSIGN {
-			add(a.Lhs[0])
+			if last := r.Args[len(r.Args)-1]; isPlace(last) {
+				return last, false
+			}
+			return nil, false
 		}
 	}
-	return names
+	if !made && a.Tok != token.ADD_ASSIGN || !isPlace(a.Lhs[0]) {
+		return nil, false
+	}
+	// What the statement calls may change which place x.f or x[i] is.
+	if _, name := a.Lhs[0].(*ast.Ident); !name && calls(a.Rhs[0]) {
+		return nil, false
+	}
+	return a.Lhs[0], true
+}
+
+// isPlace says that e is a variable, or a place in one, whose reading does
+// nothing else, and that is the same place once a number or a string was
+// assigned to it: xs[xs[0]] may be another then.
+func isPlace(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return e.Name != "_"
+	case *ast.SelectorExpr:
+		return isPlace(e.X)
+	case *ast.StarExpr:
+		return isPlace(e.X)
+	case *ast.ParenExpr:
+		return isPlace(e.X)
+	case *ast.IndexExpr:
+		switch e.Index.(type) {
+		case *ast.BasicLit, *ast.Ident:
+			return isPlace(e.X)
+		}
+	}
+	return false
+}
+
+// calls says that e calls a function, but for the conversion of a string and
+// the like.
+func calls(e ast.Expr) (found bool) {
+	ast.Inspect(e, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			fn, ok := c.Fun.(*ast.Ident)
+			found = found || !ok || !slices.Contains([]string{"string", "len", "min", "max"}, fn.Name)
+		}
+		return !found
+	})
+	return found
+}
+
+// isString says that a function answers one string.
+func isString(results *ast.FieldList) bool {
+	if results.NumFields() != 1 {
+		return false
+	}
+	typ, ok := results.List[0].Type.(*ast.Ident)
+	return ok && typ.Name == "string"
+}
+
+// returnedSums is the sums that the return statements of a function whose body
+// is b answer.
+func returnedSums(b *ast.BlockStmt) []ast.Expr {
+	var sums []ast.Expr
+	ast.Inspect(b, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			if len(n.Results) == 1 {
+				if sum, ok := ast.Unparen(n.Results[0]).(*ast.BinaryExpr); ok && sum.Op == token.ADD {
+					sums = append(sums, n.Results[0])
+				}
+			}
+		}
+		return true
+	})
+	return sums
 }
