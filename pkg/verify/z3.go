@@ -719,6 +719,9 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	switch first {
 	case "sat", "unsat":
 		return first, rest, nil
+	case "timeout":
+		// It ended itself (see Limit.args).
+		return "", "", limit.stillRunning()
 	case "unknown":
 		if used >= uint64(limit.steps(script)) {
 			return "limit", rest, nil

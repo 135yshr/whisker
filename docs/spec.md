@@ -3758,8 +3758,11 @@ program could not be built or run (a function that uses a
 top-level binding that is left out, for one). Each function is tried in a run
 of its own, for at most a minute, so one that never returns, or that ends the
 program (a recursion that overflows the stack), is `not tried` and leaves the
-others to their runs. `-no-try` leaves the runs out: nothing is built, and the
-status is the proof's alone.
+others to their runs. A function that calls itself at two places, as one that
+counts Fibonacci numbers does, can take a minute or more on a large input: a
+`requires` that bounds the input, or `-no-try`, is quicker. `-no-try` leaves the runs out: nothing is built, and the
+status is the proof's alone. An input on which a deeper call breaks the contract
+first is then `unknown`, where a run would have found it.
 
 Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module

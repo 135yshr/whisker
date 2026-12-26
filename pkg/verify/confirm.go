@@ -34,8 +34,13 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, l
 	if v.selfCalls || len(v.Group) > 0 {
 		// How often a recursion on an integer calls itself is not read off
 		// the input. One that calls itself at two places runs into maxOpened
-		// down the first of them, so a few calls of each are opened first.
-		unfolds = []int{fewCalls, maxUnfold}
+		// down the first of them, so a few calls of each are opened first,
+		// then as many as the input is long or deep.
+		unfolds = []int{fewCalls}
+		if long := unfoldFor(model, v.Params); long > fewCalls && long < maxUnfold {
+			unfolds = append(unfolds, long)
+		}
+		unfolds = append(unfolds, maxUnfold)
 	}
 	for _, unfold := range unfolds {
 		if inGo, ok, err = v.confirmOpen(z3, o, model, limit, inputs, unfold); ok || err != nil {
