@@ -1,7 +1,7 @@
 package compiler
 
 import (
-	"time"
+	"errors"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -10,13 +10,9 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-// How many inputs the solver is asked for, for each function whose contract
-// is tried, and how long it is given for them all unless SetSolveTimeout says
-// otherwise: a build waits no longer than that for one function.
-const (
-	solvedInputs        = 10
-	defaultSolveTimeout = 5 * time.Second
-)
+// solvedInputs is how many inputs the solver is asked for, for each function
+// whose contract is tried.
+const solvedInputs = 10
 
 // SetSolver has the trials of contracts that BuildTest and TryContracts build
 // run first the inputs the solver at z3 finds to satisfy each function's
@@ -26,13 +22,11 @@ func (c *Compiler) SetSolver(z3 string) {
 	c.solver = z3
 }
 
-// SetSolveTimeout sets how long the solver is given to find the inputs of one
-// function, 5 seconds unless it is called. Each input is asked of a z3 of its
-// own, so on a busy machine fewer are found in the same time; those not found
-// are left to the generated inputs. A timeout of zero or less keeps the 5
-// seconds.
-func (c *Compiler) SetSolveTimeout(d time.Duration) {
-	c.solveTimeout = d
+// SetSolveSteps sets how many steps the solver is given to find the inputs of
+// one function (see verify.Inputs). Those not found in them are left to the generated inputs. Zero
+// keeps the default.
+func (c *Compiler) SetSolveSteps(n uint32) {
+	c.solveSteps = n
 }
 
 // inputSolver asks the compiler's solver for inputs of the functions of prog,
@@ -42,12 +36,16 @@ func (c *Compiler) inputSolver(prog *ast.Program) codegen.InputSolver {
 	if c.solver == "" {
 		return nil
 	}
-	timeout := c.solveTimeout
-	if timeout <= 0 {
-		timeout = defaultSolveTimeout
-	}
+	limit := verify.Limit{Steps: c.solveSteps}
 	return func(fn *ast.FuncStmt, info *checker.TypeInfo) [][]rt.Value {
-		inputs, err := verify.Inputs(prog, info, fn, c.solver, solvedInputs, timeout)
+		inputs, err := verify.Inputs(prog, info, fn, c.solver, solvedInputs, limit)
+		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+			if c.solveStopped == nil {
+				c.solveStopped = map[string]string{}
+			}
+			c.solveStopped[fn.Name] = stopped.Why
+			return inputs
+		}
 		if err != nil {
 			c.logger.Debug("no inputs from the solver", "func", fn.Name, "why", err)
 			return nil

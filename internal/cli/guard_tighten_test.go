@@ -15,7 +15,7 @@ func guardProved(t *testing.T, oldSrc, newSrc string) (lines, notes []string) {
 		t.Skip("z3 is not installed")
 	}
 	oldProg, newProg := parseGuard(t, oldSrc), parseGuard(t, newSrc)
-	prove := solverProver(oldSrc, newSrc)
+	prove := solverProver(oldSrc, newSrc, t.Output())
 	if prove == nil {
 		t.Fatalf("the programs do not check:\n%s\n%s", oldSrc, newSrc)
 	}

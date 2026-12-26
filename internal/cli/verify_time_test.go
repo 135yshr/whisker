@@ -41,10 +41,7 @@ func TestCheckProvesTheTimeTheoremsAgainstTheGoCode(t *testing.T) {
 	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := timeApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	// Every theorem is proved in seconds on an idle machine; z3 is given the
-	// time a busy one needs, with the other tests running beside this one, as
-	// the regexp and password theorems are (#191).
-	out, errs, code := checkIn(t, "-timeout", "120s", path)
+	out, errs, code := checkIn(t, path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -80,7 +77,9 @@ func TestCheckDoesNotProveTheTimeTheoremsWithABug(t *testing.T) {
 				}
 				return strings.Replace(s, c.from, c.to, 1)
 			})
-			out, errs, code := checkIn(t, path)
+			// Given the default, z3 works for minutes on one it does not
+			// decide.
+			out, errs, code := checkIn(t, "-steps", "5M", path)
 			if code == 0 || strings.Contains(out, "proved: "+c.theorem+"\n") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}

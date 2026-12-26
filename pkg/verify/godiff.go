@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os/exec"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -100,17 +98,17 @@ func (m *GoMismatch) String() string {
 // a call of panic. An input on which they do not is made as small as it still
 // differs on, and answered; nil means they agreed on every input.
 func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*GoMismatch, error) {
-	return DiffGoWithin(f, run, z3, seed, count, DefaultTimeout)
+	return DiffGoWithin(f, run, z3, seed, count, Limit{})
 }
 
-// DiffGoWithin is DiffGo for a solver given timeout for a proof: the model is
-// evaluated on each input in EvalTimeout(timeout).
-func DiffGoWithin(f *goreader.Func, run GoRun, z3 string, seed uint64, count int, timeout time.Duration) (*GoMismatch, error) {
+// DiffGoWithin is DiffGo for a solver given limit for a proof: the model is
+// evaluated on each input in limit, or in evalSteps when that is more.
+func DiffGoWithin(f *goreader.Func, run GoRun, z3 string, seed uint64, count int, limit Limit) (*GoMismatch, error) {
 	m, err := modelGoUnrolled(f)
 	if err != nil {
 		return nil, err
 	}
-	m.evalLimit = EvalTimeout(timeout)
+	m.evalLimit = limit
 	// Each argument starts at its own edge, as a prop_ run does.
 	gens, cases := GoInputs(f, seed, count)
 	var got, want []GoOutcome
@@ -257,9 +255,9 @@ func goValue(v rt.Value) string {
 type goModelOf struct {
 	f    *goreader.Func
 	head string
-	// evalLimit is how long z3 is given to evaluate the model on one input;
-	// evalTimeout when it is zero.
-	evalLimit time.Duration
+	// evalLimit is what z3 is given to evaluate the model on one input, and
+	// evalSteps at least.
+	evalLimit Limit
 	// params, results and fails are symbols of the script: one per
 	// parameter, one per result, and one per obligation in the order a run
 	// meets them, true where it is broken.
@@ -683,17 +681,17 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
-	limit := m.evalLimit
-	if limit == 0 {
-		limit = evalTimeout
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	limit := m.evalLimit.atLeast(evalSteps)
+	ctx, cancel := limit.within(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, z3, "-in")
-	cmd.Stdin = strings.NewReader(b.String())
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	runErr := cmd.Run()
+	runErr := runSolver(ctx, z3, &out, b.String(), limit.arg(b.String()), "-in")
+	if ctx.Err() != nil {
+		return GoOutcome{}, limit.stillRunning()
+	}
+	if err := endedEarly(runErr); err != nil {
+		return GoOutcome{}, err
+	}
 	answers := readSexps(out.String())
 	fail := func() (GoOutcome, error) {
 		if runErr == nil {

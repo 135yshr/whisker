@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -8,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
@@ -76,7 +76,7 @@ func isTestFile(path string) bool {
 type verification struct {
 	z3             string
 	strict, try    bool
-	timeout        time.Duration
+	limit          verify.Limit
 	settings       *propSettings
 	stdout, stderr io.Writer
 
@@ -258,8 +258,8 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 		}
 	}
 	v.verified += len(order)
-	cmp := &goComparer{gp: gp, z3: v.z3, settings: v.settings, timeout: v.timeout}
-	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.timeout, cmp)
+	cmp := &goComparer{gp: gp, z3: v.z3, settings: v.settings, limit: v.limit}
+	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.limit, cmp)
 	release()
 	if fatal != nil {
 		fmt.Fprintln(v.stderr, fatal)
@@ -400,7 +400,7 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 			case o.rep.Status == verify.Counterexample:
 				failed = orElse(failed, called+", which makes one, has a counterexample")
 			case o.rep.Status != verify.Proved:
-				failed = orElse(failed, called+", which makes one, is not proved")
+				failed = orElse(failed, called+", which makes one, is "+o.notProved())
 			}
 		}
 	}
@@ -469,7 +469,11 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		fmt.Fprintln(stdout, strings.Join(lines, "\n  "))
 		v.status = 1
 	case unproved != nil:
-		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label, unproved.rep.Detail)
+		word := "unknown"
+		if unproved.rep.Status == verify.Undecided {
+			word = "undecided"
+		}
+		fmt.Fprintf(stdout, "%s: %s (%s)\n", word, label, unproved.rep.Detail)
 		v.status = 1
 	case untranslated != nil:
 		skip(untranslated.skipped)
@@ -550,6 +554,9 @@ func (v *verification) print(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome
 			fmt.Fprintln(stdout, line)
 		}
 		v.status = 1
+	case o.rep.Status == verify.Undecided:
+		fmt.Fprintf(stdout, "undecided: %s (%s)\n", label(fn), o.rep.Detail)
+		v.status = 1
 	default:
 		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label(fn), o.rep.Detail)
 		v.status = 1
@@ -585,12 +592,16 @@ func (v *verification) print(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome
 // printDeadBranches reports the branches of the function of o that no input
 // reaches, which -strict refuses. Nothing is said of them where o is skipped,
 // where no input meets the requires, which is reported as such, or where the
-// model of a Go function read differs from it.
+// model of a Go function read differs from it, nor where z3 was interrupted at
+// o itself.
 func (v *verification) printDeadBranches(o *outcome) {
-	if o.v == nil || o.err != nil || o.skipped != "" || o.rep.NoInput || len(o.differs) > 0 {
+	if o.v == nil || o.err != nil || o.skipped != "" || o.rep.NoInput || o.rep.Status == verify.Undecided || len(o.differs) > 0 {
 		return
 	}
-	dead, err := o.v.DeadBranches(v.z3, v.timeout, o.rep.Status == verify.Proved)
+	dead, err := o.v.DeadBranches(v.z3, v.limit, o.rep.Status == verify.Proved)
+	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
+		err = fmt.Errorf("error: whether an input reaches each branch of %s is not known: %s", o.rep.Func, stopped.Detail())
+	}
 	if err != nil {
 		v.fail(err)
 		return

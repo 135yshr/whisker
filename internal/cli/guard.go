@@ -226,7 +226,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc))
+		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, stderr))
 		// A file and its test file are one program. What is compared of the
 		// two together is compared by the source file when both are.
 		otherTargeted := targeted[absPath(companionPath(t.path))]
@@ -471,8 +471,9 @@ type tightenProver func(name string, oldFn, newFn *ast.FuncStmt) bool
 // programs, given as source, that the checker accepts. It answers nil, so that
 // every change to a clause is reported as text, when z3 is missing or a program
 // does not check. It parses them itself: the checker rewrites what it reads,
-// and what guard compares has to stay as written.
-func solverProver(oldSrc, newSrc string) tightenProver {
+// and what guard compares has to stay as written. That z3 was interrupted is
+// said on stderr.
+func solverProver(oldSrc, newSrc string, stderr io.Writer) tightenProver {
 	z3, err := verify.FindSolver()
 	if err != nil {
 		return nil
@@ -500,7 +501,12 @@ func solverProver(oldSrc, newSrc string) tightenProver {
 		if oldFn == nil || newFn == nil {
 			return false
 		}
-		return verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.DefaultTimeout)
+		tight, err := verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.Limit{})
+		if err != nil {
+			// The change is reported as one that was not proved, and why.
+			fmt.Fprintf(stderr, "note: whether the contract of %s was only tightened is not known: %s\n", name, strings.TrimPrefix(err.Error(), "error: "))
+		}
+		return tight
 	}
 }
 

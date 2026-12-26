@@ -3145,7 +3145,7 @@ A callee's `requires` and `ensures`, and the divisors and the overflows in its
 body, are taken to hold, since a run that broke one would have stopped there and never reached the
 clause. When the second question is satisfiable, the counterexample is reported
 as one, as for a function that calls nothing. When it is not, or the solver does
-not decide in time, the answer stays `unknown`: the solver's input depended on
+not decide it, the answer stays `unknown`: the solver's input depended on
 what a callee promises and not on what it does. A callee that calls itself is
 opened inside itself as many times as the input is long (the most elements any
 parameter holds, and one more), and a path that would go deeper is cut as one no
@@ -3501,7 +3501,8 @@ builtin.
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
-| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
+| `unknown: f (reason)` | z3 did not decide it in [the steps it is given](#how-much-z3-is-given) (`-steps`, default 50M for each question), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
+| `undecided: f (reason)` | z3 was stopped, by `-timeout` or by the system, before it had [made its steps](#how-much-z3-is-given), so nothing is known of `f`: run it again | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 A function whose `requires` no input meets is `unknown`, not `proved`: no input
@@ -3515,14 +3516,46 @@ unknown: f (no input meets requires x > 10 and CLAMP-2 (requires x < 5), so ther
 
 It names the clauses that conflict. Where one of them can stop the program, as a
 division or an addition that can overflow can, it names them all. A `match` is
-not written out, so its line is given. All of this shares one more `-timeout`,
-and the clauses not yet told apart when it runs out are named too.
+not written out, so its line is given. Telling the
+clauses apart is given the `-steps` of one question, split evenly over them; those
+not told apart in their share are named too.
 
 Nothing is tried on generated inputs, since there is none. A call of such a
 function that a run could make breaks its `requires`, so it is a counterexample.
 A function that calls it where no run gets to is `unknown`, as for any callee
 that is not proved. Where z3 cannot tell whether an input exists, the function
 stays `proved`.
+
+##### How much z3 is given
+
+The same code gets the same answer on any machine, busy or idle, with the same
+release of z3. So what decides when z3 gives up on a question is not time but
+steps, which z3 counts itself (its `rlimit`). A question on integers and `Bool`s
+alone is given 50 million, and one with strings, lists, records, floats or Go
+loops, whose steps take longer, 25 million. `-steps` gives every question as
+many as it says instead: `-steps 200M` is 200 million, and the most is `4294M`.
+A question z3 gives up on is given up on at the same step each time. How long
+that takes depends on the machine and the question: seconds as a rule, and some
+minutes for a few that z3 does not decide, on dates or on the length of a string
+say. `prove`, which only looks for counterexamples with z3, gives every question
+10 million. Where z3 is asked a question in two ways at once, which way it
+answers first changes nothing either.
+
+z3 does not count every step it makes, so there is a limit on time too, for one
+that would not end: `-timeout`, by default `30m` for each question. A z3 that
+runs into it has shown nothing of the function, nor has one the system ended,
+when it was short of memory say. That is not a proof that failed, nor one that
+held, and is reported as neither:
+
+```text
+undecided: f (z3 was still running after 30m0s, so nothing was decided: run it again, on a machine less busy or with a longer -timeout)
+```
+
+The exit status is 1, and nothing is tried on generated inputs. A function that
+relies on it is `unknown` (`it relies on the contract of f, which is undecided`).
+In `guard` a change z3 was stopped at is reported as one it did not prove, with a
+note that says so. To give a proof more, use `-steps`: a longer `-timeout`
+alone does not.
 
 ##### Branches no input reaches
 
@@ -3546,10 +3579,10 @@ it changes neither what the function is reported as nor the exit status, since a
 branch kept as a defence is no mistake. Under `-strict`, so in `whisker check`,
 it makes the exit status 1.
 
-For each branch z3 is asked once whether it is taken, with at most 2 seconds, or
-`-timeout` when that is less, and a branch it does not decide is not named. A
-branch inside one already named is not named again, and none is where no input
-meets the `requires`, which is reported as above. Where the function is not
+For each branch z3 is asked once whether it is taken, in a fifth of the
+[steps](#how-much-z3-is-given) a proof is given, and a branch it does not decide
+is not named. A branch
+inside one already named is not named again, and none is where no input meets the `requires`, which is reported as above. Where the function is not
 `proved`, what the functions it calls promise is not taken into account. Not
 asked about: the arms of a `match` without a guard (`whisker lint` reports the
 ones their patterns leave unreachable), the branches of a function written
@@ -3587,10 +3620,8 @@ that reads bytes is put twice at once, whole and without what ties the bytes
 to the characters, and is proved when either cannot be broken. A model of
 either is read back as the strings its bytes say, and put again with every
 byte stated: it is a counterexample only if the question is still broken
-there, so the input shown is one whose bytes are the string's. The two are
-given the `-timeout`, and the input put again what is left of it and half the
-`-timeout` more, so that a model found late is still checked; such a question
-takes at most one and a half times the `-timeout`:
+there, so the input shown is one whose bytes are the string's. Each of the two is
+given the `-steps`, and so is the input put again:
 
 ```text
 proved: biggest
@@ -3642,8 +3673,8 @@ directory. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
 `WHISKER_PROP_SEED`) draws the same inputs again. z3 works out the model on
-each input in 30 seconds, or in the `-timeout` when that is longer; one it
-does not work out in time leaves the proof `unknown`, and never proves it:
+each input in 30 million [steps](#how-much-z3-is-given), or in the `-steps` when
+they are more; one it does not work out in them leaves the proof `unknown`, and never proves it:
 
 ```text
 unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)
@@ -3756,7 +3787,7 @@ tree of Whisker at or above the working directory is linked as the runtime.
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the
 construct, `-strict` or not. A theorem whose Go arithmetic multiplies and
-divides 64-bit numbers together can be beyond what z3 decides in time; it is
+divides 64-bit numbers together can be beyond what z3 decides in its steps; it is
 then `unknown`, which fails as any `unknown` does.
 
 A file with no function to verify says so and
@@ -4017,7 +4048,7 @@ Under `-strict`, so in `whisker check`, a property that is not proved fails,
 
 #### Guard
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a `requires` added to a function that had a contract (`main.wsk: clamp: requires added: x > 5`), [what a promise rests on](#what-a-promise-rests-on) changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, a [model of a Go interface](#a-model-of-a-go-interface) added, removed or changed (another state type or method line, or a changed function, top-level binding or type that its state or its functions use, directly or through others, in a body, a contract or a type, whatever the new one asks: `main.wsk: model counter.Counter: tallyAdd changed, which proofs rest on`; a file and its test file (`foo_test.wsk` beside `foo.wsk`) are read together, each as it was at the revision, whichever of the two is compared, and either one that does not parse makes `guard` fail), or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract, a `requires` added included, that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is reported only where a function with a contract, or a property, takes a value of the type. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is, unless a contract uses the function (see [What a promise rests on](#what-a-promise-rests-on)). Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. When all pass, the last line is `All checks passed`; when `verify` named contracts that are checked only when they run, it says so and how many: `All checks passed, but 1 contract is not proved: it is checked only when it runs (named above)`. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. A directory, or a pattern such as `./...`, also names the `.wsk` files it had at the revision: what one that is gone declared is reported as removed, and so is what moved to another file. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout, unless `-since` is given and a file that is gone had a contract. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a `requires` added to a function that had a contract (`main.wsk: clamp: requires added: x > 5`), [what a promise rests on](#what-a-promise-rests-on) changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, a [model of a Go interface](#a-model-of-a-go-interface) added, removed or changed (another state type or method line, or a changed function, top-level binding or type that its state or its functions use, directly or through others, in a body, a contract or a type, whatever the new one asks: `main.wsk: model counter.Counter: tallyAdd changed, which proofs rest on`; a file and its test file (`foo_test.wsk` beside `foo.wsk`) are read together, each as it was at the revision, whichever of the two is compared, and either one that does not parse makes `guard` fail), or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract, a `requires` added included, that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. The [clauses of a type](#clauses-of-a-type) are compared too, by the same words: `main.wsk: Range: requires removed or changed: lo <= hi`. No solver is asked about them, so every rewritten clause is reported, one that names a renamed field too, and a clause added is reported only where a function with a contract, or a property, takes a value of the type. A clause is also gone when the type became a sum type, a new type or an alias. A type with a clause that is gone is reported as `removed, it had a contract`, unless exactly one new struct has the same type parameters and fields (names and types, in order), which is read as a rename in the same way. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is, unless a contract uses the function (see [What a promise rests on](#what-a-promise-rests-on)). Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-steps n] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. When all pass, the last line is `All checks passed`; when `verify` named contracts that are checked only when they run, it says so and how many: `All checks passed, but 1 contract is not proved: it is checked only when it runs (named above)`. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. A directory, or a pattern such as `./...`, also names the `.wsk` files it had at the revision: what one that is gone declared is reported as removed, and so is what moved to another file. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout, unless `-since` is given and a file that is gone had a contract. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ##### What a promise rests on
 
@@ -5236,7 +5267,7 @@ recursion, and stops at the first index where its body returns or breaks,
 having found what it returns only where it returns. The comparison with Go runs the loop: one whose bound is far
 beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
 runs as long in Go, and the proof is then `unknown`. So is one whose
-model the solver cannot work out on an input in time, as for loops that write a
+model the solver cannot work out on an input in its steps, as for loops that write a
 slice one after another over a long range of indexes (a list filled and then
 reversed in place over a `uint8` count). A loop may read a slice of strings, or of
 structs that hold one (`for _, s := range xs { if len(s) == 0 { ... } }`): the

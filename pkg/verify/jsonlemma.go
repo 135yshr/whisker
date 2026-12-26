@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 )
@@ -647,44 +646,39 @@ func dropJSONLemmas(script string, failed map[string]bool) string {
 	return strings.Join(kept, "")
 }
 
-// jsonProved are the scripts of lemmas' proofs the solver has answered, by
-// the solver and the script: whether it proved the lemma.
+// jsonProved are the scripts of lemmas' proofs the solver has been put, by
+// the solver, its limit and the script: whether it proved the lemma.
 var jsonProved sync.Map
 
 // jsonFailed are the keys of the lemmas of v whose proofs fail, or rest on
 // one that fails. The proofs are put to the solver at once, and each is put
-// once for each solver. Those not answered when ctx is done count as failed.
-func (v *Verification) jsonFailed(ctx context.Context, z3 string, timeout time.Duration) (map[string]bool, error) {
+// once for each solver and limit.
+func (v *Verification) jsonFailed(z3 string, limit Limit) (map[string]bool, error) {
 	if len(v.jsonSide) == 0 {
 		return nil, nil
 	}
 	held := make([]bool, len(v.jsonSide))
 	errs := make([]error, len(v.jsonSide))
 	var wg sync.WaitGroup
-	limit := make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
+	turn := make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
 	for i, p := range v.jsonSide {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			id := z3 + "\x00" + p.script
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			id := z3 + "\x00" + fmt.Sprint(limit.steps(p.script)) + "\x00" + p.script
 			if h, ok := jsonProved.Load(id); ok {
 				held[i] = h.(bool)
 				return
 			}
-			if ctx.Err() != nil {
-				return
-			}
-			verdict, _, err := askOnce(ctx, z3, p.script, timeout)
+			verdict, _, err := askOnce(context.Background(), z3, p.script, limit)
 			if err != nil {
 				errs[i] = err
 				return
 			}
 			held[i] = verdict == "unsat"
-			if verdict != "timeout" {
-				jsonProved.Store(id, held[i])
-			}
+			jsonProved.Store(id, held[i])
 		}()
 	}
 	wg.Wait()

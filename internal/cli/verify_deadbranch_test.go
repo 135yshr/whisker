@@ -68,7 +68,7 @@ func TestVerifyReportsBranchesNoInputReaches(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			out, _ := verifyFile(t, dialect.Whisker, tc.src, "-no-try", "-timeout", "2s")
+			out, _ := verifyFile(t, dialect.Whisker, tc.src, "-no-try")
 			var got []string
 			for line := range strings.SplitSeq(out, "\n") {
 				if rest, ok := strings.CutPrefix(line, "unreachable: "); ok {

@@ -35,26 +35,10 @@ func byteScript() *Verification {
 func TestASolverErrorOnAScriptThatReadsBytesIsAnError(t *testing.T) {
 	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
 	z3 := fakeSolver(t, "echo '(error \"line 1 column 1: boom\")'\nexit 1")
-	rep, err := Run(byteScript(), z3, time.Second)
+	rep, err := Run(byteScript(), z3, Limit{})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("got %+v, %v", rep, err)
 	}
-}
-
-// slowSolver stands for z3 that answers sat with a model after 1.9s, and
-// after grounded ms when the input is put again (n fixed), or, given less
-// time than that, gives up when it is over.
-func slowSolver(t *testing.T, grounded int) string {
-	t.Helper()
-	return fakeSolver(t, fmt.Sprintf(`ms=${1#-t:}
-case "$script" in
-*"(assert (= n "*) need=%d ;;
-*) need=1900 ;;
-esac
-if [ "$ms" -lt "$need" ]; then sleep $(awk "BEGIN{print $ms/1000}"); echo timeout; exit 0; fi
-sleep $(awk "BEGIN{print $need/1000}")
-echo sat
-echo '((n #x0000000000000001))'`, grounded))
 }
 
 func intParam() *Verification {
@@ -63,43 +47,12 @@ func intParam() *Verification {
 	return v
 }
 
-// The input put again has what is left of the obligation's time and half of
-// it more, not a clock of its own: the whole keeps to one and a half times
-// the time.
-func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
-	z3 := slowSolver(t, 1900)
-	start := time.Now()
-	rep, err := Run(intParam(), z3, 2*time.Second)
-	if took := time.Since(start); err != nil || took > 3500*time.Millisecond {
-		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
-	}
-}
-
-// A solver that does not stop at its time when the input is put again is
-// stopped at the end of the obligation's, one and a half times its time, and
-// not later.
-func TestAnInputPutAgainIsStoppedAtTheObligationsEnd(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
-	z3 := fakeSolver(t, `case "$script" in
-*"(assert (= n "*) exec sleep 10 ;;
-esac
-echo sat
-echo '((n #x0000000000000001))'`)
-	start := time.Now()
-	rep, err := Run(intParam(), z3, 2*time.Second)
-	if took := time.Since(start); err != nil || took > 3500*time.Millisecond {
-		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
-	}
-}
-
 // One script that cannot be broken proves the obligation at once, while the
 // model of the other one is still being put again.
 func TestAnUnsatScriptStopsTheInputPutAgain(t *testing.T) {
 	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
-	z3 := fakeSolver(t, `ms=${1#-t:}
-case "$script" in
-*"(assert (= n "*) sleep $(awk "BEGIN{print $ms/1000}"); echo timeout; exit 0 ;;
+	z3 := fakeSolver(t, `case "$script" in
+*"(assert (= n "*) exec sleep 5 ;;
 *"(str.at "*) sleep 0.3; echo unsat; exit 0 ;;
 esac
 echo sat
@@ -108,19 +61,31 @@ echo '((n #x0000000000000001))'`)
 	o := &v.Obligations[0]
 	o.Script = o.head + "(assert (= (str.at \"a\" 0) \"a\"))\n(assert true)\n(check-sat)\n"
 	start := time.Now()
-	rep, err := Run(v, z3, 2*time.Second)
+	rep, err := Run(v, z3, Limit{})
 	if took := time.Since(start); err != nil || rep.Status != Proved || took > 1500*time.Millisecond {
-		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
+		t.Fatalf("took %s: %+v, %v", took, rep, err)
 	}
 }
 
-// A model the solver finds near the end of the obligation's time is still
-// put again, and is the counterexample.
-func TestAModelFoundLateIsStillChecked(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
-	z3 := slowSolver(t, 300)
-	rep, err := Run(intParam(), z3, 2*time.Second)
-	if err != nil || rep.Status != Counterexample {
-		t.Fatalf("got %+v, %v", rep, err)
+// Where both scripts give an input that breaks the obligation, the same one is
+// the counterexample whichever comes first.
+func TestTheInputOfAScriptThatReadsBytesIsTheSameEachTime(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	for _, late := range []string{"whole", "loose"} {
+		z3 := fakeSolver(t, fmt.Sprintf(`case "$script" in
+*"(assert (= n #x0000000000000001))"*) n=1 ;;
+*"(assert (= n #x0000000000000002))"*) n=2 ;;
+*"(str.at "*) n=2; [ %[1]s = whole ] && sleep 0.5 ;;
+*) n=1; [ %[1]s = loose ] && sleep 0.5 ;;
+esac
+echo sat
+echo "((n #x000000000000000$n))"`, late))
+		v := intParam()
+		o := &v.Obligations[0]
+		o.Script = o.head + "(assert (= (str.at \"a\" 0) \"a\"))\n(assert true)\n(check-sat)\n"
+		rep, err := Run(v, z3, Limit{})
+		if err != nil || rep.Status != Counterexample || rep.Detail != "n = 1" {
+			t.Errorf("%s last: got %+v, %v, want n = 1", late, rep, err)
+		}
 	}
 }

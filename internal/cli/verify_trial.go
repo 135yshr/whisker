@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
@@ -14,11 +13,10 @@ import (
 // tryContracts tries the contracts of fns, functions of source, the program
 // of the file at path as it was read, on generated inputs (see
 // compiler.TryContracts), with the inputs z3 finds to satisfy their requires
-// run first, the solver given solveTimeout for each function's (see
-// useSolver). A test stands in a trial.
-var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, solveTimeout time.Duration) (*compiler.ContractTrials, error) {
+// run first (see useSolver). A test stands in a trial.
+var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
 	c := compiler.New(nil)
-	_ = useSolver(c, solveTimeout)
+	_ = useSolver(c)
 	return c.TryContracts(path, source, fns, seed, count)
 }
 
@@ -115,7 +113,7 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, source, fns, seed, count, settings.solveTimeout)
+	trials, err := tryContracts(path, source, fns, seed, count)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -147,6 +145,9 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 			if t.Solved > 0 {
 				o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
+			}
+			if why := trials.Stopped[name]; why != "" {
+				o.trial += "; fewer inputs than z3 can find (" + why + ")"
 			}
 		default:
 			o.trial = "not tried: " + t.Message

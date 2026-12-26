@@ -2,6 +2,7 @@ package verify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,8 +21,12 @@ const (
 	Proved Status = "proved"
 	// Counterexample: the solver found an input that does.
 	Counterexample Status = "counterexample"
-	// Unknown: the solver gave no answer, or not in time.
+	// Unknown: the solver gave no answer, or not in the steps it is given.
 	Unknown Status = "unknown"
+	// Undecided: z3 was stopped before it answered or made its steps (see
+	// Interrupted), so nothing is known of the function. It is no failure of
+	// the proof, as Unknown is, and no proof.
+	Undecided Status = "undecided"
 	// Skipped: the function is outside what is translated.
 	Skipped Status = "skipped"
 )
@@ -66,9 +71,6 @@ type Report struct {
 	// requires clauses, which the arguments of Args may not be able to make.
 	ClauseArgs bool
 }
-
-// DefaultTimeout is how long the solver is given for each obligation.
-const DefaultTimeout = 10 * time.Second
 
 // SolverVersions is the z3 releases the proofs are checked with, in words:
 // see supportedSolver. On another one a proof can end unknown, run out of
@@ -139,7 +141,7 @@ func supportedSolver(v string) bool {
 // "Z3 version 4.13.3 - 64 bit", or "" when it says none. The error is why it
 // could not be asked.
 func solverVersion(path string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
+	ctx, cancel := Limit{}.within(context.Background())
 	defer cancel()
 	var out bytes.Buffer
 	if err := runSolver(ctx, path, &out, "", "--version"); err != nil {
@@ -151,19 +153,17 @@ func solverVersion(path string) (string, error) {
 	return "", nil
 }
 
-// Run puts every obligation of v to the solver at z3, each given at most
-// timeout. The function is proved when every obligation is unsatisfiable; a
-// satisfiable one is a counterexample, and the model is read back as the
-// parameters' values.
-func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
-	rep, err := run(v, z3, timeout)
+// Run puts every obligation of v to the solver at z3, each given limit at
+// most. The function is proved when every
+// obligation is unsatisfiable; a satisfiable one is a counterexample, and the
+// model is read back as the parameters' values. A question z3 was interrupted
+// at makes the report Undecided, unless what was asked beside it settles it.
+func Run(v *Verification, z3 string, limit Limit) (Report, error) {
+	rep, err := run(v, z3, limit)
 	if err == nil && rep.Status == Proved {
 		var x *Verification
 		var detail string
-		if x, detail, err = v.noInput(z3, timeout); x != nil && err == nil {
+		if x, detail, err = v.noInput(z3, limit); x != nil && err == nil {
 			rep = Report{Func: v.Func, Status: Unknown, Detail: detail, NoInput: true}
 			// What the body reads says nothing of whether there is an input,
 			// so v rests only on what its requires do.
@@ -172,17 +172,20 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			v.Models = x.Models
 		}
 	}
+	if i, ok := errors.AsType[*Interrupted](err); ok {
+		rep, err = Report{Func: v.Func, Status: Undecided, Detail: i.Detail()}, nil
+	}
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
 	rep.ClauseArgs = v.takesClauses()
 	return rep, err
 }
 
-func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
+func run(v *Verification, z3 string, limit Limit) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
 	}
-	failed, err := v.jsonFailed(context.Background(), z3, timeout)
+	failed, err := v.jsonFailed(z3, limit)
 	if err != nil {
 		return Report{}, err
 	}
@@ -197,17 +200,19 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		)
 		if byteWise {
 			// Go reads bytes of a string (see bytemodel.go).
-			verdict, model, agree, err = v.byteVerdict(z3, o, timeout)
+			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
 		} else {
-			verdict, model, agree, err = solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+			verdict, model, agree, err = solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, limit)
 			if err == nil && verdict != "unsat" && (verdict != "sat" || !agree) && len(v.regexpSamples) > 0 {
 				// A string a pattern matches is one the solver seldom
 				// builds, or builds with bytes that are not its own: the
 				// strings made from the patterns are tried. One that fails
 				// leaves the verdict as it was.
-				if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cerr == nil && cv == "sat" {
+				cv, cm, ca, cerr := v.tryCandidates(z3, o, limit)
+				if cerr == nil && cv == "sat" {
 					verdict, model, agree = cv, cm, ca
 				}
+				err = interrupted(cerr)
 			}
 		}
 		if err != nil {
@@ -225,7 +230,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			if rep.Status == Proved {
 				detail := fmt.Sprintf("it may not end: no measure tried falls at every iteration (the difference of the sides of a comparison in its condition, an integer it carries, the length of a slice or string it carries), so what rests on %s is not proved", o.Description[len("the "):])
 				if verdict != "sat" {
-					detail = fmt.Sprintf("the solver did not show it ends within %s, so what rests on it is not proved", timeout)
+					detail = fmt.Sprintf("the solver did not show it ends in %d steps, so what rests on it is not proved", limit.steps(o.head))
 				}
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
 			}
@@ -238,7 +243,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			if rep.Status == Proved {
 				detail := "it is not kept: an iteration from a state it holds of, that runs on to another, may leave a state it does not hold of; a stronger invariant may be kept"
 				if verdict != "sat" {
-					detail = fmt.Sprintf("the solver did not show it is kept within %s", timeout)
+					detail = fmt.Sprintf("the solver did not show it is kept in %d steps", limit.steps(o.head))
 				}
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
 			}
@@ -260,7 +265,10 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				// or the answer is not known.
 				var again map[string]sexp
 				if ok {
-					again, agree = v.finiteModel(z3, o, timeout)
+					again, agree, err = v.finiteModel(z3, o, limit)
+				}
+				if err != nil {
+					return Report{}, err
 				}
 				if again == nil {
 					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
@@ -294,7 +302,10 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			// what a program can make.
 			checked := v.takesClauses()
 			if checked {
-				answer, found, at := v.checkInput(z3, o, model, timeout)
+				answer, found, at, err := v.checkInput(z3, o, model, limit)
+				if err != nil {
+					return Report{}, err
+				}
 				switch answer {
 				case inputProved:
 					continue
@@ -329,7 +340,10 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				reliesOn = append(reliesOn, v.Func)
 			}
 			if len(reliesOn) > 0 && !checked {
-				confirmed, ok := v.confirm(z3, o, model, timeout, nil)
+				confirmed, ok, err := v.confirm(z3, o, model, limit, nil)
+				if err != nil {
+					return Report{}, err
+				}
 				if !ok {
 					// The solver was given what the callees promise, not what
 					// they do, so the input it found may make a callee do
@@ -356,15 +370,15 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
-					Detail: fmt.Sprintf("the solver did not answer within %s", timeout)}
-				if verdict != "timeout" {
+					Detail: fmt.Sprintf("the solver did not decide it in %d steps", limit.steps(o.head))}
+				if verdict != "limit" {
 					rep.Detail = "the solver answered unknown"
 				}
 			}
 		}
 	}
 	if rep.Status == Proved && v.property {
-		return v.vacuous(z3, failed, rep, timeout)
+		return v.vacuous(z3, failed, rep, limit)
 	}
 	return rep, nil
 }
@@ -373,7 +387,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 // an assertion of it: nothing it asserts was proved of anything. A property
 // with none, or whose every assertion the solver shows no input gets to, is
 // unknown.
-func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, timeout time.Duration) (Report, error) {
+func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, limit Limit) (Report, error) {
 	if v.assertions == 0 {
 		return Report{Func: v.Func, Status: Unknown, Detail: "it makes no assertion, so there is nothing to prove of it"}, nil
 	}
@@ -381,7 +395,7 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, ti
 		if script == "" {
 			return rep, nil
 		}
-		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, timeout)
+		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
 		if err != nil {
 			return Report{}, err
 		}
@@ -396,12 +410,12 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, ti
 // values of params. bytesArgs are the strings toBytes is taken of, as terms:
 // those the script uses are asked of the same model with their bytes, and
 // agree says whether each one's bytes are its own (see bytesAgree).
-func solve(z3, script string, params []Param, bytesArgs []string, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
-	return solveIn(context.Background(), z3, script, params, bytesArgs, timeout)
+func solve(z3, script string, params []Param, bytesArgs []string, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
+	return solveIn(context.Background(), z3, script, params, bytesArgs, limit)
 }
 
-// solveIn is solve, stopped when ctx is done too: it is then `timeout`.
-func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs []string, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+// solveIn is solve, stopped when ctx is done too: the error is then ctx's.
+func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs []string, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
 	var sb strings.Builder
 	sb.WriteString(script)
 	if len(params) > 0 {
@@ -415,8 +429,8 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 	if len(asked) > 0 {
 		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(asked, " "))
 	}
-	verdict, rest, err := askIn(ctx, z3, sb.String(), timeout)
-	if err != nil || verdict == "timeout" || verdict == "" {
+	verdict, rest, err := askIn(ctx, z3, sb.String(), limit)
+	if err != nil || verdict == "limit" || verdict == "" {
 		return verdict, nil, false, err
 	}
 	agree = true
@@ -428,20 +442,31 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 }
 
 // askIn puts a script to the solver and answers its verdict, `sat`, `unsat`,
-// `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
-// is done too: it is then `timeout`.
-func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+// `unknown` or `limit` (it made the steps of limit and had no answer),
+// and what it wrote after it. It is stopped when ctx is done too: the error is
+// then ctx's. The answer is the same whatever the machine is doing: where
+// several solvers are asked at once, which of them ends first does not change
+// it. The error is an *Interrupted when the answer rests on a solver that was.
+func askIn(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
 	if strings.Contains(script, exactDecl+"\n") {
 		// A loop with an invariant is said twice (see goWhile): from the
 		// invariant alone, which the solver decides where it cannot run the
 		// loop through, and as the run is, which is asked only where the
 		// first is not unsat, so that a counterexample is a run.
-		if v, r, e := askScript(parent, z3, assumeLast(script, not(exactSym)), timeout); e == nil && v == "unsat" {
+		v, r, e := askScript(parent, z3, assumeLast(script, not(exactSym)), limit)
+		if e == nil && v == "unsat" {
 			return v, r, nil
 		}
 		script = assumeLast(script, exactSym)
+		if stopped := interrupted(e); stopped != nil {
+			v, r, e = askScript(parent, z3, script, limit)
+			if e == nil && v != "sat" && v != "unsat" {
+				return "", "", stopped
+			}
+			return v, r, e
+		}
 	}
-	return askScript(parent, z3, script, timeout)
+	return askScript(parent, z3, script, limit)
 }
 
 // assumeLast puts the assertion of term before the last check-sat of script.
@@ -454,17 +479,15 @@ func assumeLast(script, term string) string {
 }
 
 // askScript is askIn of a script whose loops are said one way.
-func askScript(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+func askScript(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
 	if !intImageWanted(script) {
-		return askLemmas(parent, z3, script, timeout)
+		return askLemmas(parent, z3, script, limit)
 	}
 	// The script and its integer image (intimage.go) are put to the solver
 	// at once. The script's answer is taken; the image's only when it is
 	// unsat, which is the script's too, and is then taken first. The image
-	// is made while the script is asked, and is asked only in what is left
-	// of the script's time.
-	deadline := time.Now().Add(timeout)
-	ctx, cancel := context.WithCancel(parent)
+	// is made while the script is asked, and is given the script's limit too.
+	ctx, cancel := limit.within(parent)
 	defer cancel()
 	type answer struct {
 		verdict, rest string
@@ -473,7 +496,7 @@ func askScript(parent context.Context, z3, script string, timeout time.Duration)
 	}
 	answers := make(chan answer, 2)
 	go func() {
-		v, r, e := askLemmas(ctx, z3, script, timeout)
+		v, r, e := askLemmas(ctx, z3, script, limit)
 		answers <- answer{v, r, e, false}
 	}()
 	// The image is made by what prepareImage is now: a test that holds it
@@ -481,44 +504,40 @@ func askScript(parent context.Context, z3, script string, timeout time.Duration)
 	prepare := prepareImage
 	go func() {
 		image := prepare(script)
-		left := time.Until(deadline)
-		if image == "" || ctx.Err() != nil || left <= 0 {
+		if image == "" || ctx.Err() != nil {
 			answers <- answer{image: true}
 			return
 		}
-		v, r, e := askLemmas(ctx, z3, image, left)
+		v, r, e := askLemmas(ctx, z3, image, limit)
 		answers <- answer{v, r, e, true}
 	}()
-	// The answers are waited for until the deadline: past it, the script's
-	// answer is taken as soon as there is one, and an image still being
-	// made or asked is not waited for.
-	var kept *answer
-	expired := time.After(time.Until(deadline))
-	late := false
-	for pending := 2; pending > 0; {
+	// Where the script is not decided, its answer is taken only once the
+	// image's is known not to be unsat: taken sooner, it would depend on how
+	// long the image took.
+	var kept answer
+	var stopped error
+	for range 2 {
 		select {
 		case a := <-answers:
-			pending--
-			if a.image {
-				if a.err == nil && a.verdict == "unsat" {
-					return "unsat", "", nil
-				}
-				continue
-			}
-			if a.err != nil || a.verdict == "sat" || a.verdict == "unsat" {
+			switch {
+			case a.image && a.err == nil && a.verdict == "unsat":
+				return "unsat", "", nil
+			case a.image:
+				stopped = interrupted(a.err)
+			case a.verdict == "sat" || a.verdict == "unsat" || a.err != nil && interrupted(a.err) == nil:
 				return a.verdict, a.rest, a.err
+			default:
+				kept = a
 			}
-			kept = &a
-		case <-expired:
-			expired, late = nil, true
-		case <-parent.Done():
-			late = true
-		}
-		if late && kept != nil {
-			return kept.verdict, kept.rest, kept.err
+		case <-ctx.Done():
+			// An image still being made is not waited for any longer.
+			if err := parent.Err(); err != nil {
+				return "", "", err
+			}
+			return "", "", limit.stillRunning()
 		}
 	}
-	return kept.verdict, kept.rest, kept.err
+	return kept.verdict, kept.rest, cmp.Or(kept.err, stopped)
 }
 
 // prepareImage is the integer image of a script (intimage.go), folded
@@ -536,21 +555,25 @@ var prepareImage = func(script string) string {
 }
 
 // askLemmas is askIn for a script and not its integer image.
-func askLemmas(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
 	if !strings.Contains(script, lemmaMark+"\n") {
-		return askOnce(parent, z3, script, timeout)
+		return askOnce(parent, z3, script, limit)
 	}
 	// With lemmas, which are quantified, the solver proves what it could
 	// not without them, but seldom finds a model: it answers unknown, as it
 	// cannot tell that one satisfies them. The script is put to it with them
-	// and without them at once, and the first that answers sat or unsat is
-	// taken. Either answer holds: the lemmas are true of every list. With
-	// them, a function whose definition only slows the solver down is left
-	// undefined, said only by the lemmas and their instances, which are true
-	// of it: unsat is then still a proof, but sat is no model, and only the
-	// script without them is taken at its sat. That script leaves out their
-	// instances too: true as they are, one about a list made of a length the
-	// solver picks would have it work the list out to that length.
+	// and without them at once. Either answer holds: the lemmas are true of
+	// every list. With them, a function whose definition only slows the
+	// solver down is left undefined, said only by the lemmas and their
+	// instances, which are true of it: unsat is then still a proof, but sat is
+	// no model, and only the script without them is taken at its sat. That
+	// script leaves out their instances too: true as they are, one about a
+	// list made of a length the solver picks would have it work the list out
+	// to that length.
+	//
+	// The first unsat is taken, and the sat of the script without the lemmas.
+	// The sat of the one with them is taken only when the other did not
+	// decide, so that the model is the same on each run.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	type answer struct {
@@ -563,22 +586,27 @@ func askLemmas(parent context.Context, z3, script string, timeout time.Duration)
 	opaque := with != script
 	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark, instanceMark)} {
 		go func() {
-			v, r, e := askOnce(ctx, z3, s, timeout)
+			v, r, e := askOnce(ctx, z3, s, limit)
 			answers <- answer{v, r, e, s == with}
 		}()
 	}
 	var kept answer
+	var stopped error
 	for range 2 {
 		a := <-answers
-		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && (!a.lemmas || !opaque)) {
+		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && !a.lemmas) {
 			return a.verdict, a.rest, nil
 		}
+		stopped = cmp.Or(stopped, interrupted(a.err))
 		if a.lemmas {
 			kept = a
-			if kept.verdict == "sat" {
+			if kept.verdict == "sat" && opaque {
 				kept.verdict, kept.rest = "unknown", ""
 			}
 		}
+	}
+	if stopped != nil {
+		return "", "", stopped
 	}
 	return kept.verdict, kept.rest, kept.err
 }
@@ -620,22 +648,32 @@ func stripMarked(script string, marks ...string) string {
 }
 
 // askOnce is askIn for one solver.
-func askOnce(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
-	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
-	// solver that does not.
-	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)
+func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
+	ctx, cancel := limit.within(parent)
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, script, fmt.Sprintf("-t:%d", timeout.Milliseconds()), "-in")
-	text := out.String()
+	runErr := runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", limit.arg(script), "-in")
+	if err := parent.Err(); err != nil {
+		return "", "", err
+	}
+	text, used := stepsMade(out.String())
 	first, rest, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	first = strings.TrimSpace(first)
-	switch first {
-	case "sat", "unsat", "unknown", "timeout":
-		return first, rest, nil
-	}
 	if ctx.Err() != nil {
-		return "timeout", "", nil
+		return "", "", limit.stillRunning()
+	}
+	// What it wrote may be cut short.
+	if err := endedEarly(runErr); err != nil {
+		return "", "", err
+	}
+	switch first {
+	case "sat", "unsat":
+		return first, rest, nil
+	case "unknown":
+		if used >= uint64(limit.steps(script)) {
+			return "limit", rest, nil
+		}
+		return first, rest, nil
 	}
 	if strings.TrimSpace(text) == "" && runErr != nil {
 		// Nothing was written, so the run error is the only word on why the
@@ -649,6 +687,22 @@ func askOnce(parent context.Context, z3, script string, timeout time.Duration) (
 		return "", "", fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
 	}
 	return "unknown", "", nil
+}
+
+// stepsMade is what z3 wrote without the line askOnce asks for last, which
+// says how many steps it made, and that many: 0 when z3 did not say.
+func stepsMade(out string) (text string, used uint64) {
+	text = strings.TrimRight(out, "\n")
+	i := strings.LastIndex(text, "\n") + 1
+	n, ok := strings.CutPrefix(text[i:], "(:rlimit ")
+	if !ok {
+		return out, 0
+	}
+	used, err := strconv.ParseUint(strings.TrimSuffix(n, ")"), 10, 64)
+	if err != nil {
+		return out, 0
+	}
+	return text[:i], used
 }
 
 // busyRetries is how many times the solver is started while its file is busy.
@@ -680,20 +734,24 @@ func runSolver(ctx context.Context, z3 string, out *bytes.Buffer, script string,
 // finiteModel asks again for an input that breaks the obligation with every
 // dict of finitely many keys, and answers its model, or nil when there is none
 // or it is not read, and whether its bytes of strings agree (see bytesAgree).
-func (v *Verification) finiteModel(z3 string, o Obligation, timeout time.Duration) (map[string]sexp, bool) {
-	verdict, model, agree, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+// The error is that z3 was interrupted.
+func (v *Verification) finiteModel(z3 string, o Obligation, limit Limit) (model map[string]sexp, agree bool, err error) {
+	verdict, model, agree, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, limit)
+	if stopped := interrupted(err); stopped != nil {
+		return nil, false, stopped
+	}
 	if err != nil || verdict != "sat" {
-		return nil, false
+		return nil, false, nil
 	}
 	for _, p := range v.Params {
 		if _, ok := model[p.Sym]; !ok {
-			return nil, false
+			return nil, false, nil
 		}
 	}
 	if isFinite, ok := finite(v.Params, model); !ok || !isFinite {
-		return nil, false
+		return nil, false, nil
 	}
-	return model, agree
+	return model, agree, nil
 }
 
 // fixParams asserts that each parameter is the value the model gives it.

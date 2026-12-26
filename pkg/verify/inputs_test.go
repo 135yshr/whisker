@@ -5,7 +5,6 @@ import (
 	"math"
 	"os/exec"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -15,15 +14,14 @@ import (
 )
 
 // inputsOf asks the solver for up to n inputs of fn, a function of src, that
-// satisfy its requires, in half of solverTime: about a second on an idle
-// machine, with room for the tests that run in parallel.
+// satisfy its requires.
 func inputsOf(t *testing.T, src, fn string, n int) ([][]rt.Value, error) {
 	t.Helper()
-	return inputsWithin(t, src, fn, n, solverTime/2)
+	return inputsWithin(t, src, fn, n, verify.Limit{})
 }
 
-// inputsWithin is inputsOf with the solver given timeout for them all.
-func inputsWithin(t *testing.T, src, fn string, n int, timeout time.Duration) ([][]rt.Value, error) {
+// inputsWithin is inputsOf with the solver given limit for them.
+func inputsWithin(t *testing.T, src, fn string, n int, limit verify.Limit) ([][]rt.Value, error) {
 	t.Helper()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
@@ -39,7 +37,7 @@ func inputsWithin(t *testing.T, src, fn string, n int, timeout time.Duration) ([
 	}
 	for _, s := range prog.Stmts {
 		if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {
-			return verify.Inputs(prog, info, f, z3, n, timeout)
+			return verify.Inputs(prog, info, f, z3, n, limit)
 		}
 	}
 	t.Fatalf("no function %s", fn)
@@ -183,11 +181,11 @@ fn first(xs List[Int]) Int
 	}
 }
 
-// The time given is for all the inputs together: a test that is built waits
-// no longer than that for the solver, whatever it is asked.
-func TestInputsAreFoundWithinTheTimeGiven(t *testing.T) {
+// The steps given bound what the solver does: a test that is built does not
+// wait on it whatever it is asked.
+func TestInputsAreFoundWithinTheStepsGiven(t *testing.T) {
 	t.Parallel()
-	got, err := inputsWithin(t, "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result > 0\n{\n  n\n}\n", "f", 10, time.Nanosecond)
+	got, err := inputsWithin(t, "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result > 0\n{\n  n\n}\n", "f", 10, verify.Limit{Steps: 1})
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v", got, err)
 	}

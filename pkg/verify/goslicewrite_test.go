@@ -119,7 +119,7 @@ func TestTheModelOfWritesAgreesWithGo(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -164,7 +164,7 @@ func TestMakeIsZeroValues(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -216,7 +216,7 @@ func TestASlicePastTheLengthIsNotCompared(t *testing.T) {
 	t.Parallel()
 	src := "package lib\n\nfunc Regrow(n int) int {\n\txs := []int{1, 2}\n\tys := xs[:0]\n\tzs := ys[:n]\n\treturn len(zs)\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.Regrow")
-	m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,10 +240,10 @@ func TestALimitInALoopGivesWayToAPanic(t *testing.T) {
 	t.Parallel()
 	src := "package lib\n\nfunc G(n int) int {\n\txs := []int{1, 2, 3, 4}\n\tys := xs[:1]\n\ts := 0\n\tfor i := 0; i < 3; i++ {\n\t\ts += len(ys[:i])\n\t\ts += 10 / (n - i)\n\t}\n\treturn s\n}\n\nfunc F(n uint8) int {\n\tvar xs []int\n\treturn len(xs[:int(n)+1])\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.G", "lib.F")
-	if m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, verify.DefaultGoCases, diffTime); err != nil || m != nil {
+	if m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases); err != nil || m != nil {
 		t.Errorf("lib.G: %v %v", m, err)
 	}
-	if _, err := verify.DiffGoWithin(funcs[1], run, z3, 7, verify.DefaultGoCases, diffTime); err == nil || !strings.Contains(err.Error(), "so none was compared") {
+	if _, err := verify.DiffGo(funcs[1], run, z3, 7, verify.DefaultGoCases); err == nil || !strings.Contains(err.Error(), "so none was compared") {
 		t.Errorf("lib.F: got %v", err)
 	}
 }

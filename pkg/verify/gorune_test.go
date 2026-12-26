@@ -95,7 +95,7 @@ func TestTheModelOfRunesAgreesWithGo(t *testing.T) {
 			if f.Qualified == "lib.Upper" {
 				cases = 40
 			}
-			m, err := verify.DiffGoWithin(f, run, z3, 7, cases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, cases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}

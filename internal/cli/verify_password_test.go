@@ -58,7 +58,7 @@ func TestCheckProvesThePasswordTheoremsAgainstTheGoCode(t *testing.T) {
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, "-timeout", "120s", path)
+	out, errs, code := checkIn(t, path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -102,11 +102,7 @@ func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T
 			t.Parallel()
 			path := passwordApp(t, c.edit)
 			before := snapshot(t, filepath.Dir(path))
-			// The cases run side by side, and beside the other tests: z3 is
-			// given the time a busy machine needs to find the counterexample
-			// of PASSWORD-3, which it finds in seconds on an idle one, and
-			// which ran past 120s under that load (see #191).
-			out, errs, code := verifyIn(t, "-timeout", "300s", path)
+			out, errs, code := verifyIn(t, path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}

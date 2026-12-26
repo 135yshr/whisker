@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 func runCheckCommand(args []string) {
@@ -21,10 +23,21 @@ func runCheckCommand(args []string) {
 // with a note.
 func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	since, hasSince := "", false
-	timeout, hasTimeout := "", false
+	// A bad -steps or -timeout is a usage error: nothing runs. Each is given to
+	// verify as it was written.
+	var limit verify.Limit
+	verifyArgs := []string{"-strict"}
 	allowEmpty, noTry, noLean := false, false, false
 	var patterns []string
 	for i := 0; i < len(args); i++ {
+		if n, err := limitFlag(&limit, args, i); err != nil {
+			report(stderr, err)
+			return 1
+		} else if n > 0 {
+			verifyArgs = append(verifyArgs, args[i:i+n]...)
+			i += n - 1
+			continue
+		}
 		switch {
 		case args[i] == "-allow-empty":
 			allowEmpty = true
@@ -41,15 +54,6 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			since, hasSince = args[i], true
 		case strings.HasPrefix(args[i], "-since="):
 			since, hasSince = strings.TrimPrefix(args[i], "-since="), true
-		case args[i] == "-timeout":
-			if i+1 >= len(args) {
-				fmt.Fprintf(stderr, "error: -timeout needs a value\n")
-				return 1
-			}
-			i++
-			timeout, hasTimeout = args[i], true
-		case strings.HasPrefix(args[i], "-timeout="):
-			timeout, hasTimeout = strings.TrimPrefix(args[i], "-timeout="), true
 		case strings.HasPrefix(args[i], "-"):
 			fmt.Fprintf(stderr, "error: Unknown flag for check: %s\n", args[i])
 			return 1
@@ -58,15 +62,6 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// A bad -timeout is a usage error: nothing runs.
-	verifyArgs := []string{"-strict"}
-	if hasTimeout {
-		if _, err := parseTimeout(timeout); err != nil {
-			report(stderr, err)
-			return 1
-		}
-		verifyArgs = append(verifyArgs, "-timeout", timeout)
-	}
 	if noTry {
 		verifyArgs = append(verifyArgs, "-no-try")
 	}

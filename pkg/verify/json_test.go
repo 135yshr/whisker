@@ -179,7 +179,7 @@ func TestTheJSONModelsAgreeWithGo(t *testing.T) {
 		}
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 121, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 121, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -488,7 +488,7 @@ func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
 			case "DecM":
 				count = casesPickingAll(t, 121, len(jsonMapInputs))
 			}
-			m, err := verify.DiffGoWithin(f, run, z3, 121, count, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 121, count)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}

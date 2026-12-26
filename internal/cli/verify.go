@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -20,17 +21,55 @@ func runVerifyCommand(args []string) {
 	os.Exit(runVerify(&runEnv{}, args, outOut, errOut))
 }
 
-// parseTimeout reads -timeout: a Go duration (10s, 500ms) or a bare number of
+// parseTimeout reads -timeout: a Go duration (10m, 90s) or a bare number of
 // seconds.
 func parseTimeout(s string) (time.Duration, error) {
+	number := s
 	if n, err := strconv.ParseFloat(s, 64); err == nil {
-		s = strconv.FormatFloat(n, 'f', -1, 64) + "s"
+		number = strconv.FormatFloat(n, 'f', -1, 64) + "s"
 	}
-	dur, err := time.ParseDuration(s)
+	dur, err := time.ParseDuration(number)
 	if err != nil || dur <= 0 {
-		return 0, fmt.Errorf("error: -timeout must be a positive duration such as 10s, got %q", s)
+		return 0, fmt.Errorf("error: -timeout must be a positive duration such as 10m, got %q", s)
 	}
 	return dur, nil
+}
+
+// parseSteps reads -steps: a number of steps of z3, or of millions of them
+// with an M (50M).
+func parseSteps(s string) (uint32, error) {
+	digits, millions := strings.CutSuffix(s, "M")
+	n, err := strconv.ParseUint(digits, 10, 32)
+	if millions && err == nil {
+		n *= 1_000_000
+	}
+	if err != nil || n == 0 || n > math.MaxUint32 {
+		return 0, fmt.Errorf("error: -steps must be a number of steps from 1 to %d, such as 50M, got %q", uint32(math.MaxUint32), s)
+	}
+	return uint32(n), nil
+}
+
+// limitFlag reads args[i] when it is -steps or -timeout, with its value after
+// it or after a =, into limit. It answers how many arguments it read, 0 when
+// it is another one.
+func limitFlag(limit *verify.Limit, args []string, i int) (read int, err error) {
+	flag, value, given := strings.Cut(args[i], "=")
+	if flag != "-steps" && flag != "-timeout" {
+		return 0, nil
+	}
+	read = 1
+	if !given {
+		if i+1 >= len(args) {
+			return 0, fmt.Errorf("error: %s needs a value", flag)
+		}
+		value, read = args[i+1], 2
+	}
+	if flag == "-steps" {
+		limit.Steps, err = parseSteps(value)
+	} else {
+		limit.Time, err = parseTimeout(value)
+	}
+	return read, err
 }
 
 // runVerify proves, for each pure function that has a contract, that no input
@@ -61,28 +100,23 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 // as checked only when they run: those of effect fns, and those of types whose
 // values are made where nothing is proved.
 func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (status, atRun int) {
-	timeout := verify.DefaultTimeout
+	var limit verify.Limit
 	strict, try := false, true
 	var seed *uint64
 	var patterns []string
 	for i := 0; i < len(args); i++ {
+		if n, err := limitFlag(&limit, args, i); err != nil {
+			report(stderr, err)
+			return 1, 0
+		} else if n > 0 {
+			i += n - 1
+			continue
+		}
 		switch {
 		case args[i] == "-strict":
 			strict = true
 		case args[i] == "-no-try":
 			try = false
-		case args[i] == "-timeout":
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, "error: -timeout needs a value")
-				return 1, 0
-			}
-			i++
-			t, err := parseTimeout(args[i])
-			if err != nil {
-				report(stderr, err)
-				return 1, 0
-			}
-			timeout = t
 		case args[i] == "-seed" || strings.HasPrefix(args[i], "-seed="):
 			text, given := strings.CutPrefix(args[i], "-seed=")
 			if !given {
@@ -99,13 +133,6 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 				return 1, 0
 			}
 			seed = &n
-		case strings.HasPrefix(args[i], "-timeout="):
-			t, err := parseTimeout(strings.TrimPrefix(args[i], "-timeout="))
-			if err != nil {
-				report(stderr, err)
-				return 1, 0
-			}
-			timeout = t
 		case strings.HasPrefix(args[i], "-"):
 			fmt.Fprintf(stderr, "error: Unknown flag for verify: %s\n", args[i])
 			return 1, 0
@@ -137,7 +164,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 		return 1, 0
 	}
 
-	v := &verification{z3: z3, strict: strict, try: try, timeout: timeout, settings: settings, stdout: stdout, stderr: stderr}
+	v := &verification{z3: z3, strict: strict, try: try, limit: limit, settings: settings, stdout: stdout, stderr: stderr}
 	for _, u := range pairTests(files) {
 		if err := v.unit(u); err != nil {
 			return 1, 0
@@ -315,6 +342,15 @@ func (o *outcome) restOn(v *verify.Verification) {
 	o.calls, o.group, o.types = v.Calls, v.Group, v.Types
 }
 
+// notProved says what o, which is not proved, is to a proof that rests on it:
+// one z3 was interrupted at was not found wanting.
+func (o *outcome) notProved() string {
+	if o.err == nil && o.skipped == "" && o.rep.Status == verify.Undecided {
+		return "undecided"
+	}
+	return "not proved"
+}
+
 // typeKey is where verifyAll keeps the outcome of the clauses of a type: a
 // name no function has.
 func typeKey(ct verify.ClauseType) string { return "type " + ct.Key }
@@ -330,7 +366,7 @@ func typeKey(ct verify.ClauseType) string { return "type " + ct.Key }
 // A proof that reads Go rests on the model of each Go function it reads, so
 // each is compared with Go compiled (cmp): a proof on a model that differs
 // is not taken.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer) (map[string]*outcome, error) {
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, limit verify.Limit, cmp *goComparer) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -366,7 +402,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			// A type no value of which can be made has clauses that stop on
 			// none, which is all that is rested on.
 			case c.err != nil || c.rep.Status != verify.Proved && !c.rep.NoInput:
-				return fmt.Sprintf("it relies on the clauses of %s, which are not proved", ct.Name), ""
+				return fmt.Sprintf("it relies on the clauses of %s, which are %s", ct.Name, c.notProved()), ""
 			}
 		}
 		return "", skip
@@ -392,7 +428,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}()
 		unproved := ""
 		for i, v := range g.vs {
-			rep, err := verify.Run(v, z3, timeout)
+			rep, err := verify.Run(v, z3, limit)
 			if err != nil {
 				fatal = err
 				return
@@ -433,7 +469,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 							skips[i] = skippedCallee(callee)
 						}
 					case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
-						reasons[i] = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
+						reasons[i] = fmt.Sprintf("it relies on the contract of %s, which is %s", callee, c.notProved())
 					}
 				}
 			}
@@ -459,7 +495,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 			reason, skip := reasons[i], skips[i]
 			if reason == "" && doubt != "" {
-				reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", doubt)
+				reason = fmt.Sprintf("it relies on the contract of %s, which is %s", doubt, done[doubt].notProved())
 			}
 			// A member skipped for what it calls leaves the others resting on
 			// it, as it would a caller outside the group.
@@ -508,7 +544,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.reads, o.v = v.ReadsGo, v
-		rep, err := verify.Run(v, z3, timeout)
+		rep, err := verify.Run(v, z3, limit)
 		if err != nil {
 			fatal = err
 			return o
@@ -552,7 +588,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 						skip = skippedCallee(callee)
 					}
 				case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
-					reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
+					reason = fmt.Sprintf("it relies on the contract of %s, which is %s", callee, c.notProved())
 				}
 			}
 			if reason != "" {
@@ -593,7 +629,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.err = err
 			return o
 		}
-		rep, err := verify.Run(v, z3, timeout)
+		rep, err := verify.Run(v, z3, limit)
 		if err != nil {
 			fatal = err
 			return o

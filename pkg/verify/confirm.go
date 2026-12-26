@@ -2,7 +2,6 @@ package verify
 
 import (
 	"strings"
-	"time"
 )
 
 // confirm asks whether a counterexample that rests on what the callees promise
@@ -24,11 +23,12 @@ import (
 // A clause of the function's own contract, a requires of a callee, and a
 // panic of the function's own (a divisor, an overflow, an index, a make, a
 // slice, ...) are confirmed. A confirmed
-// counterexample comes with the Go returns its run goes through.
-func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration, inputs []inputValue) (inGo []string, ok bool) {
+// counterexample comes with the Go returns its run goes through. The error is
+// that z3 was interrupted, so that whether it is confirmed is not known.
+func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue) (inGo []string, ok bool, err error) {
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
 		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect" && o.Kind != assertKind && o.Kind != clauseKind) {
-		return nil, false
+		return nil, false, nil
 	}
 	t := newTranslator(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1, false)
 	t.openSelf = v.treeInduction
@@ -36,11 +36,11 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 	t.clauseOf, t.inputs = v.clauseOf, inputs
 	x, err := t.run()
 	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose || x.byteLoopRead {
-		return nil, false
+		return nil, false, nil
 	}
 	for i, p := range x.Params {
 		if p.Sym != v.Params[i].Sym {
-			return nil, false
+			return nil, false, nil
 		}
 	}
 	fixed := fixParams(x.Params, model)
@@ -50,12 +50,15 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		}
 		// The callees' bodies may take the bytes of strings the function did
 		// not, so the bytes are checked in this model too.
-		verdict, run, agree, err := solve(z3, xo.head+fixed+groundStrings(x.Params, model, xo.Script, x.byteRoots)+finish("", xo.goal), withTraces(nil, xo.traces), x.bytesArgs, timeout)
+		verdict, run, agree, err := solve(z3, xo.head+fixed+groundStrings(x.Params, model, xo.Script, x.byteRoots)+finish("", xo.goal), withTraces(nil, xo.traces), x.bytesArgs, limit)
+		if stopped := interrupted(err); stopped != nil {
+			return nil, false, stopped
+		}
 		if err == nil && verdict == "sat" && agree {
-			return traced(xo.traces, run), true
+			return traced(xo.traces, run), true, nil
 		}
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 // maxUnfold caps how many times a recursive callee is opened inside itself.

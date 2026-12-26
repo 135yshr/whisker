@@ -61,18 +61,13 @@ func TestVerifyTriesASkippedFunctionThatHolds(t *testing.T) {
 	}
 }
 
-// A function that is unknown, here because z3 is given too little time to
+// A function that is unknown, here because z3 is given too few steps to
 // answer, is tried too.
 func TestVerifyTriesAnUnknownFunction(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
 	src := "fn sq(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result > x\n{\n  x * x\n}\n"
-	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-timeout", "1ms")
-	// z3 now and then answers within the millisecond, even run alone: sq is
-	// then not unknown, and there is nothing to try.
-	if strings.Contains(out, "counterexample: sq (") && !strings.Contains(out, "  found by a run on generated inputs") {
-		t.Skipf("z3 answered within 1ms, so sq was not unknown:\n%s", out)
-	}
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-steps", "1")
 	for _, want := range []string{
 		"counterexample: sq (x = 0)\n",
 		"  breaks: ensures result > x\n",
@@ -208,7 +203,6 @@ func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	enoughTimeToSolve(t)
 	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
@@ -222,7 +216,6 @@ func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	enoughTimeToSolve(t)
 	setenv(t, "WHISKER_PROP_COUNT", "10")
 	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")

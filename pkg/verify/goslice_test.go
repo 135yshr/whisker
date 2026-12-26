@@ -140,7 +140,7 @@ func TestTheModelOfSlicesAgreesWithGo(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}
@@ -159,7 +159,7 @@ func TestTheElementsOfASliceAreEvaluatedInOrder(t *testing.T) {
 	rep := goRun(t, lib, "fn f(n Int) Int\n  ensures true\n{\n  lib.pair(n)\n}\n", "f")
 	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:4 is not zero (in lib.A)")
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + lib}, "lib.Pair")
-	m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, verify.DefaultGoCases, diffTime)
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,10 +40,7 @@ func TestCheckProvesTheStringTheoremsAgainstTheGoCode(t *testing.T) {
 	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := stringsApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	// Every theorem is proved in seconds on an idle machine; z3 is given the
-	// time a busy one needs, with the other tests running beside this one, as
-	// the regexp and password theorems are (#191).
-	out, errs, code := checkIn(t, "-timeout", "120s", path)
+	out, errs, code := checkIn(t, path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -80,7 +77,7 @@ func TestAPlantedBugInTheStringPackagesIsACounterexampleGoConfirms(t *testing.T)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			path := stringsApp(t, c.file, c.edit)
-			out, errs, code := verifyIn(t, "-timeout", "30s", path)
+			out, errs, code := verifyIn(t, path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}

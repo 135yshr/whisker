@@ -44,6 +44,11 @@ type searched struct {
 	found map[string][]string
 }
 
+// searchSteps is what z3 is given for each question here. It is fewer than
+// verify gives: a proof is Lean's to find, so nothing hangs on a question z3
+// does not decide, and what prove is run on is what z3 seldom does.
+const searchSteps = 10_000_000
+
 // searchCounterexamples verifies each function a theorem of the file is
 // about, as verify does: z3 is asked for a counterexample, one it finds is
 // run to confirm it, as is an input it could not confirm, and the contract of
@@ -74,8 +79,9 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 			outcomes[fn.Name] = &outcome{rep: verify.Report{Func: fn.Name, Status: verify.Unknown, Detail: "z3 was not used"}}
 		}
 	} else {
-		cmp := &goComparer{gp: s.ex.gp, z3: z3, settings: s.settings, timeout: verify.DefaultTimeout}
-		outcomes, err = verifyAll(s.ex.prog, s.ex.info, order, z3, verify.DefaultTimeout, cmp)
+		limit := verify.Limit{Steps: searchSteps}
+		cmp := &goComparer{gp: s.ex.gp, z3: z3, settings: s.settings, limit: limit}
+		outcomes, err = verifyAll(s.ex.prog, s.ex.info, order, z3, limit, cmp)
 		if err != nil {
 			report(stderr, err)
 			return searched{}, false
@@ -146,6 +152,8 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 			found.found[t.Name] = []string{o.trial}
 		case o.skipped == "" && o.rep.Status == verify.Proved:
 			found.found[t.Name] = []string{"proved by z3, as verify proves it"}
+		case o.skipped == "" && o.rep.Status == verify.Undecided:
+			found.found[t.Name] = []string{"no counterexample was looked for to the end: " + o.rep.Detail}
 		}
 	}
 	return found, true

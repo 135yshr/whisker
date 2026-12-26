@@ -167,7 +167,7 @@ func TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes(t *testing.T) {
 		}
 		t.Run(f.Name, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatal(err)
 			}

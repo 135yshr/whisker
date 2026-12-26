@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -343,7 +342,7 @@ func TestTheJSONScannerReadsNoBytePastTheEnd(t *testing.T) {
 	}
 	for _, s := range []string{`"\`, `"\u`, `"\u1`, `"\u12`, `"\u123`, `"\u1234`, `["\u`} {
 		script := head.String() + fmt.Sprintf("(assert (not (= (j_check %s) %s)))\n(check-sat)\n", jbLit(s), stringLit(checkValidMessage([]byte(s))))
-		verdict, rest, err := askOnce(context.Background(), z3, script, 60*time.Second)
+		verdict, rest, err := askOnce(context.Background(), z3, script, Limit{})
 		if err != nil || verdict != "unsat" {
 			t.Errorf("%q: z3 answered %s %v %.300s", s, verdict, err, rest)
 		}

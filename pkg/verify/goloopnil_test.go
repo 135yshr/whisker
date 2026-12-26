@@ -138,7 +138,7 @@ func TestTheModelOfLoopsThatCarryASliceAgreesWithGoOnNil(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 			if err != nil {
 				t.Fatalf("%s: %v", f.Qualified, err)
 			}

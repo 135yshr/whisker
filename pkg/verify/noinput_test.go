@@ -3,7 +3,6 @@ package verify_test
 import (
 	"os/exec"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -168,7 +167,7 @@ func TestAnInputTheSolverDoesNotFindLeavesTheProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rep, err := verify.Run(v, z3, time.Second)
+	rep, err := verify.Run(v, z3, verify.Limit{})
 	if err != nil {
 		t.Fatal(err)
 	}
