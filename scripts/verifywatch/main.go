@@ -4,7 +4,7 @@
 //
 //	verifywatch verdicts -whisker BIN [-update]     the answers, repeated, against results.txt
 //	verifywatch time     -whisker BIN -ref BIN      the time, against an earlier whisker
-//	verifywatch tests    -report FILE [-update]     the time of the slow tests in a `go test -json` report
+//	verifywatch tests    [-update -report FILE]     the time of each slow test, run alone
 package main
 
 import (
@@ -67,8 +67,8 @@ func run(args []string, out io.Writer) error {
 		}
 		return c.run()
 	case "tests":
-		c := testTimes{out: out}
-		fs.StringVar(&c.report, "report", "", "the output of go test -json")
+		c := testTimes{out: out, measure: goTest}
+		fs.StringVar(&c.report, "report", "", "with -update: the output of go test -json of all the tests, which says which are slow")
 		fs.StringVar(&c.baseline, "baseline", "testdata/verifywatch/tests.txt", "how long the slow tests took before")
 		fs.BoolVar(&c.update, "update", false, "write the baseline instead of comparing with it")
 		if err := fs.Parse(args[1:]); err != nil {

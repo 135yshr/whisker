@@ -143,29 +143,37 @@ func TestTiming(t *testing.T) {
 func TestTestTimes(t *testing.T) {
 	dir := t.TempDir()
 	report, baseline := filepath.Join(dir, "report.json"), filepath.Join(dir, "tests.txt")
-	ask := func(seconds string, more ...string) (string, error) {
-		write(t, report, `{"Action":"pass","Package":"p","Test":"TestSlow","Elapsed":`+seconds+`}
-{"Action":"pass","Package":"p","Test":"TestSlow/part","Elapsed":90}
-not an event
-{"Action":"pass","Package":"p","Test":"TestQuick","Elapsed":1}
-`)
+	event := func(name, seconds string) string {
+		return `{"Action":"pass","Package":"p","Test":"` + name + `","Elapsed":` + seconds + "}\n"
+	}
+	// ask times the tests, each taking what alone says.
+	ask := func(alone map[string]string, c testTimes) (string, error) {
 		var out strings.Builder
-		err := run(append([]string{"tests", "-report", report, "-baseline", baseline}, more...), &out)
+		c.out, c.baseline = &out, baseline
+		c.measure = func(name string) ([]byte, error) {
+			seconds, ok := alone[name]
+			if !ok {
+				return nil, nil
+			}
+			test := strings.TrimPrefix(name, "p.")
+			return []byte("not an event\n" + event(test+"/part", "900") + event(test, seconds)), nil
+		}
+		err := c.run()
 		return out.String(), err
 	}
-	if out, err := ask("100", "-update"); err != nil {
+	write(t, report, event("TestSlow", "100")+event("TestSlow/part", "90")+event("TestQuick", "1"))
+	if out, err := ask(map[string]string{"p.TestSlow": "60"}, testTimes{report: report, update: true}); err != nil {
 		t.Fatalf("update: %v\n%s", err, out)
 	}
-	if out, err := ask("150"); err != nil {
+	if out, err := ask(map[string]string{"p.TestSlow": "110"}, testTimes{}); err != nil {
 		t.Fatalf("within the noise: %v\n%s", err, out)
 	}
-	out, err := ask("250")
-	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER p.TestSlow: 250s, was 100s") {
+	out, err := ask(map[string]string{"p.TestSlow": "130"}, testTimes{})
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "SLOWER p.TestSlow: 130s, was 60s") {
 		t.Fatalf("a slower test: %v\n%s", err, out)
 	}
-	write(t, baseline, "p.TestSlow 250\np.TestRemoved 40\n")
-	var gone strings.Builder
-	if err := run([]string{"tests", "-report", report, "-baseline", baseline}, &gone); !errors.Is(err, errChanged) || !strings.Contains(gone.String(), "GONE p.TestRemoved") {
-		t.Fatalf("a test that did not run: %v\n%s", err, gone.String())
+	out, err = ask(nil, testTimes{})
+	if !errors.Is(err, errChanged) || !strings.Contains(out, "GONE p.TestSlow") {
+		t.Fatalf("a test that did not run: %v\n%s", err, out)
 	}
 }

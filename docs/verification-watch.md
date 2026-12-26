@@ -11,7 +11,7 @@ comments on the one that is open.
 |---|---|---|
 | `answers` | What `verify` and `prove -check` answer on `examples/`, `testdata/whisker/` and `testdata/verifywatch/`, three times on an idle runner and twice on a busy one, with z3 4.13.3 and 4.13.4, against `testdata/verifywatch/results.txt` | An answer differs from the file, or from another run |
 | `speed` | The time of each of those with this `whisker` and with the one built from the commit in `testdata/verifywatch/reference`, in turn on one runner, the least of five runs | A case takes 1.5 times as long and 0.7s more, or all of them 1.2 times as long and 2s more |
-| `tests` | All the tests, with z3 and Lean, and the time of those in `testdata/verifywatch/tests.txt` | A test fails, or one takes twice as long as in the file and 30s more |
+| `tests` | All the tests, with z3 and Lean, then the time of each of those in `testdata/verifywatch/tests.txt`, run alone | A test fails or no longer runs, or one takes twice as long as in the file and 30s more |
 
 The speed job times both whiskers on the same machine, so a slower runner does
 not look like a slower `whisker`. A case the two answer differently is not
@@ -34,9 +34,12 @@ that touches `testdata/verifywatch/` runs the watch.
   Without Lean, `-prove=false` keeps the answers of `prove` as they are.
 - **`whisker` became slower for a good reason:** put a newer commit of `main` in
   `testdata/verifywatch/reference`.
-- **A slow test became slower for a good reason, or there is a new one:**
-  download the `go-test-report` artifact of a run of the workflow and run
-  `go run ./scripts/verifywatch tests -report report.json -update`.
+- **A slow test became slower for a good reason, or there is a new one:** take
+  the `took` lines of the `tests` job's log into `testdata/verifywatch/tests.txt`,
+  or download the `go-test-report` artifact and run
+  `go run ./scripts/verifywatch tests -update -report report.json`, which times
+  the slow ones on your machine. Times of another machine than a GitHub runner
+  move the limits.
 
 ## What it does not see
 

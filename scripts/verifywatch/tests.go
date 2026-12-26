@@ -2,70 +2,131 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// testTimes compares how long the slow tests took with how long they took
-// before. The prover's heaviest work is in the tests, not in the corpus. The
-// two were measured on different runs of a shared runner, so the limit is wide.
+// testTimes compares how long the slow tests take with how long they took
+// before. The prover's heaviest work is in the tests, not in the corpus. Each is
+// run alone, since what a test takes beside hundreds of others says more of
+// them than of it. The two were measured on different runs of a shared runner,
+// so the limit is wide.
 type testTimes struct {
 	out              io.Writer
 	report, baseline string
 	update           bool
+	// measure runs one test, named by its package and name, and answers what
+	// go test -json wrote.
+	measure func(name string) ([]byte, error)
 }
 
-// slowTest is how long a test must take to be written to the baseline.
+// slowTest is how long a test must take in a run of all the tests to be
+// written to the baseline.
 const slowTest = 20 * time.Second
 
 var testLimit = limit{ratio: 2, added: 30 * time.Second}
 
+// goTest runs the test name alone.
+func goTest(name string) ([]byte, error) {
+	dot := strings.LastIndex(name, ".")
+	if dot < 0 {
+		return nil, fmt.Errorf("%q does not name a package and a test", name)
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-json", "-timeout", "30m",
+		"-run", "^"+regexp.QuoteMeta(name[dot+1:])+"$", name[:dot])
+	cmd.Stderr = os.Stderr
+	return cmd.Output()
+}
+
 func (t testTimes) run() error {
-	if t.report == "" {
-		return errors.New("-report names the output of go test -json")
-	}
-	f, err := os.Open(t.report)
+	before, err := t.tests()
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	took, err := testDurations(f)
-	if err != nil {
-		return err
+	took := map[string]time.Duration{}
+	slower, gone, failed := 0, 0, 0
+	for _, name := range slices.Sorted(maps.Keys(before)) {
+		report, runErr := t.measure(name)
+		times, err := testDurations(bytes.NewReader(report))
+		if err != nil {
+			return err
+		}
+		now, ran := times[name]
+		var exit *exec.ExitError
+		switch {
+		case errors.As(runErr, &exit):
+			failed++
+			fmt.Fprintf(t.out, "FAIL %s\n", name)
+			continue
+		case runErr != nil:
+			return fmt.Errorf("cannot run %s: %w", name, runErr)
+		case !ran:
+			gone++
+			fmt.Fprintf(t.out, "GONE %s: it did not run\n", name)
+			continue
+		}
+		took[name] = now
+		// The log says how long each took, so that the baseline can be written
+		// from it where no report can be downloaded.
+		fmt.Fprintf(t.out, "took %s %.0f\n", name, now.Seconds())
+		if !t.update && testLimit.exceeded(before[name], now) {
+			slower++
+			fmt.Fprintf(t.out, "SLOWER %s: %.0fs, was %.0fs\n", name, now.Seconds(), before[name].Seconds())
+		}
 	}
-	if len(took) == 0 {
-		return fmt.Errorf("%s has no test that ran", t.report)
+	fmt.Fprintf(t.out, "%d slow tests timed, %d slower, %d gone, %d failed\n", len(took), slower, gone, failed)
+	if failed > 0 || !t.update && (slower > 0 || gone > 0) {
+		return errChanged
 	}
-	// The log says how long each slow test took, so that the baseline can be
-	// written from it where the report cannot be downloaded.
+	if !t.update {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("# Seconds each slow test took alone on a GitHub runner, written by\n# go run ./scripts/verifywatch tests -update (see docs/verification-watch.md).\n")
 	for _, name := range slices.Sorted(maps.Keys(took)) {
-		if took[name] >= slowTest {
-			fmt.Fprintf(t.out, "took %s %.0f\n", name, took[name].Seconds())
-		}
+		fmt.Fprintf(&b, "%s %.0f\n", name, took[name].Seconds())
 	}
-	if t.update {
-		var b strings.Builder
-		b.WriteString("# Seconds each slow test took on a GitHub runner, written by\n# go run ./scripts/verifywatch tests -update (see docs/verification-watch.md).\n")
-		for _, name := range slices.Sorted(maps.Keys(took)) {
-			if took[name] >= slowTest {
-				fmt.Fprintf(&b, "%s %.0f\n", name, took[name].Seconds())
-			}
+	return os.WriteFile(t.baseline, []byte(b.String()), 0o644)
+}
+
+// tests answers the tests to time: those of the baseline, with what they took,
+// or, with a report of all the tests, the slow ones of that.
+func (t testTimes) tests() (map[string]time.Duration, error) {
+	if t.report != "" {
+		if !t.update {
+			return nil, errors.New("-report is for -update: it says which tests are slow")
 		}
-		return os.WriteFile(t.baseline, []byte(b.String()), 0o644)
+		f, err := os.Open(t.report)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		all, err := testDurations(f)
+		if err != nil {
+			return nil, err
+		}
+		maps.DeleteFunc(all, func(_ string, d time.Duration) bool { return d < slowTest })
+		if len(all) == 0 {
+			return nil, fmt.Errorf("%s has no slow test", t.report)
+		}
+		return all, nil
 	}
 	data, err := os.ReadFile(t.baseline)
 	if err != nil {
-		return fmt.Errorf("cannot read the baseline: %w", err)
+		return nil, fmt.Errorf("cannot read the baseline: %w", err)
 	}
-	slower, gone, compared := 0, 0, 0
+	out := map[string]time.Duration{}
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -74,30 +135,14 @@ func (t testTimes) run() error {
 		name, seconds, _ := strings.Cut(line, " ")
 		n, err := strconv.ParseFloat(seconds, 64)
 		if err != nil {
-			return fmt.Errorf("%s: cannot read the line %q", t.baseline, line)
+			return nil, fmt.Errorf("%s: cannot read the line %q", t.baseline, line)
 		}
-		now, ran := took[name]
-		if !ran {
-			gone++
-			fmt.Fprintf(t.out, "GONE %s: the baseline has it, and it did not run\n", name)
-			continue
-		}
-		compared++
-		before := time.Duration(n * float64(time.Second))
-		if testLimit.exceeded(before, now) {
-			slower++
-			fmt.Fprintf(t.out, "SLOWER %s: %.0fs, was %.0fs\n", name, now.Seconds(), before.Seconds())
-		}
+		out[name] = time.Duration(n * float64(time.Second))
 	}
-	// A new slow test is not slower than anything, but is worth a look.
-	fmt.Fprintf(t.out, "%d slow tests compared, %d slower, %d gone\n", compared, slower, gone)
-	if compared == 0 {
-		return errors.New("none of the baseline's tests ran")
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s names no test", t.baseline)
 	}
-	if slower > 0 || gone > 0 {
-		return errChanged
-	}
-	return nil
+	return out, nil
 }
 
 // testDurations reads the time of each top-level test that passed or failed,
