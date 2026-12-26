@@ -59,6 +59,7 @@ func run(args []string, out io.Writer) error {
 		c := timing{out: out}
 		fs.StringVar(&c.whisker, "whisker", "./whisker", "the whisker to time")
 		fs.StringVar(&c.ref, "ref", "", "the whisker to compare it with")
+		fs.StringVar(&c.refDir, "ref-dir", "", "the folder -ref runs in, which has the same files")
 		fs.IntVar(&c.reps, "reps", 5, "times each case is timed with each")
 		fs.BoolVar(&c.prove, "prove", true, "time prove -check too, which needs lean on the PATH")
 		if err := fs.Parse(args[1:]); err != nil {

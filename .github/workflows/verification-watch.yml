@@ -102,11 +102,13 @@ jobs:
           go build -o whisker ./cmd/whisker
           ref=$(grep -v '^#' testdata/verifywatch/reference)
           git worktree add --detach "$RUNNER_TEMP/reference" "$ref"
-          cd "$RUNNER_TEMP/reference"
-          go build -o whisker ./cmd/whisker
+          (cd "$RUNNER_TEMP/reference" && go build -o whisker ./cmd/whisker)
+          # The reference asks about the same files, from its own checkout: in
+          # this one it would link this change's runtime.
+          cp -r examples testdata "$RUNNER_TEMP/reference/"
 
       - name: Compare the speed
-        run: go run ./scripts/verifywatch time -whisker ./whisker -ref "$RUNNER_TEMP/reference/whisker"
+        run: go run ./scripts/verifywatch time -whisker ./whisker -ref "$RUNNER_TEMP/reference/whisker" -ref-dir "$RUNNER_TEMP/reference"
 
   # All the tests, with z3 and Lean: CI leaves out the slow ones and those that
   # need Lean. The slow ones are timed too, as the heaviest proofs are there.
@@ -164,7 +166,8 @@ jobs:
   # A failed scheduled or manual run is said in an issue, so that it is seen.
   notify:
     needs: [answers, speed, tests]
-    if: ${{ failure() && github.event_name != 'pull_request' }}
+    # A job that runs out of time ends as cancelled, not as failed.
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       issues: write

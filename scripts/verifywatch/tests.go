@@ -58,7 +58,7 @@ func (t testTimes) run() error {
 	if err != nil {
 		return fmt.Errorf("cannot read the baseline: %w", err)
 	}
-	slower, compared := 0, 0
+	slower, gone, compared := 0, 0, 0
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -71,7 +71,8 @@ func (t testTimes) run() error {
 		}
 		now, ran := took[name]
 		if !ran {
-			fmt.Fprintf(t.out, "note: %s did not run\n", name)
+			gone++
+			fmt.Fprintf(t.out, "GONE %s: the baseline has it, and it did not run\n", name)
 			continue
 		}
 		compared++
@@ -82,11 +83,11 @@ func (t testTimes) run() error {
 		}
 	}
 	// A new slow test is not slower than anything, but is worth a look.
-	fmt.Fprintf(t.out, "%d slow tests compared, %d slower\n", compared, slower)
+	fmt.Fprintf(t.out, "%d slow tests compared, %d slower, %d gone\n", compared, slower, gone)
 	if compared == 0 {
 		return errors.New("none of the baseline's tests ran")
 	}
-	if slower > 0 {
+	if slower > 0 || gone > 0 {
 		return errChanged
 	}
 	return nil

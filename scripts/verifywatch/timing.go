@@ -14,6 +14,7 @@ import (
 type timing struct {
 	out          io.Writer
 	whisker, ref string
+	refDir       string // where ref runs, with the same files
 	reps         int
 	prove        bool
 }
@@ -47,10 +48,11 @@ func (t timing) run() error {
 	}
 	// The first run of each builds what Go and Lean keep: it is not timed.
 	for _, c := range all {
-		for _, bin := range []string{t.ref, t.whisker} {
-			if _, err = ask(bin, c); err != nil {
-				return err
-			}
+		if _, err = ask(t.ref, t.refDir, c); err != nil {
+			return err
+		}
+		if _, err = ask(t.whisker, "", c); err != nil {
+			return err
 		}
 	}
 	// The least time of a case is the one least disturbed by other work.
@@ -60,16 +62,16 @@ func (t timing) run() error {
 		for i, c := range all {
 			var a, b answer
 			order := []struct {
-				bin string
-				to  *answer
-			}{{t.ref, &a}, {t.whisker, &b}}
+				bin, dir string
+				to       *answer
+			}{{t.ref, t.refDir, &a}, {t.whisker, "", &b}}
 			// Which goes first changes, so that neither always has the other's
 			// leavings.
 			if rep%2 == 1 {
 				slices.Reverse(order)
 			}
 			for _, o := range order {
-				if *o.to, err = ask(o.bin, c); err != nil {
+				if *o.to, err = ask(o.bin, o.dir, c); err != nil {
 					return err
 				}
 			}

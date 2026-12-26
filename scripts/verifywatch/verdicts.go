@@ -37,7 +37,7 @@ func (v verdicts) run() error {
 	unsteady := map[string]bool{}
 	pass := func(label string) error {
 		for _, c := range all {
-			a, err := ask(v.whisker, c)
+			a, err := ask(v.whisker, "", c)
 			if err != nil {
 				return err
 			}
@@ -78,9 +78,13 @@ func (v verdicts) run() error {
 		}
 		// What was not asked keeps what the baseline has.
 		if !v.prove {
-			for name, lines := range want {
-				if strings.HasPrefix(name, "prove ") {
-					got[name] = lines
+			withProofs, err := cases(true)
+			if err != nil {
+				return err
+			}
+			for _, c := range withProofs {
+				if lines, ok := want[c.name]; ok && strings.HasPrefix(c.name, "prove ") {
+					got[c.name] = lines
 				}
 			}
 		}
@@ -98,6 +102,12 @@ func (v verdicts) run() error {
 		case !known:
 			added++
 			fmt.Fprintf(v.out, "NEW %s: not in the baseline yet\n", c.name)
+			// A new file with nothing to prove, as most golden tests are, does
+			// not fail the watch. One with a verdict is not watched until the
+			// baseline has it.
+			if !slices.Equal(got[c.name], []string{"exit 0"}) {
+				changed++
+			}
 		case !slices.Equal(before, got[c.name]):
 			changed++
 			fmt.Fprintf(v.out, "CHANGED %s\n%s", c.name, difference(before, got[c.name]))

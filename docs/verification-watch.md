@@ -18,7 +18,9 @@ not look like a slower `whisker`. A case the two answer differently is not
 timed. The tests are timed against an earlier run on another runner, so their
 limit is wide.
 
-An answer is the exit status and the lines that say a verdict. The input of a
+An answer is the exit status and the lines that say a verdict, or what a proof
+left out or rests on. A new file fails the watch until `results.txt` has it,
+unless there is nothing to prove of it. The input of a
 counterexample is left out.
 
 ## When a change is right

@@ -416,8 +416,12 @@ verify testdata/whisker/type_requires.wsk
   counterexample: moved
   breaks: RANGE-2 (the update { r | lo: r.hi + 1, hi: r.hi + 5 } satisfies requires hi < 1000 of Range)
   unknown: type Range (moved, which makes one, has a counterexample)
+  checked when it runs, not proved: the top level (line 23), the top level (line 24), the top level (line 25), the top level (line 29), the top level (line 30), the top level (line 31), the top level (line 32), the top level (line 37), the top level (line 38), the top level (line 40), the top level (line 41), the top level (line 42), the top level (line 43), the top level (line 44), the top level (line 46), the top level (line 47), the top level (line 49), the top level (line 50), the top level (line 52), the top level (line 53), the top level (line 55), the top level (line 56), the top level (line 57), the top level (line 58), the top level (line 64), the top level (line 65), the top level (line 72)
   skipped: type Pair (it is generic, and nothing verified makes or reads a value of it to prove its clauses at)
+  checked when it runs, not proved: the top level (line 34), the top level (line 67), the top level (line 68), the top level (line 69), the top level (line 70)
   proved: type Span
+  no pure function of its file makes one: only that its clauses do not stop is proved
+  checked when it runs, not proved: the top level (line 38), the top level (line 60), the top level (line 61), the top level (line 62)
 verify testdata/whisker/typed_arithmetic.wsk
   exit 0
 verify testdata/whisker/typed_arithmetic_test.wsk

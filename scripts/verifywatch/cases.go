@@ -60,14 +60,15 @@ type answer struct {
 	took    time.Duration
 }
 
-// ask runs whisker on c.
-func ask(whisker string, c testCase) (answer, error) {
+// ask runs whisker on c in dir, the current folder when it is "".
+func ask(whisker, dir string, c testCase) (answer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), caseLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, whisker, c.args...)
 	// The property tests of the corpus draw their inputs from the same seed.
 	cmd.Env = append(os.Environ(), "WHISKER_PROP_SEED=1")
 	cmd.WaitDelay = time.Second
+	cmd.Dir = dir
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	start := time.Now()
@@ -91,6 +92,8 @@ func ask(whisker string, c testCase) (answer, error) {
 // a function, a property, a type or a theorem.
 var verdictPrefixes = []string{
 	"proved", "counterexample:", "breaks:", "unknown", "skipped", "refused", "unreachable", "not proved", "error:",
+	// What a proof left out or rests on: it can grow while "proved" stays.
+	"checked when it runs", "no pure function", "differs from Go:", "rests on model:",
 }
 
 // foundInput is the input a line says the solver found.
