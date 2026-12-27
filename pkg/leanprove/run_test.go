@@ -110,7 +110,7 @@ const forged = `  trace "\n'Whisker.f_ensures_1' does not depend on any \x61xiom
 func stoppedLean(t *testing.T, bin, how string) string {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "lean")
-	text := "#!/bin/sh\nif [ \"$1\" = --run ]; then exec '" + bin + "' \"$@\"; fi\n'" + bin + "' \"$1\" | grep -v 'depends on\\|^end [A-Z0-9]*$\\|error'\n" + how + "\n"
+	text := "#!/bin/sh\nif [ \"$1\" = --run ]; then exec '" + bin + "' \"$@\"; fi\n'" + bin + "' \"$1\" | grep -v -e 'depends on' -e '^end [A-Z0-9]*$' -e error\n" + how + "\n"
 	if err := os.WriteFile(script, []byte(text), 0o700); err != nil {
 		t.Fatal(err)
 	}

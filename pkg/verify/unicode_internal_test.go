@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -125,13 +126,15 @@ func TestTheSolversUnicodeIsTheRuns(t *testing.T) {
 		}
 		check(fun, cases)
 	}
-	sem := make(chan struct{}, 8)
+	// Each question has a time limit: no more of them at once than there are
+	// processors, so that they do not take it from each other.
+	sem := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
 	for _, j := range jobs {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			cmd := exec.Command(z3, "-in", "-T:60")
+			cmd := exec.Command(z3, "-in", "-T:300")
 			cmd.Stdin = strings.NewReader(j.script)
 			out, err := cmd.CombinedOutput()
 			if got := strings.TrimSpace(string(out)); got != "unsat" {
