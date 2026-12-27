@@ -2964,7 +2964,12 @@ tactic, a `(config := ...)` that is not options set to values, `include_str`,
 does not know. Then Lean parses the whole file and runs nothing in it, and only a
 file it could parse whole is checked: after an error, Lean would go on at the next
 place where a command may start, even inside a word or a comment, and run what it
-reads there. A proof Lean cannot parse is reported, and the others are checked with a
+reads there. The file it parsed is also compared, command by command, with the file
+`whisker` writes with no proof in it: a definition, a statement or any other command that is
+not the same, or is left out or added, stops the check (`this is not what whisker wrote here`),
+and so does anything among the lemmas but a theorem. What may differ is the proofs: a
+`termination_by` or `decreasing_by` under a definition that has none, and what stands in place of
+a theorem's `sorry`. A proof Lean cannot parse is reported, and the others are checked with a
 `sorry` in its place. A comment or a string must end in the section it starts in, since
 one left open would hide the statement after it; a string is written `"..."`
 only, with no `s!"..."` or `r"..."`; and a number, a character or a string has a

@@ -8,6 +8,11 @@ may start, be it inside a word or a comment, and runs what it finds there. A
 proof held to rules on its words could still say a command that way. So
 whisker has Lean check a file only once it parses whole: then a command is
 where it is seen to be. See readable in run.go.
+
+After --exported and a file, the file as whisker wrote it with no proof in it,
+each file named must also be that file, command for command, but for the proofs
+(see unlike). Two commands that are the same syntax, after the same commands,
+mean the same to Lean.
 -/
 import Lean
 open Lean Parser
@@ -33,8 +38,63 @@ def describe (stx : Syntax) : String :=
     s!"{stx[1].getKind.getString!}:{stx[1][1][0].getId}{if mods then "+" else ""}"
   else stx.getKind.getString!
 
+/-- The clause at the end of a definition, when a proof supplies one, says why
+its recursion ends, and does not choose what it means: a fixpoint clause
+would give a function that never returns a value. -/
+def isTerminationProof (stx : Syntax) : Bool :=
+  !stx[0].getArgs.any fun c => c.isOfKind ``Termination.partialFixpoint
+    || c.isOfKind ``Termination.coinductiveFixpoint || c.isOfKind ``Termination.inductiveFixpoint
+
+/-- Whether stx is `by sorry`, which whisker writes where a proof goes. -/
+def isSorry (stx : Syntax) : Bool :=
+  words stx == #["by", "sorry"]
+where
+  words : Syntax → Array String
+    | .atom _ val => #[val]
+    | .ident _ _ val _ => #[toString val]
+    | .node _ _ args => args.flatMap words
+    | .missing => #[]
+
+/-- Whether stx is what whisker wrote, exported, with nothing but a proof
+added: a termination proof under a definition that has none, or a proof in
+place of the sorry of a theorem. -/
+partial def sameButProofs (exported stx : Syntax) : Bool :=
+  if exported.isOfKind ``Termination.suffix && exported.getArgs.all (·.getNumArgs == 0) then
+    stx.isOfKind ``Termination.suffix && isTerminationProof stx
+  else if exported.isOfKind ``Command.theorem && isSorry exported[3][1] then
+    -- theorem, its name, its statement, and := with the proof, a termination
+    -- proof and the definitions of a where, of which there are none.
+    stx.isOfKind ``Command.theorem && (List.range 3).all (fun i => exported[i] == stx[i])
+      && stx[3].isOfKind ``Command.declValSimple && isTerminationProof stx[3][2] && exported[3][3] == stx[3][3]
+  else match exported, stx with
+    | .node _ kind args, .node _ kind' args' => kind == kind' && args.isEqv args' sameButProofs
+    | _, _ => exported == stx
+
+def isDeclared (kind : Name) (stx : Syntax) : Bool :=
+  stx.isOfKind ``Command.declaration && stx[1].isOfKind kind
+
+/-- The first of cmds that whisker did not write and no proof may add, by its
+index. The lemmas, theorems alone, are all in one place: after the statements
+whisker gives ahead of them (see stated in check.go), the last axioms of the
+file, or ahead of its first theorem when it has none. -/
+def unlike (exported cmds : Array Syntax) : Option Nat := Id.run do
+  let mut place := (exported.findIdx? (isDeclared ``Command.theorem)).getD exported.size
+  for h : i in [0:exported.size] do
+    if isDeclared ``Command.axiom exported[i] then place := i + 1
+  let lemmas := cmds.size - exported.size
+  for h : i in [0:cmds.size] do
+    let ok :=
+      if place ≤ i && i < place + lemmas then isDeclared ``Command.theorem cmds[i]
+      else
+        match exported[if i < place then i else i - lemmas]? with
+        | some e => sameButProofs e cmds[i]
+        | none => false
+    unless ok do return some i
+  if cmds.size < exported.size then return some cmds.size
+  return none
+
 partial def commands (ictx : InputContext) (env : Environment) (s : ModuleParserState) (msgs : MessageLog)
-    (out : Array String) : Array String × MessageLog :=
+    (out : Array Syntax) : Array Syntax × MessageLog :=
   let (stx, s, msgs) := parseCommand ictx { env, options := {} } s msgs
   if isTerminalCommand stx then (out, msgs)
   else
@@ -43,27 +103,49 @@ partial def commands (ictx : InputContext) (env : Environment) (s : ModuleParser
       | some r => msgs.add
         { fileName := ictx.fileName, pos := ictx.fileMap.toPosition (r.getPos?.getD 0),
           data := s!"{r.getKind.getString!} may not be used in a proof here" }
-    commands ictx env s msgs (out.push (describe stx))
+    commands ictx env s msgs (out.push stx)
 
-unsafe def main (paths : List String) : IO UInt32 := do
+unsafe def main (args : List String) : IO UInt32 := do
   -- The folder of the Lean that runs this, not of one on the PATH.
   initSearchPath ((← IO.appDir) / "..")
-  let mut envs : List (String × Environment) := []
-  let mut status : UInt32 := 0
-  for path in paths do
+  let envs ← IO.mkRef ([] : List (String × Environment))
+  let read (path : String) : IO (InputContext × Array Syntax × MessageLog) := do
     let ictx := mkInputContext (← IO.FS.readFile path) path
     let (header, s, msgs) ← parseHeader ictx
     let imports := Elab.headerToImports header
     let key := toString (imports.map toString)
-    let env ← match envs.lookup key with
+    let env ← match (← envs.get).lookup key with
       | some env => pure env
       | none =>
         enableInitializersExecution
-        importModules imports {} (loadExts := true)
-    envs := (key, env) :: envs
-    let (out, msgs) := commands ictx env s msgs #[]
+        let env ← importModules imports {} (loadExts := true)
+        envs.modify ((key, env) :: ·)
+        pure env
+    let (cmds, msgs) := commands ictx env s msgs #[]
+    -- The imports are the first of the commands.
+    return (ictx, #[header.raw] ++ cmds, msgs)
+  let (exportedAt, paths) := match args with
+    | "--exported" :: path :: paths => (some path, paths)
+    | paths => (none, paths)
+  let mut exported := none
+  if let some path := exportedAt then
+    let (_, cmds, msgs) ← read path
+    if msgs.hasErrors then
+      -- With no line: it is of no line of a proof file.
+      IO.println "error: Lean cannot parse the file as whisker wrote it, with no proof in it"
+      return 1
+    exported := some cmds
+  let mut status : UInt32 := 0
+  for path in paths do
+    let (ictx, cmds, msgs) ← read path
+    let mut msgs := msgs
+    unless msgs.hasErrors do
+      if let some i := exported.bind (unlike · cmds) then
+        msgs := msgs.add
+          { fileName := path, pos := ictx.fileMap.toPosition ((cmds[i]?.bind (·.getPos?)).getD ictx.endPos),
+            data := "this is not what whisker wrote here: a proof may not change, add or leave out a definition, a statement or a command" }
     if msgs.hasErrors then
       status := 1
       for m in msgs.toList do IO.print (← m.toString)
-    else IO.println s!"{path}: {" ".intercalate out.toList}"
+    else IO.println s!"{path}: {" ".intercalate (cmds.toList.drop 1 |>.map describe)}"
   return status

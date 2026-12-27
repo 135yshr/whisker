@@ -71,10 +71,10 @@ func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	var order []string
 	var checked string
-	withProvers(t, noAI(t), func(ctx context.Context, src string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(ctx context.Context, src, _ string) (leanprove.Run, error) {
 		order = append(order, "lean")
 		checked = src
-		return leanTaking(ctx, src)
+		return leanTaking(ctx, src, src)
 	})
 	setEnv(t).compare = func(model, io.Writer) bool {
 		order = append(order, "compare")
@@ -101,7 +101,7 @@ func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
 func TestProveCheckNamesATheoremWhoseStatementChanged(t *testing.T) {
 	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
-	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(context.Context, string, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	})
@@ -124,7 +124,7 @@ func TestProveCheckNamesAProofLeanRefusesAfterADefinitionChanged(t *testing.T) {
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	changed := strings.Replace(sumToWhisker, "n + sumTo(n - 1u)", "n + sumTo(n - 1u) + 0u", 1)
 	var checked string
-	withProvers(t, noAI(t), func(_ context.Context, src string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(_ context.Context, src, _ string) (leanprove.Run, error) {
 		checked = src
 		at := slices.Index(strings.Split(src, "\n"), "  simp") + 1
 		return leanprove.Run{Output: fmt.Sprintf("Proof1.lean:%d:2: error: simp made no progress\n", at), Axioms: "'Whisker.sumTo' does not depend on any axioms\n", Status: 1}, nil
@@ -155,9 +155,9 @@ func TestProveCheckIgnoresWhatWasEditedOutsideTheMarkers(t *testing.T) {
 	editProofs(t, dest, "pure (n + __v1)", "pure 0")
 	editProofs(t, dest, "namespace Whisker\n", "namespace Whisker\n\naxiom cheat : False\n")
 	var checked string
-	withProvers(t, noAI(t), func(ctx context.Context, src string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(ctx context.Context, src, _ string) (leanprove.Run, error) {
 		checked = src
-		return leanTaking(ctx, src)
+		return leanTaking(ctx, src, src)
 	})
 	_, errOut, code := proveFile(t, sumToWhisker, "-check", dest)
 	if code != 0 || !strings.HasPrefix(asWritten(checked), string(written)) {
@@ -179,7 +179,7 @@ func TestProveCheckTurnsAwayWhatTheAnswerRulesTurnAway(t *testing.T) {
 	} {
 		dest := writeProofs(t, sumToWhisker, sumToProof)
 		editProofs(t, dest, c.old, c.with)
-		withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+		withProvers(t, noAI(t), func(context.Context, string, string) (leanprove.Run, error) {
 			t.Error("Lean was run")
 			return leanprove.Run{}, nil
 		})
@@ -196,7 +196,7 @@ func TestProveCheckNamesAMarkerOutOfPlace(t *testing.T) {
 	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	editProofs(t, dest, "  simp\n  -- whisker: end\n", "  simp\n")
-	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(context.Context, string, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	})
@@ -298,7 +298,7 @@ func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
 // a run that asks the AI.
 func TestProveCheckNeedsAFile(t *testing.T) {
 	t.Parallel()
-	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(context.Context, string, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	})
