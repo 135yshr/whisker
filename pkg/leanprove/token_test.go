@@ -168,7 +168,12 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 	for line := range strings.Lines(output.String()) {
 		// The rules let the text of the lemmas go on with the definition ahead
 		// of it, here g, on line 6; nothing else may differ.
-		if path, at, _ := strings.Cut(line, ":"); strings.Contains(at, "not what whisker wrote") {
+		// The path of a file on Windows starts with its drive, which has a
+		// colon of its own.
+		volume := filepath.VolumeName(line)
+		path, at, _ := strings.Cut(line[len(volume):], ":")
+		path = volume + path
+		if strings.Contains(at, "not what whisker wrote") {
 			other++
 			if !strings.HasPrefix(at, "6:0:") {
 				t.Errorf("a proof the rules took changes more than a proof: %sin:\n%s", line, files[path])

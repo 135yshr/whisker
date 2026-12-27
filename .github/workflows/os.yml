@@ -84,6 +84,12 @@ jobs:
           [ "$(./hello | tr -d '\r')" = "$(cat examples/hello.out)" ]
           ./whisker check examples/contracts.wsk
 
+      # Temporary: to be taken out before the merge.
+      - name: Measure joined
+        run: |
+          printf 'fn joined(s String, t String) String\n  requires len(s) <= 1000 && len(t) <= 1000\n  ensures len(result) <= len(s) + len(t)\n{\n  trim(trim(s) + trim(t))\n}\n' > "$RUNNER_TEMP/j.wsk"
+          for seed in 1 2 3 4 5 6; do echo "seed $seed"; time ./whisker verify -no-try -seed $seed "$RUNNER_TEMP/j.wsk" || true; done
+
       - name: Compare the answers with Linux
         if: ${{ !cancelled() }}
         run: go run ./scripts/verifywatch verdicts -whisker ./whisker -reps 2 -load-reps 1
