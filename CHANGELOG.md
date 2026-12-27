@@ -1,3 +1,8 @@
+# [v0.145.0](https://github.com/135yshr/whisker/compare/v0.144.3...v0.145.0) (2026-12-27)
+
+## ✨ New Features
+- [`7742fa6`](https://github.com/135yshr/whisker/commit/7742fa6)  feat: verify proves gcd and other recursions that fall on another measure (#321) (Issues: [`#321`](https://github.com/135yshr/whisker/issues/321) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#319`](https://github.com/135yshr/whisker/issues/319))
+
 # [v0.144.3](https://github.com/135yshr/whisker/compare/v0.144.2...v0.144.3) (2026-12-27)
 
 ## 🔒 Security Issues
