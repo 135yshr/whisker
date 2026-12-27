@@ -3,6 +3,8 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -72,7 +74,7 @@ func TestGoModRequiresAndReplacesTheUserModule(t *testing.T) {
 	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app/password")
 	for _, want := range []string{
 		"require example.com/app v0.0.0\n",
-		"replace example.com/app => " + `"` + app + `"` + "\n",
+		"replace example.com/app => " + strconv.Quote(app) + "\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("go.mod lacks %q:\n%s", want, got)
@@ -93,7 +95,7 @@ func TestGoModUserModuleFoundFromASubdirectory(t *testing.T) {
 	t.Parallel()
 	app := userApp(t)
 	got := goModFor(t, filepath.Join(app, "sub", "deeper", "tool.wsk"), "example.com/app/password")
-	if !strings.Contains(got, "replace example.com/app => "+`"`+app+`"`) {
+	if !strings.Contains(got, "replace example.com/app => "+strconv.Quote(app)) {
 		t.Errorf("a .wsk in a subdirectory should find the module root %s:\n%s", app, got)
 	}
 }
@@ -164,13 +166,16 @@ func TestGoModCopiesTheUsersReplaceDirectives(t *testing.T) {
 	})
 	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app")
 	for _, want := range []string{
-		"replace example.com/libx => " + `"` + filepath.Join(root, "libx") + `"`,
-		"replace example.com/liby v1.2.3 => " + `"/abs/liby"`,
+		"replace example.com/libx => " + strconv.Quote(filepath.Join(root, "libx")),
 		"replace example.com/libz => example.com/libw v1.1.0",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("go.mod lacks %q:\n%s", want, got)
 		}
+	}
+	// A path rooted without a drive is no absolute path on Windows.
+	if want := "replace example.com/liby v1.2.3 => " + strconv.Quote("/abs/liby"); runtime.GOOS != "windows" && !strings.Contains(got, want) {
+		t.Errorf("go.mod lacks %q:\n%s", want, got)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -143,6 +144,9 @@ func TestProveCheckTakesTheProofsTheLibraryTests(t *testing.T) {
 // -check stop, naming the range, before a proof is asked for or checked: no
 // proof is ever checked against a library that was not built.
 func TestProveRefusesALeanOutsideTheLibrarysRange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake lean is a shell script")
+	}
 	// Not parallel: replaces leanCache, which every prove that sets Lean up reads.
 	bin := filepath.Join(t.TempDir(), "lean")
 	writeGuardFile(t, filepath.Dir(bin), "lean", "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 0, Release)'\n")

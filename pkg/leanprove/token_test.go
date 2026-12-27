@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -146,13 +147,19 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 		files[file] = src
 		args = append(args, file)
 	}
-	run, err := runLean(t.Context(), bin, "", lib.Path, args...)
-	if err != nil {
-		t.Fatal(err)
+	// Windows takes no more than 32767 characters of arguments: the files are
+	// read a few hundred at a time.
+	var output strings.Builder
+	for some := range slices.Chunk(args[2:], 200) {
+		run, err := runLean(t.Context(), bin, "", lib.Path, append(args[:2:2], some...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output.WriteString(run.Output)
 	}
 	allowed := regexp.MustCompile(`^definition:f definition:g (?:theorem:\S*\+? )*theorem:t (?:theorem:\S*\+? )*theorem:s$`)
 	whole := 0
-	for line := range strings.Lines(run.Output) {
+	for line := range strings.Lines(output.String()) {
 		file, commands, _ := strings.Cut(strings.TrimSpace(line), ": ")
 		src, ok := files[file]
 		if !ok {
@@ -164,7 +171,7 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 		}
 	}
 	if whole < 50 {
-		t.Errorf("Lean could parse %d files of %d: too few to say much\n%.2000s", whole, len(files), run.Output)
+		t.Errorf("Lean could parse %d files of %d: too few to say much\n%.2000s", whole, len(files), output.String())
 	}
 	t.Logf("%d files parsed whole", whole)
 }

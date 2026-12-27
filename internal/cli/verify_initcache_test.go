@@ -94,5 +94,6 @@ func serveModule(t *testing.T, path, version string, files map[string]string) st
 			t.Fatal(err)
 		}
 	}
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(root)}).String()
+	// A Windows path starts with its drive, and the path of a file URL with "/".
+	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(root), "/")}).String()
 }

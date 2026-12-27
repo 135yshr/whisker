@@ -3,6 +3,7 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -97,7 +98,7 @@ func TestGoModKeepsAQuotedDirectoryWithSpaces(t *testing.T) {
 		"app/main.wsk": "",
 	})
 	got := goModFor(t, filepath.Join(root, "app", "main.wsk"), "example.com/app")
-	want := "replace example.com/libx => " + `"` + filepath.Join(root, "my libs", "libx") + `"`
+	want := "replace example.com/libx => " + strconv.Quote(filepath.Join(root, "my libs", "libx"))
 	if !strings.Contains(got, want) {
 		t.Errorf("go.mod lacks %q:\n%s", want, got)
 	}

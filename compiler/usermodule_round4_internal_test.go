@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -52,6 +53,10 @@ func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
 		"GIT~1":     "example.com/app/whisker_build",
 		"GIT~1.x":   "example.com/app/whisker_build",
 	} {
+		// Windows drops a dot at the end of a name: there is no such directory.
+		if dir == "trail." && runtime.GOOS == "windows" {
+			continue
+		}
 		src := filepath.Join(app, filepath.FromSlash(dir), "main.wsk")
 		if got := um.buildModulePath(src); got != want {
 			t.Errorf("%s: buildModulePath = %s, want %s", dir, got, want)
