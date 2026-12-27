@@ -417,8 +417,12 @@ func RunGroup(vs []*Verification, z3 string, limit Limit) ([]Report, error) {
 	if !fell && !settled {
 		return reps, nil
 	}
-	for i := range vs {
-		*vs[i] = *other[i]
+	for i, v := range vs {
+		if next[i].Status == Undecided && v.brokeElsewhere(reps[i]) {
+			next[i] = reps[i]
+			continue
+		}
+		*v = *other[i]
 	}
 	return next, nil
 }
