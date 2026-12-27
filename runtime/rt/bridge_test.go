@@ -1076,3 +1076,26 @@ func okOf(t *testing.T, v rt.Value) rt.Value {
 	}
 	return rt.TryValue(v)
 }
+
+// Of a Dict with several values that Go cannot take, the same one is told
+// every time.
+func TestTheSameBadValueIsToldEveryRun(t *testing.T) {
+	t.Parallel()
+	type numbers struct{ A, B, C, D, E int }
+	fn := rt.NewFunc("f", func(...rt.Value) rt.Value { return rt.NewUnit() })
+	for name, take := range map[string]any{
+		"a map": func(map[string]int) {}, "a struct": func(numbers) {}, "any value": func(any) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 20 {
+				got := defectOf(t, func() rt.Value {
+					return rt.CallGo("take", take, rt.NewMap(map[string]rt.Value{"b": fn, "c": fn, "a": fn, "e": fn, "d": fn}))
+				})
+				if f, _ := rt.AsFailure(got); !strings.Contains(f.Message, `"a"`) {
+					t.Fatalf("the first by name is a, and it says: %s", f.Message)
+				}
+			}
+		})
+	}
+}

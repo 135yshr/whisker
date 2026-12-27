@@ -172,7 +172,7 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%slet %s %s %s\n%s", pre, lhs, op, call, after), nil
+	return fmt.Sprintf("%slet %s %s %s\n%s", pre, lhs, op, call, afterLet(after)), nil
 }
 
 // counter writes a bound of a loop as the counter: an Int of a signed index,

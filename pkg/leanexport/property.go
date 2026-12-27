@@ -81,7 +81,7 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 	if err != nil {
 		return thm, err.reason
 	}
-	for c := range t.b.calls {
+	for _, c := range slices.Sorted(maps.Keys(t.b.calls)) {
 		if _, ok := bodies[c]; !ok && !e.modelOK(c) {
 			return thm, fmt.Sprintf("it calls %s, which cannot be exported", e.modelName(c))
 		}
