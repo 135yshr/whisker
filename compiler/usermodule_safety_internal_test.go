@@ -3,6 +3,7 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,9 @@ import (
 // when it is run, and the mark's path.
 func fakeGoOnPath(t *testing.T) (c *Compiler, mark string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the go that stands in is a shell script")
+	}
 	bin := t.TempDir()
 	mark = filepath.Join(bin, "go-was-run")
 	writeScript(t, filepath.Join(bin, "go"), "#!/bin/sh\npwd >> "+mark+"\nexit 1\n")

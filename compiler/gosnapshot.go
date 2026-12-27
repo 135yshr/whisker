@@ -43,7 +43,7 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 	if dir == "" {
 		return &GoSnapshot{}, nil
 	}
-	s := &GoSnapshot{roots: []string{resolved(dir)}}
+	s := &GoSnapshot{roots: []string{dir}}
 	if text, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
 		s.module = modulePath(string(text))
 	}
@@ -64,7 +64,7 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 		if !filepath.IsAbs(root) {
 			root = filepath.Join(dir, root)
 		}
-		if root = resolved(root); !slices.Contains(s.roots, root) {
+		if !slices.Contains(s.roots, root) {
 			s.roots = append(s.roots, root)
 		}
 	}
@@ -73,8 +73,8 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 }
 
 // resolved is dir with no link in its path, or dir as it is when it cannot be
-// read. The files under a root are named from this path, and the root they are
-// named against has to be the same one.
+// read. The files under a root are named from this path, and so has to be the
+// root they are named against.
 func resolved(dir string) string {
 	if to, err := filepath.EvalSymlinks(dir); err == nil {
 		return to
@@ -113,7 +113,7 @@ func (s *GoSnapshot) Changed() ([]string, error) {
 	}
 	var out []string
 	for _, path := range slices.Sorted(maps.Keys(changed)) {
-		if rel, err := filepath.Rel(s.roots[0], path); err == nil {
+		if rel, err := filepath.Rel(resolved(s.roots[0]), path); err == nil {
 			path = filepath.ToSlash(rel)
 		}
 		out = append(out, path)
@@ -139,6 +139,9 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 		return nil
 	}
 	for _, root := range roots {
+		// Resolved at each read: a link pointed elsewhere since the snapshot
+		// holds other files.
+		root = resolved(root)
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return unlessGone(err)
