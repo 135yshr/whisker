@@ -18,12 +18,8 @@ func TestAnArmIsClosedOnlyWhereItEndsInAMatch(t *testing.T) {
 		`if s == "(" then 1 else match n with | 0 => 1 | _ => 2`:        true,
 		"let v := (match n with | 0 => 1 | _ => 2); if p then v else 0": false,
 	} {
-		want := body
-		if open {
-			want = "(" + body + ")"
-		}
-		if got := closedArm(body); got != want {
-			t.Errorf("closedArm(%s) = %s", body, got)
+		if got := endsInMatch(body); got != open {
+			t.Errorf("endsInMatch(%s) = %t", body, got)
 		}
 	}
 }

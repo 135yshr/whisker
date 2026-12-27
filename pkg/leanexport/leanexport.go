@@ -983,6 +983,9 @@ type fnTranslator struct {
 	// dicts is set where the function uses a dict, which asks more of the
 	// types of what meets (see dict.go).
 	dicts bool
+	// misleads are the expressions written as a term of an Except whose type
+	// Lean would not find on its own (see bindValue).
+	misleads map[ast.Expr]bool
 }
 
 // newTranslator starts the translation of a function, or of a clause of its
@@ -1225,6 +1228,7 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if err != nil {
 				return "", err
 			}
+			v = t.withType(s.Value, v)
 			pre := t.lines(t.st.take())
 			pat, binds, err := t.leanPattern(s.Pattern, t.e.info.ExprTypes[s.Value], false)
 			if err != nil {
@@ -1568,11 +1572,16 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		if len(rpre) > 0 && (e.Op == token.AND || e.Op == token.OR) {
 			sub := t.st.monadic(rpre, r)
-			m := t.st.branch(l, sub, t.st.pureName()+" false")
+			m, first := t.st.branch(l, sub, t.st.pureName()+" false"), e.Right
 			if e.Op == token.OR {
+				first = e
 				m = t.st.branch(l, t.st.pureName()+" true", sub)
 			}
-			return t.st.bind(m, "Bool"), "Bool", nil
+			n := t.bindValue(m, "Bool", first)
+			if first != e && t.misleads[first] {
+				t.misleads[e] = true
+			}
+			return n, "Bool", nil
 		}
 		t.st.pre = append(t.st.pre, rpre...)
 		// A divisor with no type Lean can see in a check of its own (a
@@ -1616,6 +1625,12 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			default:
 				return "", "", unsup("the operator in %s is not supported on strings", shown(e))
 			}
+		}
+		if e.Op == token.EQ || e.Op == token.NEQ {
+			l, r = t.comparedTuple(e.Left, l), t.comparedTuple(e.Right, r)
+		}
+		if of := t.typeOf(e.Left); of != "" && lt == "" && rt == "" && (negativeMeets(e.Left, r) || negativeMeets(e.Right, l)) {
+			l = fmt.Sprintf("(%s : %s)", l, of)
 		}
 		typ := lt
 		if typ == "" {
@@ -1713,7 +1728,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if err != nil {
 				return "", "", err
 			}
-			parts[i] = asBool(el, s)
+			parts[i] = s
 			lits[i] = atom(litType(el, got))
 			unknown = unknown || t.untyped(el)
 		}
@@ -1782,7 +1797,6 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	if err != nil {
 		return "", "", err
 	}
-	subj = asBool(e.Subject, subj)
 	if st == "" {
 		// Built from literals alone, the subject has no type Lean can see and
 		// would be a Nat, where `1 - 2` is 0; it is given the checker's type.
@@ -1839,6 +1853,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		}
 	}
 	if simple {
+		subj = t.withType(e.Subject, subj)
 		var pats []string
 		var arms armBodies
 		for _, a := range e.Arms {
@@ -1864,16 +1879,14 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		}
 		bodies := arms.written(t)
 		if t.st.oneLine {
-			for i := range len(bodies) - 1 {
-				bodies[i] = closedArm(bodies[i])
-			}
+			closeArms(bodies)
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "match %s with", subj)
 		for i, pat := range pats {
 			fmt.Fprintf(&b, "\n| %s => %s", pat, bodies[i])
 		}
-		return arms.result(t, b.String(), typ, parent)
+		return arms.result(t, e, b.String(), typ, parent)
 	}
 
 	// The subject is named once, so that it is worked out once, under a name
@@ -1932,7 +1945,24 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		}
 		out = fmt.Sprintf("if %s then %s else %s", conds[i], bodies[i], out)
 	}
-	return arms.result(t, t.st.letIn(binder, subj)+out, typ, parent)
+	return arms.result(t, e, t.st.letIn(binder, subj)+out, typ, parent)
+}
+
+// comparedTuple is term, which the operand e of == is written as: Lean does not
+// tell one operand the type of the other, so a tuple with a proposition in it
+// is said to be of Bools.
+func (t *fnTranslator) comparedTuple(e ast.Expr, term string) string {
+	if _, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && holdsOrder(e) {
+		return t.withType(e, term)
+	}
+	return term
+}
+
+// negativeMeets reports whether e is a match on numerals alone, which Lean
+// takes for Nats, and other, which it is compared with, has a negative one.
+func negativeMeets(e ast.Expr, other string) bool {
+	_, ok := valueOf(e).(*ast.MatchExpr)
+	return ok && strings.Contains(other, "(-")
 }
 
 // patternTest writes the test of a literal or a range pattern on the
@@ -2020,9 +2050,9 @@ func (a *armBodies) written(t *fnTranslator) []string {
 
 // result answers a match written as m: the term itself, or, when an arm can
 // stop, the name what it gives is bound to.
-func (a *armBodies) result(t *fnTranslator, m, typ string, parent int) (term, ty string, u *unsupported) {
+func (a *armBodies) result(t *fnTranslator, e ast.Expr, m, typ string, parent int) (term, ty string, u *unsupported) {
 	if a.stops() {
-		return t.st.bind(m, typ), typ, nil
+		return t.bindValue(m, typ, e), typ, nil
 	}
 	if parent > 0 {
 		m = "(" + m + ")"
@@ -2430,7 +2460,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		if why != "" {
 			return nil, false, calls, why
 		}
-		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), s)
+		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), unmarked.Replace(s))
 	}
 	var out []theorem
 	for i, en := range fn.Ensures {
@@ -2448,9 +2478,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			// written: the application written there would take that name
 			// for the one bound, so the value is named outside, first.
 			s, why = clause(en, resultName)
-			s = fmt.Sprintf("let %s := %s; %s", resultName, call, s)
+			s = fmt.Sprintf("let %s := %s; %s", resultName, call, unmarked.Replace(s))
 		default:
 			s, why = clause(en, call)
+			s = unmarked.Replace(s)
 		}
 		if why != "" {
 			return nil, false, calls, why

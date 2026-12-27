@@ -62,7 +62,7 @@ func (t *fnTranslator) ifValue(e *ast.IfStmt, parent int) (term, typ string, bad
 	}
 	if then.stops() || other.stops() {
 		m := t.st.branch(cond, then.except(t.st), other.except(t.st))
-		return t.st.bind(m, typ), typ, nil
+		return t.bindValue(m, typ, e), typ, nil
 	}
 	a, b := then.written(t.st), other.written(t.st)
 	out := "if " + cond + " then " + a + " else " + b
@@ -98,7 +98,7 @@ func (t *fnTranslator) blockValue(e *ast.BlockExpr, parent int) (term, typ strin
 		return "", "", bad
 	}
 	if b.stops() {
-		return t.st.bind(b.except(t.st), b.typ), b.typ, nil
+		return t.bindValue(b.except(t.st), b.typ, e), b.typ, nil
 	}
 	term = b.written(t.st)
 	if len(b.lets) > 0 || parent > 0 && topLevelSpace(term) {
@@ -117,27 +117,89 @@ func valueOf(x ast.Expr) ast.Expr {
 	return x
 }
 
-// asBool is term, which e is written as, said to be a Bool where e is a
-// comparison: to Lean `<` and the like are propositions, which become Bools
-// only where Lean knows that one is due.
-func asBool(e ast.Expr, term string) string {
-	if !isOrder(e) {
+// withType is term, which e is written as where nothing tells Lean its type (the
+// subject of a match, what is taken apart), with its type said where Lean
+// would find another: see holdsOrder and numerals. In a contract, whose text a
+// proof file records, one numeral is left to what it meets.
+func (t *fnTranslator) withType(e ast.Expr, term string) string {
+	n := numerals(e)
+	if !holdsOrder(e) && (n == 0 || n == 1 && t.st.oneLine) {
 		return term
 	}
-	return "(" + term + " : Bool)"
+	if ty := t.typeOf(e); ty != "" {
+		return "(" + term + " : " + ty + ")"
+	}
+	return term
 }
 
-// isOrder reports whether e is written as a proposition of Lean's.
-func isOrder(e ast.Expr) bool {
+// holdsOrder reports whether e is written as a proposition of Lean's, or as a
+// tuple with one: `<` and the like are propositions, which become Bools only
+// where Lean knows that one is due.
+func holdsOrder(e ast.Expr) bool {
 	switch e := valueOf(e).(type) {
 	case *ast.BinaryExpr:
 		return slices.Contains([]token.TokenType{token.LT, token.GT, token.LTE, token.GTE}, e.Op)
+	case *ast.TupleLit:
+		return slices.ContainsFunc(e.Elems, holdsOrder)
 	case *ast.IfStmt:
-		return isOrder(&ast.BlockExpr{Stmts: e.Body}) || isOrder(&ast.BlockExpr{Stmts: e.ElseBody})
+		return holdsOrder(&ast.BlockExpr{Stmts: e.Body}) || holdsOrder(&ast.BlockExpr{Stmts: e.ElseBody})
 	case *ast.MatchExpr:
-		return slices.ContainsFunc(e.Arms, func(a ast.MatchArm) bool { return isOrder(a.Body) })
+		return slices.ContainsFunc(e.Arms, func(a ast.MatchArm) bool { return holdsOrder(a.Body) })
 	}
 	return false
+}
+
+// numerals counts the elements of the tuple e, at any depth, that are written
+// as numerals alone, which Lean takes for Nats.
+func numerals(e ast.Expr) int {
+	tuple, ok := valueOf(e).(*ast.TupleLit)
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, el := range tuple.Elems {
+		n += numerals(el)
+		if _, ok := firstValue(el).(*ast.IntLit); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// firstValue is the first of the values e can give, as they are written: that
+// of an if's first branch, and of a match's first arm. It is where Lean looks
+// first for the type of the whole.
+func firstValue(e ast.Expr) ast.Expr {
+	switch v := valueOf(e).(type) {
+	case *ast.IfStmt:
+		return firstValue(&ast.BlockExpr{Stmts: v.Body})
+	case *ast.MatchExpr:
+		if len(v.Arms) > 0 {
+			return firstValue(v.Arms[0].Body)
+		}
+		return v
+	default:
+		return v
+	}
+}
+
+// bindValue adds a binding of m, a term of an Except that gives what e does,
+// and answers its name. On the one line of a contract the binding is a
+// function given what m does, whose type Lean finds on its own: m's is said
+// where the first value it can give would mislead Lean. That is a proposition,
+// or a numeral with an index after it, which has Lean settle on a Nat.
+func (t *fnTranslator) bindValue(m, typ string, e ast.Expr) string {
+	first := firstValue(e)
+	_, numeral := first.(*ast.IntLit)
+	n := t.st.bind(m, typ)
+	if typ != "" && (holdsOrder(first) || t.misleads[first] || numeral && strings.Contains(m, "]? with")) {
+		t.st.pre[len(t.st.pre)-1].of = t.e.defect
+		if t.misleads == nil {
+			t.misleads = map[ast.Expr]bool{}
+		}
+		t.misleads[e] = true
+	}
+	return n
 }
 
 // ifBranch writes the statements of a branch: bindings, and then its value.
@@ -180,6 +242,7 @@ func (t *fnTranslator) ifBranch(stmts []ast.Stmt, what string) (b ifBranch, bad 
 			if bad != nil {
 				return b, bad
 			}
+			l.val = t.withType(s.Value, l.val)
 			pat, binds, err := t.leanPattern(s.Pattern, t.e.info.ExprTypes[s.Value], false)
 			if err != nil {
 				return b, err

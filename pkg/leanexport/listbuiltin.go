@@ -131,7 +131,11 @@ func (t *fnTranslator) mapList(e *ast.CallExpr, builtin string, parent int) (ter
 	}
 	typ = t.typeOf(e)
 	if stops {
-		return t.st.bind(fmt.Sprintf("List.mapM %s %s", f, xs), typ), typ, nil
+		n := t.st.bind(fmt.Sprintf("List.mapM %s %s", f, xs), typ)
+		if l, ok := e.Args[1].(*ast.LambdaExpr); ok && t.st.oneLine && holdsOrder(firstValue(lambdaStmts(l)[0].(*ast.ReturnStmt).Value)) {
+			t.st.pre[len(t.st.pre)-1].of = t.e.defect
+		}
+		return n, typ, nil
 	}
 	term = fmt.Sprintf("List.map %s %s", f, xs)
 	if typ != "" {

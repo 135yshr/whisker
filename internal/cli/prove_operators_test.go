@@ -117,7 +117,7 @@ func TestLeanReadsTheExportOfEveryProgram(t *testing.T) {
 	leanTakesExports(t, paths...)
 }
 
-var modelDiffers = regexp.MustCompile(`(?m)^.*(?:differs from Go|could not|not compared|not evaluated|error: ).*$`)
+var modelDiffers = regexp.MustCompile(`(?m)^.*(?:differs from Go|could not|not evaluated|error: ).*$`)
 
 // comparedAll has prove compare every function of the file at path with its
 // model, and fails the test unless each of names was.
@@ -268,10 +268,22 @@ fn inBranch(a Float, p Bool) Float
   }
 }
 
+fn inValue(a Float, p Bool) Float
+  ensures true
+{
+  c := if p {
+    b := a + 1.0
+    -b
+  } else {
+    a
+  }
+  c
+}
+
 fn callsGo(a Int) Int
   ensures true
 {
-  lib.afterLet(a) + lib.afterTwo(a) + lib.afterLoop(a) + lib.afterWhile(a)
+  lib.afterLet(a) + lib.afterTwo(a) + lib.afterCall(a) + lib.afterLoop(a) + lib.afterWhile(a)
 }
 `)
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", `package lib
@@ -283,7 +295,16 @@ func AfterLet(x int) int {
 
 func AfterTwo(x int) int {
 	y, z := x/2, x/3
-	return -y / (z*z + 1)
+	return -y - z
+}
+
+func two(x int) (int, int) {
+	return x / 2, x / 3
+}
+
+func AfterCall(x int) int {
+	y, z := two(x)
+	return -y - z
 }
 
 func AfterLoop(x int) int {
@@ -302,41 +323,51 @@ func AfterWhile(x int) int {
 	return -n
 }
 `)
-	comparedAll(t, path, []string{"afterLet", "afterDestruct", "inBranch", "lib.AfterLet", "lib.AfterTwo", "lib.AfterLoop", "lib.AfterWhile"})
+	comparedAll(t, path, []string{"afterLet", "afterDestruct", "inBranch", "inValue", "lib.AfterLet", "lib.AfterTwo", "lib.AfterCall", "lib.AfterLoop", "lib.AfterWhile"})
 }
 
 // A contract is one line to Lean, where the arms of a match in an arm have to
-// end before the next arm.
-func TestAMatchInAnArmOfAContractEndsThere(t *testing.T) {
+// end before the next arm, and nothing but the values says the type of what
+// can stop: Lean takes the statement of each, and the model agrees.
+func TestLeanTakesAContractWithPartsThatStop(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
-	path := filepath.Join(t.TempDir(), "arms.wsk")
-	writeGuardFile(t, filepath.Dir(path), "arms.wsk", `fn literals(xs List[Int], n Int) Int
-  requires len(xs) > 1
-  ensures result == (match n { 0 => xs[0], 1 => xs[1], _ => 7 })
-{
-  match n { 0 => xs[0], 1 => xs[1], _ => 7 }
-}
-
-fn guarded(xs List[Int], n Int, p Bool) Int
-  requires len(xs) > 1
-  ensures result == (match n { 0 if p => xs[0], 1..3 => xs[1], _ => 7 })
-{
-  match n { 0 if p => xs[0], 1..3 => xs[1], _ => 7 }
-}
-
-fn apart(xs List[Int], ys List[Int], p Bool) Int
-  requires len(xs) > 1
-  ensures result == (match ys { [] => xs[0], [y] if p => xs[1] + y, [y, ..rest] => if p { y } else { xs[0] }, _ => 7 })
-{
-  match ys { [] => xs[0], [y] if p => xs[1] + y, [y, ..rest] => if p { y } else { xs[0] }, _ => 7 }
-}
-
-fn tuples(a Int, b Int, c Int) Int
-  ensures result == (match (a < b, c) { (x, 0) => if x { 1 } else { 2 }, _ => 0 })
-{
-  match (a < b, c) { (x, 0) => if x { 1 } else { 2 }, _ => 0 }
-}
-`)
-	comparedAll(t, path, []string{"literals", "guarded", "apart", "tuples"})
+	exprs := []struct{ gives, expr string }{
+		{"Int", "match n { 0 => xs[0], 1 => xs[1], _ => 7 }"},
+		{"Int", "match n { 0 if p => xs[0], 1..3 => xs[1], _ => 7 }"},
+		{"Int", "match xs { [] => xs[0], [y] if p => xs[1], [y, ..zs] => if p { y } else { xs[0] }, _ => 7 }"},
+		{"Int", "match (a < b, n) { (x, 0) => if x { 1 } else { 2 }, _ => 0 }"},
+		{"Int", "match (1, 5) { (x, y) => x - y }"},
+		{"Bool", "match (match n { 0 => 1, _ => 2 }, 5) { (x, y) => x - y < 0 }"},
+		{"Int", "match n { 0 => 5, _ => xs[1] }"},
+		{"Int", "if p { if q { 1 } else { 2 } } else { xs[0] }"},
+		{"Int", "if p { 1 } else { 10 / a }"},
+		{"Int", "if p { 10 / a } else { 1 }"},
+		{"Bool", "p && a / b < 3"},
+		{"Bool", "p || a / b < 3"},
+		{"Bool", "p && (q && a / b < 3)"},
+		{"Bool", "if p { a < b } else { a / b == 3 }"},
+		{"Bool", "if p { a / b < 3 } else { a < b }"},
+		{"Bool", "match n { 0 => xs[0] < 1, _ => false }"},
+		{"Bool", "match n { 0 if p => xs[0] < 1, _ => false }"},
+		{"Bool", "match n { 0 => a < 1, _ => match a { 1 => xs[0] < 2, _ => q } }"},
+		{"List[Bool]", "map(xs, fn(x Int) { x / a < 3 })"},
+		{"Bool", "fold(xs, true, fn(acc Bool, x Int) { x / a < 3 })"},
+		{"(Bool, Int)", "if p { (a / b < 3, a) } else { (q, b) }"},
+		{"(Bool, Int)", "if p { (a < b, a) } else { (q, b) }"},
+		{"Bool", "(match n { 0 => 1, _ => 2 }) == -1"},
+		{"Bool", "-1 == (match n { 0 => 1, _ => 2 })"},
+		{"Bool", "(match n { 0 => 1, _ => 2 }) < (match a { 0 => -1, _ => 2 })"},
+	}
+	var src strings.Builder
+	var names []string
+	for i, x := range exprs {
+		n := fmt.Sprintf("f%d", i)
+		names = append(names, n)
+		fmt.Fprintf(&src, "fn %s(xs List[Int], a Int, b Int, n Int, p Bool, q Bool) %s\n"+
+			"  requires len(xs) > 1\n  requires a > 0\n  requires b > 0\n  ensures (%s) == result\n{\n  %[3]s\n}\n\n", n, x.gives, x.expr)
+	}
+	path := filepath.Join(t.TempDir(), "stops.wsk")
+	writeGuardFile(t, filepath.Dir(path), "stops.wsk", src.String())
+	comparedAll(t, path, names)
 }

@@ -214,7 +214,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		for t.nameTaken(binder) {
 			binder += "_"
 		}
-		prefix = t.st.letIn(binder, asBool(e.Subject, subj))
+		prefix = t.st.letIn(binder, t.withType(e.Subject, subj))
 		subj = binder
 	}
 
@@ -262,7 +262,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	if err != nil {
 		return "", "", err
 	}
-	return bodies.result(t, prefix+s, typ, parent)
+	return bodies.result(t, e, prefix+s, typ, parent)
 }
 
 // matchedByName reports whether the match's subject is a name the match can
@@ -328,26 +328,55 @@ func renderArms(subj string, arms []structuredArm, order []int, oneLine bool) (s
 			}
 			body = fmt.Sprintf("if %s then %s else (%s)", a.guard, body, inner)
 		}
-		pats, bodies = append(pats, a.pat), append(bodies, " "+indentAfterFirst(body))
+		pats, bodies = append(pats, a.pat), append(bodies, indentAfterFirst(body))
 	}
 	if useful(seen, []shape{wild}) {
 		return "", unsup("its match does not cover every value without its guards")
 	}
+	if oneLine {
+		closeArms(bodies)
+	}
 	var b strings.Builder
 	b.WriteString(head)
 	for i, body := range bodies {
-		if oneLine && i < len(bodies)-1 {
-			body = " " + closedArm(strings.TrimLeft(body, " "))
+		sep := " "
+		if strings.HasPrefix(body, "\n") {
+			sep = ""
 		}
-		fmt.Fprintf(&b, "\n| %s =>%s", pats[i], body)
+		fmt.Fprintf(&b, "\n| %s =>%s%s", pats[i], sep, body)
 	}
 	return b.String(), nil
 }
 
-// closedArm is the body of a match's arm that another arm follows on the same
-// line, in parentheses when it ends inside a match of its own, which would
-// take the arm that follows as one of its arms.
-func closedArm(body string) string {
+// armOpen and armClose stand around the body of an arm that ends inside a match
+// of its own, which on the same line would take the arm that follows as one
+// of its arms: flat makes them parentheses. A statement left on its lines needs
+// none, and unmarked takes them out.
+const (
+	armOpen  = "\x02"
+	armClose = "\x03"
+)
+
+// unmarked takes the marks of closeArms out of a term, and asParens makes them
+// parentheses.
+var (
+	unmarked = strings.NewReplacer(armOpen, "", armClose, "")
+	asParens = strings.NewReplacer(armOpen, "(", armClose, ")")
+)
+
+// closeArms marks those of the bodies of a match's arms, but for the last, that
+// need it.
+func closeArms(bodies []string) {
+	for i := range len(bodies) - 1 {
+		if endsInMatch(bodies[i]) {
+			bodies[i] = armOpen + bodies[i] + armClose
+		}
+	}
+}
+
+// endsInMatch reports whether an arm after the term body, on the same line,
+// would be one of a match in it.
+func endsInMatch(body string) bool {
 	// open are the words that something at the end of what is read is still
 	// inside of. An else closes its if, and a ; its let, with all in them.
 	var open []string
@@ -366,10 +395,7 @@ func closedArm(body string) string {
 			closes("let")
 		}
 	}
-	if slices.Contains(open, "match") {
-		return "(" + body + ")"
-	}
-	return body
+	return slices.Contains(open, "match")
 }
 
 // lastIndex is the place of the last x of xs, or -1.
@@ -397,9 +423,9 @@ func outsideBrackets(s string) string {
 			}
 		case c == '\'' && i+2 < len(s) && s[i+2] == '\'':
 			i += 2
-		case strings.IndexByte("([{", c) >= 0:
+		case strings.IndexByte("([{"+armOpen, c) >= 0:
 			depth++
-		case strings.IndexByte(")]}", c) >= 0:
+		case strings.IndexByte(")]}"+armClose, c) >= 0:
 			depth--
 		case depth > 0:
 		case c == ';':

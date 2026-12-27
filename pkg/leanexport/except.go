@@ -65,6 +65,9 @@ func defectDecl(n string, contract bool) string {
 type step struct {
 	cond, kind   string
 	name, typ, m string
+	// of is, where Lean would not find the type of m on its own, the type of
+	// the defects of its Except.
+	of string
 }
 
 // steps gathers the steps of the expressions of one statement.
@@ -380,7 +383,11 @@ func (s *steps) wrap(pre []step, last string) string {
 		if st.typ != "" {
 			binder = fmt.Sprintf("(%s : %s)", st.name, st.typ)
 		}
-		out = fmt.Sprintf("%s >>= fun %s => %s", atom(st.m), binder, out)
+		m := atom(st.m)
+		if st.of != "" {
+			m = fmt.Sprintf("(%s : Except %s %s)", m, st.of, atom(st.typ))
+		}
+		out = fmt.Sprintf("%s >>= fun %s => %s", m, binder, out)
 	}
 	return out
 }
@@ -432,7 +439,8 @@ func (s *steps) branch(cond, a, b string) string {
 }
 
 // flat writes a term over several lines on one: each line break and the
-// indentation after it become one space. A term written on one line has no
+// indentation after it become one space, and the marks of closeArms
+// parentheses. A term written on one line has no
 // `do` in it, and a line break in a string is written as \n, so nothing else
 // changes.
 func flat(s string) string {
@@ -440,7 +448,7 @@ func flat(s string) string {
 	for i := 1; i < len(lines); i++ {
 		lines[i] = strings.TrimLeft(lines[i], " ")
 	}
-	return strings.Join(lines, " ")
+	return asParens.Replace(strings.Join(lines, " "))
 }
 
 // paren parenthesizes a term that has a space in it.
