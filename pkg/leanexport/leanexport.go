@@ -1407,7 +1407,7 @@ func binPrec(t token.TokenType) int {
 	case token.AND:
 		return 35
 	case token.EQ, token.NEQ, token.LT, token.GT, token.LTE, token.GTE:
-		return 50
+		return precCompare
 	case token.PLUS, token.MINUS:
 		return 65
 	}
@@ -1415,6 +1415,20 @@ func binPrec(t token.TokenType) int {
 }
 
 const precApp, precAtom = 1024, 1025
+
+// precCompare is Lean's precedence of a comparison.
+const precCompare = 50
+
+// operandPrecs are the precedences of where the operands of an operator of the
+// precedence prec stand. An operator groups to the left, so that a - b - c is
+// written as it is, but for a comparison: Lean reads no a < b == c, and a
+// comparison that is an operand of another is in parentheses on either side.
+func operandPrecs(prec int) (left, right int) {
+	if prec == precCompare {
+		return prec + 1, prec + 1
+	}
+	return prec, prec + 1
+}
 
 // expr writes an expression and answers its Lean type when that is known.
 // parent is the precedence of the context, for parentheses.
@@ -1470,6 +1484,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				// takes a Bool only.
 				return "", "", unsup("the operand of ! in %s is not a bool", shown(e))
 			}
+			// Lean reads !p == q as !(p == q), which is the same Bool, so it is
+			// left as it is: a proof file records the text of a statement.
 			return wrap("!"+r, 1000), "Bool", err
 		}
 		if lit, ok := e.Right.(*ast.IntLit); ok {
@@ -1509,7 +1525,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		p := binPrec(e.Op)
 		kind := intKindOf(t.e.info.ExprTypes[e])
 		divides := e.Op == token.SLASH || e.Op == token.PERCENT
-		lp, rp := p, p+1
+		lp, rp := operandPrecs(p)
 		unknown := t.untyped(e.Left) || t.untyped(e.Right)
 		if (kind == signedInt || unknown) && divides {
 			// Int.tdiv and Int.tmod take their operands as arguments.

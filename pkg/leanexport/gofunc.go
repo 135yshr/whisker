@@ -308,9 +308,10 @@ func convertInt(x, from string, fromSigned bool, to string) string {
 
 // atom parenthesizes a term that is not one: that has a space outside its
 // brackets, or is a negation, which an application would read as a
-// subtraction (`pure -a`).
+// subtraction (`pure -a`), or a complement, which is no argument to Lean
+// (`pure ~~~a`).
 func atom(s string) string {
-	if !topLevelSpace(s) && !strings.HasPrefix(s, "-") {
+	if !topLevelSpace(s) && !strings.HasPrefix(s, "-") && !strings.HasPrefix(s, "~~~") {
 		return s
 	}
 	return "(" + s + ")"
@@ -689,7 +690,8 @@ var goBinOps = map[string]struct {
 	prec int
 }{
 	"||": {"||", 30}, "&&": {"&&", 35},
-	"==": {"==", 50}, "!=": {"!=", 50}, "<": {"<", 50}, "<=": {"<=", 50}, ">": {">", 50}, ">=": {">=", 50},
+	"==": {"==", precCompare}, "!=": {"!=", precCompare}, "<": {"<", precCompare},
+	"<=": {"<=", precCompare}, ">": {">", precCompare}, ">=": {">=", precCompare},
 	"+": {"+", 65}, "-": {"-", 65}, "*": {"*", 70}, "/": {"/", 70}, "%": {"%", 70},
 	"&": {"&&&", precBits}, "|": {"|||", precBits}, "^": {"^^^", precBits}, "&^": {"&&&", precBits},
 }
@@ -982,7 +984,7 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	if !ok {
 		return "", "", unsup("%s: the operator %s is not supported", x.At, x.Op)
 	}
-	lp, rp := op.prec, op.prec+1
+	lp, rp := operandPrecs(op.prec)
 	if op.prec == precBits {
 		lp, rp = precAtom, precAtom
 	}
