@@ -1,3 +1,8 @@
+# [v0.145.1](https://github.com/135yshr/whisker/compare/v0.145.0...v0.145.1) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`3a4405c`](https://github.com/135yshr/whisker/commit/3a4405c)  fix: write every export so that Lean reads it as the program (#323) (Issues: [`#323`](https://github.com/135yshr/whisker/issues/323))
+
 # [v0.145.0](https://github.com/135yshr/whisker/compare/v0.144.3...v0.145.0) (2026-12-27)
 
 ## ✨ New Features
