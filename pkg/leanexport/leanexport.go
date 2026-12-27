@@ -983,9 +983,9 @@ type fnTranslator struct {
 	// dicts is set where the function uses a dict, which asks more of the
 	// types of what meets (see dict.go).
 	dicts bool
-	// misleads are the expressions written as a term of an Except whose type
-	// Lean would not find on its own (see bindValue).
-	misleads map[ast.Expr]bool
+	// bound are the expressions written as a term of an Except, and misleads
+	// those whose type Lean would not find on its own (see bindValue).
+	bound, misleads map[ast.Expr]bool
 }
 
 // newTranslator starts the translation of a function, or of a clause of its
@@ -1879,6 +1879,12 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		}
 		bodies := arms.written(t)
 		if t.st.oneLine {
+			for i, body := range bodies[:len(bodies)-1] {
+				// The arms of a match in it are no further in than these are.
+				if strings.Contains(body, "\n") && endsInMatch(body) {
+					bodies[i] = "(" + body + ")"
+				}
+			}
 			closeArms(bodies)
 		}
 		var b strings.Builder
@@ -1950,9 +1956,9 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 
 // comparedTuple is term, which the operand e of == is written as: Lean does not
 // tell one operand the type of the other, so a tuple with a proposition in it
-// is said to be of Bools.
+// is said to be of Bools, unless it is a name bound with its type.
 func (t *fnTranslator) comparedTuple(e ast.Expr, term string) string {
-	if _, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && holdsOrder(e) {
+	if _, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && holdsOrder(e) && strings.Contains(term, " ") {
 		return t.withType(e, term)
 	}
 	return term

@@ -149,10 +149,10 @@ func holdsOrder(e ast.Expr) bool {
 	return false
 }
 
-// numerals counts the elements of the tuple e, at any depth, that are written
+// numerals counts the elements of the tuple e gives first, at any depth, that are written
 // as numerals alone, which Lean takes for Nats.
 func numerals(e ast.Expr) int {
-	tuple, ok := valueOf(e).(*ast.TupleLit)
+	tuple, ok := firstValue(e).(*ast.TupleLit)
 	if !ok {
 		return 0
 	}
@@ -189,17 +189,40 @@ func firstValue(e ast.Expr) ast.Expr {
 // where the first value it can give would mislead Lean. That is a proposition,
 // or a numeral with an index after it, which has Lean settle on a Nat.
 func (t *fnTranslator) bindValue(m, typ string, e ast.Expr) string {
-	first := firstValue(e)
-	_, numeral := first.(*ast.IntLit)
 	n := t.st.bind(m, typ)
-	if typ != "" && (holdsOrder(first) || t.misleads[first] || numeral && strings.Contains(m, "]? with")) {
+	if t.bound == nil {
+		t.bound, t.misleads = map[ast.Expr]bool{}, map[ast.Expr]bool{}
+	}
+	t.bound[valueOf(e)] = true
+	if typ != "" && t.misled(m, e) {
 		t.st.pre[len(t.st.pre)-1].of = t.e.defect
-		if t.misleads == nil {
-			t.misleads = map[ast.Expr]bool{}
-		}
 		t.misleads[e] = true
 	}
 	return n
+}
+
+// misled reports whether Lean would find another type than its own for m, a
+// term of an Except that gives what e does.
+func (t *fnTranslator) misled(m string, e ast.Expr) bool {
+	first := firstValue(e)
+	return holdsOrder(first) || t.misleads[first] || strings.Contains(m, "]? with") && t.numeralFirst(e, true)
+}
+
+// numeralFirst reports whether the first value of e is a numeral, or a tuple
+// with one. Of a match that cannot stop, unless it is outer, Lean finds the
+// type by looking at every arm.
+func (t *fnTranslator) numeralFirst(e ast.Expr, outer bool) bool {
+	switch v := valueOf(e).(type) {
+	case *ast.IntLit:
+		return true
+	case *ast.TupleLit:
+		return numerals(v) > 0
+	case *ast.IfStmt:
+		return t.numeralFirst(&ast.BlockExpr{Stmts: v.Body}, false)
+	case *ast.MatchExpr:
+		return (outer || t.bound[v]) && len(v.Arms) > 0 && t.numeralFirst(v.Arms[0].Body, false)
+	}
+	return false
 }
 
 // ifBranch writes the statements of a branch: bindings, and then its value.

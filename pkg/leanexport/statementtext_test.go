@@ -51,6 +51,20 @@ fn oneNumeral(a Int) Int
 {
   1 - a
 }
+
+fn nested(xs List[Int], n Int, a Int) Int
+  requires len(xs) > 1
+  ensures result == (match n { 0 => match a { 1 => 4, _ => a }, _ => xs[1] })
+{
+  match n { 0 => match a { 1 => 4, _ => a }, _ => xs[1] }
+}
+
+fn tuples(xs List[Int], n Int, a Int, q Bool) (Bool, Int)
+  requires len(xs) > 1
+  ensures result == (match n { 0 => (q, a), _ => (a < 3, xs[0]) })
+{
+  match n { 0 => (q, a), _ => (a < 3, xs[0]) }
+}
 `, leanexport.Options{Theorems: true})
 	for _, want := range []string{
 		"inOption a b == (Option.some (a < b, a) : Option (Bool × Int))",
@@ -59,6 +73,8 @@ fn oneNumeral(a Int) Int
 		"| [y] => if p then match n with | 0 => pure n | _ => match xs[1]? with | some v => pure v | none => .error .index else (match ys with | _ => pure 3) | _ => pure 3) >>= fun",
 		"((((if p then (pure 1) else (if a == 0 then .error .divByZero else pure (Int.tdiv 10 a))) >>= fun",
 		"let __s := (1, a); match __s with",
+		"| .ok result => ((((match n with | 0 => pure (match a with | 1 => 4 | _ => a) | _ =>",
+		"pure (result == __v2)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False := by sorry",
 	} {
 		if !strings.Contains(res.Source, want) {
 			t.Errorf("no statement has %q:\n%s", want, res.Source)

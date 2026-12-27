@@ -351,7 +351,16 @@ func TestLeanTakesAContractWithPartsThatStop(t *testing.T) {
 		{"Bool", "match n { 0 => xs[0] < 1, _ => false }"},
 		{"Bool", "match n { 0 if p => xs[0] < 1, _ => false }"},
 		{"Bool", "match n { 0 => a < 1, _ => match a { 1 => xs[0] < 2, _ => q } }"},
+		{"Int", "match n { 0 => match a { 1 => xs[0], _ => xs[1] }, _ => 7 }"},
+		{"Int", "match n { 0 => match xs { [] => 1, [y, ..zs] => match a { 1 => y, _ => xs[1] } }, _ => 7 }"},
+		{"Int", "match xs { [y] if p => match n { 0 => match a { 1 => xs[0], _ => 2 }, _ => xs[1] }, _ => 3 }"},
+		{"Int", "match n { 0 => match a { 1 => 4, _ => b }, _ => xs[1] }"},
+		{"Int", "match (match n { 0 => (1, 5), _ => (2, 3) }) { (x, y) => x - y }"},
+		{"(Int, Bool)", "match n { 0 => (1, q), _ => (xs[0], q) }"},
+		{"(Bool, Int)", "match n { 0 => (q, a), _ => (a < b, xs[0]) }"},
 		{"List[Bool]", "map(xs, fn(x Int) { x / a < 3 })"},
+		{"List[Bool]", "map(xs, fn(x Int) { p && x / a < 3 })"},
+		{"List[Int]", "map(xs, fn(x Int) { match x { 0 => 5, _ => xs[1] } })"},
 		{"Bool", "fold(xs, true, fn(acc Bool, x Int) { x / a < 3 })"},
 		{"(Bool, Int)", "if p { (a / b < 3, a) } else { (q, b) }"},
 		{"(Bool, Int)", "if p { (a < b, a) } else { (q, b) }"},
@@ -364,6 +373,12 @@ func TestLeanTakesAContractWithPartsThatStop(t *testing.T) {
 	for i, x := range exprs {
 		n := fmt.Sprintf("f%d", i)
 		names = append(names, n)
+		// The statement about a function that cannot stop is another: it is
+		// left on its lines.
+		if x.gives != "List[Bool]" && x.gives != "List[Int]" {
+			fmt.Fprintf(&src, "fn g%d(xs List[Int], a Int, b Int, n Int, p Bool, q Bool) Bool\n"+
+				"  requires len(xs) > 1\n  requires a > 0\n  requires b > 0\n  ensures (%[2]s) == (%[2]s)\n{\n  true\n}\n\n", i, x.expr)
+		}
 		fmt.Fprintf(&src, "fn %s(xs List[Int], a Int, b Int, n Int, p Bool, q Bool) %s\n"+
 			"  requires len(xs) > 1\n  requires a > 0\n  requires b > 0\n  ensures (%s) == result\n{\n  %[3]s\n}\n\n", n, x.gives, x.expr)
 	}
