@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -459,12 +460,12 @@ func putRawBytes(stmts []ast.Stmt, raw map[string]string, runes map[rune]rune) e
 		}
 	}
 	walk(reflect.ValueOf(stmts))
-	for placeholder := range raw {
+	for _, placeholder := range slices.Sorted(maps.Keys(raw)) {
 		if found[placeholder] != 1 {
 			return fmt.Errorf("error: Cannot put the bytes of an argument in the program built to run it: %s is not in the call once", strconv.Quote(placeholder))
 		}
 	}
-	for placeholder := range runes {
+	for _, placeholder := range slices.Sorted(maps.Keys(runes)) {
 		if foundRunes[placeholder] != 1 {
 			return fmt.Errorf("error: Cannot put a Rune of an argument in the program built to run it: %s is not in the call once", token.QuoteRune(placeholder))
 		}

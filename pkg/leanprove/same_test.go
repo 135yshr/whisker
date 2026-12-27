@@ -26,6 +26,8 @@ protected theorem up_ensures_2 (n : Nat) : match n with
 
 theorem up_ensures_3 (n : Nat) : up "two" = n := by sorry
 
+theorem up_ensures_4 (n : Nat) : up n := by sorry
+
 end Whisker
 `)
 	if err != nil {

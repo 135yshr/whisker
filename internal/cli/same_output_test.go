@@ -84,7 +84,11 @@ func TestExportSaysTheSameEveryRun(t *testing.T) {
 	dir := t.TempDir()
 	writeGuardFile(t, dir, "many.wsk", manyReasons)
 	paths := []string{filepath.Join(dir, "many.wsk")}
-	for _, root := range []string{"testdata", "examples"} {
+	roots := []string{"testdata", "examples"}
+	if testing.Short() {
+		roots = nil
+	}
+	for _, root := range roots {
 		err := filepath.WalkDir(filepath.Join("..", "..", root), func(path string, _ fs.DirEntry, err error) error {
 			if strings.HasSuffix(path, ".wsk") {
 				paths = append(paths, path)

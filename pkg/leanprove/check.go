@@ -79,7 +79,10 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 		return Verdict{}, err
 	}
 	out, axioms := st.lines(run.Output), st.lines(run.Axioms)
-	v := Verdict{Output: out + axioms, Unfinished: run.Unfinished}
+	// What is said is the same in every run, so without the nonce. The axioms
+	// are compared below with it.
+	said := func(text string) string { return strings.ReplaceAll(text, nonce+"_", "") }
+	v := Verdict{Output: said(out + axioms), Unfinished: run.Unfinished}
 	// Lean ends with 0 only when it took the file; another status is a check
 	// that did not pass, whatever was printed.
 	if run.Status != 0 {
@@ -106,7 +109,7 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 			for ax := range strings.SplitSeq(m[2], ",") {
 				ax = strings.TrimSpace(ax)
 				if ax != "" && !slices.Contains(standardAxioms, ax) {
-					v.Problems = append(v.Problems, fmt.Sprintf("%s rests on the axiom %s", m[1], ax))
+					v.Problems = append(v.Problems, fmt.Sprintf("%s rests on the axiom %s", m[1], said(ax)))
 				}
 			}
 		}
