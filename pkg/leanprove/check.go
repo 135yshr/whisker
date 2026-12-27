@@ -82,7 +82,7 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 	// What is said is the same in every run, so without the nonce. The axioms
 	// are compared below with it.
 	said := func(text string) string { return strings.ReplaceAll(text, nonce+"_", "") }
-	v := Verdict{Output: said(out + axioms), Unfinished: run.Unfinished}
+	v := Verdict{Output: once(said(out + axioms)), Unfinished: run.Unfinished}
 	// Lean ends with 0 only when it took the file; another status is a check
 	// that did not pass, whatever was printed.
 	if run.Status != 0 {
@@ -167,14 +167,20 @@ func (f *File) stated(src, nonce string) stated {
 	if at < 0 {
 		return stated{source: src + "\n", at: len(lines) + 1}
 	}
-	// theorems are the lines, from 0, that the theorems start on.
-	theorems := map[string]int{}
+	// theorems are where the theorems are: the line, from 0, that each starts
+	// on, and how much of that line its header takes.
+	type place struct{ line, width int }
+	theorems := map[string]place{}
 	starts := lineStarts(lines)
-	for i, l := range lines {
-		if theoremStart.MatchString(l) {
-			if h, ok := readHead(src[starts[i]:]); ok {
-				theorems[h.name] = i
-			}
+	for i := 0; i < len(lines); i++ {
+		if !theoremStart.MatchString(lines[i]) {
+			continue
+		}
+		if h, ok := readHead(src[starts[i]:]); ok {
+			first, _, _ := strings.Cut(h.statement, "\n")
+			ahead, _, _ := strings.Cut(lines[i], "theorem")
+			theorems[h.name] = place{i, utf8.RuneCountInString(ahead + first)}
+			i += h.lastLine // a comment in the header may show a theorem
 		}
 	}
 	var before []string
@@ -187,11 +193,11 @@ func (f *File) stated(src, nonce string) stated {
 		for k, l := range strings.Split(name+header, "\n") {
 			before = append(before, l)
 			a := addedLine{}
-			if found && first+k < len(lines) {
-				a.line = first + k + 1
+			if found && first.line+k < len(lines) {
+				a.line = first.line + k + 1
 				if k == 0 {
 					// The rest of the line is the same in both.
-					a.right = utf8.RuneCountInString(l) - utf8.RuneCountInString(headLine(lines[first]))
+					a.right = utf8.RuneCountInString(l) - first.width
 				}
 			}
 			from = append(from, a)
@@ -203,12 +209,6 @@ func (f *File) stated(src, nonce string) stated {
 		source: strings.Join(slices.Concat(lines[:at], before, lines[at:]), "\n") + "\n" + after.String(),
 		at:     at + 1, added: len(before), from: from,
 	}
-}
-
-// headLine is the first line l of a theorem up to the := of its proof, which
-// ends the line, if it is there.
-func headLine(l string) string {
-	return strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(l, " sorry"), ":= by"), " ")
 }
 
 // messageAt is the line and the column at the start of a message of Lean's.
@@ -231,6 +231,27 @@ func (s stated) lines(output string) string {
 		}
 		return fmt.Sprintf("%s%d:%d%s", p[1], n, col, p[4])
 	})
+}
+
+// once is what Lean printed with each message in it once: it says what is wrong
+// in a statement twice (see stated).
+func once(output string) string {
+	var b strings.Builder
+	seen := map[string]bool{}
+	at := 0
+	add := func(end int) {
+		// The last message may lack the end of its line.
+		if key := strings.TrimSuffix(output[at:end], "\n"); !seen[key] {
+			seen[key] = true
+			b.WriteString(output[at:end])
+		}
+		at = end
+	}
+	for _, m := range messageAt.FindAllStringIndex(output, -1) {
+		add(m[0])
+	}
+	add(len(output))
+	return b.String()
 }
 
 // declarations are the full names of the theorems and definitions, which must

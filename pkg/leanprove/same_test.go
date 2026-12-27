@@ -24,7 +24,13 @@ protected theorem up_ensures_2 (n : Nat) : match n with
 | 0 => True
 | _ => up "one" = n := by sorry
 
-theorem up_ensures_3 (n : Nat) : up "two" = n := by sorry
+theorem up_ensures_3 («é日» : Nat) : up "two" = «é日» := by sorry  -- a note
+
+theorem up_ensures_5
+/-
+theorem up_ensures_3 : True := by sorry
+-/
+  (n : Nat) : up "three" = n := by sorry
 
 theorem up_ensures_4 (n : Nat) : up n := by sorry
 
@@ -44,6 +50,11 @@ end Whisker
 			t.Errorf("two runs differ:\n%q\n%q", before, v.Problems)
 		}
 		before = v.Problems
+		for _, word := range []string{`"one"`, `"two"`, `"three"`} {
+			if n := strings.Count(v.Output, word+"\nhas type"); n != 1 {
+				t.Errorf("%s is told %d times:\n%s", word, n, v.Output)
+			}
+		}
 	}
 	lines := strings.Split(src, "\n")
 	found := map[string]int{}
@@ -61,7 +72,7 @@ end Whisker
 			t.Errorf("%q is not at the string of %q", b.Problem, lines[at-1])
 		}
 	}
-	if len(found) != 2 || found["up_ensures_2"] != 1 || found["up_ensures_3"] != 1 {
+	if len(found) != 3 || found["up_ensures_2"] != 1 || found["up_ensures_3"] != 1 || found["up_ensures_5"] != 1 {
 		t.Errorf("found %v in %q", found, before)
 	}
 }
