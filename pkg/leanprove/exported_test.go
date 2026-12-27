@@ -113,7 +113,7 @@ func TestLeanTakesTheProofsOfAFileThatIsAsWhiskerWroteIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const lemma = "/-- A lemma. -/\n@[simp] protected theorem le_up (n : Nat) : n ≤ up n := by simp [up]\n\nprivate theorem one : 1 = 1 := rfl"
+	const lemma = "/-! The lemmas. -/\n\n/-- A lemma. -/\n@[simp] protected theorem le_up (n : Nat) : n ≤ up n := by simp [up]\n\nprivate theorem one : 1 = 1 := rfl"
 	const rec = "unfold halve\nsplit\n· omega\n· have := halve_ensures_1 (n - 2)\n  omega\ntermination_by n"
 	for name, p := range map[string]Proofs{
 		"no termination proof": {Theorems: map[string]string{"halve_ensures_1": rec, "up_ensures_1": upProof}},
@@ -137,5 +137,25 @@ func TestLeanTakesTheProofsOfAFileThatIsAsWhiskerWroteIt(t *testing.T) {
 		if !v.Proved {
 			t.Errorf("%s: %q\n%s", name, v.Problems, v.Output)
 		}
+	}
+}
+
+// A statement of the export's own that Lean cannot parse is said to be where
+// it is, and is of its theorem.
+func TestLeanSaysWhereTheExportDoesNotParse(t *testing.T) {
+	t.Parallel()
+	bin, lib := libraryLean(t)
+	f, err := Read(strings.Replace(halveFile, "halve n = 0", "true == (n < 1 == (1 > n))", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := f.Assemble(Proofs{Theorems: map[string]string{"halve_ensures_1": "rfl", "up_ensures_1": upProof}})
+	v, err := f.Check(context.Background(), src, RunLean(bin, t.TempDir(), lib.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, _ := f.sortProblems(src, v.Problems)
+	if v.Proved || !strings.Contains(strings.Join(said["halve_ensures_1"], "\n"), "error: unexpected token '=='") {
+		t.Errorf("proved %v: %q", v.Proved, v.Problems)
 	}
 }

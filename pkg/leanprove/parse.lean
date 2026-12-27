@@ -74,7 +74,8 @@ def isDeclared (kind : Name) (stx : Syntax) : Bool :=
   stx.isOfKind ``Command.declaration && stx[1].isOfKind kind
 
 /-- The first of cmds that whisker did not write and no proof may add, by its
-index. The lemmas, theorems alone, are all in one place: after the statements
+index. The lemmas, theorems and the comments of a module alone, are all in one
+place: after the statements
 whisker gives ahead of them (see stated in check.go), the last axioms of the
 file, or ahead of its first theorem when it has none. -/
 def unlike (exported cmds : Array Syntax) : Option Nat := Id.run do
@@ -84,7 +85,8 @@ def unlike (exported cmds : Array Syntax) : Option Nat := Id.run do
   let lemmas := cmds.size - exported.size
   for h : i in [0:cmds.size] do
     let ok :=
-      if place ≤ i && i < place + lemmas then isDeclared ``Command.theorem cmds[i]
+      if place ≤ i && i < place + lemmas then
+        isDeclared ``Command.theorem cmds[i] || cmds[i].isOfKind ``Command.moduleDoc
       else
         match exported[if i < place then i else i - lemmas]? with
         | some e => sameButProofs e cmds[i]
@@ -128,18 +130,16 @@ unsafe def main (args : List String) : IO UInt32 := do
     | "--exported" :: path :: paths => (some path, paths)
     | paths => (none, paths)
   let mut exported := none
-  if let some path := exportedAt then
-    let (_, cmds, msgs) ← read path
-    if msgs.hasErrors then
-      -- With no line: it is of no line of a proof file.
-      IO.println "error: Lean cannot parse the file as whisker wrote it, with no proof in it"
-      return 1
-    exported := some cmds
   let mut status : UInt32 := 0
   for path in paths do
     let (ictx, cmds, msgs) ← read path
     let mut msgs := msgs
+    -- The exported file is read only for a file that parses: an error in what
+    -- whisker wrote is in both, and is said where it is in the proof file.
     unless msgs.hasErrors do
+      if let (none, some file) := (exported, exportedAt) then
+        let (_, wrote, errors) ← read file
+        exported := some (if errors.hasErrors then #[] else wrote)
       if let some i := exported.bind (unlike · cmds) then
         msgs := msgs.add
           { fileName := path, pos := ictx.fileMap.toPosition ((cmds[i]?.bind (·.getPos?)).getD ictx.endPos),
