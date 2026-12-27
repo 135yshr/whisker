@@ -623,6 +623,11 @@ var prepareImage = func(script string) string {
 	return image
 }
 
+// lemmasEarly is the part of the steps a script with lemmas has in a first try:
+// a proof through them that a fifth does not settle mostly needs under a third,
+// and it makes its steps many times faster than the script without them does.
+const lemmasEarly = 3
+
 // askLemmas is askIn for a script and not its integer image.
 func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
 	if !strings.Contains(script, lemmaMark+"\n") {
@@ -655,6 +660,10 @@ func askLemmas(parent context.Context, z3, script string, limit Limit) (verdict,
 	with := stripMarked(script, definitionMark)
 	opaque := with != script
 	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark, instanceMark)} {
+		limit := limit
+		if s == with {
+			limit = limit.earlyAtMost(lemmasEarly)
+		}
 		go func() {
 			v, r, e := askOnce(ctx, z3, s, limit)
 			answers <- answer{v, r, e, s == with}
