@@ -36,10 +36,9 @@ jobs:
           $py -m venv "$RUNNER_TEMP/z3"
           if [ "$RUNNER_OS" = Windows ]; then bin=Scripts; else bin=bin; fi
           "$RUNNER_TEMP/z3/$bin/pip" install z3-solver==4.13.3.0
-          mkdir "$RUNNER_TEMP/z3-bin"
-          cp "$RUNNER_TEMP/z3/$bin/z3"* "$RUNNER_TEMP/z3-bin/"
-          if [ "$RUNNER_OS" = Windows ]; then cp "$RUNNER_TEMP"/z3/Scripts/*.dll "$RUNNER_TEMP"/z3/Lib/site-packages/z3/lib/*.dll "$RUNNER_TEMP/z3-bin/" || true; fi
-          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+          exe=$(find "$RUNNER_TEMP/z3" -name z3 -type f -o -name z3.exe -type f | head -1)
+          echo "z3 is at $exe"
+          dirname "$exe" >> "$GITHUB_PATH"
           case "$RUNNER_OS" in Linux) p=linux;; macOS) p=darwin_aarch64;; Windows) p=windows;; esac
           cd "$RUNNER_TEMP"
           curl -sSfL --retry 3 -o lean.zip "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-$p.zip"
