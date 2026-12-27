@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Lean checks a Lean file, source, and answers what Lean did with it.
@@ -89,7 +90,10 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 		// A sorry Lean warns of is the declaration's own, whatever tactic put
 		// it there; one it inherits is among its axioms alone.
 		if errorLine.MatchString(line) || ownSorry.MatchString(line) {
-			v.Problems = append(v.Problems, strings.TrimSpace(line))
+			// Lean says what is wrong in a statement twice (see stated).
+			if p := strings.TrimSpace(line); !slices.Contains(v.Problems, p) {
+				v.Problems = append(v.Problems, p)
+			}
 		}
 	}
 	// Lean breaks a long list of axioms over several lines.
@@ -141,7 +145,12 @@ type stated struct {
 	// at is the line of the file, from 1, that the added lines go ahead of,
 	// and added how many they are.
 	at, added int
+	// from says, of each added line, the line of the file it was written from,
+	// or 0, and how much further right than there its text is.
+	from []addedLine
 }
+
+type addedLine struct{ line, right int }
 
 func (f *File) stated(src, nonce string) stated {
 	lines := strings.Split(src, "\n")
@@ -155,33 +164,69 @@ func (f *File) stated(src, nonce string) stated {
 	if at < 0 {
 		return stated{source: src + "\n", at: len(lines) + 1}
 	}
+	// theorems are the lines, from 0, that the theorems start on.
+	theorems := map[string]int{}
+	starts := lineStarts(lines)
+	for i, l := range lines {
+		if theoremStart.MatchString(l) {
+			if h, ok := readHead(src[starts[i]:]); ok {
+				theorems[h.name] = i
+			}
+		}
+	}
 	var before []string
+	var from []addedLine
 	var after strings.Builder
 	for i, t := range f.Theorems {
 		header := strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(f.Statements[t], "theorem")), t)
-		before = append(before, strings.Split(fmt.Sprintf("axiom _whisker_stated_%s_%d%s", nonce, i+1, header), "\n")...)
+		name := fmt.Sprintf("axiom _whisker_stated_%s_%d", nonce, i+1)
+		first, found := theorems[t]
+		for k, l := range strings.Split(name+header, "\n") {
+			before = append(before, l)
+			a := addedLine{}
+			if found && first+k < len(lines) {
+				a.line = first + k + 1
+				if k == 0 {
+					// The rest of the line is the same in both.
+					a.right = utf8.RuneCountInString(l) - utf8.RuneCountInString(headLine(lines[first]))
+				}
+			}
+			from = append(from, a)
+		}
 		fmt.Fprintf(&after, "theorem _whisker_checked_%s_%d : type_of%% @_root_.%s._whisker_stated_%[1]s_%[2]d := @_root_.%[3]s.%[4]s\n", nonce, i+1, f.Namespace, t)
 	}
-	before = append(before, "")
+	before, from = append(before, ""), append(from, addedLine{})
 	return stated{
 		source: strings.Join(slices.Concat(lines[:at], before, lines[at:]), "\n") + "\n" + after.String(),
-		at:     at + 1, added: len(before),
+		at:     at + 1, added: len(before), from: from,
 	}
 }
 
-// messageAt is the line at the start of a message of Lean's.
-var messageAt = regexp.MustCompile(`(?m)^([^:\n]*:)(\d+)(:\d+: (?:error|warning|info))`)
+// headLine is the first line l of a theorem up to the := of its proof, which
+// ends the line, if it is there.
+func headLine(l string) string {
+	return strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(l, " sorry"), ":= by"), " ")
+}
 
-// lines is what Lean printed of the source, with the lines of the file.
+// messageAt is the line and the column at the start of a message of Lean's.
+var messageAt = regexp.MustCompile(`(?m)^([^:\n]*:)(\d+):(\d+)(: (?:error|warning|info))`)
+
+// lines is what Lean printed of the source, with the lines of the file. What
+// it says of an added statement is of the theorem the statement is of.
 func (s stated) lines(output string) string {
 	return messageAt.ReplaceAllStringFunc(output, func(m string) string {
 		p := messageAt.FindStringSubmatch(m)
 		n, err := strconv.Atoi(p[2])
-		if err != nil || n < s.at {
+		col, cerr := strconv.Atoi(p[3])
+		if err != nil || cerr != nil || n < s.at {
 			return m
 		}
-		// A problem in an added line ahead of the proofs is of the export's.
-		return p[1] + strconv.Itoa(max(n-s.added, s.at)) + p[3]
+		if i := n - s.at; i < len(s.from) && s.from[i].line > 0 {
+			n, col = s.from[i].line, max(col-s.from[i].right, 0)
+		} else {
+			n = max(n-s.added, s.at)
+		}
+		return fmt.Sprintf("%s%d:%d%s", p[1], n, col, p[4])
 	})
 }
 

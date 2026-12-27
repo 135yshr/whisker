@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	gotypes "go/types"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,7 +66,8 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 				return nil, err
 			}
 			var paths []string
-			for p, info := range infos {
+			for _, p := range slices.Sorted(maps.Keys(infos)) {
+				info := infos[p]
 				ours := info.Module == module || p == module || strings.HasPrefix(p, module+"/")
 				if info.Err != "" && info.Dir == "" && ours {
 					return nil, fmt.Errorf("cannot list %s: %s", p, info.Err)
@@ -74,7 +76,6 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 					paths = append(paths, p)
 				}
 			}
-			slices.Sort(paths)
 			return paths, nil
 		},
 		Import: load,

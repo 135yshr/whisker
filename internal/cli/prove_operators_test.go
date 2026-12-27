@@ -134,9 +134,10 @@ func comparedAll(t *testing.T, path string, names []string) {
 	var errOut bytes.Buffer
 	runProve(envOf(t), []string{path, "-seed", "9", "-tries", "1", "-no-try"}, io.Discard, &errOut)
 	compared, asked, _ := strings.Cut(errOut.String(), "try 1 of 1")
+	// The theorems have no proof, so Lean that was through with them says so.
 	// That a while loop ends is left to the proof.
 	asked = strings.ReplaceAll(asked, ": error: fail to show termination", "")
-	if strings.Contains(asked, ": error") {
+	if strings.Contains(asked, ": error") || !strings.Contains(asked, ": Lean did not take it (") {
 		t.Errorf("Lean does not take the statements:\n%.3000s", asked)
 	}
 	if said := modelDiffers.FindString(compared); said != "" {

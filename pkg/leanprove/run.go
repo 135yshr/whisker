@@ -49,8 +49,14 @@ func RunLean(bin, dir, lib string) Lean {
 			return Run{}, err
 		}
 		defer os.Remove(wrote)
+		// What Lean says of the files is told with names that are the same in
+		// every run. The files keep theirs, which no proof can know: one that
+		// read its own file would find the marks below in it.
+		names := strings.NewReplacer(filepath.Base(file), "Proof.lean", filepath.Base(parser), "Parse.lean", filepath.Base(wrote), "Exported.lean")
 		lean := func(args ...string) (Run, error) {
-			return runLean(ctx, bin, dir, lib, args...)
+			run, lerr := runLean(ctx, bin, dir, lib, args...)
+			run.Output = names.Replace(run.Output)
+			return run, lerr
 		}
 		// Lean prints a line ahead of what it says of the axioms, and one as
 		// the last of a file it checked to its end. The text of a proof was

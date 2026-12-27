@@ -3,8 +3,10 @@ package rt
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -872,8 +874,8 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 			return reflect.Value{}, fmt.Errorf("cannot read a %s as a %s", "Dict", t)
 		}
 		out := reflect.MakeMapWithSize(t, len(m.Items))
-		for k, item := range m.Items {
-			gv, err := toGo(item, t.Elem())
+		for _, k := range slices.Sorted(maps.Keys(m.Items)) {
+			gv, err := toGo(m.Items[k], t.Elem())
 			if err != nil {
 				return reflect.Value{}, fmt.Errorf("%q: %w", k, err)
 			}
@@ -969,8 +971,8 @@ func toAny(v Value) (any, error) {
 		return anySlice(n.Elems)
 	case *Map:
 		out := make(map[string]any, len(n.Items))
-		for k, item := range n.Items {
-			each, err := toAny(item)
+		for _, k := range slices.Sorted(maps.Keys(n.Items)) {
+			each, err := toAny(n.Items[k])
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", k, err)
 			}
@@ -1098,12 +1100,12 @@ func mapToStruct(v Value, t reflect.Type) (reflect.Value, error) {
 			}
 		}
 	}
-	for k, item := range m.Items {
+	for _, k := range slices.Sorted(maps.Keys(m.Items)) {
 		i, known := fields[k]
 		if !known {
 			return reflect.Value{}, fmt.Errorf("%s has no %q", t, k)
 		}
-		gv, err := toGo(item, t.Field(i).Type)
+		gv, err := toGo(m.Items[k], t.Field(i).Type)
 		if err != nil {
 			return reflect.Value{}, fmt.Errorf("%q: %w", k, err)
 		}
