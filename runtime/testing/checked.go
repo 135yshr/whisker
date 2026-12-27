@@ -1,9 +1,7 @@
 package rttesting
 
 import (
-	"maps"
 	"math/rand/v2"
-	"slices"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -129,8 +127,8 @@ func checkNode(n *typeNode, v rt.Value) {
 		}
 	case *rt.Map:
 		if len(n.elems) == 1 {
-			for _, key := range slices.Sorted(maps.Keys(x.Items)) {
-				checkNode(n.elems[0], x.Items[key])
+			for _, v := range x.All() {
+				checkNode(n.elems[0], v)
 			}
 		}
 	case *rt.Struct:

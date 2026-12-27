@@ -3,24 +3,9 @@ package rt
 import (
 	"iter"
 	"math"
-	"sort"
 
 	"github.com/135yshr/whisker/runtime/steps"
 )
-
-// sortedKeys returns a Dict's keys in order.
-//
-// Go randomizes map iteration, so walking a Dict in its own order would make
-// a program's output differ run to run. Sorting costs a little and buys a
-// program that can be tested.
-func sortedKeys(m *Map) []string {
-	keys := make([]string, 0, len(m.Items))
-	for k := range m.Items {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
 
 // Keys lists a Dict's keys as strings, in sorted order, so that a program
 // walks a Dict the same way twice. The value of a key is one lookup away.
@@ -29,10 +14,9 @@ func Keys(v Value) Value {
 	if !ok {
 		return Defectf("error: %s requires a Dict, got %s", "keys", v.Type())
 	}
-	keys := sortedKeys(m)
-	out := make([]Value, len(keys))
-	for i, k := range keys {
-		out[i] = NewString(k)
+	out := make([]Value, 0, m.Len())
+	for k := range m.All() {
+		out = append(out, NewString(k))
 	}
 	return NewList(out...)
 }
@@ -195,11 +179,7 @@ func Fold(lst, init, fn Value) Value {
 
 // Append appends a value to a list, returning a new list.
 func Append(lst, v Value) Value {
-	l := requireList("append", lst)
-	items := make([]Value, len(l.Items)+1)
-	copy(items, l.Items)
-	items[len(l.Items)] = v
-	return NewList(items...)
+	return requireList("append", lst).appended(v)
 }
 
 // Head returns the first element of a list as an Option: Some(first), or None
@@ -235,7 +215,7 @@ func Tail(lst Value) Value {
 	if l.Len() <= 1 {
 		return NewList()
 	}
-	return NewList(l.Items[1:]...)
+	return l.restFrom(1)
 }
 
 // callWithArity calls f from a higher-order builtin. A function whose arity is

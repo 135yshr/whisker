@@ -63,10 +63,10 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 		if !ok {
 			t.Fatalf("got %s, want a Dict", got.Type())
 		}
-		if m.Items["user_id"].String() != "u" {
-			t.Errorf("UserId came through as %v, want it under user_id", m.Items)
+		if dictAt(m, "user_id").String() != "u" {
+			t.Errorf("UserId came through as %v, want it under user_id", m)
 		}
-		if _, leaked := m.Items["internal"]; leaked {
+		if _, leaked := m.Get("internal"); leaked {
 			t.Error("an unexported field should not come out")
 		}
 	})
@@ -189,13 +189,13 @@ func TestCallGoMethodOnAHeldClient(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
-	if s := m.Items["arn"].String(); s != "arn:tama@ap-northeast-1" {
+	if s := dictAt(m, "arn").String(); s != "arn:tama@ap-northeast-1" {
 		t.Errorf("arn is %q, want it built from both the argument and the client", s)
 	}
-	if s := m.Items["user_id"].String(); s != "AIDA" {
+	if s := dictAt(m, "user_id").String(); s != "AIDA" {
 		t.Errorf("user_id is %q, want AIDA", s)
 	}
-	if s := m.Items["when"].String(); s != "1970-01-01T00:00:00Z" {
+	if s := dictAt(m, "when").String(); s != "1970-01-01T00:00:00Z" {
 		t.Errorf("when is %q, want a readable time", s)
 	}
 }
@@ -320,7 +320,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
-	if s := m.Items["arn"].String(); s != "arn:tama@eu-west-1" {
+	if s := dictAt(m, "arn").String(); s != "arn:tama@eu-west-1" {
 		t.Errorf("arn is %q, want the client the constructor made to have been used", s)
 	}
 }
@@ -337,8 +337,8 @@ func TestARecordStillComesBackAsADict(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
-	if m.Items["arn"].String() != "arn:tama" {
-		t.Errorf("arn is %v, want it readable", m.Items["arn"])
+	if dictAt(m, "arn").String() != "arn:tama" {
+		t.Errorf("arn is %v, want it readable", dictAt(m, "arn"))
 	}
 }
 
@@ -519,8 +519,8 @@ func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
 		if !ok {
 			t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 		}
-		if m.Items["arn"].String() != "arn:tama" {
-			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
+		if dictAt(m, "arn").String() != "arn:tama" {
+			t.Errorf("arn is %v, want it built by the method", dictAt(m, "arn"))
 		}
 	})
 
@@ -636,8 +636,8 @@ func TestARecordGoesOnAsItselfAsWellAsBeingRead(t *testing.T) {
 		t.Fatalf("got %s (%s), want a Dict", made.String(), made.Type())
 	}
 	// Its fields are readable, which is the point of reading it at all.
-	if m.Items["region"].String() != "eu-west-1" {
-		t.Errorf("region is %v, want it readable", m.Items["region"])
+	if dictAt(m, "region").String() != "eu-west-1" {
+		t.Errorf("region is %v, want it readable", dictAt(m, "region"))
 	}
 
 	// And it goes on to the next call as the record itself, which building one
@@ -987,8 +987,8 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 		if !isDict {
 			t.Fatalf("calling it gave %s (%s), want a Dict", out.String(), out.Type())
 		}
-		if m.Items["arn"].String() != "arn:tama" {
-			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
+		if dictAt(m, "arn").String() != "arn:tama" {
+			t.Errorf("arn is %v, want it built by the method", dictAt(m, "arn"))
 		}
 	})
 
@@ -1012,7 +1012,7 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 	t.Run("a field is read with a dot as well as by key", func(t *testing.T) {
 		made := rt.CallGo("load", func() dial { return dial{Region: "eu-west-1"} })
 
-		if got := made.(*rt.Map).Items["region"]; got.String() != "eu-west-1" {
+		if got := dictAt(made.(*rt.Map), "region"); got.String() != "eu-west-1" {
 			t.Errorf("the Dict says %q, want the field readable as ever", got.String())
 		}
 		if got := rt.GetMember(made, "region"); got.String() != "eu-west-1" {
@@ -1098,4 +1098,10 @@ func TestTheSameBadValueIsToldEveryRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dictAt is the value of m under key.
+func dictAt(m *rt.Map, key string) rt.Value {
+	v, _ := m.Get(key)
+	return v
 }

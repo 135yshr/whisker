@@ -2,10 +2,8 @@ package rttesting
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -298,10 +296,9 @@ func formatStruct(k *rt.Struct) string {
 // formatDict writes a Dict as a program writes one, its keys quoted and in
 // order: {"a": 1, "b": 2}.
 func formatDict(m *rt.Map) string {
-	keys := slices.Sorted(maps.Keys(m.Items))
-	parts := make([]string, len(keys))
-	for i, k := range keys {
-		parts[i] = strconv.Quote(k) + ": " + formatValue(m.Items[k])
+	parts := make([]string, 0, m.Len())
+	for k, v := range m.All() {
+		parts = append(parts, strconv.Quote(k)+": "+formatValue(v))
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
 }

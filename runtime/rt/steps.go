@@ -21,7 +21,7 @@ func Sized(v Value) Value {
 	case *List:
 		steps.Take(int64(len(v.Items) / 32))
 	case *Map:
-		steps.Take(int64(len(v.Items) / 8))
+		steps.Take(int64(v.Len() / 8))
 	}
 	return v
 }

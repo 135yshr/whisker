@@ -112,7 +112,7 @@ func ListRest(v Value, n int) Value {
 	if !ok || n < 0 || n > len(l.Items) {
 		return Defectf("error: no rest from element %d to match", n)
 	}
-	return &List{Items: l.Items[n:len(l.Items):len(l.Items)]}
+	return l.restFrom(n)
 }
 
 // structuredMessage is the message of an error that carries v.

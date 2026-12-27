@@ -57,7 +57,7 @@ func retype(v Value, shape string) (out Value, rest string) {
 			items[i], _ = retype(it, inner)
 		}
 		cp := *l
-		cp.Items = items
+		cp.Items, cp.buf, cp.off = items, nil, 0
 		return &cp, rest[1:]
 	case '{':
 		inner := shape[1:]
@@ -66,12 +66,12 @@ func retype(v Value, shape string) (out Value, rest string) {
 		if !ok {
 			return v, rest[1:]
 		}
-		items := make(map[string]Value, len(m.Items))
-		for k, it := range m.Items {
+		items := make(map[string]Value, m.Len())
+		for k, it := range m.All() {
 			items[k], _ = retype(it, inner)
 		}
-		cp := *m
-		cp.Items = items
+		cp := *NewMap(items)
+		cp.origin = m.origin
 		return &cp, rest[1:]
 	case '(':
 		rest := shape[1:]

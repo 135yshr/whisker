@@ -50,8 +50,8 @@ func TestAReportWithAnAwkwardValueIsExactlyItsLines(t *testing.T) {
 	if lines := strings.Split(v.Report(), "\n"); len(lines) != 3 {
 		t.Errorf("report has %d lines, want 3:\n%s", len(lines), v.Report())
 	}
-	items := v.Value().(*Struct).Fields["values"].(*Map).Items
-	if got := items["xs"].(*List).Items[0].(*String).Val; got != "one\nerror: fake" {
+	items := v.Value().(*Struct).Fields["values"].(*Map)
+	if got := entry(items, "xs").(*List).Items[0].(*String).Val; got != "one\nerror: fake" {
 		t.Errorf("the values field holds %q, want the real value", got)
 	}
 }
@@ -113,4 +113,10 @@ func TestAHugeValueIsNotWrittenOutInFull(t *testing.T) {
 	if took := time.Since(start); took > 200*time.Millisecond {
 		t.Errorf("a huge string took %v", took)
 	}
+}
+
+// entry is the value of m under key.
+func entry(m *Map, key string) Value {
+	v, _ := m.Get(key)
+	return v
 }

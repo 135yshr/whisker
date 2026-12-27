@@ -284,11 +284,11 @@ func sameValue(a, b rt.Value) bool {
 		return true
 	case *rt.Map:
 		y, ok := b.(*rt.Map)
-		if !ok || len(x.Items) != len(y.Items) {
+		if !ok || x.Len() != y.Len() {
 			return false
 		}
-		for k, xv := range x.Items {
-			yv, has := y.Items[k]
+		for k, xv := range x.All() {
+			yv, has := y.Get(k)
 			if !has || !sameValue(xv, yv) {
 				return false
 			}

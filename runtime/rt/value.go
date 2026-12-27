@@ -3,7 +3,6 @@ package rt
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -205,6 +204,9 @@ type List struct {
 	// Items is the slice of values in the list.
 	Items []Value
 	origin
+	// Where append may write next, and where Items begins in it: see listBuf.
+	buf *listBuf
+	off int
 }
 
 // NewList creates a new List value from the given items.
@@ -359,7 +361,8 @@ func (k *Struct) GetField(name string) Value {
 
 // Map represents a map value with string keys.
 type Map struct {
-	Items map[string]Value
+	root *dictNode
+	size int
 	// A record like aws.Config is a Dict by its shape and a handle by its
 	// use: its fields are worth reading, and it is worth passing whole to the
 	// next call, which cannot be done by building it again out of what was read
@@ -368,39 +371,17 @@ type Map struct {
 	origin
 }
 
-// NewMap creates a new Map value from the given items.
-func NewMap(items map[string]Value) *Map {
-	return &Map{Items: items}
-}
-
 func (m *Map) Type() string   { return "Map" }
-func (m *Map) IsTruthy() bool { return len(m.Items) > 0 }
+func (m *Map) IsTruthy() bool { return m.Len() > 0 }
 
-// String writes a Dict by its keys in order.
-//
-// A Dict has no order of its own — nothing is written down about which key
-// came first — so the only order it can be shown in that is the same twice is
-// one worked out from the keys themselves. Reading a Dict over a Go map
-// otherwise printed differently from one run to the next, which print cannot do
-// and a test that reads its output cannot live with. ToJSON has sorted for the
-// same reason.
+// String writes a Dict by its keys in order, so that it prints the same from
+// one run to the next. ToJSON does the same.
 func (m *Map) String() string {
-	keys := make([]string, 0, len(m.Items))
-	for k := range m.Items {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(m.Items))
-	for _, k := range keys {
-		parts = append(parts, k+": "+m.Items[k].String())
+	parts := make([]string, 0, m.Len())
+	for k, v := range m.All() {
+		parts = append(parts, k+": "+v.String())
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
-}
-
-// Get returns the value for the given key and whether it was found.
-func (m *Map) Get(key string) (Value, bool) {
-	v, ok := m.Items[key]
-	return v, ok
 }
 
 // ToJSON serializes a Value to its JSON string representation.
@@ -441,15 +422,10 @@ func ToJSON(v Value) string {
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	case *Map:
-		keys := make([]string, 0, len(val.Items))
-		for k := range val.Items {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		parts := make([]string, 0, len(val.Items))
-		for _, k := range keys {
+		parts := make([]string, 0, val.Len())
+		for k, v := range val.All() {
 			kb, _ := json.Marshal(k)
-			parts = append(parts, string(kb)+":"+ToJSON(val.Items[k]))
+			parts = append(parts, string(kb)+":"+ToJSON(v))
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	case *Struct:

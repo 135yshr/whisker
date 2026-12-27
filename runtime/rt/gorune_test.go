@@ -84,8 +84,8 @@ func TestRunesRetypesTheValuesOfADict(t *testing.T) {
 	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{"a": rt.NewInt('A')})
 	got := rt.Runes(m, "{r}").(*rt.Map)
-	if r, ok := got.Items["a"].(*rt.Rune); !ok || r.Val != 'A' {
-		t.Errorf("got %v", got.Items["a"])
+	if r, ok := dictAt(got, "a").(*rt.Rune); !ok || r.Val != 'A' {
+		t.Errorf("got %v", dictAt(got, "a"))
 	}
 }
 

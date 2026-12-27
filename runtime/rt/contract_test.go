@@ -92,7 +92,7 @@ func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 	if want := "  s = " + `"` + strings.Repeat("x", 78) + `"` + "…"; line != want {
 		t.Errorf("line = %q, want %q", line, want)
 	}
-	whole := v.Value().(*Struct).Fields["values"].(*Map).Items["s"].(*String).Val
+	whole := entry(v.Value().(*Struct).Fields["values"].(*Map), "s").(*String).Val
 	if whole != long {
 		t.Errorf("the values field was cut to %d characters", len(whole))
 	}

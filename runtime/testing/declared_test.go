@@ -285,16 +285,16 @@ func TestGenTupleAndDict(t *testing.T) {
 		t.Fatalf("tuple = %v", tu)
 	}
 	vs := genN(t, "dict[list[int]]", 7, 50)
-	if m := vs[0].(*rt.Map); len(m.Items) != 0 {
+	if m := vs[0].(*rt.Map); m.Len() != 0 {
 		t.Errorf("first dict = %v, want empty", m)
 	}
 	var some bool
 	for _, v := range vs {
 		m := v.(*rt.Map)
-		if len(m.Items) > MaxLen {
-			t.Fatalf("dict too big: %d", len(m.Items))
+		if m.Len() > MaxLen {
+			t.Fatalf("dict too big: %d", m.Len())
 		}
-		for _, item := range m.Items {
+		for _, item := range m.All() {
 			if _, ok := item.(*rt.List); !ok {
 				t.Fatalf("value %T", item)
 			}

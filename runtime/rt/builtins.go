@@ -80,7 +80,7 @@ func Len(v Value) Value {
 	case *List:
 		return NewInt(int64(v.Len()))
 	case *Map:
-		return NewInt(int64(len(v.Items)))
+		return NewInt(int64(v.Len()))
 	default:
 		return Defectf("error: Cannot get length of %s", v.Type())
 	}
