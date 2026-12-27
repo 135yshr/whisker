@@ -1,3 +1,8 @@
+# [v0.145.2](https://github.com/135yshr/whisker/compare/v0.145.1...v0.145.2) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`3b8efdc`](https://github.com/135yshr/whisker/commit/3b8efdc)  fix: say the same in every run, and blame the right theorem (#324) (Issues: [`#324`](https://github.com/135yshr/whisker/issues/324))
+
 # [v0.145.1](https://github.com/135yshr/whisker/compare/v0.145.0...v0.145.1) (2026-12-27)
 
 ## 🐛 Bug Fixes
