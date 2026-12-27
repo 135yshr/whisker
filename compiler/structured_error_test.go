@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 const structuredErrorPrelude = `type ParseError struct {
@@ -104,7 +106,7 @@ func TestAnUnhandledStructuredErrorEndsWithStatusOne(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := whiskerCompiler()
-			bin := filepath.Join(dir, "prog")
+			bin := filepath.Join(dir, goenv.Exe("prog"))
 			if err := c.Build(path, bin); err != nil {
 				t.Fatalf("build failed: %v", err)
 			}

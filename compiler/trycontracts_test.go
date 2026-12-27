@@ -56,7 +56,7 @@ func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
 	src := "import go \"os\"\n\n" +
 		"limit := 10\n\n" +
 		"fn capped(x Int) Int\n  ensures result <= limit\n{\n  if x > limit { limit } else { x }\n}\n\n" +
-		"os.mkdir(\"" + marker + "\", 493)\n"
+		"os.mkdir(\"" + filepath.ToSlash(marker) + "\", 493)\n"
 	path := filepath.Join(dir, "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)

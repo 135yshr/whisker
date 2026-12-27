@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // whisker test works on UInt: an assertion compares two, and a mutant of a UInt
@@ -15,7 +17,7 @@ func TestUIntInTestAndMutation(t *testing.T) {
 	if err := whiskerCompiler().RunMutationTest(src, []string{test}); err != nil {
 		t.Errorf("mutation run: %v", err)
 	}
-	bin := filepath.Join(t.TempDir(), "t")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("t"))
 	prog := "fn add1(x UInt) UInt {\n  x + 1u\n}\ntestAdd1 := test(\"test_add1\", fn() {\n  assertEq(add1(18446744073709551614u), 18446744073709551615u)\n})\n"
 	if err := whiskerCompiler().BuildTest(writeSrc(t, "u_test.wsk", prog), bin); err != nil {
 		t.Fatalf("build test: %v", err)

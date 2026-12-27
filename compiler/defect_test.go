@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/interpreter"
@@ -47,7 +48,7 @@ func runBinary(t *testing.T, src string) defectOutcome {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "prog")
+	bin := filepath.Join(dir, goenv.Exe("prog"))
 	c := whiskerCompiler()
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)

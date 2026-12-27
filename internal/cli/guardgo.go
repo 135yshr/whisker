@@ -196,7 +196,7 @@ func (g *goSince) oldTree() (string, error) {
 	}
 	err = git("read-tree", g.since)
 	if err == nil {
-		err = git("checkout-index", "--all", "--prefix="+tree+string(filepath.Separator))
+		err = git("checkout-index", "--all", "--prefix="+filepath.ToSlash(tree)+"/")
 	}
 	if err == nil {
 		err = g.keepOutsideReplaces(tree)

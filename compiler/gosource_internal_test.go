@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
@@ -79,7 +80,7 @@ func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p_test.wsk", "import go \"time\"\n\nlayout := test(\"layout\", fn() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n})\n")
-	bin := filepath.Join(t.TempDir(), "p")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("p"))
 	if err := c.BuildTest(path, bin); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestBuildReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "import go \"time\"\n\nprint(time.date(2026, 1, 2, 3, 4, 5, 0, time.utc).format(time.rfc3339))\n")
-	bin := filepath.Join(t.TempDir(), "p")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("p"))
 	if err := c.Build(path, bin); err != nil {
 		t.Fatal(err)
 	}

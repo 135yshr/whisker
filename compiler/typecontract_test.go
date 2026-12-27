@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -49,7 +50,7 @@ func TestABrokenTypeClauseEndsTheProgram(t *testing.T) {
 func TestABrokenTypeClauseExitsWithStatus3(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	src, bin := filepath.Join(dir, "prog.wsk"), filepath.Join(dir, "prog")
+	src, bin := filepath.Join(dir, "prog.wsk"), filepath.Join(dir, goenv.Exe("prog"))
 	if err := os.WriteFile(src, []byte(rangeType+"print(Range(2, 1))\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

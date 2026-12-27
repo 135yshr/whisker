@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // par3 runs its functions on several goroutines, but the defect it reports is
@@ -20,7 +22,7 @@ func TestParReportsTheDefectOfTheLeftmostFunctionOnEveryRun(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "prog")
+	bin := filepath.Join(dir, goenv.Exe("prog"))
 	c := whiskerCompiler()
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)

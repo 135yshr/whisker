@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -23,7 +24,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 
 func buildAndRun(t *testing.T, c *compiler.Compiler, path string, extraEnv ...string) (string, error) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "t.bin")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("t.bin"))
 	if err := c.BuildTest(path, bin); err != nil {
 		return "", err
 	}

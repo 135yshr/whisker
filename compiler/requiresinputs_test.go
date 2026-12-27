@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -43,7 +44,7 @@ func TestWhiskerTestRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
-	bin := filepath.Join(dir, "m.bin")
+	bin := filepath.Join(dir, goenv.Exe("m.bin"))
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

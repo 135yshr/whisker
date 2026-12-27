@@ -772,6 +772,17 @@ func stepsMade(out string) (text string, used uint64) {
 	return text[:i], used
 }
 
+// unixLines makes each CRLF in out a line feed. z3 writes CRLF on Windows,
+// where a line read with its CR would not be the answer it is: the count of
+// steps would not be read, and a question that ran out of them not asked again.
+func unixLines(out *bytes.Buffer) {
+	if b := out.Bytes(); bytes.Contains(b, []byte("\r\n")) {
+		text := bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+		out.Reset()
+		out.Write(text)
+	}
+}
+
 // busyRetries is how many times the solver is started while its file is busy.
 const busyRetries = 10
 
@@ -787,6 +798,7 @@ func runSolver(ctx context.Context, z3 string, out *bytes.Buffer, script string,
 		cmd.Stdin = strings.NewReader(script)
 		cmd.Stdout, cmd.Stderr = out, out
 		err := cmd.Run()
+		unixLines(out)
 		if !errors.Is(err, syscall.ETXTBSY) || attempt >= busyRetries || ctx.Err() != nil {
 			return err
 		}

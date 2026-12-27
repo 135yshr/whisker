@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // A prop function is told by its name: propA is registered as a property, with
@@ -34,7 +36,7 @@ func runProps(t *testing.T, src string, env ...string) (out string, failed bool)
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "p.bin")
+	bin := filepath.Join(dir, goenv.Exe("p.bin"))
 	if err := whiskerCompiler().BuildTest(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

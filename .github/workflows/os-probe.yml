@@ -93,5 +93,5 @@ jobs:
           go test -count=1 -json -timeout 60m ./... > report.json || status=$?
           jq -rR 'fromjson? | select(.Action == "fail") | "FAIL \(.Package) \(.Test)"' report.json
           jq -rR 'fromjson? | select(.Action == "fail" or .Action == "pass") | select(.Test == null) | "\(.Action) \(.Package) \(.Elapsed)"' report.json
-          jq -rRj 'fromjson? | select(.Action == "output" or .Action == "build-output") | .Output' report.json | grep -E -A8 -- '--- FAIL|^panic|\.go:[0-9]+:' | head -700
+          jq -rRj 'fromjson? | select(.Action == "output" or .Action == "build-output") | .Output' report.json | grep -E -A30 -- '--- FAIL|^panic|\.go:[0-9]+:' | head -6000
           exit "$status"
