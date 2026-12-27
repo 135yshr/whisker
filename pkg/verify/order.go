@@ -337,18 +337,16 @@ func (v *Verification) fell() bool {
 // measure that falls: v is not proved, nor broken by an input for another
 // reason, and its measure was not shown to fall.
 func (v *Verification) offMeasure(rep Report) bool {
-	switch rep.Status {
-	case Unknown:
-	case Counterexample:
-		if !slices.ContainsFunc(v.Obligations, func(o Obligation) bool {
-			return o.Kind == decreaseKind && o.Description == rep.Violates
-		}) {
-			return false
-		}
-	default:
-		return false
-	}
-	return !v.fell()
+	return (rep.Status == Unknown || rep.Status == Counterexample && !v.brokeElsewhere(rep)) && !v.fell()
+}
+
+// brokeElsewhere reports whether rep is an input that breaks something other
+// than that the measure of v falls: it does so whatever the measure is, and
+// was found perhaps before every call had been asked about.
+func (v *Verification) brokeElsewhere(rep Report) bool {
+	return rep.Status == Counterexample && !slices.ContainsFunc(v.Obligations, func(o Obligation) bool {
+		return o.Kind == decreaseKind && o.Description == rep.Violates
+	})
 }
 
 // runOrdered is run, on another measure where the one v is on is not shown to
@@ -368,7 +366,7 @@ func runOrdered(v *Verification, z3 string, limit Limit) (Report, error) {
 		return rep, err
 	}
 	next, err := run(other[0], z3, limit)
-	if err != nil || !other[0].fell() {
+	if err != nil || !other[0].fell() && !other[0].brokeElsewhere(next) {
 		return rep, err
 	}
 	*v = *other[0]
@@ -408,8 +406,16 @@ func RunGroup(vs []*Verification, z3 string, limit Limit) ([]Report, error) {
 		return reps, err
 	}
 	next, _, err := runAll(other)
-	if err != nil || slices.ContainsFunc(other, func(v *Verification) bool { return !v.fell() }) {
-		return reps, err
+	if err != nil {
+		return nil, err
+	}
+	fell, settled := true, false
+	for i, v := range other {
+		fell = fell && v.fell()
+		settled = settled || v.brokeElsewhere(next[i]) || next[i].Status == Undecided
+	}
+	if !fell && !settled {
+		return reps, nil
 	}
 	for i := range vs {
 		*vs[i] = *other[i]

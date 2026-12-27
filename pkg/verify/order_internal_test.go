@@ -2,7 +2,9 @@ package verify
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -118,4 +120,47 @@ func parsed(t *testing.T, src string) (*ast.Program, *checker.TypeInfo, *ast.Fun
 	}
 	t.Fatal("no function f")
 	return nil, nil, nil
+}
+
+// A z3 that is interrupted while the members of a group are asked on the
+// measure found leaves the group undecided: what the first measure gave would
+// be the answer of a machine that was short of something.
+func TestAnInterruptedGroupIsUndecided(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	const body = "(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  if b == 0 { a } else { "
+	src := "fn f" + body + "g(b, a % b) }\n}\nfn g" + body + "f(b, a % b) }\n}\n"
+	group := func() []*Verification {
+		prog, info, _ := parsed(t, src)
+		var fns []*ast.FuncStmt
+		for _, s := range prog.Stmts {
+			if fn, ok := s.(*ast.FuncStmt); ok && (fn.Name == "f" || fn.Name == "g") {
+				fns = append(fns, fn)
+			}
+		}
+		vs, err := TranslateGroup(prog, info, fns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs
+	}
+	killed := filepath.Join(t.TempDir(), "z3")
+	script := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n*'decreases b'*) kill -9 $$;;\nesac\nprintf '%s\\n' \"$in\" | " + z3 + " \"$@\"\n"
+	if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]Status{z3: Proved, killed: Undecided} {
+		reps, err := RunGroup(group(), path, Limit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rep := range reps {
+			if rep.Status != want {
+				t.Errorf("%s: got %+v, want %s", path, rep, want)
+			}
+		}
+	}
 }

@@ -321,6 +321,16 @@ func TestWhatIsWrongIsNotProvedOnAnotherMeasure(t *testing.T) {
 	}
 }
 
+// An input that breaks the contract is said, where it is found on the measure
+// looked for before the call that is to fall was asked about.
+func TestACounterexampleOnAnotherMeasureIsReported(t *testing.T) {
+	t.Parallel()
+	rep := solveWith(t, mustTranslate(t, "fn upDiv(i Int, n Int) Int\n  requires n >= 0 && n <= 10\n{\n  if i >= n { 100 / (n - 5) } else { upDiv(i + 1, n) }\n}\n", "upDiv"))
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "the divisor in 100 / (n - 5) is not zero") {
+		t.Errorf("got %+v", rep)
+	}
+}
+
 // wantNoMeasure checks that fn of src is skipped for its recursion: at once,
 // where a call changes nothing a measure is of, or when none is found.
 func wantNoMeasure(t *testing.T, src, fn string) {
