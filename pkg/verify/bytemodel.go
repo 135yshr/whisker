@@ -270,6 +270,9 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	}
 	// A sat of the whole script with no model of strings that are their
 	// bytes names no input either, so the short strings are tried then too.
+	if all.askedAgain() {
+		return whole, nil, false, nil
+	}
 	limit, undecided = all.apart()
 	cv, cm, ca, cerr := v.tryCandidates(z3, o, limit)
 	undecided()

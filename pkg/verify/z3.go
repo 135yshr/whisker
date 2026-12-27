@@ -226,7 +226,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
 		} else {
 			verdict, model, agree, err = solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, limit)
-			if err == nil && verdict != "unsat" && (verdict != "sat" || !agree) && len(v.regexpSamples) > 0 {
+			if err == nil && verdict != "unsat" && (verdict != "sat" || !agree) && len(v.regexpSamples) > 0 && !limit.askedAgain() {
 				// A string a pattern matches is one the solver seldom
 				// builds, or builds with bytes that are not its own: the
 				// strings made from the patterns are tried. One that fails
