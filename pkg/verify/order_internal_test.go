@@ -172,9 +172,9 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := strings.Replace(src, "{ a }", "{ a + 1 }", 1)
-	reps, err := RunGroup(group(broken), killed, Limit{})
-	if err != nil {
-		t.Fatal(err)
+	reps, failed := RunGroup(group(broken), killed, Limit{})
+	if failed != nil {
+		t.Fatal(failed)
 	}
 	if _, err := os.Stat(looking); err != nil {
 		t.Errorf("no other measure was looked for: %v", err)
