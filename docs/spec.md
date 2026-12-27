@@ -3588,7 +3588,8 @@ that takes depends on the machine and the question: seconds as a rule, and a
 minute or more for a few that z3 does not decide. Two things z3 is used for prove nothing, and are given less: `prove` looks
 for a counterexample in 10 million for each question, and the inputs a contract
 is tried on are looked for in 10 million at most for each function. Where z3 is asked a question in two ways at once, which way it
-answers first changes nothing either.
+answers first changes nothing either. One about the length of a string is also
+asked with the lengths as integers, which is given half the steps.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
 that would not end: `-timeout`, by default `30m` for each question. A z3 that

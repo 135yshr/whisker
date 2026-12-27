@@ -171,15 +171,25 @@ func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
 }
 
 // The image of a script about the length of a string has a part of the steps,
-// and that of one about times all of them.
+// that of one about times all of them, and a share is not split again.
 func TestTheImageOfALengthHasAPartOfTheSteps(t *testing.T) {
 	t.Parallel()
 	const lengths = "(assert (= x ((_ int2bv 64) (str.len s))))"
 	const times = "(declare-datatypes ((GoTime 0)) (((time))))"
 	all := Limit{Steps: 3000}
-	for script, want := range map[string]uint32{lengths: 1000, times: 3000, times + lengths: 3000} {
-		if got := imageLimit(script, all).steps(script); !intImageWanted(script) || got != want {
-			t.Errorf("%s: %d steps, want %d", script, got, want)
+	for _, tc := range []struct {
+		script string
+		limit  Limit
+		want   uint32
+	}{
+		{lengths, all, 1500},
+		{lengths, all.Early(5), 300},
+		{lengths, all.Share(5), 600},
+		{times, all, 3000},
+		{times + lengths, all, 3000},
+	} {
+		if got := imageLimit(tc.script, tc.limit).steps(tc.script); !intImageWanted(tc.script) || got != tc.want {
+			t.Errorf("%s: %d steps, want %d", tc.script, got, tc.want)
 		}
 	}
 }

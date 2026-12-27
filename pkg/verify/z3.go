@@ -543,7 +543,8 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	// at once. The script's sat or unsat is taken; the image's only when it is
 	// unsat, which is the script's too, and is then taken whatever became of
 	// the script. The image
-	// is made while the script is asked, and is given the script's limit too.
+	// is made while the script is asked, and is given the script's time, and
+	// its steps or a part of them (imageLimit).
 	ctx, cancel := limit.within(parent)
 	defer cancel()
 	type answer struct {

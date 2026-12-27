@@ -149,7 +149,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 		return vs
 	}
 	killed := filepath.Join(t.TempDir(), "z3")
-	script := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n*'decreases b'*) kill -9 $$;;\nesac\nprintf '%s\\n' \"$in\" | " + z3 + " \"$@\"\n"
+	script := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n*'decreases b'*) kill -9 $$;;\nesac\nprintf '%s\\n' \"$in\" | '" + z3 + "' \"$@\"\n"
 	if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -165,21 +165,27 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 		}
 	}
 	// One whose sum overflows does so whatever the measure is: it is said
-	// too where it is asked again on the measure found, and z3 is killed.
+	// too where it is asked again on the measure found, and z3 is killed or
+	// does not decide it.
 	looking := filepath.Join(filepath.Dir(killed), "looking")
-	script = "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n'; f: the call g(b, a % b)\n'*) touch " + looking + ";;\n'; f: a + 1 does not overflow'*) if [ -e " + looking + " ]; then kill -9 $$; fi;;\nesac\nprintf '%s\\n' \"$in\" | " + z3 + " \"$@\"\n"
-	if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	broken := strings.Replace(src, "{ a }", "{ a + 1 }", 1)
-	reps, failed := RunGroup(group(broken), killed, Limit{})
-	if failed != nil {
-		t.Fatal(failed)
-	}
-	if _, err := os.Stat(looking); err != nil {
-		t.Errorf("no other measure was looked for: %v", err)
-	}
-	if reps[0].Status != Counterexample {
-		t.Errorf("got %+v, want a counterexample of f", reps[0])
+	for _, end := range []string{"kill -9 $$", "echo unknown; exit 0"} {
+		script = "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n'; f: the call g(b, a % b)\n'*) echo >'" + looking + "';;\n'; f: a + 1 does not overflow'*) if [ -s '" + looking + "' ]; then " + end + "; fi;;\nesac\nprintf '%s\\n' \"$in\" | '" + z3 + "' \"$@\"\n"
+		if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(looking, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		reps, err := RunGroup(group(broken), killed, Limit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asked, err := os.ReadFile(looking); err != nil || len(asked) == 0 {
+			t.Errorf("%s: no other measure was looked for: %v", end, err)
+		}
+		if reps[0].Status != Counterexample {
+			t.Errorf("%s: got %+v, want a counterexample of f", end, reps[0])
+		}
 	}
 }

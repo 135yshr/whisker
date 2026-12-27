@@ -418,7 +418,9 @@ func RunGroup(vs []*Verification, z3 string, limit Limit) ([]Report, error) {
 		return reps, nil
 	}
 	for i, v := range vs {
-		if next[i].Status == Undecided && v.brokeElsewhere(reps[i]) {
+		// An input that breaks v whatever the measure stands, though z3 did not
+		// find one again.
+		if next[i].Status != Counterexample && v.brokeElsewhere(reps[i]) {
 			next[i] = reps[i]
 			continue
 		}

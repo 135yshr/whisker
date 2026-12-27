@@ -355,9 +355,19 @@ func TestVerifyProvesTheLengthOfAString(t *testing.T) {
 	if code != 0 || out != "proved: tagged\nproved: bare\n" {
 		t.Errorf("code %d:\n%s", code, out)
 	}
-	// The integers have a part of the steps alone, which is enough for this.
-	out, code = verifyFile(t, dialect.Whisker, "fn twice(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(trim(s))\n}\n", "-no-try")
-	if code != 0 || out != "proved: twice\n" {
+	// The integers have a part of the steps alone, which is enough for these.
+	for _, fn := range []string{
+		"fn twice(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(trim(s))\n}\n",
+		"fn joined(s String, t String) String\n  requires len(s) <= 1000 && len(t) <= 1000\n  ensures len(result) <= len(s) + len(t)\n{\n  trim(trim(s) + trim(t))\n}\n",
+	} {
+		if out, code = verifyFile(t, dialect.Whisker, fn, "-no-try"); code != 0 || !strings.HasPrefix(out, "proved: ") {
+			t.Errorf("code %d:\n%s", code, out)
+		}
+	}
+	// Whether a branch is reached is asked with a share of the steps, all of
+	// which the integers have.
+	out, code = verifyFile(t, dialect.Whisker, "fn dead(s String) Int\n  requires len(s) <= 10\n  ensures result >= 0\n{\n  if len(trim(trim(s))) > 10 { 1 } else { 3 }\n}\n", "-strict", "-no-try")
+	if code != 1 || !strings.Contains(out, "unreachable: ") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }

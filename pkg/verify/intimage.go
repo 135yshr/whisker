@@ -48,14 +48,14 @@ func hasTimes(script string) bool {
 // lengthShares is in how many parts the steps are split of which the image of
 // a script about the length of a string, and not about times, has one. It
 // settles few of them late: with all the steps it took a core for minutes, and
-// was waited for, where the script itself was not decided. With a third,
-// trim(trim(s)) is still shown to be no longer than s, which with a fifth
-// it is not.
-const lengthShares = 3
+// was waited for, where the script itself was not decided. Half is what proofs
+// about the trim of strings joined take (TestVerifyProvesTheLengthOfAString).
+const lengthShares = 2
 
-// imageLimit is what the image of script is given, of the limit of script.
+// imageLimit is what the image of script is given, of the limit of script. A
+// limit that is a share already is small, and is not split again.
 func imageLimit(script string, limit Limit) Limit {
-	if hasTimes(script) {
+	if hasTimes(script) || limit.part > 1 {
 		return limit
 	}
 	return limit.Share(lengthShares)
