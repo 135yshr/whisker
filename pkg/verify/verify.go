@@ -169,6 +169,9 @@ type Verification struct {
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
+	// candidatesTried are the obligations no candidate input broke, and whether
+	// a question on one had run out of steps (see tryCandidatesOnce).
+	candidatesTried map[string]bool
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB

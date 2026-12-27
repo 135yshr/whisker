@@ -189,6 +189,12 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 	return b.String()
 }
 
+// byteEarly is the part of the steps a script that reads bytes has in a first
+// try, where it matches no pattern: proofs through the lemmas of strings that
+// a fifth of them does not settle mostly need under half, and make them in a
+// second or so, where asking twice takes several.
+const byteEarly = 2
+
 // byteVerdict decides an obligation whose script reads bytes (see above):
 // "unsat", "sat" with a model whose strings are their bytes, "sat" with no
 // model when the solver breaks the obligation only for strings that are not
@@ -211,6 +217,9 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if len(v.regexpSamples) == 0 {
+		limit = limit.earlyAtMost(byteEarly)
+	}
 	params := withTraces(v.Params, o.traces)
 	// The model of a script is put again beside the other still running, so
 	// that that one being unsat ends both.
@@ -270,12 +279,11 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	}
 	// A sat of the whole script with no model of strings that are their
 	// bytes names no input either, so the short strings are tried then too.
-	if all.askedAgain() {
+	if len(v.regexpSamples) > 0 && all.askedAgain() {
+		// Those of a pattern are dear, and seldom settle a question.
 		return whole, nil, false, nil
 	}
-	limit, undecided = all.apart()
-	cv, cm, ca, cerr := v.tryCandidates(z3, o, limit)
-	undecided()
+	cv, cm, ca, cerr := v.tryCandidatesOnce(z3, o, all)
 	if cv == "sat" || cerr != nil && whole != "sat" {
 		return cv, cm, ca, cerr
 	}
@@ -377,6 +385,32 @@ var (
 	valueDef     = regexp.MustCompile(`^\(define-fun \S+ \(\) `)
 	smallNumbers = regexp.MustCompile(`\(_ bv(\d+) 64\)|[ (](\d+)\)`)
 )
+
+// tryCandidatesOnce is tryCandidates with all the steps, in a first try too: no
+// more steps can follow, so where no input breaks o it is not asked again when
+// all of v is, and answers "unknown" at once.
+func (v *Verification) tryCandidatesOnce(z3 string, o Obligation, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
+	own, _ := limit.whole().apart()
+	key := fmt.Sprint(own.steps(o.Script)) + "\n" + o.head + "\n" + o.goal
+	if short, ok := v.candidatesTried[key]; ok {
+		if short {
+			limit.ranOut()
+		}
+		return "unknown", nil, false, nil
+	}
+	verdict, model, agree, err = v.tryCandidates(z3, o, own)
+	short := own.short.Load()
+	if short {
+		limit.ranOut()
+	}
+	if verdict == "unknown" && err == nil {
+		if v.candidatesTried == nil {
+			v.candidatesTried = map[string]bool{}
+		}
+		v.candidatesTried[key] = short
+	}
+	return verdict, model, agree, err
+}
 
 // tryCandidates puts o again for each candidate input, every parameter fixed
 // to it, and answers the first that breaks it: "sat" and its model, or
