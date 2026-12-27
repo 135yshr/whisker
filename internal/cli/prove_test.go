@@ -63,7 +63,7 @@ func proveFile(t *testing.T, src string, extra ...string) (stdout, stderr string
 }
 
 // leanTaking answers as Lean does when it takes every declaration.
-func leanTaking(_ context.Context, src string) (leanprove.Run, error) {
+func leanTaking(_ context.Context, src, _ string) (leanprove.Run, error) {
 	var b strings.Builder
 	for line := range strings.SplitSeq(src, "\n") {
 		if name, ok := strings.CutPrefix(line, "#print axioms "); ok {

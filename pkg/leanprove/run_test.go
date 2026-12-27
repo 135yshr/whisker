@@ -29,6 +29,7 @@ func TestLeanChecksNoFileItCannotParse(t *testing.T) {
 	bin, lib := libraryLean(t)
 	lean := RunLean(bin, t.TempDir(), lib.Path)
 	const declared = "opaque z : Nat := 1"
+	exported := unreadFile("", "", "  sorry", "  sorry")
 	for _, src := range []string{
 		unreadFile("termination_by n", "", "  x"+declared, "  trivial"),
 		unreadFile("termination_by n", "", "  _0x1"+declared, "  trivial"),
@@ -41,7 +42,7 @@ func TestLeanChecksNoFileItCannotParse(t *testing.T) {
 		unreadFile("decreasing_by\n  x"+declared, "", "  trivial", "  trivial"),
 		unreadFile("termination_by n\nin", "", "  trivial", "  trivial"),
 	} {
-		run, err := lean(context.Background(), src)
+		run, err := lean(context.Background(), src, exported)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +50,8 @@ func TestLeanChecksNoFileItCannotParse(t *testing.T) {
 			t.Errorf("Lean ran what it read after an error (status %d):\n%s\nin\n%s", run.Status, run.Output, src)
 		}
 	}
-	run, err := lean(context.Background(), unreadFile("", "", "  trivial", "  trivial")+declared+"\n#check z\n")
+	const seen = declared + "\n#check z\n"
+	run, err := lean(context.Background(), unreadFile("", "", "  trivial", "  trivial")+seen, exported+seen)
 	if err != nil || !strings.Contains(run.Output+run.Axioms, "z : Nat\n") {
 		t.Errorf("the test cannot see a command that ran: %v\n%s", err, run.Output)
 	}
@@ -61,8 +63,11 @@ func TestLeanChecksTheOtherProofsOfOneItCannotParse(t *testing.T) {
 	t.Parallel()
 	bin, lib := libraryLean(t)
 	src := unreadFile("", "", "  nosuch\n  exact )\n  trivial", "  omegaa")
-	src = strings.Replace(src, "-- of b\n", "theorem c : True := by\n  trivial\n\ntheorem d : 1 = 2 := by\n  decide\n\n#print axioms c\n\n", 1)
-	run, err := RunLean(bin, t.TempDir(), lib.Path)(context.Background(), src)
+	exported := unreadFile("", "", "  sorry", "  sorry")
+	for _, s := range []*string{&src, &exported} {
+		*s = strings.Replace(*s, "-- of b\n", "theorem c : True := by\n  trivial\n\ntheorem d : 1 = 2 := by\n  decide\n\n#print axioms c\n\n", 1)
+	}
+	run, err := RunLean(bin, t.TempDir(), lib.Path)(context.Background(), src, exported)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +181,7 @@ func TestLeanReadsAFileWithNoLeanOnThePath(t *testing.T) {
 	bin, lib := libraryLean(t)
 	bin = ResolveLean(context.Background(), bin)
 	t.Setenv("PATH", t.TempDir())
-	run, err := RunLean(bin, t.TempDir(), lib.Path)(context.Background(), "theorem a : True := trivial")
+	run, err := RunLean(bin, t.TempDir(), lib.Path)(context.Background(), "theorem a : True := trivial", "theorem a : True := by sorry")
 	if err != nil || run.Status != 0 || run.Unfinished {
 		t.Errorf("%v %+v", err, run)
 	}
@@ -199,7 +204,7 @@ theorem loop_ensures_1 (x : Int) : x = x := by
 
 end Whisker
 `
-	f, err := Read(strings.Replace(src, "  rfl\n", "  sorry\n", 1))
+	f, err := Read(strings.Replace(src, src[strings.Index(src, "  trace"):strings.Index(src, "\nend")], "  sorry\n", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,8 +233,8 @@ func TestAKeptProofWithASorryOfItsOwnIsNotTaken(t *testing.T) {
 		}
 	}
 	// Past the rules, Lean's warning tells it from a sorry inherited.
-	lean := func(ctx context.Context, src string) (Run, error) {
-		return RunLean(bin, t.TempDir(), lib.Path)(ctx, strings.ReplaceAll(src, "exact stands_for_sorry", "sorry"))
+	lean := func(ctx context.Context, src, exported string) (Run, error) {
+		return RunLean(bin, t.TempDir(), lib.Path)(ctx, strings.ReplaceAll(src, "exact stands_for_sorry", "sorry"), exported)
 	}
 	kept := Proofs{Theorems: map[string]string{"f_ensures_1": "  exact stands_for_sorry"}}
 	answer := func(context.Context, string) (string, error) { return "### proof f_ensures_2\n  rfl\n", nil }

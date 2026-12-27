@@ -1,3 +1,23 @@
+# [v0.145.2](https://github.com/135yshr/whisker/compare/v0.145.1...v0.145.2) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`3b8efdc`](https://github.com/135yshr/whisker/commit/3b8efdc)  fix: say the same in every run, and blame the right theorem (#324) (Issues: [`#324`](https://github.com/135yshr/whisker/issues/324))
+
+# [v0.145.1](https://github.com/135yshr/whisker/compare/v0.145.0...v0.145.1) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`3a4405c`](https://github.com/135yshr/whisker/commit/3a4405c)  fix: write every export so that Lean reads it as the program (#323) (Issues: [`#323`](https://github.com/135yshr/whisker/issues/323))
+
+# [v0.145.0](https://github.com/135yshr/whisker/compare/v0.144.3...v0.145.0) (2026-12-27)
+
+## ✨ New Features
+- [`7742fa6`](https://github.com/135yshr/whisker/commit/7742fa6)  feat: verify proves gcd and other recursions that fall on another measure (#321) (Issues: [`#321`](https://github.com/135yshr/whisker/issues/321) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#318`](https://github.com/135yshr/whisker/issues/318) [`#319`](https://github.com/135yshr/whisker/issues/319))
+
+# [v0.144.3](https://github.com/135yshr/whisker/compare/v0.144.2...v0.144.3) (2026-12-27)
+
+## 🔒 Security Issues
+- [`377909e`](https://github.com/135yshr/whisker/commit/377909e)  fix: compare the definitions of a proof file with what whisker wrote (#322) (Issues: [`#322`](https://github.com/135yshr/whisker/issues/322))
+
 # [v0.144.2](https://github.com/135yshr/whisker/compare/v0.144.1...v0.144.2) (2026-12-27)
 
 # [v0.144.1](https://github.com/135yshr/whisker/compare/v0.144.0...v0.144.1) (2026-12-26)

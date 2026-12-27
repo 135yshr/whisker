@@ -8,12 +8,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-// Lean checks a Lean file and answers what Lean did with it. An error in the
+// Lean checks a Lean file, source, and answers what Lean did with it.
+// exported is the same file with no proof in it, as whisker wrote it: a source
+// that differs from it in more than the proofs is not checked, which is an
+// error in the file. An error in the
 // file is something Lean printed, not an error of the call: the call fails
 // only when Lean could not be run or did not finish.
-type Lean func(ctx context.Context, source string) (Run, error)
+type Lean func(ctx context.Context, source, exported string) (Run, error)
 
 // Run is what Lean did with a file: what it printed, and the status it ended
 // with.
@@ -59,21 +63,26 @@ type Verdict struct {
 
 // Check asks Lean whether src, the file with proofs in place, proves every
 // theorem as the export states it (see stated). The axioms each declaration
-// rests on are asked for too, and only Lean's own are taken.
+// rests on are asked for too, and only Lean's own are taken. Lean is given the
+// file with no proofs beside src, to compare the definitions and every other
+// command of the two (see parse.lean).
 func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error) {
 	names := f.declarations()
-	st := f.stated(src)
-	var b strings.Builder
-	b.WriteString(st.source)
+	var ask strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "#print axioms %s\n", n)
+		fmt.Fprintf(&ask, "#print axioms %s\n", n)
 	}
-	run, err := lean(ctx, b.String())
+	nonce := rand.Text()
+	st := f.stated(src, nonce)
+	run, err := lean(ctx, st.source+ask.String(), f.stated(f.Source, nonce).source+ask.String())
 	if err != nil {
 		return Verdict{}, err
 	}
 	out, axioms := st.lines(run.Output), st.lines(run.Axioms)
-	v := Verdict{Output: out + axioms, Unfinished: run.Unfinished}
+	// What is said is the same in every run, so without the nonce. The axioms
+	// are compared below with it.
+	said := func(text string) string { return strings.ReplaceAll(text, nonce+"_", "") }
+	v := Verdict{Output: said(out + axioms), Unfinished: run.Unfinished}
 	// Lean ends with 0 only when it took the file; another status is a check
 	// that did not pass, whatever was printed.
 	if run.Status != 0 {
@@ -84,7 +93,10 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 		// A sorry Lean warns of is the declaration's own, whatever tactic put
 		// it there; one it inherits is among its axioms alone.
 		if errorLine.MatchString(line) || ownSorry.MatchString(line) {
-			v.Problems = append(v.Problems, strings.TrimSpace(line))
+			// Lean says what is wrong in a statement twice (see stated).
+			if p := strings.TrimSpace(line); !slices.Contains(v.Problems, p) {
+				v.Problems = append(v.Problems, p)
+			}
 		}
 	}
 	// Lean breaks a long list of axioms over several lines.
@@ -97,7 +109,7 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 			for ax := range strings.SplitSeq(m[2], ",") {
 				ax = strings.TrimSpace(ax)
 				if ax != "" && !slices.Contains(standardAxioms, ax) {
-					v.Problems = append(v.Problems, fmt.Sprintf("%s rests on the axiom %s", m[1], ax))
+					v.Problems = append(v.Problems, fmt.Sprintf("%s rests on the axiom %s", m[1], said(ax)))
 				}
 			}
 		}
@@ -126,7 +138,7 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 //	theorem _whisker_checked_<nonce>_1 : type_of% @_whisker_stated_<nonce>_1 := @clamp_ensures_1
 //
 // No proof can reach what stands ahead of it (the termination proofs do, and
-// the rules keep them to a clause of their definition), so Lean itself says whether the
+// parse.lean finds one that is more than a clause of its definition), so Lean itself says whether the
 // theorem of each name still states what the export wrote, whatever the
 // proofs between declare, shadow or hide. A proof that used the axiom would
 // rest on it, and is not taken. The nonce keeps a proof from
@@ -136,9 +148,14 @@ type stated struct {
 	// at is the line of the file, from 1, that the added lines go ahead of,
 	// and added how many they are.
 	at, added int
+	// from says, of each added line, the line of the file it was written from,
+	// or 0, and how much further right than there its text is.
+	from []addedLine
 }
 
-func (f *File) stated(src string) stated {
+type addedLine struct{ line, right int }
+
+func (f *File) stated(src, nonce string) stated {
 	lines := strings.Split(src, "\n")
 	termination := false // in a termination proof, whose comments may start with any word
 	at := slices.IndexFunc(lines, func(l string) bool {
@@ -150,34 +167,69 @@ func (f *File) stated(src string) stated {
 	if at < 0 {
 		return stated{source: src + "\n", at: len(lines) + 1}
 	}
-	nonce := rand.Text()
+	// theorems are the lines, from 0, that the theorems start on.
+	theorems := map[string]int{}
+	starts := lineStarts(lines)
+	for i, l := range lines {
+		if theoremStart.MatchString(l) {
+			if h, ok := readHead(src[starts[i]:]); ok {
+				theorems[h.name] = i
+			}
+		}
+	}
 	var before []string
+	var from []addedLine
 	var after strings.Builder
 	for i, t := range f.Theorems {
 		header := strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(f.Statements[t], "theorem")), t)
-		before = append(before, strings.Split(fmt.Sprintf("axiom _whisker_stated_%s_%d%s", nonce, i+1, header), "\n")...)
+		name := fmt.Sprintf("axiom _whisker_stated_%s_%d", nonce, i+1)
+		first, found := theorems[t]
+		for k, l := range strings.Split(name+header, "\n") {
+			before = append(before, l)
+			a := addedLine{}
+			if found && first+k < len(lines) {
+				a.line = first + k + 1
+				if k == 0 {
+					// The rest of the line is the same in both.
+					a.right = utf8.RuneCountInString(l) - utf8.RuneCountInString(headLine(lines[first]))
+				}
+			}
+			from = append(from, a)
+		}
 		fmt.Fprintf(&after, "theorem _whisker_checked_%s_%d : type_of%% @_root_.%s._whisker_stated_%[1]s_%[2]d := @_root_.%[3]s.%[4]s\n", nonce, i+1, f.Namespace, t)
 	}
-	before = append(before, "")
+	before, from = append(before, ""), append(from, addedLine{})
 	return stated{
 		source: strings.Join(slices.Concat(lines[:at], before, lines[at:]), "\n") + "\n" + after.String(),
-		at:     at + 1, added: len(before),
+		at:     at + 1, added: len(before), from: from,
 	}
 }
 
-// messageAt is the line at the start of a message of Lean's.
-var messageAt = regexp.MustCompile(`(?m)^([^:\n]*:)(\d+)(:\d+: (?:error|warning|info))`)
+// headLine is the first line l of a theorem up to the := of its proof, which
+// ends the line, if it is there.
+func headLine(l string) string {
+	return strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(l, " sorry"), ":= by"), " ")
+}
 
-// lines is what Lean printed of the source, with the lines of the file.
+// messageAt is the line and the column at the start of a message of Lean's.
+var messageAt = regexp.MustCompile(`(?m)^([^:\n]*:)(\d+):(\d+)(: (?:error|warning|info))`)
+
+// lines is what Lean printed of the source, with the lines of the file. What
+// it says of an added statement is of the theorem the statement is of.
 func (s stated) lines(output string) string {
 	return messageAt.ReplaceAllStringFunc(output, func(m string) string {
 		p := messageAt.FindStringSubmatch(m)
 		n, err := strconv.Atoi(p[2])
-		if err != nil || n < s.at {
+		col, cerr := strconv.Atoi(p[3])
+		if err != nil || cerr != nil || n < s.at {
 			return m
 		}
-		// A problem in an added line ahead of the proofs is of the export's.
-		return p[1] + strconv.Itoa(max(n-s.added, s.at)) + p[3]
+		if i := n - s.at; i < len(s.from) && s.from[i].line > 0 {
+			n, col = s.from[i].line, max(col-s.from[i].right, 0)
+		} else {
+			n = max(n-s.added, s.at)
+		}
+		return fmt.Sprintf("%s%d:%d%s", p[1], n, col, p[4])
 	})
 }
 

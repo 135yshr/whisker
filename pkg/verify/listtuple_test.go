@@ -1,7 +1,6 @@
 package verify_test
 
 import (
-	"errors"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -220,7 +219,7 @@ func TestACounterexampleShowsAList(t *testing.T) {
 
 // Recursion is replaced by the function's contract only where the list is
 // shorter: the rest a list pattern took at least one element off the same
-// parameter. Anything else is refused, as before.
+// parameter. Where no length falls either, the function is skipped.
 func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -235,11 +234,7 @@ func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 			if name == "no element" {
 				fn = "g"
 			}
-			_, err := translate(t, src, fn)
-			var u *verify.Unsupported
-			if !errors.As(err, &u) || !strings.Contains(u.Reason, "recursion") {
-				t.Errorf("want recursion refused, got %v", err)
-			}
+			wantNoMeasure(t, src, fn)
 		})
 	}
 }

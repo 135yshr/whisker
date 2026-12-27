@@ -102,11 +102,11 @@ func TestRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
 func TestACounterexampleThatRestsOnASelfCallIsNotReportedUnconfirmed(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct{ src, fn string }{
-		"another measure falls": {"fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  if b == 0 { a } else { gcd(b, a % b) }\n}\n", "gcd"},
-		"with no ensures":       {"fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n{\n  if b == 0 { a } else { gcd(b, a % b) }\n}\n", "gcd"},
-		"a promise too weak":    {"fn sum(n Int) Int\n  requires n >= 0 && n <= 1000\n  ensures result >= n\n{\n  if n == 0 { 0 } else { n + sum(n - 1) }\n}\n", "sum"},
-		"never the value":       {"fn twice(n Int) Int\n  requires n >= 0 && n <= 50\n  ensures result != 7\n{\n  if n == 0 { 0 } else { 2 + twice(n - 1) }\n}\n", "twice"},
-		"the rest of a list":    {"fn count(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\n", "count"},
+		"no measure tried falls": {"fn near(n Int) Int\n  requires n >= -100 && n <= 100\n  ensures result == 7\n{\n  if n == 0 { 7 } else { if n > 0 { near(-n) } else { near(-n - 1) } }\n}\n", "near"},
+		"with no ensures":        {"fn near(n Int) Int\n  requires n >= -100 && n <= 100\n{\n  if n == 0 { 7 } else { if n > 0 { near(-n) } else { near(-n - 1) } }\n}\n", "near"},
+		"a promise too weak":     {"fn sum(n Int) Int\n  requires n >= 0 && n <= 1000\n  ensures result >= n\n{\n  if n == 0 { 0 } else { n + sum(n - 1) }\n}\n", "sum"},
+		"never the value":        {"fn twice(n Int) Int\n  requires n >= 0 && n <= 50\n  ensures result != 7\n{\n  if n == 0 { 0 } else { 2 + twice(n - 1) }\n}\n", "twice"},
+		"the rest of a list":     {"fn count(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\n", "count"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -134,5 +134,215 @@ func TestACounterexampleThroughASelfCallIsConfirmed(t *testing.T) {
 				t.Errorf("want a counterexample, got %+v", rep)
 			}
 		})
+	}
+}
+
+// Where the first integer a call changes does not fall at every call, or none
+// has a lower bound, a measure is looked for: a parameter that falls or rises,
+// the length of a list or a string, or several of them, compared as the words
+// of a dictionary are.
+func TestRecursionOnAnotherMeasure(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct{ src, fn string }{
+		"the second parameter falls": {`fn gcd(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result >= 0
+{
+  if b == 0 { a } else { gcd(b, a % b) }
+}
+`, "gcd"},
+		"a parameter rises": {`fn upto(i Int, n Int) Int
+  requires i >= 0 && i <= n && n <= 1000
+  ensures result == n
+{
+  if i == n { i } else { upto(i + 1, n) }
+}
+`, "upto"},
+		"either end moves": {`fn bin(lo Int, hi Int, x Int) Int
+  requires lo >= 0 && hi >= lo && hi <= 1000000
+  ensures result >= 0
+{
+  if lo == hi { lo } else {
+    mid := lo + (hi - lo) / 2
+    if x <= mid { bin(lo, mid, x) } else { bin(mid + 1, hi, x) }
+  }
+}
+`, "bin"},
+		"one or the other falls": {`fn subGcd(a Int, b Int) Int
+  requires a > 0 && b > 0
+  ensures result > 0
+{
+  if a == b { a } else { if a > b { subGcd(a - b, b) } else { subGcd(a, b - a) } }
+}
+`, "subGcd"},
+		"two, as a dictionary has them": {`fn ackr(m Int, n Int) Int
+  requires m >= 0 && n >= 0 && n <= 10
+  ensures result >= 0 && result <= 10
+{
+  if m == 0 { n } else { if n == 0 { ackr(m - 1, 1) } else { ackr(m - 1, ackr(m, n - 1)) } }
+}
+`, "ackr"},
+		"with no lower bound": {`fn noBound(n Int) Int
+  ensures result == 0
+{
+  if n <= 0 { 0 } else { noBound(n - 1) }
+}
+`, "noBound"},
+		"along a list": {`fn find(xs List[Int], i Int) Int
+  requires i >= 0
+  ensures result >= 0
+{
+  if i >= len(xs) { 0 } else { find(xs, i + 1) }
+}
+`, "find"},
+		"along a string": {`fn skipSpace(s String, i Int) Int
+  requires i >= 0
+  ensures result >= i
+{
+  if i >= len(s) { i } else { skipSpace(s, i + 1) }
+}
+`, "skipSpace"},
+		"two lists": {`fn merge(xs List[Int], ys List[Int]) Int
+  ensures result >= 0
+{
+  match (xs, ys) {
+    ([], _) => 0,
+    (_, []) => 0,
+    ([x, ..r], [y, ..s]) => if x < y { merge(r, ys) } else { merge(xs, s) }
+  }
+}
+`, "merge"},
+		"a call on its own result": {`fn m91(n Int) Int
+  ensures (n > 100 && result == n - 10) || (n <= 100 && result == 91)
+{
+  if n > 100 { n - 10 } else { m91(m91(n + 11)) }
+}
+`, "m91"},
+		"a quotient": {`fn digits(n Int, base Int) Int
+  requires n >= 0 && base >= 2
+  ensures result >= 0 && result <= 100 
+{
+  if n < base { 1 } else { min100(digits(n / base, base)) }
+}
+
+fn min100(n Int) Int { if n < 100 { n } else { 100 } }
+`, "digits"},
+		"a remainder in a function given to map": {`fn clos(i Int, n Int, xs List[Int]) Int
+  requires i >= 0 && n >= 0
+  ensures result == 7
+{
+  if i >= n { 7 } else {
+    ys := map(xs, fn(x) { if x > 0 && i > 0 { x % i } else { 0 } })
+    clos(i + 1, n, ys)
+  }
+}
+`, "clos"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if rep := solveWith(t, mustTranslate(t, tc.src, tc.fn)); rep.Status != verify.Proved {
+				t.Errorf("should be proved: %+v", rep)
+			}
+		})
+	}
+}
+
+// Where a measure is found and the contract does not hold, or none is found,
+// nothing is proved, and what no measure is read off the source of is skipped.
+func TestWhatIsWrongIsNotProvedOnAnotherMeasure(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		src, fn string
+		skipped bool
+	}{
+		"swaps for ever": {`fn loop(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result == 7
+{
+  if a == 0 && b == 0 { 7 } else { loop(b, a) }
+}
+`, "loop", false},
+		"kept in the end": {`fn stuck(a Int, n Int) Int
+  requires a >= 0 && n >= 0
+  ensures result == 7
+{
+  if a == 0 { 7 } else { if n > 0 { stuck(a, n - 1) } else { stuck(a, n) } }
+}
+`, "stuck", false},
+		"a false promise": {`fn wrongGcd(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result <= 5
+{
+  if b == 0 { a } else { wrongGcd(b, a % b) }
+}
+`, "wrongGcd", false},
+		"lists that take turns": {`fn swap(xs List[Int], ys List[Int]) Int
+  ensures result == 7
+{
+  match (xs, ys) {
+    ([], _) => 0,
+    (_, []) => 0,
+    ([x, ..r], [y, ..s]) => if x < y { swap(r, xs) } else { swap(ys, s) }
+  }
+}
+`, "swap", true},
+		"on what it was given": {`fn forever(n Int) Int
+  ensures false
+{
+  forever(n)
+}
+`, "forever", true},
+		"nested on the same": {`fn nest(n Int) Int
+  requires n >= 0
+  ensures result < 0
+{
+  if n == 0 { 0 - 1 } else { nest(nest(n)) }
+}
+`, "nest", true},
+		"a negative divisor": {`fn negGcd(a Int, b Int) Int
+  ensures result >= 0
+{
+  if b == 0 { a } else { negGcd(b, a % b) }
+}
+`, "negGcd", true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if tc.skipped {
+				wantNoMeasure(t, tc.src, tc.fn)
+				return
+			}
+			if rep := solveWith(t, mustTranslate(t, tc.src, tc.fn)); rep.Status == verify.Proved || rep.Status == verify.Skipped {
+				t.Errorf("got %+v", rep)
+			}
+		})
+	}
+}
+
+// An input that breaks the contract is said, where it is found on the measure
+// looked for before the call that is to fall was asked about.
+func TestACounterexampleOnAnotherMeasureIsReported(t *testing.T) {
+	t.Parallel()
+	rep := solveWith(t, mustTranslate(t, "fn upDiv(i Int, n Int) Int\n  requires n >= 0 && n <= 10\n{\n  if i >= n { 100 / (n - 5) } else { upDiv(i + 1, n) }\n}\n", "upDiv"))
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "the divisor in 100 / (n - 5) is not zero") {
+		t.Errorf("got %+v", rep)
+	}
+}
+
+// wantNoMeasure checks that fn of src is skipped for its recursion: at once,
+// where a call changes nothing a measure is of, or when none is found.
+func wantNoMeasure(t *testing.T, src, fn string) {
+	t.Helper()
+	v, err := translateIn(t, src, fn)
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	} else if rep := solveWith(t, v); rep.Status == verify.Skipped {
+		reason = rep.Detail
+	}
+	if !strings.Contains(reason, "recursion") {
+		t.Errorf("want %s skipped for its recursion, got %q", fn, reason)
 	}
 }

@@ -114,7 +114,8 @@ var words = []string{
 
 // Whatever proofs the rules take, Lean's parser finds an error in the file, or
 // reads no command in them but the theorems of the lemmas, and the file's own
-// declarations as they are, with no modifier or where of a proof's.
+// declarations as they are, with no modifier or where of a proof's. Compared
+// with the file as whisker wrote it, one that is more than proofs is found.
 func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 	t.Parallel()
 	bin, lib := libraryLean(t)
@@ -135,12 +136,17 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	args := []string{"--run", "parse.lean"}
+	exported, err := writeTemp(dir, "exported*", "def f (n : Nat) : Nat :=\n  n\n\ndef g (n : Nat) : Nat :=\n  n\n\ntheorem t (n : Nat) : n = n := by sorry\n\ntheorem s : True := by\n  trivial\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--run", "parse.lean", "--exported", exported}
 	files := map[string]string{}
 	for range 6000 {
 		src := "def f (n : Nat) : Nat :=\n  n\n" + part("termination_by n\n", 4) + "\n\ndef g (n : Nat) : Nat :=\n  n\n\n" + part("", 5) +
 			"\n\ntheorem t (n : Nat) : n = n := by\n" + part("  exact ", 5) + "\n\ntheorem s : True := by\n  trivial\n"
-		file, err := writeTemp(dir, "f*", src)
+		var file string
+		file, err = writeTemp(dir, "f*", src)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,16 +156,24 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 	// Windows takes no more than 32767 characters of arguments: the files are
 	// read a few hundred at a time.
 	var output strings.Builder
-	for some := range slices.Chunk(args[2:], 200) {
-		run, err := runLean(t.Context(), bin, "", lib.Path, append(args[:2:2], some...)...)
+	for some := range slices.Chunk(args[4:], 200) {
+		run, err := runLean(t.Context(), bin, "", lib.Path, append(args[:4:4], some...)...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		output.WriteString(run.Output)
 	}
 	allowed := regexp.MustCompile(`^definition:f definition:g (?:theorem:\S*\+? )*theorem:t (?:theorem:\S*\+? )*theorem:s$`)
-	whole := 0
+	whole, other := 0, 0
 	for line := range strings.Lines(output.String()) {
+		// The rules let the text of the lemmas go on with the definition ahead
+		// of it, here g, on line 6; nothing else may differ.
+		if path, at, _ := strings.Cut(line, ":"); strings.Contains(at, "not what whisker wrote") {
+			other++
+			if !strings.HasPrefix(at, "6:0:") {
+				t.Errorf("a proof the rules took changes more than a proof: %sin:\n%s", line, files[path])
+			}
+		}
 		file, commands, _ := strings.Cut(strings.TrimSpace(line), ": ")
 		src, ok := files[file]
 		if !ok {
@@ -173,5 +187,5 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 	if whole < 50 {
 		t.Errorf("Lean could parse %d files of %d: too few to say much\n%.2000s", whole, len(files), output.String())
 	}
-	t.Logf("%d files parsed whole", whole)
+	t.Logf("%d files parsed whole, %d more with another g", whole, other)
 }

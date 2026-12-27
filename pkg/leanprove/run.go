@@ -30,10 +30,10 @@ var parseLean string
 // RunLean checks a file with the lean program at bin, writing it into dir,
 // with the library built at lib (see BuildLibrary), when it is not "", on
 // Lean's path. Each call has files of its own there, removed once Lean is
-// done with them. Lean checks no file that it cannot parse whole (see
-// readable).
+// done with them. Lean checks no file that it cannot parse whole, or that
+// differs from the one whisker wrote in more than its proofs (see readable).
 func RunLean(bin, dir, lib string) Lean {
-	return func(ctx context.Context, source string) (Run, error) {
+	return func(ctx context.Context, source, exported string) (Run, error) {
 		file, err := writeTemp(dir, "Proof*.lean", source)
 		if err != nil {
 			return Run{}, err
@@ -44,19 +44,34 @@ func RunLean(bin, dir, lib string) Lean {
 			return Run{}, err
 		}
 		defer os.Remove(parser)
+		wrote, err := writeTemp(dir, "Exported*.lean", "")
+		if err != nil {
+			return Run{}, err
+		}
+		defer os.Remove(wrote)
+		// What Lean says of the files is told with names that are the same in
+		// every run. The files keep theirs, which no proof can know: one that
+		// read its own file would find the marks below in it.
+		names := strings.NewReplacer(filepath.Base(file), "Proof.lean", filepath.Base(parser), "Parse.lean", filepath.Base(wrote), "Exported.lean")
 		lean := func(args ...string) (Run, error) {
-			return runLean(ctx, bin, dir, lib, args...)
+			run, lerr := runLean(ctx, bin, dir, lib, args...)
+			run.Output = names.Replace(run.Output)
+			return run, lerr
 		}
 		// Lean prints a line ahead of what it says of the axioms, and one as
 		// the last of a file it checked to its end. The text of a proof was
 		// written before marks was, and cannot print either.
 		marks := newMarks()
 		source = marks.put(source)
+		err = os.WriteFile(wrote, []byte(marks.put(exported)), 0o600)
+		if err != nil {
+			return Run{}, err
+		}
 		unread, err := readable(source, func(src string) (Run, error) {
 			if werr := os.WriteFile(file, []byte(src), 0o600); werr != nil {
 				return Run{}, werr
 			}
-			return lean("--run", filepath.Base(parser), filepath.Base(file))
+			return lean("--run", filepath.Base(parser), "--exported", filepath.Base(wrote), filepath.Base(file))
 		})
 		if err != nil || unread.whole {
 			return unread.Run, err
@@ -143,7 +158,8 @@ type unread struct {
 const maxUnread = 4
 
 // readable has Lean parse source, until what parse was last given is a file
-// that it parses whole, with a sorry in place of each proof that it could not.
+// that it parses whole and finds to be the one whisker wrote, but for the
+// proofs (see parse.lean), with a sorry in place of each proof that it could not.
 // Lean must not check another: after an error it goes on at the next place
 // where a command may start, even inside a word or a comment, and runs what
 // it reads there (xaxiom, where a tactic belongs, is the command axiom).

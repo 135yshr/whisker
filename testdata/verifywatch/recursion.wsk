@@ -1,0 +1,39 @@
+// Verified by the scheduled watch (scripts/verifywatch): functions that call
+// themselves, proved on the measure that verify finds, and two that it must
+// not prove.
+fn gcd(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result >= 0
+{
+  if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn upTo(i Int, n Int) Int
+  requires i >= 0 && i <= n
+  ensures result == n
+{
+  if i == n { i } else { upTo(i + 1, n) }
+}
+
+fn ack(m Int, n Int) Int
+  requires m >= 0 && n >= 0 && n <= 10
+  ensures result >= 0 && result <= 10
+{
+  if m == 0 { n } else { if n == 0 { ack(m - 1, 1) } else { ack(m - 1, ack(m, n - 1)) } }
+}
+
+// inTurns never ends unless a is 5 or b is.
+fn inTurns(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result == 5
+{
+  if a == 5 { a } else { inTurns(b, a) }
+}
+
+// short ends, but its contract does not hold.
+fn short(a Int, b Int) Int
+  requires a >= 0 && b >= 0
+  ensures result <= 5
+{
+  if b == 0 { a } else { short(b, a % b) }
+}

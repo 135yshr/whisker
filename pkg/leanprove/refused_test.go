@@ -107,7 +107,7 @@ func TestProveDoesNotKeepAProofThatRestsOnATheoremRefused(t *testing.T) {
 		prompts = append(prompts, prompt)
 		return "### proof sumTo_ensures_2\nexact sumTo_mul_two n\n", nil
 	}
-	lean := func(_ context.Context, src string) (Run, error) {
+	lean := func(_ context.Context, src, _ string) (Run, error) {
 		said := fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n", lineOf(t, src, "theorem sumTo_ensures_1 "))
 		if strings.Contains(src, "  simp [sumTo_mul_two]\n") {
 			return Run{Output: said, Axioms: axiomsWithSorry}, nil

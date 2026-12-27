@@ -214,7 +214,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		for t.nameTaken(binder) {
 			binder += "_"
 		}
-		prefix = t.st.letIn(binder, subj)
+		prefix = t.st.letIn(binder, t.withType(e.Subject, subj))
 		subj = binder
 	}
 
@@ -258,11 +258,11 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	for i := range all {
 		all[i] = i
 	}
-	s, err := renderArms(subj, arms, all)
+	s, err := renderArms(subj, arms, all, t.st.oneLine)
 	if err != nil {
 		return "", "", err
 	}
-	return bodies.result(t, prefix+s, typ, parent)
+	return bodies.result(t, e, prefix+s, typ, parent)
 }
 
 // matchedByName reports whether the match's subject is a name the match can
@@ -289,10 +289,11 @@ func (t *fnTranslator) matchedByName(e *ast.MatchExpr) bool {
 	return true
 }
 
-// renderArms writes the arms in order as a Lean match on subj.
-func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupported) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "match %s with", subj)
+// renderArms writes the arms in order as a Lean match on subj; oneLine says
+// that the match ends up on one line.
+func renderArms(subj string, arms []structuredArm, order []int, oneLine bool) (string, *unsupported) {
+	head := fmt.Sprintf("match %s with", subj)
+	var pats, bodies []string
 	var seen [][]shape
 	for k, i := range order {
 		a := arms[i]
@@ -312,7 +313,7 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 				}
 			}
 			rest = append(rest, order[k+1:]...)
-			inner, err := renderArms(subj, arms, rest)
+			inner, err := renderArms(subj, arms, rest, oneLine)
 			if err != nil {
 				return "", err
 			}
@@ -322,17 +323,118 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 				// so the `if` starts a line of its own, and its `else` is
 				// below it.
 				body = fmt.Sprintf("if %s then\n%s\nelse\n%s", a.guard, indent(body), indent("("+inner+")"))
-				fmt.Fprintf(&b, "\n| %s =>\n%s", a.pat, indent(body))
+				pats, bodies = append(pats, a.pat), append(bodies, "\n"+indent(body))
 				continue
 			}
 			body = fmt.Sprintf("if %s then %s else (%s)", a.guard, body, inner)
 		}
-		fmt.Fprintf(&b, "\n| %s => %s", a.pat, indentAfterFirst(body))
+		pats, bodies = append(pats, a.pat), append(bodies, indentAfterFirst(body))
 	}
 	if useful(seen, []shape{wild}) {
 		return "", unsup("its match does not cover every value without its guards")
 	}
+	if oneLine {
+		closeArms(bodies)
+	}
+	var b strings.Builder
+	b.WriteString(head)
+	for i, body := range bodies {
+		sep := " "
+		if strings.HasPrefix(body, "\n") {
+			sep = ""
+		}
+		fmt.Fprintf(&b, "\n| %s =>%s%s", pats[i], sep, body)
+	}
 	return b.String(), nil
+}
+
+// armOpen and armClose stand around the body of an arm that ends inside a match
+// of its own, which on the same line would take the arm that follows as one
+// of its arms: flat makes them parentheses. A statement left on its lines needs
+// none, and unmarked takes them out.
+const (
+	armOpen  = "\x02"
+	armClose = "\x03"
+)
+
+// unmarked takes the marks of closeArms out of a term, and asParens makes them
+// parentheses.
+var (
+	unmarked = strings.NewReplacer(armOpen, "", armClose, "")
+	asParens = strings.NewReplacer(armOpen, "(", armClose, ")")
+)
+
+// closeArms marks those of the bodies of a match's arms, but for the last, that
+// need it.
+func closeArms(bodies []string) {
+	for i := range len(bodies) - 1 {
+		if endsInMatch(bodies[i]) {
+			bodies[i] = armOpen + bodies[i] + armClose
+		}
+	}
+}
+
+// endsInMatch reports whether an arm after the term body, on the same line,
+// would be one of a match in it.
+func endsInMatch(body string) bool {
+	// open are the words that something at the end of what is read is still
+	// inside of. An else closes its if, and a ; its let, with all in them.
+	var open []string
+	closes := func(word string) {
+		if i := lastIndex(open, word); i >= 0 {
+			open = open[:i]
+		}
+	}
+	for _, w := range strings.Fields(outsideBrackets(body)) {
+		switch w {
+		case "match", "then", "let":
+			open = append(open, w)
+		case "else":
+			closes("then")
+		case ";":
+			closes("let")
+		}
+	}
+	return slices.Contains(open, "match")
+}
+
+// lastIndex is the place of the last x of xs, or -1.
+func lastIndex(xs []string, x string) int {
+	for i := len(xs) - 1; i >= 0; i-- {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return -1
+}
+
+// outsideBrackets is the Lean term s without what is in brackets or in a string
+// or character literal, each ; on its own.
+func outsideBrackets(s string) string {
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"':
+			for i++; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case c == '\'' && i+2 < len(s) && s[i+2] == '\'':
+			i += 2
+		case strings.IndexByte("([{"+armOpen, c) >= 0:
+			depth++
+		case strings.IndexByte(")]}"+armClose, c) >= 0:
+			depth--
+		case depth > 0:
+		case c == ';':
+			b.WriteString(" ; ")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // indentAfterFirst indents every line of s but the first.

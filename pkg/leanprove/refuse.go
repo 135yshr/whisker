@@ -15,8 +15,10 @@ import (
 // AI's answer and for a proof file alike (see Proofs.Check and Proofs.Sound).
 // They read the text as Lean does (see tokenize), and refuse what they do not
 // know. Lean must also parse the file whole before it checks it (see
-// readable), since it reads commands in odd places after an error. That the statements are still the export's is checked by Lean as well
-// (see stated).
+// readable), since it reads commands in odd places after an error, and every
+// command it reads there is compared with the export's (see parse.lean): a
+// definition that a proof changed past the rules is found. That the statements
+// are still the export's is checked by Lean as well (see stated).
 //
 // testdata/keywords.txt lists every word Lean gives a meaning of its own, each
 // taken or refused, and a test compares it with what the Lean on the PATH
