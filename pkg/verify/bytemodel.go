@@ -189,12 +189,6 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 	return b.String()
 }
 
-// byteEarly is the part of the steps a script that reads bytes has in a first
-// try, where it matches no pattern: proofs through the lemmas of strings that
-// a fifth of them does not settle mostly need under half, and make them in a
-// second or so, where asking twice takes several.
-const byteEarly = 2
-
 // byteVerdict decides an obligation whose script reads bytes (see above):
 // "unsat", "sat" with a model whose strings are their bytes, "sat" with no
 // model when the solver breaks the obligation only for strings that are not
@@ -217,9 +211,6 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if len(v.regexpSamples) == 0 {
-		limit = limit.earlyAtMost(byteEarly)
-	}
 	params := withTraces(v.Params, o.traces)
 	// The model of a script is put again beside the other still running, so
 	// that that one being unsat ends both.
@@ -284,6 +275,11 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 		return whole, nil, false, nil
 	}
 	cv, cm, ca, cerr := v.tryCandidatesOnce(z3, o, all)
+	if cerr != nil && all.early > 1 {
+		// All of it is asked again, without what became of these inputs.
+		all.ranOut()
+		return whole, nil, false, nil
+	}
 	if cv == "sat" || cerr != nil && whole != "sat" {
 		return cv, cm, ca, cerr
 	}
