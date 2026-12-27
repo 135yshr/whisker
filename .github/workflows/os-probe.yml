@@ -1,0 +1,98 @@
+name: OS probe
+
+# Temporary: measures what differs on macOS and Windows. Not to be merged.
+
+on:
+  push:
+    branches: [claude/project-thread-p1iq6v]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3 and Lean
+        run: |
+          py=python3; command -v python3 >/dev/null || py=python
+          $py -m venv "$RUNNER_TEMP/z3"
+          if [ "$RUNNER_OS" = Windows ]; then bin=Scripts; else bin=bin; fi
+          "$RUNNER_TEMP/z3/$bin/pip" install z3-solver==4.13.3.0
+          mkdir "$RUNNER_TEMP/z3-bin"
+          cp "$RUNNER_TEMP/z3/$bin/z3"* "$RUNNER_TEMP/z3-bin/"
+          if [ "$RUNNER_OS" = Windows ]; then cp "$RUNNER_TEMP"/z3/Scripts/*.dll "$RUNNER_TEMP"/z3/Lib/site-packages/z3/lib/*.dll "$RUNNER_TEMP/z3-bin/" || true; fi
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+          case "$RUNNER_OS" in Linux) p=linux;; macOS) p=darwin_aarch64;; Windows) p=windows;; esac
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o lean.zip "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-$p.zip"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y lean.zip >/dev/null; else unzip -q lean.zip; fi
+          echo "$RUNNER_TEMP/lean-4.37.1-$p/bin" >> "$GITHUB_PATH"
+
+      - name: Versions
+        run: |
+          which z3 lean go
+          z3 --version
+          lean --version
+          git config core.autocrlf || true
+          head -1 examples/hello.wsk | od -c | head -3
+
+      - name: Commands
+        run: |
+          set +e
+          go build -o . ./cmd/whisker
+          w=$PWD/whisker
+          run() { echo "=== whisker $*"; "$w" "$@" 2>&1 | head -40; echo "--- exit ${PIPESTATUS[0]}"; }
+          run run examples/hello.wsk
+          run test testdata/verifywatch/evenodd.wsk
+          run check examples/contracts.wsk
+          run verify examples/contracts.wsk
+          run prove -check testdata/verifywatch/theorems.lean testdata/verifywatch/theorems.wsk
+          run build examples/hello.wsk -o out-hello
+          ls out-hello*
+          ./out-hello
+          run transpile examples/hello.wsk
+          run fmt examples/contracts.wsk
+          run lint examples/contracts.wsk
+          run check ./examples/...
+          d="$RUNNER_TEMP/dir with space/日本語"; mkdir -p "$d"
+          cp examples/contracts.wsk testdata/verifywatch/theorems.* "$d/"
+          cd "$d"
+          run run contracts.wsk
+          run check contracts.wsk
+          run prove -check theorems.lean theorems.wsk
+          true
+
+      - name: Answers
+        if: ${{ !cancelled() }}
+        run: |
+          go run ./scripts/verifywatch verdicts -whisker ./whisker -reps 2 -load-reps 1
+
+      - name: Test everything
+        if: ${{ !cancelled() }}
+        env:
+          WHISKER_REQUIRE_LEAN: "1"
+        run: |
+          status=0
+          go test -count=1 -json -timeout 60m ./... > report.json || status=$?
+          jq -rR 'fromjson? | select(.Action == "fail") | "FAIL \(.Package) \(.Test)"' report.json
+          jq -rR 'fromjson? | select(.Action == "fail" or .Action == "pass") | select(.Test == null) | "\(.Action) \(.Package) \(.Elapsed)"' report.json
+          jq -rRj 'fromjson? | select(.Action == "output" or .Action == "build-output") | .Output' report.json | grep -E -A8 -- '--- FAIL|^panic|\.go:[0-9]+:' | head -700
+          exit "$status"
