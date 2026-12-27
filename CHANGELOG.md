@@ -1,3 +1,8 @@
+# [v0.144.3](https://github.com/135yshr/whisker/compare/v0.144.2...v0.144.3) (2026-12-27)
+
+## 🔒 Security Issues
+- [`377909e`](https://github.com/135yshr/whisker/commit/377909e)  fix: compare the definitions of a proof file with what whisker wrote (#322) (Issues: [`#322`](https://github.com/135yshr/whisker/issues/322))
+
 # [v0.144.2](https://github.com/135yshr/whisker/compare/v0.144.1...v0.144.2) (2026-12-27)
 
 # [v0.144.1](https://github.com/135yshr/whisker/compare/v0.144.0...v0.144.1) (2026-12-26)
