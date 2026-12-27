@@ -363,5 +363,5 @@ func (t *goTranslator) takeApart(s *goreader.Assign, after []goreader.Stmt) (str
 	if len(names) == 0 {
 		return pre + next, nil
 	}
-	return fmt.Sprintf("%slet (%s) : %s := %s\n%s", pre, strings.Join(pats, ", "), ty, v, next), nil
+	return fmt.Sprintf("%slet (%s) : %s := %s\n%s", pre, strings.Join(pats, ", "), ty, v, afterLet(next)), nil
 }
