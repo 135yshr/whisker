@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -96,9 +97,9 @@ func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, l
 	// The clauses of a type are named when they are part of it: what was said
 	// of the values of each type is left out in turn, as a clause is.
 	saidOf := map[string]string{} // a fact to the key of its type
-	for memo, f := range t.facts {
+	for _, memo := range slices.Sorted(maps.Keys(t.facts)) {
 		key, _, _ := strings.Cut(memo, "\x00")
-		for _, text := range f.text {
+		for _, text := range t.facts[memo].text {
 			saidOf[text] = key
 		}
 	}

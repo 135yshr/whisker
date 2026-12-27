@@ -2,6 +2,8 @@ package verify
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -41,7 +43,7 @@ func (t *translator) trimTerm(f, x string) string {
 			fmt.Sprintf("(forall ((s String)) (! (= (%s s) (s_trim_%s s)) :pattern ((%s s))))", name, f, name),
 			// Trimming twice is trimming once.
 			fmt.Sprintf("(forall ((s String)) (! (= (%s (%s s)) (%s s)) :pattern ((%s (%s s)))))", name, name, name, name, name))
-		for g := range caseMaps {
+		for _, g := range slices.Sorted(maps.Keys(caseMaps)) {
 			if t.declared["strings_by "+g] {
 				t.mapTrimLemma(g, f)
 			}
@@ -76,21 +78,23 @@ func (t *translator) mapTerm(g, x string) string {
 		t.stringLemmas = true
 		// Mapping twice is mapping once.
 		t.lemmas = append(t.lemmas, fmt.Sprintf("(forall ((s String)) (! (= (s_map_%s (s_map_%s s (_ bv0 64)) (_ bv0 64)) (s_map_%s s (_ bv0 64))) :pattern ((s_map_%s (s_map_%s s (_ bv0 64)) (_ bv0 64)))))", g, g, g, g, g))
-		for f := range t.trimmed() {
+		for _, f := range t.trimmed() {
 			t.mapTrimLemma(g, f)
 		}
 	}
 	return fmt.Sprintf("(s_map_%s %s (_ bv0 64))", g, x)
 }
 
-// trimmed are the functions of runes a string is trimmed by in the script.
-func (t *translator) trimmed() map[string]bool {
-	fs := map[string]bool{}
+// trimmed are the functions of runes a string is trimmed by in the script,
+// sorted: the steps the solver takes depend on the order of the lemmas.
+func (t *translator) trimmed() []string {
+	var fs []string
 	for name := range t.declared {
-		if len(name) > len("w_trim_") && name[:len("w_trim_")] == "w_trim_" {
-			fs[name[len("w_trim_"):]] = true
+		if f, ok := strings.CutPrefix(name, "w_trim_"); ok && f != "" {
+			fs = append(fs, f)
 		}
 	}
+	slices.Sort(fs)
 	return fs
 }
 
