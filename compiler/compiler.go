@@ -281,18 +281,14 @@ func (e *ReadError) Error() string {
 func (e *ReadError) Unwrap() error { return e.Err }
 
 // defaultOutput names the binary of srcPath when none is named, as go build
-// would: .exe is added when the program is built for Windows.
-func (c *Compiler) defaultOutput(srcPath string) string {
+// would: .exe is added when the program is built for Windows. The go command is
+// asked in dir, the build directory, what it builds for: GOOS may be set in its
+// own settings (go env -w) as well as in the environment.
+func (c *Compiler) defaultOutput(dir, srcPath string) string {
 	name := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
-	env := c.env
-	if env == nil {
-		env = os.Environ()
-	}
 	goos := runtime.GOOS
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "GOOS="); ok && v != "" {
-			goos = v
-		}
+	if out, err := c.goCommand(dir, "env", "GOOS").Output(); err == nil {
+		goos = strings.TrimSpace(string(out))
 	}
 	if goos == "windows" {
 		name += ".exe"
@@ -326,7 +322,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		outputPath = c.defaultOutput(srcPath)
+		outputPath = c.defaultOutput(tmpDir, srcPath)
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)
@@ -496,7 +492,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		outputPath = c.defaultOutput(srcPath)
+		outputPath = c.defaultOutput(tmpDir, srcPath)
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)

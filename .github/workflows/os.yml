@@ -78,10 +78,13 @@ jobs:
         run: |
           z3 --version | grep -F "Z3 version $Z3_VERSION "
           go build -o . ./cmd/whisker
-          [ "$(./whisker run examples/hello.wsk | tr -d '\r')" = "$(cat examples/hello.out)" ]
+          # Assigned first: a comparison would lose the status of the command.
+          out=$(./whisker run examples/hello.wsk | tr -d '\r')
+          [ "$out" = "$(cat examples/hello.out)" ]
           ./whisker test testdata/verifywatch/evenodd.wsk
           ./whisker build examples/hello.wsk
-          [ "$(./hello | tr -d '\r')" = "$(cat examples/hello.out)" ]
+          out=$(./hello | tr -d '\r')
+          [ "$out" = "$(cat examples/hello.out)" ]
           ./whisker check examples/contracts.wsk
 
       # Temporary: to be taken out before the merge.
