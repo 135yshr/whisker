@@ -5,6 +5,7 @@ import (
 	"math"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -173,5 +174,31 @@ func TestASolverOutOfTimeIsAnInterruption(t *testing.T) {
 	z3 := fakeSolver(t, "echo timeout")
 	if verdict, _, err := askIn(context.Background(), z3, bvScript, Limit{}); interrupted(err) == nil {
 		t.Errorf("got %q, %v, want an interruption", verdict, err)
+	}
+}
+
+// Only a first try that has run out of steps is sure to be asked again, and
+// leaves for then what it need not ask.
+func TestOnlyAFirstTryOutOfStepsIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	out := func(l Limit) Limit {
+		l.short = new(atomic.Bool)
+		l.ranOut()
+		return l
+	}
+	for _, tc := range []struct {
+		what string
+		l    Limit
+		want bool
+	}{
+		{"a first try with steps left", Limit{short: new(atomic.Bool)}.Early(5), false},
+		{"a first try with nothing to say it", Limit{}.Early(5), false},
+		{"a first try out of steps", out(Limit{}).Early(5), true},
+		{"all the steps, made", out(Limit{}), false},
+		{"all the steps, in a first try", out(Limit{}).Early(5).whole(), false},
+	} {
+		if got := tc.l.askedAgain(); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.what, got, tc.want)
+		}
 	}
 }
