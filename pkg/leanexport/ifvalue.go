@@ -1,9 +1,11 @@
 package leanexport
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // An `if` whose value is used (bound to a name, the body of a match arm, an
@@ -115,6 +117,29 @@ func valueOf(x ast.Expr) ast.Expr {
 	return x
 }
 
+// asBool is term, which e is written as, said to be a Bool where e is a
+// comparison: to Lean `<` and the like are propositions, which become Bools
+// only where Lean knows that one is due.
+func asBool(e ast.Expr, term string) string {
+	if !isOrder(e) {
+		return term
+	}
+	return "(" + term + " : Bool)"
+}
+
+// isOrder reports whether e is written as a proposition of Lean's.
+func isOrder(e ast.Expr) bool {
+	switch e := valueOf(e).(type) {
+	case *ast.BinaryExpr:
+		return slices.Contains([]token.TokenType{token.LT, token.GT, token.LTE, token.GTE}, e.Op)
+	case *ast.IfStmt:
+		return isOrder(&ast.BlockExpr{Stmts: e.Body}) || isOrder(&ast.BlockExpr{Stmts: e.ElseBody})
+	case *ast.MatchExpr:
+		return slices.ContainsFunc(e.Arms, func(a ast.MatchArm) bool { return isOrder(a.Body) })
+	}
+	return false
+}
+
 // ifBranch writes the statements of a branch: bindings, and then its value.
 // what says in a reason what has the branch.
 func (t *fnTranslator) ifBranch(stmts []ast.Stmt, what string) (b ifBranch, bad *unsupported) {
@@ -213,6 +238,9 @@ func (b ifBranch) written(s *steps) string {
 		if l.binder != "" {
 			out.WriteString(s.letIn(l.binder, indentAfterFirst(l.val)))
 		}
+	}
+	if out.Len() > 0 && !s.oneLine {
+		return out.String() + afterLet(b.term)
 	}
 	return out.String() + b.term
 }

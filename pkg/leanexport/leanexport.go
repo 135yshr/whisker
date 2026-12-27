@@ -1167,7 +1167,7 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if vt != "" {
 				decl = fmt.Sprintf("let %s : %s := %s", name(s.Name), vt, v)
 			}
-			return pre + decl + "\n" + after, nil
+			return pre + decl + "\n" + afterLet(after), nil
 		case *ast.IfStmt:
 			cond, ct, err := t.expr(s.Condition, 0)
 			if err != nil {
@@ -1236,7 +1236,7 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("%slet %s := %s\n%s", pre, pat, v, after), nil
+			return fmt.Sprintf("%slet %s := %s\n%s", pre, pat, v, afterLet(after)), nil
 		default:
 			return "", unsup("it has a statement (%T) that is not supported", stmt)
 		}
@@ -1505,6 +1505,10 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				return "", "", unsup("the operand of %s is not known to be a number the operator takes", shown(e))
 			}
 		}
+		if _, ok := valueOf(e.Right).(*ast.MatchExpr); ok && rt == "" && kind == signedInt {
+			// Lean would read numerals under `-` alone as Nats, which have none.
+			r, rt = "("+r+" : Int)", "Int"
+		}
 		if strings.HasPrefix(r, "-") {
 			// `--x` is a comment to Lean.
 			r = "(" + r + ")"
@@ -1709,7 +1713,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if err != nil {
 				return "", "", err
 			}
-			parts[i] = s
+			parts[i] = asBool(el, s)
 			lits[i] = atom(litType(el, got))
 			unknown = unknown || t.untyped(el)
 		}
@@ -1778,6 +1782,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	if err != nil {
 		return "", "", err
 	}
+	subj = asBool(e.Subject, subj)
 	if st == "" {
 		// Built from literals alone, the subject has no type Lean can see and
 		// would be a Nat, where `1 - 2` is 0; it is given the checker's type.
@@ -1858,6 +1863,11 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 			return "", "", err
 		}
 		bodies := arms.written(t)
+		if t.st.oneLine {
+			for i := range len(bodies) - 1 {
+				bodies[i] = closedArm(bodies[i])
+			}
+		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "match %s with", subj)
 		for i, pat := range pats {

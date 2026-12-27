@@ -629,9 +629,9 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			case 0:
 				return pre + after, nil
 			case 1:
-				return fmt.Sprintf("%slet %s : %s := %s\n%s", pre, names[0], typs[0], vals[0], after), nil
+				return fmt.Sprintf("%slet %s : %s := %s\n%s", pre, names[0], typs[0], vals[0], afterLet(after)), nil
 			}
-			return fmt.Sprintf("%slet (%s) : %s := (%s)\n%s", pre, strings.Join(names, ", "), strings.Join(typs, " × "), strings.Join(vals, ", "), after), nil
+			return fmt.Sprintf("%slet (%s) : %s := (%s)\n%s", pre, strings.Join(names, ", "), strings.Join(typs, " × "), strings.Join(vals, ", "), afterLet(after)), nil
 		case *goreader.If:
 			cond, _, err := t.expr(s.Cond, 0)
 			if err != nil {

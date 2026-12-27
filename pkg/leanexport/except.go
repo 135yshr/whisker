@@ -405,6 +405,15 @@ func (s *steps) letIn(n, v string) string {
 	return fmt.Sprintf("let %s := %s\n", n, v)
 }
 
+// afterLet is the term next as the lines after a let: Lean would read a line
+// that starts with - as subtracted from the value the let gives.
+func afterLet(next string) string {
+	if strings.HasPrefix(next, "-") {
+		return "(" + next + ")"
+	}
+	return next
+}
+
 // then writes steps ahead of m, a term of an Except: as a `do` of its own
 // (on one line, the steps around it).
 func (s *steps) then(pre []step, m string) string {

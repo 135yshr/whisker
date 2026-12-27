@@ -134,6 +134,8 @@ func comparedAll(t *testing.T, path string, names []string) {
 	var errOut bytes.Buffer
 	runProve(envOf(t), []string{path, "-seed", "9", "-tries", "1", "-no-try"}, io.Discard, &errOut)
 	compared, asked, _ := strings.Cut(errOut.String(), "try 1 of 1")
+	// That a while loop ends is left to the proof.
+	asked = strings.ReplaceAll(asked, ": error: fail to show termination", "")
 	if strings.Contains(asked, ": error") {
 		t.Errorf("Lean does not take the statements:\n%.3000s", asked)
 	}
@@ -171,7 +173,9 @@ func TestTheModelOfEveryPairOfOperatorsAgrees(t *testing.T) {
 		[]operator{
 			{"Int", "Int", "-%s"}, {"Bool", "Bool", "!%s"}, {"String", "Int", "len(%s)"},
 			{"Int", "Int", "if p { %s } else { %s }"}, {"Bool", "Bool", "if %s { q } else { r }"},
-			{"Int", "Bool", "match %s { 0 => p, _ => q }"},
+			{"Int", "Bool", "match %s { 0 => p, _ => q }"}, {"Int", "Int", "match %s { 0 => 1, _ => 2 }"},
+			{"Bool", "Bool", "match %s { true => q, _ => r }"}, {"Bool", "Bool", "match %s { true if p => q, _ => r }"},
+			{"Bool", "Bool", "(%s, q) == (r, p)"}, {"Bool", "Bool", "[%s] == [q]"}, {"Bool", "Bool", "Some(%s) == Some(q)"},
 		},
 	)
 	exprs, gives := under(ops)
@@ -199,7 +203,7 @@ func TestTheModelOfEveryPairOfGoOperatorsAgrees(t *testing.T) {
 		binaries("Int", "Int", "- * / %"), binaries("Int", "Bool", "< =="),
 		binaries("Bool", "Bool", "!= && ||"),
 		binaries("uint8", "uint8", "- * / & | ^ &^ << >>"), binaries("uint8", "Bool", "> !="),
-		[]operator{{"Int", "Int", "-%s"}, {"Bool", "Bool", "!%s"}, {"uint8", "uint8", "^%s"}, {"uint8", "Int", "int(%s)"}, {"Int", "uint8", "uint8(%s)"}},
+		[]operator{{"Int", "Int", "-%s"}, {"Int", "Int", "%s << x"}, {"Int", "Int", "%s >> x"}, {"Bool", "Bool", "!%s"}, {"uint8", "uint8", "^%s"}, {"uint8", "Int", "int(%s)"}, {"Int", "uint8", "uint8(%s)"}},
 	)
 	exprs, gives := under(ops)
 	goType := strings.NewReplacer("Int", "int", "Bool", "bool")
@@ -229,4 +233,110 @@ func TestTheModelOfEveryPairOfGoOperatorsAgrees(t *testing.T) {
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", lib)
 	t.Logf("%d expressions", len(exprs))
 	comparedAll(t, path, names)
+}
+
+// A line that starts with - is one of its own to Whisker and to Go, where Lean
+// would subtract it from what the let above it gives.
+func TestTheModelOfALineThatStartsWithMinusAgrees(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, `import go "example.com/app/lib"
+
+fn afterLet(a Float) Float
+  ensures true
+{
+  b := a * 2.0
+  -b
+}
+
+fn afterDestruct(a Float, b Float) Float
+  ensures true
+{
+  (x, y) := (b, a)
+  -x - y
+}
+
+fn inBranch(a Float, p Bool) Float
+  ensures true
+{
+  if p {
+    b := a + 1.0
+    -b
+  } else {
+    a
+  }
+}
+
+fn callsGo(a Int) Int
+  ensures true
+{
+  lib.afterLet(a) + lib.afterTwo(a) + lib.afterLoop(a) + lib.afterWhile(a)
+}
+`)
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", `package lib
+
+func AfterLet(x int) int {
+	y := x / 2
+	return -y
+}
+
+func AfterTwo(x int) int {
+	y, z := x/2, x/3
+	return -y / (z*z + 1)
+}
+
+func AfterLoop(x int) int {
+	s := x / 2
+	for i := range 3 {
+		s = s/2 + i
+	}
+	return -s
+}
+
+func AfterWhile(x int) int {
+	n := x % 8
+	for n > 0 {
+		n = n - 3
+	}
+	return -n
+}
+`)
+	comparedAll(t, path, []string{"afterLet", "afterDestruct", "inBranch", "lib.AfterLet", "lib.AfterTwo", "lib.AfterLoop", "lib.AfterWhile"})
+}
+
+// A contract is one line to Lean, where the arms of a match in an arm have to
+// end before the next arm.
+func TestAMatchInAnArmOfAContractEndsThere(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	path := filepath.Join(t.TempDir(), "arms.wsk")
+	writeGuardFile(t, filepath.Dir(path), "arms.wsk", `fn literals(xs List[Int], n Int) Int
+  requires len(xs) > 1
+  ensures result == (match n { 0 => xs[0], 1 => xs[1], _ => 7 })
+{
+  match n { 0 => xs[0], 1 => xs[1], _ => 7 }
+}
+
+fn guarded(xs List[Int], n Int, p Bool) Int
+  requires len(xs) > 1
+  ensures result == (match n { 0 if p => xs[0], 1..3 => xs[1], _ => 7 })
+{
+  match n { 0 if p => xs[0], 1..3 => xs[1], _ => 7 }
+}
+
+fn apart(xs List[Int], ys List[Int], p Bool) Int
+  requires len(xs) > 1
+  ensures result == (match ys { [] => xs[0], [y] if p => xs[1] + y, [y, ..rest] => if p { y } else { xs[0] }, _ => 7 })
+{
+  match ys { [] => xs[0], [y] if p => xs[1] + y, [y, ..rest] => if p { y } else { xs[0] }, _ => 7 }
+}
+
+fn tuples(a Int, b Int, c Int) Int
+  ensures result == (match (a < b, c) { (x, 0) => if x { 1 } else { 2 }, _ => 0 })
+{
+  match (a < b, c) { (x, 0) => if x { 1 } else { 2 }, _ => 0 }
+}
+`)
+	comparedAll(t, path, []string{"literals", "guarded", "apart", "tuples"})
 }

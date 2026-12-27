@@ -95,7 +95,7 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 		if bad != nil {
 			return "", bad
 		}
-		return fmt.Sprintf("let %s %s %s\n%s", lhs, op, call, after), nil
+		return fmt.Sprintf("let %s %s %s\n%s", lhs, op, call, afterLet(after)), nil
 	}
 	subject := call
 	if stops {

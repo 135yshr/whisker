@@ -214,7 +214,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		for t.nameTaken(binder) {
 			binder += "_"
 		}
-		prefix = t.st.letIn(binder, subj)
+		prefix = t.st.letIn(binder, asBool(e.Subject, subj))
 		subj = binder
 	}
 
@@ -258,7 +258,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	for i := range all {
 		all[i] = i
 	}
-	s, err := renderArms(subj, arms, all)
+	s, err := renderArms(subj, arms, all, t.st.oneLine)
 	if err != nil {
 		return "", "", err
 	}
@@ -289,10 +289,11 @@ func (t *fnTranslator) matchedByName(e *ast.MatchExpr) bool {
 	return true
 }
 
-// renderArms writes the arms in order as a Lean match on subj.
-func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupported) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "match %s with", subj)
+// renderArms writes the arms in order as a Lean match on subj; oneLine says
+// that the match ends up on one line.
+func renderArms(subj string, arms []structuredArm, order []int, oneLine bool) (string, *unsupported) {
+	head := fmt.Sprintf("match %s with", subj)
+	var pats, bodies []string
 	var seen [][]shape
 	for k, i := range order {
 		a := arms[i]
@@ -312,7 +313,7 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 				}
 			}
 			rest = append(rest, order[k+1:]...)
-			inner, err := renderArms(subj, arms, rest)
+			inner, err := renderArms(subj, arms, rest, oneLine)
 			if err != nil {
 				return "", err
 			}
@@ -322,17 +323,92 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 				// so the `if` starts a line of its own, and its `else` is
 				// below it.
 				body = fmt.Sprintf("if %s then\n%s\nelse\n%s", a.guard, indent(body), indent("("+inner+")"))
-				fmt.Fprintf(&b, "\n| %s =>\n%s", a.pat, indent(body))
+				pats, bodies = append(pats, a.pat), append(bodies, "\n"+indent(body))
 				continue
 			}
 			body = fmt.Sprintf("if %s then %s else (%s)", a.guard, body, inner)
 		}
-		fmt.Fprintf(&b, "\n| %s => %s", a.pat, indentAfterFirst(body))
+		pats, bodies = append(pats, a.pat), append(bodies, " "+indentAfterFirst(body))
 	}
 	if useful(seen, []shape{wild}) {
 		return "", unsup("its match does not cover every value without its guards")
 	}
+	var b strings.Builder
+	b.WriteString(head)
+	for i, body := range bodies {
+		if oneLine && i < len(bodies)-1 {
+			body = " " + closedArm(strings.TrimLeft(body, " "))
+		}
+		fmt.Fprintf(&b, "\n| %s =>%s", pats[i], body)
+	}
 	return b.String(), nil
+}
+
+// closedArm is the body of a match's arm that another arm follows on the same
+// line, in parentheses when it ends inside a match of its own, which would
+// take the arm that follows as one of its arms.
+func closedArm(body string) string {
+	// open are the words that something at the end of what is read is still
+	// inside of. An else closes its if, and a ; its let, with all in them.
+	var open []string
+	closes := func(word string) {
+		if i := lastIndex(open, word); i >= 0 {
+			open = open[:i]
+		}
+	}
+	for _, w := range strings.Fields(outsideBrackets(body)) {
+		switch w {
+		case "match", "then", "let":
+			open = append(open, w)
+		case "else":
+			closes("then")
+		case ";":
+			closes("let")
+		}
+	}
+	if slices.Contains(open, "match") {
+		return "(" + body + ")"
+	}
+	return body
+}
+
+// lastIndex is the place of the last x of xs, or -1.
+func lastIndex(xs []string, x string) int {
+	for i := len(xs) - 1; i >= 0; i-- {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return -1
+}
+
+// outsideBrackets is the Lean term s without what is in brackets or in a string
+// or character literal, each ; on its own.
+func outsideBrackets(s string) string {
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"':
+			for i++; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case c == '\'' && i+2 < len(s) && s[i+2] == '\'':
+			i += 2
+		case strings.IndexByte("([{", c) >= 0:
+			depth++
+		case strings.IndexByte(")]}", c) >= 0:
+			depth--
+		case depth > 0:
+		case c == ';':
+			b.WriteString(" ; ")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // indentAfterFirst indents every line of s but the first.
