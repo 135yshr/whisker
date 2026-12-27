@@ -244,8 +244,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// function it calls is exported: settled by repeating until nothing changes.
 	for changed := true; changed; {
 		changed = false
-		for name, b := range bodies {
-			for callee := range b.calls {
+		// In the order of the names, so that the reason is the same in every run.
+		for _, name := range slices.Sorted(maps.Keys(bodies)) {
+			for _, callee := range slices.Sorted(maps.Keys(bodies[name].calls)) {
 				if _, ok := bodies[callee]; ok || e.modelOK(callee) {
 					continue
 				}
