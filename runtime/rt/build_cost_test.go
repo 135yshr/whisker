@@ -40,7 +40,7 @@ func TestBuildingOneElementAtATimeDoesNotCopyTheWhole(t *testing.T) {
 		}},
 		// A queue: taken from the front and added to at the end.
 		"append after rest": {20 << 20, func() int {
-			var l Value = Append(NewList(), one)
+			l := Append(NewList(), one)
 			for range n - 1 {
 				l = ListRest(Append(Append(l, one), one), 1)
 			}

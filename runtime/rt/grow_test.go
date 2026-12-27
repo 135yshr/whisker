@@ -79,7 +79,8 @@ func TestAppendingToOneListFromManyGoroutines(t *testing.T) {
 func TestGoAppendingToItemsChangesNoList(t *testing.T) {
 	t.Parallel()
 	l := Append(Append(Append(NewList(), NewInt(1)), NewInt(2)), NewInt(3)).(*List)
-	theirs := append(l.Items, NewInt(100))
+	theirs := l.Items
+	theirs = append(theirs, NewInt(100))
 	mine := Append(l, NewInt(4)).(*List)
 	if theirs[3].(*Int).Val != 100 || !slices.Equal(intsOf(mine), []int64{1, 2, 3, 4}) {
 		t.Fatalf("theirs %v, mine %v", theirs, intsOf(mine))

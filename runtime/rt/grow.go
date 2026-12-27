@@ -30,7 +30,8 @@ func (l *List) appended(v Value) *List {
 		}
 	}
 	// Go's own rule for how much room to leave.
-	data := append(l.Items[:n:n], v)
+	data := l.Items[:n:n]
+	data = append(data, v)
 	data = data[:cap(data)]
 	b := &listBuf{data: data}
 	b.used.Store(int64(n + 1))
