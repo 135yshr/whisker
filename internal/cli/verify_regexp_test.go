@@ -78,11 +78,10 @@ func TestAPlantedBugInTheRegexpPackagesIsACounterexampleGoConfirms(t *testing.T)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			path := regexpApp(t, c.file, c.edit)
-			out, errs, code := verifyIn(t, path)
-			// An input z3 found is confirmed by a run of the program, and one
-			// tried before z3 had made all its steps is found by such a run.
-			byRun := strings.Contains(out, "confirmed by a run") || strings.Contains(out, "found by a run on generated inputs")
-			if code != 1 || !strings.Contains(out, c.want) || !byRun {
+			// With -no-try, so that it is what the model says of the pattern
+			// that finds the input, and not a trial.
+			out, errs, code := verifyIn(t, "-no-try", path)
+			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
 		})
