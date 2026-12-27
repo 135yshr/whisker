@@ -1,3 +1,5 @@
+# [v0.145.3](https://github.com/135yshr/whisker/compare/v0.145.2...v0.145.3) (2026-12-27)
+
 # [v0.145.2](https://github.com/135yshr/whisker/compare/v0.145.1...v0.145.2) (2026-12-27)
 
 ## 🐛 Bug Fixes

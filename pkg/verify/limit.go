@@ -89,6 +89,12 @@ func (l Limit) Early(n int) Limit {
 	return l
 }
 
+// earlyAtMost is l with no less than one of n parts of the steps in a first try.
+func (l Limit) earlyAtMost(n uint32) Limit {
+	l.early = min(l.early, n)
+	return l
+}
+
 // whole is l with all the steps, in a first try too.
 func (l Limit) whole() Limit {
 	l.early = 0
