@@ -36,8 +36,29 @@ const imageTwin = "!i"
 func intImageWanted(script string) bool {
 	// readSexps reads a symbol quoted with bars without them, which the
 	// image could not write back.
-	mixes := strings.Contains(script, "(declare-datatypes ((GoTime 0))") || strings.Contains(script, "((_ int2bv 64) (str.len ")
+	mixes := hasTimes(script) || strings.Contains(script, "((_ int2bv 64) (str.len ")
 	return mixes && !strings.Contains(script, "|")
+}
+
+// hasTimes reports whether script has the time model.
+func hasTimes(script string) bool {
+	return strings.Contains(script, "(declare-datatypes ((GoTime 0))")
+}
+
+// lengthShares is in how many parts the steps are split of which the image of
+// a script about the length of a string, and not about times, has one. It
+// settles few of them late: with all the steps it took a core for minutes, and
+// was waited for, where the script itself was not decided. Half is what proofs
+// about the trim of strings joined take (TestVerifyProvesTheLengthOfAString).
+const lengthShares = 2
+
+// imageLimit is what the image of script is given, of the limit of script. A
+// limit that is a share already is small, and is not split again.
+func imageLimit(script string, limit Limit) Limit {
+	if hasTimes(script) || limit.part > 1 {
+		return limit
+	}
+	return limit.Share(lengthShares)
 }
 
 // imageSort is a sort of the script: a bit vector of bits, Int, Bool,

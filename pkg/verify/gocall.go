@@ -1551,6 +1551,7 @@ func (t *translator) goBinary(fr *goFrame, e *goreader.Binary, env map[string]va
 		if e.Op == "%" {
 			op = pick("bvsrem", "bvurem")
 		}
+		t.dividedFacts(s, x.term, y.term)
 		return val{term: fmt.Sprintf("(%s %s %s)", op, x.term, y.term), sort: s}, nil
 	}
 	return val{}, unsup("%s: the Go operator %s is not translated", e.At, e.Op)
