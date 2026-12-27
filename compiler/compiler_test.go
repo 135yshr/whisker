@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 var update = flag.Bool("update", false, "update golden files")
@@ -77,7 +78,7 @@ func TestExitStopsTheProgram(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binPath := filepath.Join(dir, "prog")
+	binPath := filepath.Join(dir, goenv.Exe("prog"))
 	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -102,7 +103,7 @@ func TestArgsReadTheCommandLine(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binPath := filepath.Join(dir, "prog")
+	binPath := filepath.Join(dir, goenv.Exe("prog"))
 	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -127,7 +128,7 @@ func runSource(t *testing.T, source string) int {
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binPath := filepath.Join(dir, "prog")
+	binPath := filepath.Join(dir, goenv.Exe("prog"))
 	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -194,7 +195,7 @@ func TestExitRefusedInsideATypedFunction(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binPath := filepath.Join(dir, "prog")
+	binPath := filepath.Join(dir, goenv.Exe("prog"))
 	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -241,7 +242,7 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			binPath := filepath.Join(dir, "prog")
+			binPath := filepath.Join(dir, goenv.Exe("prog"))
 			if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 				t.Fatalf("build failed: %v", err)
 			}
@@ -294,7 +295,7 @@ func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
 			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			binPath := filepath.Join(dir, "prog")
+			binPath := filepath.Join(dir, goenv.Exe("prog"))
 			if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 				t.Fatalf("build failed: %v", err)
 			}

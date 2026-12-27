@@ -52,6 +52,17 @@ func (t *translator) trimTerm(f, x string) string {
 	// trimmed: said of x, which the solver takes at once, where as a lemma it
 	// would search for it.
 	term := fmt.Sprintf("(%s %s)", name, x)
+	// What is trimmed is a part of x, so it has no more bytes: what a bound on
+	// a length needs, said of x so that no version or build of the solver has
+	// to find it by unfolding the function. It is said only where the program
+	// asks the length of a string (see lenFacts): elsewhere it only changes,
+	// and can lengthen, the solver's search.
+	short := fmt.Sprintf("(<= (str.len %s) (str.len %s))", term, x)
+	if t.lenFacts == nil {
+		t.lenFacts = map[string]bool{}
+	}
+	t.lenFacts[short] = true
+	t.instances = append(t.instances, short)
 	t.instances = append(t.instances, fmt.Sprintf("(= (= %s %s) (or (= (str.len %s) 0) (and (not (%s (u8_r %s (_ bv0 64)))) (not (%s (u8_dl_r %s (s_n %s)))))))", term, x, x, f, x, f, x, x))
 	return term
 }

@@ -101,7 +101,7 @@ print(os.readFile("/no/such/file.txt")?)
 print("not reached")
 `
 	got := runBinary(t, src)
-	if got.status != 1 || got.stdout != "none\nhandled\nOk(())\nOk(whisker)\nOk(())\n" || !strings.Contains(got.stderr, "no such file") {
+	if got.status != 1 || got.stdout != "none\nhandled\nOk(())\nOk(whisker)\nOk(())\n" || !strings.Contains(got.stderr, "open /no/such/file.txt: ") {
 		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
 	}
 }

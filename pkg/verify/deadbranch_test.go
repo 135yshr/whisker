@@ -3,6 +3,7 @@ package verify_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -14,6 +15,9 @@ import (
 // A solver that answers the same to everything stands for one that does not
 // decide whether a branch is taken.
 func TestDeadBranchesNotDecided(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver that stands in is a shell script")
+	}
 	t.Parallel()
 	prog, errs := whisker.Parse("fn f(x Int) Int\n{ if x > 10 { 1 } else { 2 } }\n", "a.wsk")
 	if len(errs) > 0 {

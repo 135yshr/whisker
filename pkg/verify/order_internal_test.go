@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -127,6 +128,9 @@ func parsed(t *testing.T, src string) (*ast.Program, *checker.TypeInfo, *ast.Fun
 // measure found leaves the group undecided: what the first measure gave would
 // be the answer of a machine that was short of something.
 func TestAnInterruptedGroupIsUndecided(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver that stands in is a shell script")
+	}
 	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
 	z3, err := exec.LookPath("z3")
 	if err != nil {

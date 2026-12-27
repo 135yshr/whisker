@@ -727,6 +727,11 @@ type translator struct {
 	// instances are lemmas said of terms of the script, which the solver
 	// takes without searching for them: see instanceMark.
 	instances []string
+	// lenFacts are those of the instances that are about the length of a
+	// string, which are said only where stringLenAsked: the program calls len
+	// on one.
+	lenFacts       map[string]bool
+	stringLenAsked bool
 	// listOps are the list terms made by set, snoc, rep or sub, with what
 	// they were made of, for the instances of their lemmas (see nthFacts).
 	listOps map[string]listOp
@@ -1742,6 +1747,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)%s\n", l, lemmaMark)
 	}
 	for _, l := range t.instances {
+		if t.lenFacts[l] && !t.stringLenAsked {
+			continue
+		}
 		fmt.Fprintf(&b, "(assert %s)%s\n", l, instanceMark)
 	}
 	if t.declared["byte_at"] {
@@ -3339,6 +3347,7 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if a.sort.isStr {
 		// A character of the solver's is a byte (see strings.go), so its
 		// length is the number of bytes.
+		t.stringLenAsked = true
 		return t.stringLength(a), nil
 	}
 	if a.sort.isDict() {

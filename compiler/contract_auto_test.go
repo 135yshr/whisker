@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // runWithCompanion builds m_test.wsk beside m.wsk, as `whisker test` does, and
@@ -21,7 +23,7 @@ func runWithCompanion(t *testing.T, source, test string, env ...string) (output 
 	if err := os.WriteFile(testPath, []byte(test), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "m.bin")
+	bin := filepath.Join(dir, goenv.Exe("m.bin"))
 	if err := whiskerCompiler().BuildTest(testPath, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

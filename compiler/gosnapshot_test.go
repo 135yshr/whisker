@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -138,5 +139,45 @@ func TestASnapshotHoldsTheFilesOfABuild(t *testing.T) {
 				t.Errorf("changed %v, %v, want %v", changed, err, want)
 			}
 		})
+	}
+}
+
+// A module reached by a link that is pointed elsewhere after the snapshot has
+// changed.
+func TestASnapshotSeesALinkPointedElsewhere(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("making a link needs a privilege on Windows")
+	}
+	root := t.TempDir()
+	const gomod = "module example.com/app\n\ngo 1.27\n"
+	for name, text := range map[string]string{
+		"v1/go.mod": gomod, "v1/lib.go": "package app\n",
+		"v2/go.mod": gomod, "v2/lib.go": "package app\n\nvar N int\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := filepath.Join(root, "app")
+	if err := os.Symlink(filepath.Join(root, "v1"), app); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := whiskerCompiler().SnapshotGoSources(filepath.Join(app, "main.wsk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(app); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "v2"), app); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := snap.Changed(); err != nil || len(changed) == 0 {
+		t.Errorf("changed %v, %v: want the files of v2", changed, err)
 	}
 }

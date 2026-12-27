@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // contractExampleDir is where the Whisker contract examples are read from.
@@ -14,7 +16,7 @@ var contractExampleDir = filepath.Join("..", "testdata", "examples", "whisker")
 func TestContractExamplesRun(t *testing.T) {
 	t.Parallel()
 	want := "5\n10\nreport:  3\n10\ncaught: lo is above hi\n"
-	bin := filepath.Join(t.TempDir(), "ex.bin")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("ex.bin"))
 	if err := whiskerCompiler().Build(filepath.Join(contractExampleDir, "contract.wsk"), bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -32,7 +34,7 @@ func TestContractExamplesRun(t *testing.T) {
 // The tests beside them pass, and try the contracts of abs and clamp.
 func TestContractExampleTestsPass(t *testing.T) {
 	t.Parallel()
-	bin := filepath.Join(t.TempDir(), "ex.bin")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("ex.bin"))
 	if err := whiskerCompiler().BuildTest(filepath.Join(contractExampleDir, "contract_test.wsk"), bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

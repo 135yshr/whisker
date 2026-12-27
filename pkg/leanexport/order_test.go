@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/leantest"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -203,7 +204,7 @@ func runtimeStops(t *testing.T, files map[string]string, src string) string {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(root, "prog")
+	bin := filepath.Join(root, goenv.Exe("prog"))
 	if err := compiler.New(nil).Build(filepath.Join(root, "main.wsk"), bin); err != nil {
 		t.Fatalf("build: %v", err)
 	}

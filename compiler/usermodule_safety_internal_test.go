@@ -3,6 +3,8 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -11,6 +13,9 @@ import (
 // when it is run, and the mark's path.
 func fakeGoOnPath(t *testing.T) (c *Compiler, mark string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the go that stands in is a shell script")
+	}
 	bin := t.TempDir()
 	mark = filepath.Join(bin, "go-was-run")
 	writeScript(t, filepath.Join(bin, "go"), "#!/bin/sh\npwd >> "+mark+"\nexit 1\n")
@@ -97,7 +102,7 @@ func TestGoModKeepsAQuotedDirectoryWithSpaces(t *testing.T) {
 		"app/main.wsk": "",
 	})
 	got := goModFor(t, filepath.Join(root, "app", "main.wsk"), "example.com/app")
-	want := "replace example.com/libx => " + `"` + filepath.Join(root, "my libs", "libx") + `"`
+	want := "replace example.com/libx => " + strconv.Quote(filepath.Join(root, "my libs", "libx"))
 	if !strings.Contains(got, want) {
 		t.Errorf("go.mod lacks %q:\n%s", want, got)
 	}

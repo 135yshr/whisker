@@ -30,6 +30,9 @@ func New(input, file string) *Lexer {
 // dialect.Whisker.WithReturn() to read the return statements of an old source;
 // every other reader uses New.
 func NewWithDialect(input, file string, d *dialect.Dialect) *Lexer {
+	// A line ends the same way however the file was checked out: Git writes
+	// CRLF on Windows, and a string that runs over a line would hold the CR.
+	input = strings.ReplaceAll(input, "\r\n", "\n")
 	// A byte order mark is how some editors mark a UTF-8 file; it is not source.
 	input = strings.TrimPrefix(input, "\uFEFF")
 	return &Lexer{

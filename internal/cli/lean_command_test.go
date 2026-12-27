@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -96,6 +97,9 @@ func TestLeanPathSaysWhenNoLeanIsOnThePath(t *testing.T) {
 // -lean or given as -lean=, makes `lean path` exit 1 naming the range and the
 // version it found; nothing is built for it.
 func TestLeanPathRefusesALeanOutsideTheRange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake lean is a shell script")
+	}
 	// Not parallel: replaces leanCache, where every test finds the library.
 	bin := filepath.Join(t.TempDir(), "lean")
 	writeGuardFile(t, filepath.Dir(bin), "lean", "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 0, Release)'\n")

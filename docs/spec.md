@@ -39,6 +39,10 @@ breaks inside parentheses are skipped: in a tuple, in grouping, in the arguments
 of a call and on the left of a binding (`(\n  a,\n  b\n) := p`). The
 compiler reads one `.wsk` file at a time.
 
+A line may end with a line feed or with a carriage return and a line feed, and
+the two read the same: a string that runs over two lines holds a line feed
+alone. A carriage return in a string is written `\r`.
+
 ## Lexical Elements
 
 ### Comments

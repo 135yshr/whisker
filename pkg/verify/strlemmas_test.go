@@ -54,6 +54,9 @@ func TestTheStringLemmasHold(t *testing.T) {
 	for name, f := range lemmaPreds {
 		for _, s := range ss {
 			trimmed := strings.TrimFunc(s, f)
+			if len(trimmed) > len(s) {
+				t.Errorf("TrimFunc(%s) of %q is %q, which is longer", name, s, trimmed)
+			}
 			if again := strings.TrimFunc(trimmed, f); again != trimmed {
 				t.Errorf("TrimFunc(%s) twice of %q is %q, once %q", name, s, again, trimmed)
 			}

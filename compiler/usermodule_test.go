@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -87,7 +88,7 @@ func myapp(t *testing.T, mainWsk string) string {
 // the binary, answering its output.
 func buildAndRunFile(t *testing.T, env []string, path string) (string, error) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "prog")
+	bin := filepath.Join(t.TempDir(), goenv.Exe("prog"))
 	c := whiskerCompiler()
 	c.SetEnv(env)
 	if err := c.Build(path, bin); err != nil {

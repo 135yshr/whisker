@@ -54,3 +54,14 @@ that touches `testdata/verifywatch/` runs the watch.
   milliseconds, is not seen.
 - GitHub turns a schedule off in a repository that has had no commit for 60
   days.
+
+## macOS and Windows
+
+The [macOS and Windows](../.github/workflows/os.yml) workflow asks the same
+questions on those systems and holds them to the same `results.txt`, on each
+pull request and every day. A pull request runs `go test -short` there; the
+daily run, all the tests, and opens the issue "macOS and Windows run failed"
+when it fails. An answer that differs there and not on Linux is a fault of
+`whisker` on that system: do not record it.
+
+A test that needs a shell script to stand in for z3 or Lean skips on Windows.
