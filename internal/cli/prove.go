@@ -55,10 +55,10 @@ var (
 		// Lean runs in dir, where a path relative to here would lead nowhere.
 		lean := leanprove.RunLean(path, dir, lib.Path)
 		return leanSetup{
-			check: func(ctx context.Context, src string) (leanprove.Run, error) {
+			check: func(ctx context.Context, src, exported string) (leanprove.Run, error) {
 				ctx, cancel := context.WithTimeout(ctx, leanTimeout)
 				defer cancel()
-				return lean(ctx, src)
+				return lean(ctx, src, exported)
 			},
 			version: leanVersion,
 			lib:     lib.Path,

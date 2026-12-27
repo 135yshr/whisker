@@ -14,7 +14,7 @@ var badEnsures1 = strings.Replace(sumToReply, "have h := sumTo_mul_two n\nhave h
 // leanRefusing answers as Lean does when it refuses each line of the file that
 // has word in it, and says sorry of each theorem whose proof is sorry.
 func leanRefusing(word string) Lean {
-	return func(_ context.Context, src string) (Run, error) {
+	return func(_ context.Context, src, _ string) (Run, error) {
 		var b strings.Builder
 		status := 0
 		for i, line := range strings.Split(src, "\n") {

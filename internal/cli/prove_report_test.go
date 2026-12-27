@@ -15,8 +15,8 @@ import (
 // leanRefusingBad answers as Lean does when it refuses each line with
 // bad_tactic in it, says sorry of each theorem whose proof is sorry, and takes
 // the rest.
-func leanRefusingBad(ctx context.Context, src string) (leanprove.Run, error) {
-	run, err := leanTaking(ctx, src)
+func leanRefusingBad(ctx context.Context, src, _ string) (leanprove.Run, error) {
+	run, err := leanTaking(ctx, src, src)
 	var b strings.Builder
 	for i, line := range strings.Split(src, "\n") {
 		switch {
