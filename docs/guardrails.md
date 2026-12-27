@@ -591,9 +591,10 @@ with their reason, as other unread Go is.
   functions match, or none does, or a function inside another is renamed, the
   report is `removed, it had a contract`.
 - **`verify` skips what it cannot translate:** recursion other than on a part a
-  pattern took off a parameter (the rest of a list, a field of a tree) or on a
-  decreasing integer (functions that call each other are proved together only
-  when they share such a parameter), floats inside lists, fields or dicts,
+  pattern took off a parameter (the rest of a list, a field of a tree) or by
+  a measure `verify` finds, such as an integer that
+  falls or rises at every call (functions that call each other are proved
+  together only when they share such a parameter), floats inside lists, fields or dicts,
   tuples inside fields or dicts, the length or keys of a
   dict, comparing dicts or values that hold one, dicts inside the elements of
   lists, inside the values of other dicts or in a type that contains itself, a

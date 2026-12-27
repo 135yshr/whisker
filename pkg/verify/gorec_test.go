@@ -53,6 +53,25 @@ func IsOdd(n int) bool {
 	}
 	return IsEven(n - 1)
 }
+
+// Near ends, as n comes nearer to 0, but n neither falls nor rises at every
+// call.
+func Near(n int) int {
+	if n == 0 {
+		return 100
+	}
+	if n > 0 {
+		return Near(-n)
+	}
+	return Near(-n - 1)
+}
+
+func Gcd(a, b int) int {
+	if b == 0 {
+		return a
+	}
+	return Gcd(b, a%b)
+}
 `
 
 const depthLemma = "fn depth(i Int) Int\n  requires i >= 0\n  ensures result >= 0 && result <= i\n{\n  lib.depth(i)\n}\n\n"
@@ -72,6 +91,25 @@ func TestALemmaIsProvedByInduction(t *testing.T) {
 	wantProved(t, goRun(t, recGo, "fn isEven(n Int) Bool\n  requires n >= 0\n  ensures result == (n % 2 == 0)\n{\n  lib.isEven(n)\n}\n", "isEven"))
 }
 
+// Where the parameter the first call changes is not the one that falls,
+// another measure is found, one that rises among them.
+func TestALemmaIsProvedOnAnotherMeasure(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ src, fn, measure string }{
+		{"fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  lib.gcd(a, b)\n}\n", "gcd", "b"},
+		{"fn up(n Int) Int\n  requires n >= 0\n  ensures result >= 100\n{\n  lib.up(n)\n}\n", "up", "n"},
+	} {
+		rep := goRun(t, recGo, c.src, c.fn)
+		wantProved(t, rep)
+		if rep.Measure != c.measure {
+			t.Errorf("%s: measure %q, want %q", c.fn, rep.Measure, c.measure)
+		}
+	}
+	if rep := goRun(t, recGo, "fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result <= 5\n{\n  lib.gcd(a, b)\n}\n", "gcd"); rep.Status == verify.Proved {
+		t.Error("a false lemma was proved")
+	}
+}
+
 // A lemma whose ensures does not hold is not proved.
 func TestAFalseLemmaIsNotProved(t *testing.T) {
 	t.Parallel()
@@ -87,7 +125,7 @@ func TestRecursionThatDoesNotFallIsNotProved(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ src, fn, breaks string }{
 		{"fn same(n Int) Int\n  ensures result == 0\n{\n  lib.same(n)\n}\n", "same", "the call of lib.Same at lib/lib.go:25 is not on what lib.Same was given"},
-		{"fn up(n Int) Int\n  requires n >= 0\n  ensures result >= 100\n{\n  lib.up(n)\n}\n", "up", "the call of lib.Up at lib/lib.go:32 decreases n"},
+		{"fn near(n Int) Int\n  requires n >= -100 && n <= 100\n  ensures result == 100\n{\n  lib.near(n)\n}\n", "near", "the call of lib.Near at lib/lib.go:58 decreases n"},
 	} {
 		rep := goRun(t, recGo, c.src, c.fn)
 		if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, c.breaks) {
