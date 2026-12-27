@@ -129,7 +129,8 @@ func checkProofs(path string, f *leanprove.File, proofs leanprove.Proofs, commit
 		}
 		return 1
 	}
-	if src != committed {
+	// A file checked out with CRLF is the same file.
+	if src != strings.ReplaceAll(committed, "\r\n", "\n") {
 		fmt.Fprintf(stderr, "note: %s is not as prove -o would write it now: the statements and definitions are the source's, which Lean checked; whisker prove -o %s writes them in\n", path, path)
 	}
 	fmt.Fprintf(stderr, "proved by %s: %s\n", path, strings.Join(f.Theorems, ", "))

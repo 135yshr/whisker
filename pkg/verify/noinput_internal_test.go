@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,9 @@ func loggingSolver(t *testing.T) (z3 string, work func() []uint64) {
 // The questions that name the clauses share the limit of one question, however
 // many clauses there are.
 func TestTheClausesNoInputMeetsShareOneLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver that stands in is a shell script")
+	}
 	t.Parallel()
 	const clauses = 60
 	var src strings.Builder

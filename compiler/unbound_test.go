@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // runCompiled builds source and runs it, giving what it printed and the
@@ -18,7 +20,7 @@ func runCompiled(t *testing.T, source string) (output, failure string) {
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binPath := filepath.Join(dir, "prog")
+	binPath := filepath.Join(dir, goenv.Exe("prog"))
 	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

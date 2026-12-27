@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -152,16 +153,27 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 		files[file] = src
 		args = append(args, file)
 	}
-	run, err := runLean(t.Context(), bin, "", lib.Path, args...)
-	if err != nil {
-		t.Fatal(err)
+	// Windows takes no more than 32767 characters of arguments: the files are
+	// read a few hundred at a time.
+	var output strings.Builder
+	for some := range slices.Chunk(args[4:], 200) {
+		run, err := runLean(t.Context(), bin, "", lib.Path, append(args[:4:4], some...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output.WriteString(run.Output)
 	}
 	allowed := regexp.MustCompile(`^definition:f definition:g (?:theorem:\S*\+? )*theorem:t (?:theorem:\S*\+? )*theorem:s$`)
 	whole, other := 0, 0
-	for line := range strings.Lines(run.Output) {
+	for line := range strings.Lines(output.String()) {
 		// The rules let the text of the lemmas go on with the definition ahead
 		// of it, here g, on line 6; nothing else may differ.
-		if path, at, _ := strings.Cut(line, ":"); strings.Contains(at, "not what whisker wrote") {
+		// The path of a file on Windows starts with its drive, which has a
+		// colon of its own.
+		volume := filepath.VolumeName(line)
+		path, at, _ := strings.Cut(line[len(volume):], ":")
+		path = volume + path
+		if strings.Contains(at, "not what whisker wrote") {
 			other++
 			if !strings.HasPrefix(at, "6:0:") {
 				t.Errorf("a proof the rules took changes more than a proof: %sin:\n%s", line, files[path])
@@ -178,7 +190,7 @@ func TestLeanReadsNoCommandOfAProofs(t *testing.T) {
 		}
 	}
 	if whole < 50 {
-		t.Errorf("Lean could parse %d files of %d: too few to say much\n%.2000s", whole, len(files), run.Output)
+		t.Errorf("Lean could parse %d files of %d: too few to say much\n%.2000s", whole, len(files), output.String())
 	}
 	t.Logf("%d files parsed whole, %d more with another g", whole, other)
 }

@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -82,7 +83,11 @@ func TestTheSolversUnicodeIsTheRuns(t *testing.T) {
 	check := func(fun string, cases []string) {
 		t.Helper()
 		def := tr.funs[len(tr.funs)-1]
-		jobs = append(jobs, job{fun, fmt.Sprintf("%s\n(assert (not (and %s)))\n(check-sat)\n", def, strings.Join(cases, " "))})
+		// A few hundred to a question: the time z3 takes grows much faster
+		// than the number of cases, and it is slower on some machines.
+		for some := range slices.Chunk(cases, 500) {
+			jobs = append(jobs, job{fun, fmt.Sprintf("%s\n(assert (not (and %s)))\n(check-sat)\n", def, strings.Join(some, " "))})
+		}
 	}
 	edges := func(runs []int32, step int) []rune {
 		rs := []rune{-1, -0x80000000, 0x7fffffff, unicode.MaxRune, unicode.MaxRune + 1}
@@ -125,13 +130,15 @@ func TestTheSolversUnicodeIsTheRuns(t *testing.T) {
 		}
 		check(fun, cases)
 	}
-	sem := make(chan struct{}, 8)
+	// Each question has a time limit: no more of them at once than there are
+	// processors, so that they do not take it from each other.
+	sem := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
 	for _, j := range jobs {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			cmd := exec.Command(z3, "-in", "-T:60")
+			cmd := exec.Command(z3, "-in", "-T:300")
 			cmd.Stdin = strings.NewReader(j.script)
 			out, err := cmd.CombinedOutput()
 			if got := strings.TrimSpace(string(out)); got != "unsat" {

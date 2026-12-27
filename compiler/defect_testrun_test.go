@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // A defect inside a test fails that test, with the report of the broken
@@ -40,7 +42,7 @@ after := test("after", fn() {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "prog.bin")
+	bin := filepath.Join(dir, goenv.Exe("prog.bin"))
 	c := whiskerCompiler()
 	if err := c.BuildTest(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)

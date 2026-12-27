@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -392,6 +393,9 @@ func fakeLean(t *testing.T, script string) string {
 // evaluated, though together they take many times as long, and so is a Lean
 // that takes most of its own time to take the definitions.
 func TestEachInputHasATimeOfItsOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake lean is a shell script")
+	}
 	t.Parallel()
 	// A second or more of each time is left over, for a loaded machine.
 	bin := fakeLean(t, "sleep 1\necho start >> "+outFile+"\nfor i in 0 1 2 3 4 5; do sleep 0.8; printf '%s\\tok\\n' $i >> "+outFile+"; done\n")
@@ -405,6 +409,9 @@ func TestEachInputHasATimeOfItsOwn(t *testing.T) {
 // stopped there, and the comparison fails, naming the definitions it was to
 // evaluate.
 func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake lean is a shell script")
+	}
 	t.Parallel()
 	bin := fakeLean(t, "exec sleep 60\n")
 	start := time.Now()

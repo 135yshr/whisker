@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -102,6 +103,9 @@ func TestCheckFailsAndSaysWhyWhenGoPackagesCannotBeRead(t *testing.T) {
 // A program with no `import go` does not start the Go toolchain: a go that
 // leaves a mark when it is run is never run.
 func TestCheckWithoutGoImportsRunsNoGoCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the go that stands in is a shell script")
+	}
 	// Not parallel: puts a go of its own first on PATH, which the Go commands of every test read.
 	needZ3(t)
 	bin := t.TempDir()

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // TestWhiskerGoldenFiles builds and runs each program in testdata/whisker
@@ -29,7 +31,7 @@ func TestWhiskerGoldenFiles(t *testing.T) {
 		t.Run(strings.TrimSuffix(filepath.Base(file), ".wsk"), func(t *testing.T) {
 			t.Parallel()
 			c := whiskerCompiler()
-			bin := filepath.Join(t.TempDir(), "prog")
+			bin := filepath.Join(t.TempDir(), goenv.Exe("prog"))
 			build := c.Build
 			if strings.HasSuffix(file, "_test.wsk") {
 				build = c.BuildTest

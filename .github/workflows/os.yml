@@ -1,0 +1,122 @@
+name: macOS and Windows
+
+# Does whisker answer on macOS and Windows as it does on Linux? CI runs on
+# Linux alone. A pull request asks verify and prove about the files of the
+# verification watch, holds them to the answers recorded on Linux
+# (testdata/verifywatch/results.txt), and runs go test -short. Every day, all
+# the tests are run. See docs/verification-watch.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "30 18 * * *" # 03:30 in Japan
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LEAN_VERSION: "4.37.1"
+  Z3_VERSION: "4.13.3"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  whisker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            lean: darwin_aarch64
+            sha256: 9a8b6e4ada5a92736a48dbb841fe7ce8a87a716adaa1b55cf84734e6c73f409d
+          - os: windows-latest
+            lean: windows
+            sha256: 9d68c16e1b2c98cc7ffd6540ffaa1c4bc58cb0690263a7d7c892fe9d329df463
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # pip puts z3 in bin on macOS and on Windows, and its python elsewhere on
+      # Windows: find the one and put its folder on the PATH.
+      - name: Install z3
+        run: |
+          py=python3; command -v python3 >/dev/null || py=python
+          $py -m venv "$RUNNER_TEMP/z3"
+          if [ "$RUNNER_OS" = Windows ]; then pip=Scripts/pip; else pip=bin/pip; fi
+          "$RUNNER_TEMP/z3/$pip" install "z3-solver==$Z3_VERSION.0"
+          exe=$(find "$RUNNER_TEMP/z3" -type f \( -name z3 -o -name z3.exe \) | head -1)
+          dirname "$exe" >> "$GITHUB_PATH"
+
+      - name: Install Lean
+        env:
+          LEAN_PLATFORM: ${{ matrix.lean }}
+          LEAN_SHA256: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          name="lean-$LEAN_VERSION-$LEAN_PLATFORM"
+          curl -sSfL --retry 3 -o lean.zip "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$name.zip"
+          echo "$LEAN_SHA256  lean.zip" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y lean.zip >/dev/null; else unzip -q lean.zip; fi
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+
+      # What a user types first: a program run, tested, built and run.
+      - name: Run whisker
+        run: |
+          z3 --version | grep -F "Z3 version $Z3_VERSION "
+          go build -o . ./cmd/whisker
+          # Assigned first: a comparison would lose the status of the command.
+          out=$(./whisker run examples/hello.wsk | tr -d '\r')
+          [ "$out" = "$(cat examples/hello.out)" ]
+          ./whisker test testdata/verifywatch/evenodd.wsk
+          ./whisker build examples/hello.wsk
+          out=$(./hello | tr -d '\r')
+          [ "$out" = "$(cat examples/hello.out)" ]
+          ./whisker check examples/contracts.wsk
+
+      - name: Compare the answers with Linux
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/verifywatch verdicts -whisker ./whisker -reps 2 -load-reps 1
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        env:
+          WHISKER_REQUIRE_LEAN: "1"
+          SHORT: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'false' || 'true' }}
+        run: go test -count=1 -short="$SHORT" -timeout 60m ./...
+
+  # A failed scheduled or manual run is said in an issue, so that it is seen.
+  notify:
+    needs: whisker
+    if: ${{ always() && (needs.whisker.result == 'failure' || needs.whisker.result == 'cancelled') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="macOS and Windows run failed"
+          body="The daily run on macOS and Windows failed: $RUN_URL"
+          number=$(gh issue list --state open --limit 500 --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

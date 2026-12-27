@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -22,7 +23,7 @@ func runPropsWith(t *testing.T, c *compiler.Compiler, file, src string, env ...s
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "p.bin")
+	bin := filepath.Join(dir, goenv.Exe("p.bin"))
 	if err := c.BuildTest(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

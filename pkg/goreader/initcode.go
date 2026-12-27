@@ -45,7 +45,19 @@ func (t Trusted) trusts(path, moduleDir string, replaced bool) bool {
 	if path == "" || path != t.Path || replaced != (t.Dir != "") {
 		return false
 	}
-	return !replaced || filepath.Clean(moduleDir) == filepath.Clean(t.Dir)
+	return !replaced || sameDir(moduleDir, t.Dir)
+}
+
+// sameDir says whether a and b name one directory. The go command names it by
+// the path it found it by, which on macOS is under /private where the
+// temporary folder is named without it.
+func sameDir(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }
 
 // FindInitCode lists the packages roots import, themselves included, with a
