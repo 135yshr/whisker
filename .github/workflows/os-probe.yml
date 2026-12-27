@@ -53,6 +53,14 @@ jobs:
           git config core.autocrlf || true
           head -1 examples/hello.wsk | od -c | head -3
 
+      - name: z3 alone
+        run: |
+          for f in .probe/*.smt2; do
+            for r in 50000000 500000000; do
+              echo "== $f rlimit=$r"; { time z3 rlimit=$r -T:600 -in < "$f" | grep -v error; } 2>&1
+            done
+          done
+
       - name: Commands
         run: |
           set +e
