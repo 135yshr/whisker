@@ -116,6 +116,14 @@ func (l Limit) ranOut() {
 	}
 }
 
+// askedAgain reports whether l is of a first try that has run out of steps on
+// some question: all it asked is then asked again with all the steps, unless a
+// counterexample is found, so what is dear and seldom settles a question waits
+// until then.
+func (l Limit) askedAgain() bool {
+	return l.early > 1 && l.short != nil && l.short.Load()
+}
+
 // atLeast is l with no fewer than steps.
 func (l Limit) atLeast(steps uint32) Limit {
 	l.least = steps
