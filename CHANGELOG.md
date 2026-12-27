@@ -1,3 +1,8 @@
+# [v0.145.5](https://github.com/135yshr/whisker/compare/v0.145.4...v0.145.5) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`6e698a9`](https://github.com/135yshr/whisker/commit/6e698a9)  fix: put the same question to z3 in the same order every run (#327) (Issues: [`#327`](https://github.com/135yshr/whisker/issues/327))
+
 # [v0.145.4](https://github.com/135yshr/whisker/compare/v0.145.3...v0.145.4) (2026-12-27)
 
 ## 🐛 Bug Fixes
