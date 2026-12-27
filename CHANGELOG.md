@@ -1,3 +1,8 @@
+# [v0.145.4](https://github.com/135yshr/whisker/compare/v0.145.3...v0.145.4) (2026-12-27)
+
+## 🐛 Bug Fixes
+- [`1358e7c`](https://github.com/135yshr/whisker/commit/1358e7c)  fix: answer on macOS and Windows as on Linux (#325) (Issues: [`#325`](https://github.com/135yshr/whisker/issues/325))
+
 # [v0.145.3](https://github.com/135yshr/whisker/compare/v0.145.2...v0.145.3) (2026-12-27)
 
 # [v0.145.2](https://github.com/135yshr/whisker/compare/v0.145.1...v0.145.2) (2026-12-27)
