@@ -2964,7 +2964,12 @@ tactic, a `(config := ...)` that is not options set to values, `include_str`,
 does not know. Then Lean parses the whole file and runs nothing in it, and only a
 file it could parse whole is checked: after an error, Lean would go on at the next
 place where a command may start, even inside a word or a comment, and run what it
-reads there. A proof Lean cannot parse is reported, and the others are checked with a
+reads there. The file it parsed is also compared, command by command, with the file
+`whisker` writes with no proof in it: a definition, a statement or any other command that is
+not the same, or is left out or added, stops the check (`this is not what whisker wrote here`),
+and so does anything among the lemmas but a theorem. What may differ is the proofs: a
+`termination_by` or `decreasing_by` under a definition that has none, and what stands in place of
+a theorem's `sorry`. A proof Lean cannot parse is reported, and the others are checked with a
 `sorry` in its place. A comment or a string must end in the section it starts in, since
 one left open would hide the statement after it; a string is written `"..."`
 only, with no `s!"..."` or `r"..."`; and a number, a character or a string has a
@@ -3219,10 +3224,11 @@ such a part, however deep. The call is replaced by the function's own contract,
 as a call of another function is, which is a proof by induction on the size of
 the parameter: a value is finite, so a part of it is smaller. A function may
 call itself on several parts, and the other arguments may be anything. That is
-the same parameter at every such call, the one the first took apart: a function
+the same parameter at every such call, the one the first took apart. A function
 that calls itself on the rest of one list and, at another call, on the rest of
-another (`swap(r, xs)` and `swap(ys, s)`, which take turns for ever) is not
-supported. A value that is not such a part is not one, however small it is: the
+another is proved only on another measure: `merge(r, ys)`
+and `merge(xs, s)` shorten one list and keep the other, and `swap(r, xs)` and
+`swap(ys, s)`, which take turns for ever, are skipped. A value that is not such a part is not one, however small it is: the
 parameter itself, a value built again (`f(Node(l, v, r))`), a field of another
 parameter or of a computed value, a field read as `p.x`, what `unwrapOr` gives,
 or an `if` or a `match` that chooses among parts.
@@ -3244,11 +3250,35 @@ not assumed of it, so it cannot make the path to that call impossible. What the 
 requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
-`unknown`, never proved. That alone is no counterexample, since the function may
-end by another measure (`gcd(b, a % b)`, where `b` falls and `a` need not). The
+`unknown`, never proved, unless another measure is found (below). That alone is no
+counterexample, since the function may end by a measure that is not tried. The
 input it fails on is run, and one on which the function never ends is
-reported. A function recurses on the parts of a
-parameter or on an integer, not both, and a call in a contract is not accepted.
+reported. A call in a contract is not accepted.
+
+**Another measure.** Where the measure read off the
+source is not shown to fall at every call, another is looked for. It is made of
+components, each a parameter and a direction: an integer that falls, or one that
+rises, or a list or a string whose length falls. One may do for every call
+(`b` for `gcd(b, a % b)`, `i` that rises for `upto(i + 1, n)`), or several are
+taken in turn, as the letters of two words are compared: at each call one of
+them falls (or rises) and those before it are kept, as in `ack(m - 1, 1)` and
+`ack(m, n - 1)`, on `m`, then `n`. The obligation at each call then says so,
+`the call ack(m, n - 1) decreases m, or keeps it and decreases n`, and the rest
+of the proof is as above. No bound is needed: an `Int` or a `UInt` is one of
+finitely many, so it neither falls nor rises for ever, and a length is not below
+0. So a function whose integer has no lower bound in its `requires` is proved
+too, as is one that calls itself on a part of one parameter at one call and of
+another at the next.
+
+Which measure is taken is a guess, and nothing rests on it: the function is
+proved only when z3 has shown that the measure falls at every call, and the
+contract is taken of a call only where it does. Where none is found, what the
+first one gave stands: the function is `unknown`, or, where none could be read off the
+source, `skipped`. So it is for a function that ends by a measure that is
+not one of these (the size of `n` in `f(-n)`, the sum of two parameters).
+How deep the stack lets the calls go is outside the model: a proof says what the
+function returns, and a run on a large enough argument may still end with a
+stack overflow, where the call is not a tail call.
 
 Functions that call each other (a strongly connected component of the call
 graph) are proved together, by induction on one measure the whole group shares:
@@ -3260,7 +3290,9 @@ and stays at or above the caller's bound; anything else is a part a pattern took
 off the caller's parameter there, which may be of another type, as the `Stmt` in
 an `Expr` is). Every call round the group has to, so a group that passes the
 same tree on is not proved. The first position that works for every member is
-the measure. So
+the measure. Where it is an integer that is not shown to fall at every call,
+another measure is looked for, of the same positions in every
+member. So
 `isEven` and `isOdd`, each calling the other on `n - 1` under `requires n >= 0`,
 are proved, with or without `ensures`. The group is proved only when every
 obligation of every member is: if any member fails or is undecided, none is
@@ -3524,7 +3556,7 @@ builtin.
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide it in [the steps it is given](#how-much-z3-is-given) (`-steps`, default 50M for each question), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `undecided: f (reason)` | z3 was stopped, by `-timeout` or by the system, before it had [made its steps](#how-much-z3-is-given), so nothing is known of `f`: run it again | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on what no measure is found for, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 A function whose `requires` no input meets is `unknown`, not `proved`: no input
 breaks its contract, but nothing was shown of anything. So is one with a
@@ -3561,7 +3593,8 @@ that takes depends on the machine and the question: seconds as a rule, and a
 minute or more for a few that z3 does not decide. Two things z3 is used for prove nothing, and are given less: `prove` looks
 for a counterexample in 10 million for each question, and the inputs a contract
 is tried on are looked for in 10 million at most for each function. Where z3 is asked a question in two ways at once, which way it
-answers first changes nothing either.
+answers first changes nothing either. One about the length of a string is also
+asked with the lengths as integers, which is given half the steps.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
 that would not end: `-timeout`, by default `30m` for each question. A z3 that
@@ -5459,9 +5492,10 @@ each call of itself in it, met directly or through the functions of its cycle,
 is the step:
 
 - its arguments satisfy the lemma's `requires`, an obligation;
-- a measure falls, an obligation too: the measure is the first parameter, a
-  number, a slice or a string, whose argument at the first such call is not
-  what the function was given, and it falls when the number is smaller in
+- a measure falls, an obligation too: the measure tried first is the first
+  parameter, a number, a slice or a string, whose argument at the first such
+  call is not what the function was given (another, as for a Whisker function, is looked
+  for where that one does not fall at every call), and it falls when the number is smaller in
   its type, or the slice or string is shorter. A number of a type has finitely
   many below it, so the calls cannot go on for ever. A call on exactly what
   the function was given never stops, and is an obligation that fails;

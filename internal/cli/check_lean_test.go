@@ -39,7 +39,7 @@ func proveBeside(t *testing.T, path, reply string) {
 
 // leanNotRun is a Lean that fails the test when it is run.
 func leanNotRun(t *testing.T) leanprove.Lean {
-	return func(context.Context, string) (leanprove.Run, error) {
+	return func(context.Context, string, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	}
@@ -56,9 +56,9 @@ func TestCheckChecksTheProofFileBesideTheFile(t *testing.T) {
 	withLean(t, true)
 
 	runs := 0
-	withProvers(t, noAI(t), func(ctx context.Context, src string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(ctx context.Context, src, _ string) (leanprove.Run, error) {
 		runs++
-		return leanTaking(ctx, src)
+		return leanTaking(ctx, src, src)
 	})
 	out, errs, code := checkIn(t, path)
 	if code != 0 || runs != 1 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "All checks passed") ||
@@ -66,7 +66,7 @@ func TestCheckChecksTheProofFileBesideTheFile(t *testing.T) {
 		t.Fatalf("code %d, Lean run %d times\nstdout:\n%s\nstderr:\n%s", code, runs, out, errs)
 	}
 
-	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(context.Context, string, string) (leanprove.Run, error) {
 		return leanprove.Run{Output: "Proof1.lean:1:1: error: unsolved goals\n", Status: 1}, nil
 	})
 	out, errs, code = checkIn(t, path)
@@ -167,9 +167,9 @@ func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
 	// The Go changes, and does the same.
 	writeGuardFile(t, dir, "lib/lib.go", strings.Replace(clampLib, "x > hi", "hi < x", 1))
 	runs := 0
-	withProvers(t, noAI(t), func(ctx context.Context, src string) (leanprove.Run, error) {
+	withProvers(t, noAI(t), func(ctx context.Context, src, _ string) (leanprove.Run, error) {
 		runs++
-		return leanTaking(ctx, src)
+		return leanTaking(ctx, src, src)
 	})
 	o, e, code := checkIn(t, "-since", "HEAD", path)
 	lean := proofFile(path)

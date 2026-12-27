@@ -10,10 +10,13 @@ import (
 	"strings"
 )
 
-// Lean checks a Lean file and answers what Lean did with it. An error in the
+// Lean checks a Lean file, source, and answers what Lean did with it.
+// exported is the same file with no proof in it, as whisker wrote it: a source
+// that differs from it in more than the proofs is not checked, which is an
+// error in the file. An error in the
 // file is something Lean printed, not an error of the call: the call fails
 // only when Lean could not be run or did not finish.
-type Lean func(ctx context.Context, source string) (Run, error)
+type Lean func(ctx context.Context, source, exported string) (Run, error)
 
 // Run is what Lean did with a file: what it printed, and the status it ended
 // with.
@@ -59,16 +62,18 @@ type Verdict struct {
 
 // Check asks Lean whether src, the file with proofs in place, proves every
 // theorem as the export states it (see stated). The axioms each declaration
-// rests on are asked for too, and only Lean's own are taken.
+// rests on are asked for too, and only Lean's own are taken. Lean is given the
+// file with no proofs beside src, to compare the definitions and every other
+// command of the two (see parse.lean).
 func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error) {
 	names := f.declarations()
-	st := f.stated(src)
-	var b strings.Builder
-	b.WriteString(st.source)
+	var ask strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "#print axioms %s\n", n)
+		fmt.Fprintf(&ask, "#print axioms %s\n", n)
 	}
-	run, err := lean(ctx, b.String())
+	nonce := rand.Text()
+	st := f.stated(src, nonce)
+	run, err := lean(ctx, st.source+ask.String(), f.stated(f.Source, nonce).source+ask.String())
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -126,7 +131,7 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 //	theorem _whisker_checked_<nonce>_1 : type_of% @_whisker_stated_<nonce>_1 := @clamp_ensures_1
 //
 // No proof can reach what stands ahead of it (the termination proofs do, and
-// the rules keep them to a clause of their definition), so Lean itself says whether the
+// parse.lean finds one that is more than a clause of its definition), so Lean itself says whether the
 // theorem of each name still states what the export wrote, whatever the
 // proofs between declare, shadow or hide. A proof that used the axiom would
 // rest on it, and is not taken. The nonce keeps a proof from
@@ -138,7 +143,7 @@ type stated struct {
 	at, added int
 }
 
-func (f *File) stated(src string) stated {
+func (f *File) stated(src, nonce string) stated {
 	lines := strings.Split(src, "\n")
 	termination := false // in a termination proof, whose comments may start with any word
 	at := slices.IndexFunc(lines, func(l string) bool {
@@ -150,7 +155,6 @@ func (f *File) stated(src string) stated {
 	if at < 0 {
 		return stated{source: src + "\n", at: len(lines) + 1}
 	}
-	nonce := rand.Text()
 	var before []string
 	var after strings.Builder
 	for i, t := range f.Theorems {

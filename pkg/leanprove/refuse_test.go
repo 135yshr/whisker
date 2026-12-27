@@ -362,7 +362,7 @@ func TestLeansLinesAreThoseOfTheFile(t *testing.T) {
 	f := readSumTo(t)
 	src := f.Assemble(Proofs{Theorems: map[string]string{"sumTo_ensures_2": "bad_tactic"}})
 	want := lineOf(t, src, "  bad_tactic")
-	lean := func(_ context.Context, given string) (Run, error) {
+	lean := func(_ context.Context, given, _ string) (Run, error) {
 		if n := lineOf(t, given, "  bad_tactic"); n <= want {
 			t.Errorf("line %d of what Lean is given, %d of the file", n, want)
 		}

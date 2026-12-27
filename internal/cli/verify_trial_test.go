@@ -295,15 +295,15 @@ func TestCheckRefusesWhatATrialBreaks(t *testing.T) {
 }
 
 // A counterexample that rests on what a call of the function itself promises is
-// not one: gcd keeps its contract on every input. One that breaks it deeper in
+// not one: near keeps its contract on every input. One that breaks it deeper in
 // is confirmed by a run: up(28) stops at up(10).
 func TestVerifyReportsNoCounterexampleThatRestsOnASelfCall(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
-	src := "fn gcd(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  if b == 0 { a } else { gcd(b, a % b) }\n}\n" +
+	src := "fn near(n Int) Int\n  requires n >= -100 && n <= 100\n  ensures result == 7\n{\n  if n == 0 { 7 } else { if n > 0 { near(-n) } else { near(-n - 1) } }\n}\n" +
 		"\nfn up(n Int) Int\n  requires n >= 0 && n <= 50\n  ensures result <= 9\n{\n  if n == 0 { 0 } else { 1 + up(n - 1) }\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "1")
-	if code != 1 || !strings.Contains(out, "unknown: gcd (") || !strings.Contains(out, "counterexample: up (n = ") || !strings.Contains(out, "confirmed by a run") {
+	if code != 1 || !strings.Contains(out, "unknown: near (") || !strings.Contains(out, "counterexample: up (n = ") || !strings.Contains(out, "confirmed by a run") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -353,6 +353,21 @@ func TestVerifyProvesTheLengthOfAString(t *testing.T) {
 	out, code := verifyFile(t, dialect.Whisker, "fn tagged(s String) String\n  ensures len(result) > len(s)\n{\n  s + \"!\"\n}\n\n"+
 		"fn bare(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(s)\n}\n", "-steps", "2M", "-no-try")
 	if code != 0 || out != "proved: tagged\nproved: bare\n" {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+	// The integers have a part of the steps alone, which is enough for these.
+	for _, fn := range []string{
+		"fn twice(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(trim(s))\n}\n",
+		"fn joined(s String, t String) String\n  requires len(s) <= 1000 && len(t) <= 1000\n  ensures len(result) <= len(s) + len(t)\n{\n  trim(trim(s) + trim(t))\n}\n",
+	} {
+		if out, code = verifyFile(t, dialect.Whisker, fn, "-no-try"); code != 0 || !strings.HasPrefix(out, "proved: ") {
+			t.Errorf("code %d:\n%s", code, out)
+		}
+	}
+	// Whether a branch is reached is asked with a share of the steps, all of
+	// which the integers have.
+	out, code = verifyFile(t, dialect.Whisker, "fn dead(s String) Int\n  requires len(s) <= 10\n  ensures result >= 0\n{\n  if len(trim(trim(s))) > 10 { 1 } else { 3 }\n}\n", "-strict", "-no-try")
+	if code != 1 || !strings.Contains(out, "unreachable: ") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }

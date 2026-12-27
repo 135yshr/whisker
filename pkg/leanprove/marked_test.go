@@ -275,7 +275,7 @@ func TestProveAsksOnlyForTheTheoremWhoseStatementChanged(t *testing.T) {
 	}
 	// The first check is of the kept proofs, with sorry where none is kept.
 	var checked []string
-	lean := func(_ context.Context, src string) (Run, error) {
+	lean := func(_ context.Context, src, _ string) (Run, error) {
 		checked = append(checked, src)
 		return Run{Axioms: cleanAxioms}, nil
 	}
@@ -330,7 +330,7 @@ func TestProveAsksAgainForAKeptProofLeanRefuses(t *testing.T) {
 			return reply, nil
 		}
 		checks := 0
-		lean := func(_ context.Context, src string) (Run, error) {
+		lean := func(_ context.Context, src, _ string) (Run, error) {
 			checks++
 			if checks > 1 {
 				return Run{Axioms: cleanAxioms}, nil
@@ -399,7 +399,7 @@ func TestProveKeepsTheLemmasAndTerminationProofWhenNoTheoremProofIsKept(t *testi
 		return bothChangedReply, nil
 	}
 	var checked []string
-	lean := func(_ context.Context, src string) (Run, error) {
+	lean := func(_ context.Context, src, _ string) (Run, error) {
 		checked = append(checked, src)
 		return Run{Axioms: cleanAxioms}, nil
 	}
@@ -442,7 +442,7 @@ func TestProveDropsARefusedTerminationProofWhenNoTheoremProofIsKept(t *testing.T
 		return "### termination sumTo\ndecreasing_by\n  omega\n\n" + lemmas + bothChangedReply, nil
 	}
 	checks := 0
-	lean := func(_ context.Context, src string) (Run, error) {
+	lean := func(_ context.Context, src, _ string) (Run, error) {
 		checks++
 		if checks > 1 {
 			return Run{Axioms: cleanAxioms}, nil
@@ -539,7 +539,7 @@ func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
 	} {
 		prompts = nil
 		checks := 0
-		lean := func(_ context.Context, src string) (Run, error) {
+		lean := func(_ context.Context, src, _ string) (Run, error) {
 			checks++
 			switch checks {
 			case 1:
@@ -604,7 +604,7 @@ func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
 	ai := func(context.Context, string) (string, error) {
 		return "### termination sumTo\ndecreasing_by\n  bogus\n\n### proof sumTo_ensures_2\nbogus\n\n### proof sumTo_ensures_1\nomega\n", nil
 	}
-	lean := func(_ context.Context, src string) (Run, error) {
+	lean := func(_ context.Context, src, _ string) (Run, error) {
 		if strings.Contains(src, "bogus") {
 			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: unknown tactic\n", lineOf(t, src, "  bogus")), Axioms: cleanAxioms, Status: 1}, nil
 		}

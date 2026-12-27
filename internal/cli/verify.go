@@ -440,12 +440,13 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 		}()
 		unproved := ""
+		reps, err := verify.RunGroup(g.vs, z3, limit)
+		if err != nil {
+			fatal = err
+			return
+		}
 		for i, v := range g.vs {
-			rep, err := verify.Run(v, z3, limit)
-			if err != nil {
-				fatal = err
-				return
-			}
+			rep := reps[i]
 			outs[i].rep = rep
 			outs[i].restOn(v)
 			outs[i].lemmas, outs[i].induction, outs[i].measure = rep.Lemmas, rep.Induction, rep.Measure
@@ -569,6 +570,8 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				// this one was interrupted is chance.
 			case !rep.OutOfSteps:
 				again = false
+			case rep.Status == verify.Skipped:
+				// Whether it has a measure is asked with all the steps first.
 			default:
 				tryFirst(fn, o)
 				if o.found {
@@ -582,6 +585,11 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 		if err != nil {
 			fatal = err
+			return o
+		}
+		if rep.Status == verify.Skipped {
+			// No measure was found for its calls of itself.
+			o.skipped = rep.Detail
 			return o
 		}
 		o.rep = rep

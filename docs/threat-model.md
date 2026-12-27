@@ -16,7 +16,7 @@ worst failure Whisker can have.
 |---|---|
 | The body of a function | it is what is being proved |
 | A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. A changed contract that z3 proves no looser passes, with a note. `verify` alone does not. What they do not see is below |
-| A proof an AI wrote | Lean checks it. `sorry`, new axioms, anything that could change or hide a statement, and [anything that has Lean run code or read a file](spec.md#whiskers-lean-library) are turned away before Lean sees them, in an AI's answer and in a committed proof file alike. Lean also checks each theorem against the statement `whisker` wrote, given ahead of the proofs |
+| A proof an AI wrote | Lean checks it. `sorry`, new axioms, anything that could change or hide a statement, and [anything that has Lean run code or read a file](spec.md#whiskers-lean-library) are turned away before Lean sees them, in an AI's answer and in a committed proof file alike. Lean's parser then compares the definitions, and every other command of the file, with what `whisker` wrote. Lean also checks each theorem against the statement `whisker` wrote, given ahead of the proofs |
 
 ## What is trusted
 

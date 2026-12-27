@@ -3,7 +3,6 @@ package verify_test
 import (
 	"bytes"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -300,16 +299,7 @@ fn f(c Chain) Int
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			v, err := translateIn(t, c.src, "f")
-			if err == nil {
-				if _, lerr := exec.LookPath("z3"); lerr != nil {
-					t.Skip("z3 is not installed")
-				}
-				t.Fatalf("translated, and %+v", solveWith(t, v))
-			}
-			if !strings.Contains(err.Error(), "recursion") {
-				t.Errorf("want a refusal of the recursion, got %v", err)
-			}
+			wantNoMeasure(t, c.src, "f")
 		})
 	}
 }

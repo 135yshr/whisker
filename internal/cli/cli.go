@@ -1122,10 +1122,10 @@ Each function is reported as one of:
                                       toString or sort, a list of floats, the
                                       length of a dict, or recursion other than
                                       on a part a pattern took off a parameter or
-                                      on an integer that decreases from a lower
-                                      bound; no effect on the exit status, unless
-                                      -strict is given for a function with a
-                                      contract
+                                      by a measure verify finds, as an integer
+                                      that falls or rises at every call; no effect
+                                      on the exit status, unless -strict is given
+                                      for a function with a contract
 
 A branch of an if, or an arm of a match with a guard, that no input meeting the
 requires reaches is named after the function's lines, and does not change the

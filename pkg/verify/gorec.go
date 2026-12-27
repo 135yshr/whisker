@@ -318,6 +318,16 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) (string,
 	if len(from) != len(args) {
 		return "", unsup("%s does not take the parameters of %s", at, f.Qualified)
 	}
+	names := make([]string, len(f.Params))
+	for i, p := range f.Params {
+		names[i] = p.Name
+	}
+	if falls, ok, err := t.stepOf(at, from, args, names); ok {
+		if len(t.order) > 0 && err == nil {
+			t.measureName = t.orderName(from, names)
+		}
+		return falls, err
+	}
 	if t.goMeasure < 0 {
 		for i, a := range args {
 			s := a.sort

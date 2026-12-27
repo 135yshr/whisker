@@ -96,13 +96,21 @@ func TestAStringConstantIsRead(t *testing.T) {
 	}
 }
 
-// A string parameter is never the measure of a recursion: an integer that
-// decreases is, wherever it is among the parameters.
-func TestAStringIsNotARecursionMeasure(t *testing.T) {
+// A string that grows is no measure of a recursion: an integer that decreases
+// is, wherever it is among the parameters, and so is the length of a string
+// that falls.
+func TestAStringIsAMeasureWhereItsLengthFalls(t *testing.T) {
 	t.Parallel()
 	rep := verifyStringSrc(t, "fn f(s String, n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(s + \"x\", n - 1) }\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved on n, got %+v", rep)
 	}
-	refused(t, "fn f(s String) Int\n  ensures result >= 0\n{\n  if s == \"\" { 0 } else { f(\"\") }\n}\n", "it calls itself (recursion)")
+	rep = verifyStringSrc(t, "fn f(s String) Int\n  ensures result >= 0\n{\n  if s == \"\" { 0 } else { f(\"\") }\n}\n", "f")
+	if rep.Status != verify.Proved {
+		t.Fatalf("want proved on the length of s, got %+v", rep)
+	}
+	rep = verifyStringSrc(t, "fn f(s String) Int\n  ensures result >= 0\n{\n  if s == \"\" { 0 } else { f(s + \"x\") }\n}\n", "f")
+	if rep.Status != verify.Skipped || !strings.Contains(rep.Detail, "it calls itself (recursion)") {
+		t.Fatalf("want skipped, got %+v", rep)
+	}
 }
