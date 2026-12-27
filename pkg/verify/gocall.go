@@ -2,7 +2,9 @@ package verify
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -884,7 +886,9 @@ func mergeResults(done string, before, now []val) []val {
 // mergeEnv joins the variables of two branches of an if that both go on.
 func (t *translator) mergeEnv(fr *goFrame, c string, a, b map[string]val) map[string]val {
 	out := make(map[string]val, len(a))
-	for name, av := range a {
+	// In the order of the names, as define numbers what it defines.
+	for _, name := range slices.Sorted(maps.Keys(a)) {
+		av := a[name]
 		bv, ok := b[name]
 		switch {
 		case !ok || av.term == bv.term && av.isNil == bv.isNil:
