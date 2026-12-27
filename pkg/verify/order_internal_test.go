@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -133,7 +134,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 	}
 	const body = "(a Int, b Int) Int\n  requires a >= 0 && b >= 0\n  ensures result >= 0\n{\n  if b == 0 { a } else { "
 	src := "fn f" + body + "g(b, a % b) }\n}\nfn g" + body + "f(b, a % b) }\n}\n"
-	group := func() []*Verification {
+	group := func(src string) []*Verification {
 		prog, info, _ := parsed(t, src)
 		var fns []*ast.FuncStmt
 		for _, s := range prog.Stmts {
@@ -153,7 +154,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]Status{z3: Proved, killed: Undecided} {
-		reps, err := RunGroup(group(), path, Limit{})
+		reps, err := RunGroup(group(src), path, Limit{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,5 +163,23 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 				t.Errorf("%s: got %+v, want %s", path, rep, want)
 			}
 		}
+	}
+	// One whose sum overflows does so whatever the measure is: it is said
+	// too where it is asked again on the measure found, and z3 is killed.
+	looking := filepath.Join(filepath.Dir(killed), "looking")
+	script = "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n'; f: the call g(b, a % b)\n'*) touch " + looking + ";;\n'; f: a + 1 does not overflow'*) if [ -e " + looking + " ]; then kill -9 $$; fi;;\nesac\nprintf '%s\\n' \"$in\" | " + z3 + " \"$@\"\n"
+	if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.Replace(src, "{ a }", "{ a + 1 }", 1)
+	reps, err := RunGroup(group(broken), killed, Limit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(looking); err != nil {
+		t.Errorf("no other measure was looked for: %v", err)
+	}
+	if reps[0].Status != Counterexample {
+		t.Errorf("got %+v, want a counterexample of f", reps[0])
 	}
 }
