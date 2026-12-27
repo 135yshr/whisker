@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -248,7 +249,7 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	if found != nil {
 		return "", found
 	}
-	path := filepath.Join(site.dir, bin)
+	path := filepath.Join(site.dir, goenv.Exe(bin))
 	args := []string{"build", "-o", path}
 	if site.userPath != "" {
 		overlay, oerr := c.countUserSteps(site)

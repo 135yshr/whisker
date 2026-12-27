@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
@@ -278,6 +280,26 @@ func (e *ReadError) Error() string {
 
 func (e *ReadError) Unwrap() error { return e.Err }
 
+// defaultOutput names the binary of srcPath when none is named, as go build
+// would: .exe is added when the program is built for Windows.
+func (c *Compiler) defaultOutput(srcPath string) string {
+	name := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
+	env := c.env
+	if env == nil {
+		env = os.Environ()
+	}
+	goos := runtime.GOOS
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GOOS="); ok && v != "" {
+			goos = v
+		}
+	}
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
 // Build compiles a .wsk file to an executable binary.
 func (c *Compiler) Build(srcPath, outputPath string) error {
 	source, err := os.ReadFile(srcPath)
@@ -304,8 +326,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
-		outputPath = base
+		outputPath = c.defaultOutput(srcPath)
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)
@@ -332,7 +353,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 // back as an *exec.ExitError, which the caller reports as its own — a program
 // that exits with 3 is no use if the tool that ran it answers 1.
 func (c *Compiler) Run(srcPath string, args ...string) error {
-	tmpBin, err := os.CreateTemp("", "whisker-run-*")
+	tmpBin, err := os.CreateTemp("", goenv.Exe("whisker-run-*"))
 	if err != nil {
 		return err
 	}
@@ -475,8 +496,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
-		outputPath = base
+		outputPath = c.defaultOutput(srcPath)
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)
@@ -595,7 +615,7 @@ func (e *TestsFailed) Unwrap() error { return e.Err }
 
 // RunTest compiles and runs a _test.wsk file.
 func (c *Compiler) RunTest(srcPath string) error {
-	tmpBin, err := os.CreateTemp("", "whisker-test-run-*")
+	tmpBin, err := os.CreateTemp("", goenv.Exe("whisker-test-run-*"))
 	if err != nil {
 		return err
 	}
@@ -705,7 +725,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 		return err
 	}
 
-	binPath := filepath.Join(tmpDir, "mutant_test")
+	binPath := filepath.Join(tmpDir, goenv.Exe("mutant_test"))
 	buildCmd := c.goCommand(tmpDir, "build", "-o", binPath, ".")
 	buildCmd.Stderr = c.errStream()
 	if err := buildCmd.Run(); err != nil {

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/runtime/rt"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
@@ -381,7 +382,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	if werr := os.WriteFile(overlayFile, data, 0o644); werr != nil {
 		return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 	}
-	bin := filepath.Join(dir, fmt.Sprintf("compare%d", i))
+	bin := filepath.Join(dir, goenv.Exe(fmt.Sprintf("compare%d", i)))
 	build := b.Go(dir, "build", "-overlay="+overlayFile, "-o", bin, ".")
 	var buildErr bytes.Buffer
 	build.Stderr = &buildErr
