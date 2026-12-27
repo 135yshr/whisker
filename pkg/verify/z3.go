@@ -566,7 +566,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 			answers <- answer{image: true}
 			return
 		}
-		v, r, e := askLemmas(ctx, z3, image, limit)
+		v, r, e := askLemmas(ctx, z3, image, imageLimit(script, limit))
 		answers <- answer{v, r, e, true}
 	}()
 	// Where the script is not decided, its answer is taken only once the

@@ -355,6 +355,11 @@ func TestVerifyProvesTheLengthOfAString(t *testing.T) {
 	if code != 0 || out != "proved: tagged\nproved: bare\n" {
 		t.Errorf("code %d:\n%s", code, out)
 	}
+	// The integers have a part of the steps alone, which is enough for this.
+	out, code = verifyFile(t, dialect.Whisker, "fn twice(s String) String\n  ensures len(result) <= len(s)\n{\n  trim(trim(s))\n}\n", "-no-try")
+	if code != 0 || out != "proved: twice\n" {
+		t.Errorf("code %d:\n%s", code, out)
+	}
 }
 
 // A function z3 needs more than the first of its steps for is proved with all

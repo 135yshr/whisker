@@ -169,3 +169,17 @@ func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
 		t.Errorf("verdict %q, %v, want it interrupted", verdict, err)
 	}
 }
+
+// The image of a script about the length of a string has a part of the steps,
+// and that of one about times all of them.
+func TestTheImageOfALengthHasAPartOfTheSteps(t *testing.T) {
+	t.Parallel()
+	const lengths = "(assert (= x ((_ int2bv 64) (str.len s))))"
+	const times = "(declare-datatypes ((GoTime 0)) (((time))))"
+	all := Limit{Steps: 3000}
+	for script, want := range map[string]uint32{lengths: 1000, times: 3000, times + lengths: 3000} {
+		if got := imageLimit(script, all).steps(script); !intImageWanted(script) || got != want {
+			t.Errorf("%s: %d steps, want %d", script, got, want)
+		}
+	}
+}
