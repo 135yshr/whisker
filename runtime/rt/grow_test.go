@@ -39,7 +39,7 @@ func TestAListIsNotChangedByWhatIsMadeFromIt(t *testing.T) {
 			default:
 				l, w = Append(l, NewInt(int64(step))).(*List), append(slices.Clone(w), int64(step))
 			}
-			if cap(l.Items) != len(l.Items) && i > 1 {
+			if cap(l.Items) != len(l.Items) {
 				t.Fatalf("Items has room of its own: len %d cap %d", len(l.Items), cap(l.Items))
 			}
 			lists, want = append(lists, l), append(want, w)
