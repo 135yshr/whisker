@@ -1,3 +1,8 @@
+# [v0.145.9](https://github.com/135yshr/whisker/compare/v0.145.8...v0.145.9) (2026-12-28)
+
+## 🐛 Bug Fixes
+- [`2641285`](https://github.com/135yshr/whisker/commit/2641285)  fix: stop a recursion through parMap, and write deep values in linear time (#334) (Issues: [`#334`](https://github.com/135yshr/whisker/issues/334))
+
 # [v0.145.8](https://github.com/135yshr/whisker/compare/v0.145.7...v0.145.8) (2026-12-28)
 
 ## 🐛 Bug Fixes
