@@ -184,6 +184,9 @@ type Verification struct {
 	// have found another, or none (see Report.ByInput), and withoutInputs that
 	// none is tried so (see WithoutInputs).
 	byInput, withoutInputs bool
+	// inductions are what the obligations may be shown by, nil for a function
+	// with no map, filter or fold (see induction.go).
+	inductions *inductions
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -239,6 +242,8 @@ type Obligation struct {
 	rests bool
 	// rec is what is asked of the call it is about to find an order.
 	rec *recCall
+	// ind is what an induction over a list takes of it (see induction.go).
+	ind *inductive
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -682,6 +687,9 @@ type pending struct {
 	path string
 	// rec is what is asked of a call to find an order (see order.go).
 	rec *recCall
+	// ind is set for an obligation met in a function given to map, filter or
+	// fold (see induction.go).
+	ind *inductive
 }
 
 func assumed(reqs []string, n int) []string {
@@ -749,6 +757,10 @@ type translator struct {
 	appended map[string]string
 	// listFuns are the functions made for map, filter and fold.
 	listFuns []listFun
+	// folds are the folds, and lists what the maps and filters are of, that an
+	// induction may be made over (see induction.go).
+	folds []foldOf
+	lists []listOf
 	// listOps are the list terms made by set, snoc, rep or sub, with what
 	// they were made of, for the instances of their lemmas (see nthFacts).
 	listOps map[string]listOp
@@ -1430,6 +1442,7 @@ func eq(a, b val) string {
 
 // finishVerification writes what the translator met into v.
 func (t *translator) finishVerification(v *Verification) {
+	t.noteInductions(v)
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
 	v.Models = t.models
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
@@ -1626,7 +1639,7 @@ func (t *translator) obligations(v *Verification, reqTerms []string) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces, rests: t.rests(p.goal), rec: p.rec,
+			traces: traces, rests: t.rests(p.goal), rec: p.rec, ind: p.ind,
 		})
 		if p.kind == assertKind {
 			v.assertions++

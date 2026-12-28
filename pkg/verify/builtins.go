@@ -380,8 +380,14 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		at := fmt.Sprintf("(%s %s %s)", t.nthFun(xs.sort), xs.term, k.term)
 		if !fold {
 			p.goal = and(inRange, fmt.Sprintf("(%s %s%s)", bad, at, outArgs))
+			p.ind = &inductive{fold: notInductive}
 		} else {
 			rec := t.fresh("bad_in")
+			p.ind = &inductive{fold: notInductive}
+			if outer == 0 && !literal && len(t.boundNow()) == 0 {
+				// The fold is noted below, after those noted before it.
+				p.ind = &inductive{fold: len(t.folds) + 1, bad: fmt.Sprintf("(%s %s %s)", bad, acc.term, e0.term)}
+			}
 			body := fmt.Sprintf("(ite %s false (or (%s a %s%s) %s))", isNil(xs.sort, l), bad, head, outArgs, onRest(rec))
 			t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s (%s) Bool %s)", rec, listParams, body))
 			if literal {
@@ -401,6 +407,13 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		made.same = sameAs(kind, xs.sort, out.sort, t.letIn(letMark, out.term), own, t.aliases())
 	}
 	t.listFuns = append(t.listFuns, made)
+	if outer == 0 && !literal && len(t.boundNow()) == 0 {
+		if fold {
+			t.noteFold(onAll(fun), xs, init, step, acc, e0)
+		} else {
+			t.noteList(xs, kind, onAll(fun))
+		}
+	}
 	switch kind {
 	case "map":
 		rs := sort{elem: &out.sort}

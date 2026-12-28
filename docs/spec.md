@@ -3561,8 +3561,8 @@ model does not know, would be the same for every element, so a function that
 asks it is refused. A filter of the bytes or runes of a string by a function
 that depends on what is around it is told no more than any other filter. The
 solver has no induction, so
-a fact that rests on one (`fold(xs, 0, fn(a, x) { a + 1 }) <= len(xs)`, or that
-every element of `filter(xs, p)` satisfies `p`) is `unknown` for a list it does
+a fact that rests on one is shown by [an induction `verify`
+makes](#induction-over-a-list), or is `unknown` for a list the solver does
 not know; a function that cannot fail needs none. A function given to them that
 returns a tuple, a fold that starts from a tuple, a list of tuples, and a
 function value that is none of the three above are refused, and the reason names
@@ -3584,6 +3584,62 @@ functions of the builtins in the two contracts must be written alike, up to the
 names of what they bind. A list of Floats or dicts is refused, as everywhere.
 `append` in a fold that builds a list (`fold(xs, [], fn(acc, x) { append(acc,
 x) })`) takes induction over the fold and is not proved.
+
+##### Induction over a list
+
+What a `fold`, a `map` or a `filter` gives of a list of any length takes an
+induction, which the solver does not make. `verify` makes it, with nothing to
+write in the program, and asks the solver its cases:
+
+```whisker
+fn best(xs List[Int]) Int
+  ensures result >= 0
+{
+  fold(xs, 0, fn(acc, x) { if x > acc { x } else { acc } })
+}
+
+fn positives(xs List[Int]) List[Int]
+  ensures len(filter(result, fn(x) { x <= 0 })) == 0
+{
+  filter(xs, fn(x) { x > 0 })
+}
+```
+
+```
+proved: best
+proved: positives
+```
+
+- **Of a `fold`**, that something holds of what it starts from, and that the
+  function given to it keeps it: here `0 >= 0`, and that `acc >= 0` gives
+  `(if x > acc { x } else { acc }) >= 0` for any `x`. It then holds of the
+  accumulator at every element, and of what the fold gives.
+- **Of a `map` or a `filter`**, that what is asked holds of the empty list, and,
+  where it holds of a list, of that list with one more element at its head.
+
+What is tried is what the function's contract, the calls and the assertions in it
+ask, with the fold in it read as the accumulator and the length of the list as
+how many elements were folded; and, of an `Int` or a `UInt`, that the accumulator
+is no less than what the fold starts from, and no more than one above it for each
+element. What the function needs of its input (`requires`) may be used, and so
+may what a function given to the builtin promises. So a count proves
+`result == len(xs)`, and that its `+ 1` does not overflow.
+
+What takes more than that is still `unknown`. A stronger `ensures` can help, since
+each clause is used to show the others: a clause that holds and that the function
+given to the fold does not keep by itself (`result != 5` of a fold that counts up
+to 3 and stays there) is shown beside one that says why (`result <= 3`). These
+are not shown:
+
+- a fact that ties a `fold` to a `filter`, a `map` or another `fold` of the same
+  list, or that rests on what `requires` says of its elements;
+- a `fold` in the function given to another builtin;
+- most equalities between a sum of lengths and a length.
+
+An induction that fails is no counterexample: the question is then asked of the
+solver as any other is.
+
+##### The length of a list
 
 `len(xs)` of a list is supported, as a recursive function over the list datatype
 that gives a signed 64-bit `Int`, in `requires` and `ensures` clauses, in a
@@ -5839,6 +5895,11 @@ stands between the two. `verify` trusts, and does not prove:
   induction on the list, and Whisker's tests compare what is proved of them
   with runs; z3 does not check them.
 - **z3.** A `proved` is z3's answer that no input breaks the contract.
+
+- **z3.** A `proved` is z3's answer that no input breaks the contract, or, of a
+  `map`, a `filter` or a `fold`, its answers that no case of [an induction over
+  the list](#induction-over-a-list) fails. That the cases make the induction is
+  `verify`'s own reasoning, which z3 does not check.
   `unknown` and a time-out fail. A counterexample through Go is reported only
   when a run of the built program breaks on it too.
 - **The Go compiler.** The program that runs is what `go build` makes of the

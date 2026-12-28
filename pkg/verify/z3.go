@@ -254,7 +254,15 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			agree   bool
 			err     error
 		)
-		if byteWise {
+		shown, indErr := v.byInduction(z3, o, limit)
+		if stop(indErr) {
+			continue
+		}
+		// Any other error of the solver's is met again below, if it is one of
+		// the question's own.
+		if shown {
+			verdict = "unsat"
+		} else if byteWise {
 			// Go reads bytes of a string (see bytemodel.go).
 			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
 		} else {
