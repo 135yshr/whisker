@@ -50,6 +50,9 @@ type Dialect struct {
 	// what its programs write instead. The builtin itself is not in
 	// pkg/builtins any more: the name is only kept to say so.
 	Retired map[string]string
+	// Foreign holds what to write instead of a name of another language, by
+	// that name. It only words the error of a name a program never defined.
+	Foreign map[string]string
 	// Reading holds the words a contract clause is said in, in plain English,
 	// above the theorem `export lean` writes of it.
 	Reading Reading

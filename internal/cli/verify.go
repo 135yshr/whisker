@@ -171,7 +171,9 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 			return 1, 0
 		}
 	}
-	if v.verified == 0 {
+	// Where a file could not be read, that there is nothing to verify is not
+	// known, and saying it would be a second error for the one.
+	if v.verified == 0 && !v.unread {
 		if strict {
 			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure")
 		} else {

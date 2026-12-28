@@ -11,6 +11,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/diag"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
@@ -184,9 +185,11 @@ type Checker struct {
 	testFile bool
 	// strict is set by WithStrict: what cannot be shown to have no side
 	// effects counts as having them (see effects.go).
-	strict            bool
-	info              *TypeInfo
-	errors            []*TypeError
+	strict bool
+	info   *TypeInfo
+	errors []*TypeError
+	// said is where in errors each was put, so that one is not said twice.
+	said              map[TypeError]int
 	scopes            []map[string]types.Type
 	currentReturnType types.Type // return type of the function currently being checked
 	// contractResult says what a bare `result` that nothing defines means in
@@ -542,7 +545,89 @@ func (c *Checker) spelledHint(name string) string {
 		// write now.
 		return "; use " + now
 	}
-	return ""
+	if instead, ok := dialect.Whisker.Foreign[name]; ok {
+		return "; " + instead
+	}
+	// Looking for a near name is work for each error: past the errors that
+	// are shown, it is not done.
+	if len(c.errors) >= diag.Max {
+		return ""
+	}
+	return c.nearHint(name)
+}
+
+// nearHint names what a program may have meant by a name it never defined: a
+// name in scope, or a builtin, one edit away, or two for a long name. Empty
+// where there is none. The answer is the same from run to run.
+func (c *Checker) nearHint(name string) string {
+	limit := 1
+	switch {
+	case len(name) < 3:
+		return ""
+	case len(name) >= 6:
+		limit = 2
+	}
+	best, bestAt := []string{}, limit
+	seen := map[string]bool{}
+	consider := func(other string) {
+		if seen[other] || other == name || strings.HasPrefix(other, "_") || len(other) < 3 ||
+			max(len(other), len(name))-min(len(other), len(name)) > limit {
+			return
+		}
+		seen[other] = true
+		switch d := editDistance(name, other); {
+		case d < bestAt:
+			best, bestAt = []string{other}, d
+		case d == bestAt:
+			best = append(best, other)
+		}
+	}
+	for _, scope := range c.scopes {
+		for n := range scope {
+			consider(n)
+		}
+	}
+	for n := range c.info.FuncTypes {
+		consider(n)
+	}
+	for n := range c.topLevelNames {
+		consider(n)
+	}
+	for _, b := range builtins.Names() {
+		consider(b)
+	}
+	if len(best) == 0 {
+		return ""
+	}
+	slices.Sort(best)
+	return "; did you mean " + strings.Join(best[:min(len(best), 3)], " or ") + "?"
+}
+
+// editDistance is how many characters must be added, removed or changed, or
+// neighbors swapped, to turn a into b.
+func editDistance(a, b string) int {
+	x, y := []rune(a), []rune(b)
+	rows := make([][]int, len(x)+1)
+	for i := range rows {
+		rows[i] = make([]int, len(y)+1)
+		rows[i][0] = i
+	}
+	for j := range rows[0] {
+		rows[0][j] = j
+	}
+	for i := 1; i <= len(x); i++ {
+		for j := 1; j <= len(y); j++ {
+			cost := 1
+			if x[i-1] == y[j-1] {
+				cost = 0
+			}
+			rows[i][j] = min(rows[i-1][j]+1, rows[i][j-1]+1, rows[i-1][j-1]+cost)
+			if i > 1 && j > 1 && x[i-1] == y[j-2] && x[i-2] == y[j-1] {
+				rows[i][j] = min(rows[i][j], rows[i-2][j-2]+1)
+			}
+		}
+	}
+	return rows[len(x)][len(y)]
 }
 
 // removedHint answers, for a name that stood for a builtin until #253 and is
@@ -678,11 +763,16 @@ func (c *Checker) addError(pos token.Position, format string, args ...any) {
 func (c *Checker) addMessage(pos token.Position, msg string) {
 	// A signature is resolved once to record it and again to check its body, so
 	// the same mistake in it would be reported twice.
-	for _, e := range c.errors {
-		if e.Pos == pos && e.Message == msg {
-			return
-		}
+	// Errors are taken back where a form is tried and given up, so the index
+	// noted is read only while it still holds that error.
+	key := TypeError{Pos: pos, Message: msg}
+	if i, ok := c.said[key]; ok && i < len(c.errors) && *c.errors[i] == key {
+		return
 	}
+	if c.said == nil {
+		c.said = map[TypeError]int{}
+	}
+	c.said[key] = len(c.errors)
 	c.errors = append(c.errors, &TypeError{
 		Pos:     pos,
 		Message: msg,

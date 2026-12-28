@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/135yshr/whisker/pkg/diag"
+	"github.com/135yshr/whisker/pkg/token"
+
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -81,6 +84,8 @@ type verification struct {
 	stdout, stderr io.Writer
 
 	status, verified int
+	// unread is set when a file could not be read as a program.
+	unread bool
 	// atRun counts the contracts reported as checked only when they run.
 	atRun int
 	// typesAtRun are the types counted in it, each with its file.
@@ -132,9 +137,7 @@ func (v *verification) unit(u verifyUnit) error {
 	}
 	prog, perrs := whisker.Parse(string(source), u.source)
 	if len(perrs) > 0 {
-		for _, e := range perrs {
-			v.fail(e)
-		}
+		v.failParse(perrs, diag.File(u.source, string(source)))
 		return nil
 	}
 	if u.listed {
@@ -162,9 +165,12 @@ func (v *verification) unit(u verifyUnit) error {
 	prog, perrs = whisker.Parse(string(source), u.source)
 	tests, terrs := whisker.Parse(string(test), u.test)
 	if perrs = append(perrs, terrs...); len(perrs) > 0 {
-		for _, e := range perrs {
-			v.fail(e)
-		}
+		v.failParse(perrs, func(file string) (string, bool) {
+			if file == u.test {
+				return string(test), true
+			}
+			return string(source), file == u.source
+		})
 		return nil
 	}
 	fromSource := map[ast.Stmt]bool{}
@@ -216,6 +222,13 @@ func (v *verification) fail(err error) {
 	v.status = 1
 }
 
+// failParse reports the syntax errors of a file, with their lines.
+func (v *verification) failParse(errs []*whisker.ParseError, source func(string) (string, bool)) {
+	at := func(e *whisker.ParseError) token.Position { return e.Pos }
+	v.fail(errors.New(diag.Lines(errs, at, source)))
+	v.unread = true
+}
+
 // verify proves the functions of p that target answers, and reports them and
 // the types with requires clauses, each as reported says. ok is false when p
 // does not check. The error is one that stops the whole run.
@@ -239,10 +252,17 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	info, terrs := checker.New(opts...).Check(p.prog)
 	if len(terrs) > 0 {
 		release()
-		for _, e := range terrs {
-			fmt.Fprintln(v.stderr, e)
+		at := func(e *checker.TypeError) token.Position { return e.Pos }
+		source := func(file string) (string, bool) {
+			if p.test != nil && file == p.path {
+				return string(p.test), true
+			}
+			// A test file is checked with the file it tests.
+			return string(p.source), p.test != nil || file == p.path
 		}
+		fmt.Fprintln(v.stderr, diag.Lines(terrs, at, source))
 		v.status = 1
+		v.unread = true
 		return false, nil
 	}
 	v.info, v.prog, v.inTestFile = info, p.prog, p.inTestFile

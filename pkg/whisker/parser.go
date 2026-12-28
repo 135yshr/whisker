@@ -43,6 +43,16 @@ type Parser struct {
 	i    int
 	cur  token.Token
 	errs []*ParseError
+	// seen holds the errors said, so that a source read again after a
+	// recovery does not say one twice.
+	seen map[ParseError]bool
+	// panicking is set from a syntax error until the statement it is in is
+	// given up: what follows such an error is read wrongly, so nothing more is
+	// said of it. errTok is the token the error is at, and blocks how many
+	// blocks are being read (see recover.go).
+	panicking bool
+	errTok    int
+	blocks    int
 	// nesting counts the expressions and blocks being read, one inside another.
 	nesting Nesting
 
@@ -183,8 +193,22 @@ func (p *Parser) curWord(word string) bool {
 	return p.cur.Type == token.IDENT && p.cur.Literal == word
 }
 
+// errorf says a mistake the parser can read on from: a construct that was
+// removed, a name it refuses. A mistake that leaves it not knowing what it is
+// reading is a syntaxError.
 func (p *Parser) errorf(pos token.Position, format string, args ...any) {
-	p.errs = append(p.errs, &ParseError{Pos: pos, Message: fmt.Sprintf(format, args...)})
+	if p.panicking {
+		return
+	}
+	e := ParseError{Pos: pos, Message: fmt.Sprintf(format, args...)}
+	if p.seen[e] {
+		return
+	}
+	if p.seen == nil {
+		p.seen = map[ParseError]bool{}
+	}
+	p.seen[e] = true
+	p.errs = append(p.errs, &e)
 }
 
 func name(t token.TokenType) string {
@@ -198,12 +222,16 @@ func describe(tok token.Token) string {
 	if tok.Literal == "" || tok.Literal == n || tok.Type == token.NEWLINE {
 		return n
 	}
-	return fmt.Sprintf("%s (%q)", n, tok.Literal)
+	lit := tok.Literal
+	if r := []rune(lit); len(r) > 40 {
+		lit = string(r[:40]) + "..."
+	}
+	return fmt.Sprintf("%s (%q)", n, lit)
 }
 
 func (p *Parser) expect(typ token.TokenType) token.Token {
 	if p.cur.Type != typ {
-		p.errorf(p.cur.Pos, "expected %s but got %s", name(typ), describe(p.cur))
+		p.syntaxError(p.i, "expected %s but got %s", name(typ), describe(p.cur))
 	}
 	return p.advance()
 }
@@ -223,7 +251,7 @@ func (p *Parser) consumeTerminator() {
 		p.advance()
 	case token.EOF, token.RBRACE:
 	default:
-		p.errorf(p.cur.Pos, "expected end of line but got %s", describe(p.cur))
+		p.syntaxError(p.i, "expected end of line but got %s", describe(p.cur))
 		for !p.curIs(token.NEWLINE, token.EOF) {
 			p.advance()
 		}
@@ -280,8 +308,13 @@ func appendStmt(stmts []ast.Stmt, stmt ast.Stmt) []ast.Stmt {
 
 func (p *Parser) parseStmt() ast.Stmt {
 	mark := len(p.pend)
+	start, outer := p.i, p.panicking
 	stmt := p.parseStmtBody()
 	p.flushPending(mark)
+	if p.panicking && !outer {
+		p.resync(start)
+		return nil
+	}
 	return stmt
 }
 
@@ -335,6 +368,13 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 			nameTok := p.advance()
 			typeAnn := p.parseValueType()
 			if p.cur.Type == token.ASSIGN {
+				if w := nameTok.Literal; w == "var" || w == "const" || w == "val" {
+					name := typeString(typeAnn)
+					p.errorf(nameTok.Pos, "Whisker has no %s: write %s := ... (a binding is never changed)", w, name)
+					p.advance()
+					p.bind(name)
+					return p.finishBinding(nameTok, nil)
+				}
 				p.errorf(nameTok.Pos, "%s %s = ... is not a binding; write %s %s := ...", nameTok.Literal, typeString(typeAnn), nameTok.Literal, typeString(typeAnn))
 				p.advance()
 				return p.finishBinding(nameTok, typeAnn)
@@ -767,7 +807,10 @@ func (p *Parser) parseBlock() []ast.Stmt {
 	p.nesting.Enter(p.cur.Pos, &p.errs)
 	defer p.nesting.Leave()
 	p.skipNewlines()
+	open := p.cur.Pos
 	p.expect(token.LBRACE)
+	p.blocks++
+	defer func() { p.blocks-- }()
 	outer := p.inHeader
 	p.inHeader = false
 	defer func() { p.inHeader = outer }()
@@ -778,6 +821,9 @@ func (p *Parser) parseBlock() []ast.Stmt {
 	for p.cur.Type != token.RBRACE && p.cur.Type != token.EOF {
 		stmts = appendStmt(stmts, p.parseStmt())
 		p.skipNewlines()
+	}
+	if p.cur.Type == token.EOF {
+		p.syntaxError(p.i, "expected } but got end of file: the { on line %d is not closed", open.Line)
 	}
 	p.expect(token.RBRACE)
 	return stmts
@@ -1347,7 +1393,7 @@ func (p *Parser) parseType() ast.TypeExpr {
 	}
 	tok := p.advance()
 	if tok.Type != token.IDENT {
-		p.errorf(tok.Pos, "expected a type but got %s", describe(tok))
+		p.syntaxError(p.i-1, "expected a type but got %s", describe(tok))
 		return &ast.BasicType{Token: tok, Name: tok.Literal}
 	}
 	return p.typeOfWord(tok, func() (string, string) {
@@ -1507,7 +1553,7 @@ func (p *Parser) parseExprStmtOrAssign() ast.Stmt {
 		return p.parseAssign(ident.Token)
 	}
 	if !p.curIs(token.NEWLINE, token.EOF, token.RBRACE, token.COMMENT) {
-		p.errorf(p.cur.Pos, "unexpected %s after a statement", describe(p.cur))
+		p.syntaxError(p.i, "unexpected %s after a statement", describe(p.cur))
 		p.advance()
 	}
 	p.consumeTerminator()
@@ -1728,11 +1774,11 @@ func (p *Parser) parsePrefix() ast.Expr {
 		}
 	case token.PIPE:
 		tok := p.advance()
-		p.errorf(tok.Pos, "|> has nothing on its left; a chain continues across lines only when |> opens the line directly below the expression it continues")
+		p.syntaxError(p.i-1, "|> has nothing on its left; a chain continues across lines only when |> opens the line directly below the expression it continues")
 		return &ast.UnitLit{Token: tok}
 	}
 	tok := p.advance()
-	p.errorf(tok.Pos, "unexpected %s", describe(tok))
+	p.syntaxError(p.i-1, "unexpected %s", describe(tok))
 	return &ast.UnitLit{Token: tok}
 }
 

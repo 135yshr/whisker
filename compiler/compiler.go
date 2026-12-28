@@ -34,7 +34,10 @@ import (
 
 // Compiler orchestrates the compilation pipeline.
 type Compiler struct {
-	logger       *slog.Logger
+	logger *slog.Logger
+	// sources is the text of each file read, by the name its positions carry,
+	// for an error to show the line it is about.
+	sources      map[string]string
 	coverEnabled bool
 	coverProfile string
 	// propSeed and propCount, when set, are handed to the test binary for its

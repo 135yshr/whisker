@@ -33,6 +33,28 @@ var Whisker = &Dialect{
 		"to_runes": "write toRunes(s)",
 		"round":    "rounding is Go's: import go \"math\" and write math.round(x)",
 	},
+	Foreign: map[string]string{
+		"length":    "len gives how many elements there are",
+		"size":      "len gives how many elements there are",
+		"toStr":     "write toString(x)",
+		"str":       "write toString(x)",
+		"String":    "write toString(x)",
+		"println":   "write print(x)",
+		"printf":    "write print(x), joining text with + and toString",
+		"sprintf":   "join text with + and toString",
+		"format":    "join text with + and toString",
+		"echo":      "write print(x)",
+		"forEach":   "write each(xs, f)",
+		"foreach":   "write each(xs, f)",
+		"push":      "append(xs, x) gives a new list",
+		"True":      "write true",
+		"False":     "write false",
+		"null":      "a missing value is None, of an Option",
+		"undefined": "a missing value is None, of an Option",
+		"NULL":      "a missing value is None, of an Option",
+		"none":      "write None",
+		"some":      "write Some(x)",
+	},
 	// Whisker reaches Go's packages directly and has no packages of its own:
 	// each of these names is answered with what to write instead.
 	GoInstead: map[string]string{

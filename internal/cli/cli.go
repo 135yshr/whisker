@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/135yshr/whisker/pkg/diag"
+	"github.com/135yshr/whisker/pkg/token"
+
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/linter"
@@ -569,9 +572,8 @@ func runLintCommand(args []string) {
 		}
 		prog, parseErrs := whisker.Parse(string(source), f)
 		if len(parseErrs) > 0 {
-			for _, e := range parseErrs {
-				fmt.Fprintln(errOut, e)
-			}
+			at := func(e *whisker.ParseError) token.Position { return e.Pos }
+			fmt.Fprintln(errOut, diag.Lines(parseErrs, at, diag.File(f, string(source))))
 			hasIssues = true
 			continue
 		}

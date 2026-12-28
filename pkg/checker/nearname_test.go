@@ -1,0 +1,27 @@
+package checker_test
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestAnUndefinedNameSaysWhatWasMeant(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		`print(length([1]))`:       "undefined variable length; len gives",
+		`print(toStr(1))`:          "; write toString(x)",
+		`println("a")`:             "; write print(x)",
+		`print(pritn)`:             "; did you mean print?",
+		"total := 1\nprint(totla)": "; did you mean total?",
+		"fn double(n Int) Int { n }\nprint(doubel(1))": "; did you mean double?",
+	}
+	for src, want := range tests {
+		if got := checkErrors(t, src); !strings.Contains(got, want) {
+			t.Errorf("%q: want %q, got %q", src, want, got)
+		}
+	}
+	// Nothing near is nothing said.
+	if got := checkErrors(t, `print(zzzzzz)`); strings.Contains(got, ";") {
+		t.Errorf("got %q", got)
+	}
+}
