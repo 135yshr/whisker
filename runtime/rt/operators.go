@@ -192,6 +192,9 @@ func listEqual(a, b *List) bool {
 }
 
 func structEqual(a, b *Struct) bool {
+	// A value can be far deeper than any recursion that reads it could be.
+	Deeper()
+	Yield()
 	if a.TypeName != b.TypeName {
 		// Two variants of one sum type are simply unequal: telling them apart
 		// is the question being asked.

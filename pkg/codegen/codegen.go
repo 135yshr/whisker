@@ -3094,7 +3094,7 @@ func (g *Generator) located(stmt ast.Stmt, code string) string {
 // from. A body that never returns normally — one that fails — never restores it,
 // which is what keeps a failure reported against the line it happened on.
 func (g *Generator) callerPrologue() string {
-	return "\t__caller := rt.Where()\n\t_ = __caller\n" + g.step()
+	return "\trt.Deeper()\n\t__caller := rt.Where()\n\t_ = __caller\n" + g.step()
 }
 
 // CountSteps has the program made count each call of its functions and each

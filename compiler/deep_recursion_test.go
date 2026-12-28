@@ -1,0 +1,68 @@
+package compiler_test
+
+import (
+	"runtime"
+	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
+)
+
+// A recursion that fills the stack is a defect at its own line, not a crash of
+// the Go runtime, and one a few million calls deep still answers. A tail call
+// takes no stack however far it goes.
+func TestARecursionTooDeepIsADefect(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the stack is not read on " + runtime.GOARCH)
+	}
+	got := runBinary(t, `fn isEven(n Int) Bool {
+  if n == 0 { true } else { isOdd(n - 1) }
+}
+fn isOdd(n Int) Bool {
+  if n == 0 { false } else { isEven(n - 1) }
+}
+fn count(n Int, acc Int) Int {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
+}
+fn down(n Int) Int {
+  f := fn(m) { 1 + down(m) }
+  if n == 0 { 0 } else { f(n - 1) }
+}
+print(isEven(1000000))
+print(down(100000))
+print(count(100000000, 0))
+print(isEven(100000000))
+`)
+	want := defectOutcome{
+		stdout: "true\n100000\n100000000\n",
+		stderr: "prog.wsk:5:30: error: recursion too deep: the calls have filled the stack",
+		status: 3,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// So is comparing two values nested deeper than the stack holds, which the
+// runtime does by a recursion of its own.
+func TestComparingAValueTooDeepIsADefect(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the stack is not read on " + runtime.GOARCH)
+	}
+	got := runBinary(t, `type Chain struct { Link(next Chain), Stop }
+fn build(n Int, acc Chain) Chain {
+  if n == 0 { acc } else { build(n - 1, Link(acc)) }
+}
+print(build(10000000, Stop) == build(10000000, Stop))
+`)
+	want := defectOutcome{
+		stderr: "prog.wsk:5:1: error: recursion too deep: the calls have filled the stack",
+		status: 3,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

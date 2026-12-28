@@ -812,12 +812,18 @@ print(upper("hi"))              // shadowed:hi
 A parameter is a binding too. `whisker lint` warns where a
 binding hides a built-in.
 
-**Recursion.** A compiled program recurses as deep as Go's stack allows; the
-playground, which runs programs without a Go toolchain, bounds the depth, and a
-call nested deeper than its limit is an error. The playground counts the
-expressions being evaluated, one inside another, in the same budget as the
-calls (a call is worth 32 and an expression one level deeper is worth 1), so a
-recursion under hundreds of levels of expression meets the limit sooner. The
+**Recursion.** A compiled program recurses as deep as its stack holds, 500 MiB,
+which is millions of calls of a small function and fewer of a large one. A call
+that goes deeper is a [defect](#defects): the program stops with `error:
+recursion too deep: the calls have filled the stack` at the line of the call,
+and exit status 3. So is comparing two values nested that deep. This is so on
+amd64 and arm64; on other processors Go itself ends the program, as it does for
+a recursion inside a Go function a program calls. The playground, which runs
+programs without a Go toolchain, bounds the number of calls, 10,000, and a call
+nested deeper is a defect too. The playground counts the expressions being
+evaluated, one inside another, in the same budget as the calls (a call is worth
+32 and an expression one level deeper is worth 1), so a recursion under hundreds
+of levels of expression meets the limit sooner. The
 parser refuses expressions and blocks nested more than 1000 levels deep, with
 `error: expression nested too deeply (more than 1000 levels)`, in a compiled
 program and in the playground alike. A chain of operators, pipes, calls,

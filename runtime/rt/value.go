@@ -329,6 +329,7 @@ func Compose(first, second Value) Value {
 func (k *Struct) Type() string   { return displayName(k.TypeName) }
 func (k *Struct) IsTruthy() bool { return true }
 func (k *Struct) String() string {
+	Yield()
 	if k.Sum != "" {
 		// A variant reads the way it is written: Some(3), None. The predeclared
 		// ones are spelled in the program's dialect.
