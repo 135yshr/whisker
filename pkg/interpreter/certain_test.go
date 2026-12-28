@@ -147,6 +147,10 @@ func TestCheckRefusesWhatABuiltinStopsOn(t *testing.T) {
 			t.Errorf("builtin %s has no row here: say what it takes in pkg/checker/certain.go and here", name)
 			continue
 		}
+		// A builtin of one argument is piped into too.
+		if len(places) == 1 && places[0] == name+"(%s)" {
+			places = append(places, "%s |> "+name)
+		}
 		for _, place := range places {
 			for _, v := range certainValues {
 				t.Run(fmt.Sprintf("%s/%s", place, v.typ), func(t *testing.T) {
@@ -196,5 +200,14 @@ func TestCheckRefusesWhatParMapStopsOn(t *testing.T) {
 		if _, errs := checker.New().Check(parseForTest(t, src)); len(errs) != 1 {
 			t.Errorf("parMap([1], %s): want one error, got %v", bad, errs)
 		}
+	}
+}
+
+// A name the program has taken is not offered as what to write instead.
+func TestCheckDoesNotSuggestABuiltinThatIsShadowed(t *testing.T) {
+	t.Parallel()
+	_, errs := checker.New().Check(parseForTest(t, "len := 1\nxs := [len]\nprint(toString(xs.length()))\n"))
+	if len(errs) != 1 || strings.Contains(errs[0].Error(), "write len") {
+		t.Errorf("errors: %v", errs)
 	}
 }

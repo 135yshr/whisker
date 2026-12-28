@@ -1775,7 +1775,11 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
 			if ps := builtinParams[right.Name]; len(ps) == 1 && c.reachesBuiltin(right.Name) {
-				c.checkBuiltinArg(right.Name, ps[0], e.Left, leftType)
+				if ps[0] != checkedElsewhere {
+					c.checkBuiltinArg(right.Name, ps[0], e.Left, leftType)
+				} else if want, ok := builtinTakes(right.Name, leftType); !ok {
+					c.addError(e.Left.Pos(), "%s takes %s, but this is %s", right.Name, want, c.typeName(leftType))
+				}
 			}
 		}
 		if m, isMember := e.Right.(*ast.MemberExpr); isMember {

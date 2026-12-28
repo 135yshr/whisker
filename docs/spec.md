@@ -896,7 +896,8 @@ What the type shows is certain to stop the program is a compile error, on its
 line: an index of anything but a list or a dict, a dict key that is not a
 `String`, a field or method of a value that has none (`xs.length()` on a list:
 write `len(xs)`), and an argument a built-in function does not take (`len(3)`,
-`map(xs, 3)`). In a program with `import go`, a member of a number, a `String`,
+`map(xs, 3)`). It is refused where it is written, in code that never runs and
+for a callback over a list that may be empty too. In a program with `import go`, a member of a number, a `String`,
 a `Bool`, a list, a dict, a function or a `Unit` is left to the run, since a
 value read out of Go keeps the Go methods of its type whatever type it is then
 given.

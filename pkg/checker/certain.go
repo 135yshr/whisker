@@ -70,7 +70,7 @@ func (c *Checker) noMember(e *ast.MemberExpr, t types.Type, called bool) {
 	case "length", "size", "count":
 		name = "len"
 	}
-	if b, ok := builtins.Lookup(name); ok && !b.Const && takesFirst(name, t) {
+	if b, ok := builtins.Lookup(name); ok && !b.Const && c.reachesBuiltin(name) && takesFirst(name, t) {
 		more := ""
 		if b.Arity > 1 {
 			more = ", …"
