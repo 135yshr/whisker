@@ -92,10 +92,7 @@ func Violated(kind, fn, clause, pos string, kv ...any) {
 		if val == nil {
 			val = NewUnit()
 		}
-		if strings.Contains(name, labelSep) {
-			name = displayName(name) // of a file that is imported
-		}
-		v.Names = append(v.Names, name)
+		v.Names = append(v.Names, ownName(name))
 		v.Values = append(v.Values, val)
 	}
 	if v.Position == "" {
@@ -179,7 +176,7 @@ func (v *Violation) Msg() string {
 	}
 	fn := v.Function
 	if os.Getenv(EnvLabels) == "" {
-		fn = displayName(fn)
+		fn = ownName(fn)
 	}
 	return fmt.Sprintf("contract violated: %s %s %s", fn, v.KindWord(), v.Clause)
 }
@@ -396,7 +393,7 @@ func (v *Violation) Value() Value {
 	}
 	return NewStruct("ContractViolation",
 		[]string{"kind", "function", "clause", "values", "position"},
-		NewString(v.KindWord()), NewString(displayName(v.Function)), NewString(v.Clause),
+		NewString(v.KindWord()), NewString(ownName(v.Function)), NewString(v.Clause),
 		NewMap(items), NewString(v.Position))
 }
 

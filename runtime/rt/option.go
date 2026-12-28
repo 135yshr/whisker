@@ -34,11 +34,19 @@ var sharedWords = map[string]bool{"Option": true, "Result": true, "Some": true, 
 // A name an imported file declares is qualified with a label (money·Price, see
 // pkg/dialect.LabelSep), and shown as that file writes it.
 func displayName(name string) string {
-	if i := strings.LastIndex(name, labelSep); i >= 0 {
-		return name[i+len(labelSep):]
+	if own := ownName(name); own != name {
+		return own
 	}
 	if rest, ok := strings.CutPrefix(name, internalPrefix); ok && sharedWords[rest] {
 		return rest
+	}
+	return name
+}
+
+// ownName is name without the label of the file that declares it.
+func ownName(name string) string {
+	if i := strings.LastIndex(name, labelSep); i >= 0 {
+		return name[i+len(labelSep):]
 	}
 	return name
 }

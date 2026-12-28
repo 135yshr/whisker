@@ -53,3 +53,16 @@ func TestExportLeanRefusesATestOfAProgramOfSeveralFiles(t *testing.T) {
 		}
 	}
 }
+
+// A test file that holds no property is exported though the file it tests has a
+// syntax error.
+func TestExportLeanOfATestOfAFileWithASyntaxError(t *testing.T) {
+	t.Parallel()
+	dir := writeFiles(t, map[string]string{
+		"app.wsk":      "fn broken(\n",
+		"app_test.wsk": "fn size(s String) Int { len(s) }\n",
+	})
+	if out, errs, code := exportPath(t, filepath.Join(dir, "app_test.wsk")); code != 0 || !strings.Contains(out, "def size") {
+		t.Errorf("code %d\n%s\n%s", code, out, errs)
+	}
+}

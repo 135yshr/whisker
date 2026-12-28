@@ -138,7 +138,10 @@ func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte,
 		fn, isFunc := s.(*ast.FuncStmt)
 		return isFunc && verify.IsProperty(fn)
 	})
-	if len(perrs) > 0 && properties {
+	if len(perrs) > 0 {
+		if !properties {
+			return nil, nil, true
+		}
 		writeParseErrors(stderr, perrs, src, under)
 		return nil, nil, false
 	}
