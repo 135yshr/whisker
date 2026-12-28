@@ -61,6 +61,21 @@ func (s *st) add(i int) { s.n++; s.out = append(s.out, i) }
 func F(n int) int { var s st; for i := range n { s.add(i) }; return len(s.out) }`,
 		"a builder": `import "strings"
 func F(s string) string { var b strings.Builder; b.WriteString(s); b.WriteByte('x'); return b.String() }`,
+		"an error kept while reading": `import ("fmt"; "io")
+type Bad struct{ V any }
+func (b *Bad) Error() string { return "bad" }
+var ErrB = fmt.Errorf("b %d: %w", 1, io.ErrUnexpectedEOF)
+type scanner struct { s string; err error; all []error }
+func (p *scanner) next() { if p.s == "" { p.err = io.EOF; p.all = append(p.all, ErrB); return }; p.s = p.s[1:] }
+func F(s string) bool { p := &scanner{s: s}; p.next(); return p.err != nil }`,
+		"beside a method of another package": `import "net/netip"
+var names = map[string]int{"a": 1}
+func Is4(a netip.Addr) bool { return a.Is4() }
+func F(s string) int { return names[s] }`,
+		"a map filled by a function of an init": `var names = map[string]int{}
+var more = func() map[string]int { m := map[string]int{}; m["a"] = 1; return m }()
+func init() { add := func(k string, n int) { names[k] = n }; add("a", 1); add("b", 2) }
+func F(s string) int { return names[s] + more[s] }`,
 		"a buffer written to another": `import "bytes"
 func F(s string) string { var a, b bytes.Buffer; a.WriteString(s); a.WriteTo(&b); return b.String() }`,
 		"a buffer handed on": `import ("bytes"; "fmt"; "io")

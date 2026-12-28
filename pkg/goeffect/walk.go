@@ -45,6 +45,8 @@ type walk struct {
 	opaque *Effect
 	// opaqueAny says that such a method may change what a slice or a map holds.
 	opaqueAny bool
+	// unwraps says that the errors an error joins are asked of it.
+	unwraps bool
 
 	// visited are the nodes walked, for their source.
 	visited []*item
@@ -297,7 +299,7 @@ func (w *walk) changesOf(m *memory) *Effect {
 	name := func(t types.Type) string { return types.TypeString(t, (*types.Package).Name) }
 	if m.anError {
 		// An error is a value of any type that has the method.
-		m.lead(errorType) // errors.Join gives the errors it keeps
+		m.errorList = w.unwraps
 		for _, t := range w.namedTypes() {
 			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
 				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
@@ -432,6 +434,13 @@ func (w *walk) visit(it *item) {
 		switch n := n.(type) {
 		case *ast.GoStmt:
 			w.odd(p.at(n.Pos()), "it starts a goroutine")
+		case *ast.CaseClause:
+			// switch x := v.(type) gives each case a copy.
+			if x := p.info.Implicits[n]; x != nil {
+				if shared := copied(x.Type()); shared != nil {
+					w.note(write{at: p.at(n.Pos()), path: []types.Type{shared}})
+				}
+			}
 		case *ast.SelectStmt, *ast.SendStmt:
 			w.odd(p.at(n.Pos()), "it uses a channel")
 		case *ast.UnaryExpr:
@@ -494,7 +503,7 @@ func (w *walk) visit(it *item) {
 // where it is kept, or given by a call.
 func copies(p *pkg, e ast.Expr, up ast.Node) bool {
 	switch e.(type) {
-	case *ast.StarExpr, *ast.IndexExpr, *ast.SelectorExpr, *ast.CallExpr:
+	case *ast.StarExpr, *ast.IndexExpr, *ast.SelectorExpr, *ast.CallExpr, *ast.TypeAssertExpr:
 	case *ast.Ident:
 		// A parameter is a copy, and so is what a range gives.
 		if _, isField := up.(*ast.Field); isField {
@@ -650,6 +659,7 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 			return
 		}
 		w.mayCall(iface, []string{fn.Name()})
+		w.unwraps = w.unwraps || fn.Name() == "Unwrap" && holds(fn.Type().(*types.Signature).Results(), isError)
 		if !slices.Contains(stillMethods, fn.Name()) {
 			if w.opaque == nil {
 				w.opaque = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
@@ -686,9 +696,7 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 		case *types.Map:
 			w.note(write{at: at, path: []types.Type{recv}})
 		default:
-			if !isClosed(recv) && holds(recv, isReference) {
-				w.fail(at, "it calls %s.%s, which may change what it is called on", fn.Pkg().Name(), fn.Name())
-			}
+			w.changesInside(at, recv)
 		}
 	}
 }
@@ -710,7 +718,9 @@ func (w *walk) packageVar(it *item, id *ast.Ident, v *types.Var, parents []ast.N
 		} else if !stdVarKnown(v) {
 			w.odd(at, "it uses %s.%s, which is not known to stay as it is", v.Pkg().Name(), v.Name())
 		}
-		w.roots.add(v.Type())
+		if !isError(v.Type()) { // each is one that errors.New made
+			w.roots.add(v.Type())
+		}
 		return
 	}
 	p := w.a.pkgs[v.Pkg().Path()]
@@ -817,6 +827,9 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 			w.fail(at, "it uses the package variable %s, and what it holds is not told by its type", v.Name())
 			return
 		}
+		if shared := copied(t); shared != nil {
+			w.roots.lead(shared)
+		}
 		if holds(t, isFuncOrChan) && makesFunc(p, v) {
 			w.fail(at, "it uses the package variable %s, which holds a function that may keep something between calls", v.Name())
 			return
@@ -830,8 +843,8 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 }
 
 // given is the type of the one value that the package variable v, an interface,
-// is ever given, or nil. The error that errors.New makes is of a type of its own,
-// and so leads to nothing: it is given as a string.
+// is ever given, or nil. An error that is a text alone leads to nothing: it is
+// given as a string.
 func (p *pkg) given(v *types.Var) types.Type {
 	vs := p.values[v]
 	if p.byInit[v] || vs == nil || len(vs.Values) != len(vs.Names) {
@@ -843,17 +856,60 @@ func (p *pkg) given(v *types.Var) types.Type {
 		}
 		e := ast.Unparen(vs.Values[i])
 		t := typeOf(p, e)
-		if call, ok := e.(*ast.CallExpr); ok && isError(t) {
-			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-				fn, ok := p.info.Uses[sel.Sel].(*types.Func)
-				if ok && fn.Pkg() != nil && fn.Pkg().Path() == "errors" && fn.Name() == "New" {
-					return types.Typ[types.String]
-				}
-			}
+		if isError(t) && p.isTextError(e, 0) {
+			return types.Typ[types.String]
 		}
 		return t
 	}
 	return nil
+}
+
+// isTextError reports whether e, an error, is one that holds nothing but texts:
+// one errors.New makes, a variable of the standard library, or one fmt.Errorf
+// makes of values that are basic or such errors.
+func (p *pkg) isTextError(e ast.Expr, depth int) bool {
+	used := func(e ast.Expr) types.Object {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			return p.info.Uses[x]
+		case *ast.SelectorExpr:
+			return p.info.Uses[x.Sel]
+		}
+		return nil
+	}
+	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
+		fn, ok := used(call.Fun).(*types.Func)
+		if !ok || fn.Pkg() == nil {
+			return false
+		}
+		switch fn.Pkg().Path() + "." + fn.Name() {
+		case "errors.New":
+			return true
+		case "fmt.Errorf":
+			return !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+				_, isBasic := typeOf(p, arg).Underlying().(*types.Basic)
+				return !isBasic && (!isError(typeOf(p, arg)) || !p.isTextError(arg, depth))
+			})
+		}
+		return false
+	}
+	v, ok := used(e).(*types.Var)
+	switch {
+	case !ok || !isPackageVar(v) || depth > 10:
+		return false
+	case v.Pkg() != p.types:
+		return stdPackages[v.Pkg().Path()] != nil
+	}
+	vs := p.values[v]
+	if vs == nil || p.byInit[v] || p.written[v] != nil || len(vs.Values) != len(vs.Names) {
+		return false
+	}
+	for i, name := range vs.Names {
+		if p.info.Defs[name] == v {
+			return p.isTextError(vs.Values[i], depth+1)
+		}
+	}
+	return false
 }
 
 // makesFunc reports whether the value of v holds a function that may hold
@@ -967,10 +1023,25 @@ func (w *walk) changes(it *item, e ast.Expr) {
 		}
 		w.fail(it.p.at(e.Pos()), "it changes a value whose type is not told")
 	default:
-		if !isClosed(t) && holds(t, isReference) {
-			w.fail(it.p.at(e.Pos()), "it changes what a %s leads to", types.TypeString(t, (*types.Package).Name))
-		}
+		w.changesInside(it.p.at(e.Pos()), t)
 	}
+}
+
+// changesInside notes that a method of the standard library may change what a
+// value of its type t leads to: memory that only it knows of, or for package
+// reflect any.
+func (w *walk) changesInside(at string, t types.Type) {
+	if isClosed(t) || !holds(t, isReference) {
+		return
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok && pkgPath(n) != "reflect" {
+		w.note(write{at: at, path: []types.Type{t}})
+		return
+	}
+	if w.opaque == nil {
+		w.opaque = &Effect{At: at, What: "it calls a method of a " + types.TypeString(t, (*types.Package).Name)}
+	}
+	w.opaqueAny = true
 }
 
 // write notes that e is given a value.

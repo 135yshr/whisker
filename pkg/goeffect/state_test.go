@@ -245,6 +245,33 @@ func F() int { var e *E; if errors.As(top, &e) { e.n++; return e.n }; return -1 
 //go:embed limit.txt
 var limit string
 func F() int { return len(limit) }`},
+		{"a copy with comma ok", `import "math/big"
+var limits = map[string]big.Int{"a": *big.NewInt(1000000)}
+func F() bool { x, _ := limits["a"]; x.Sub(&x, big.NewInt(1)); return x.Int64() > 900000 }`},
+		{"a copy by an assertion", `import "math/big"
+var v any = *big.NewInt(10)
+func F() int { x := v.(big.Int); x.Sub(&x, big.NewInt(1)); return int(x.Int64()) }`},
+		{"a copy by an assertion with comma ok", `import "bytes"
+type T struct{ b bytes.Buffer }
+var v any = T{}
+func F() int { x, _ := v.(T); x.b.WriteByte('a'); return x.b.Len() }`},
+		{"a copy by a type switch", `import "math/big"
+var v any = *big.NewInt(10)
+func F() int { switch x := v.(type) { case big.Int: x.Sub(&x, big.NewInt(1)); return int(x.Int64()) }; return 0 }`},
+		{"a type made of one of the standard library", `import "math/big"
+type money big.Int
+var purse = money(*big.NewInt(1000000))
+func F() int { x := purse; p := (*big.Int)(&x); p.Sub(p, big.NewInt(1)); return int(p.Int64()) }`},
+		{"a file that is embedded, some lines below", "import _ \"embed\"\n//go:embed limit.txt\n\n// the text\nvar limit []byte\nfunc F() string { return string(limit) }"},
+		{"a function of an init called by one that is kept", `var n = map[int]int{}
+var hook func()
+func init() { add := func() { n[0]++ }; hook = func() { add() } }
+func Inc() int { hook(); return 1 }
+func F() int { return n[0] }`},
+		{"reflect", `import "reflect"
+var xs = []int{1}
+func Inc() int { reflect.ValueOf(xs).Index(0).SetInt(2); return 1 }
+func F() int { return xs[0] }`},
 	} {
 		if _, eff := analyzer(t, map[string]string{"lib": c.src}).Func("m/lib", "F"); eff == nil {
 			t.Errorf("%s: no effect found", c.name)

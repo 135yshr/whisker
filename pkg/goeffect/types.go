@@ -23,6 +23,12 @@ func holds(t types.Type, is func(types.Type) bool) bool {
 			return false
 		}
 		switch u := t.Underlying().(type) {
+		case *types.Tuple:
+			for v := range u.Variables() {
+				if look(v.Type()) {
+					return true
+				}
+			}
 		case *types.Slice:
 			return look(u.Elem())
 		case *types.Array:
@@ -123,8 +129,9 @@ type memory struct {
 	// a struct; one a slice is of may only be in an array.
 	pointed []types.Type
 	seen    []types.Type
-	// anError says that an error is among them, which may be any.
-	anError bool
+	// anError says that an error is among them, which may be any, and errorList
+	// that code may have a hold of the list of those that errors.Join joined.
+	anError, errorList bool
 }
 
 // has reports whether t is in list, by what it is made of: a value may be seen
@@ -260,6 +267,9 @@ func (m *memory) meets(wr write) types.Type {
 			return t
 		}
 	}
+	if m.errorList && wr.isSlice && isError(wr.path[len(wr.path)-1]) {
+		return errorType
+	}
 	if slices.ContainsFunc(m.direct, isGeneric) {
 		return wr.path[0]
 	}
@@ -300,17 +310,28 @@ func (m *memory) meetsPart(t types.Type, inArray bool) types.Type {
 	return nil
 }
 
+// sharing are the packages of the standard library with structs whose copies
+// share memory.
+var sharing = []string{"bufio", "bytes", "container/list", "container/ring", "io", "math/big", "strings"}
+
 // copied answers a struct of the standard library within a value of type t, not
 // through a reference, that shares memory with a copy of it and has methods that
 // change that, or nil.
 func copied(t types.Type) types.Type {
 	if n, ok := types.Unalias(t).(*types.Named); ok && IsStdPath(pkgPath(n)) {
-		switch {
-		case !slices.Contains([]string{"bufio", "bytes", "container/list", "container/ring", "math/big", "strings", "io"}, pkgPath(n)), stdStays(t):
+		if !slices.Contains(sharing, pkgPath(n)) || stdStays(t) {
 			return nil
 		}
 		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
 			return t
+		}
+		return nil
+	}
+	if all, ok := t.(*types.Tuple); ok { // x, ok := m[k]
+		for v := range all.Variables() {
+			if c := copied(v.Type()); c != nil {
+				return c
+			}
 		}
 		return nil
 	}
@@ -319,6 +340,9 @@ func copied(t types.Type) types.Type {
 		return copied(u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
+			if !f.Exported() && f.Pkg() != nil && slices.Contains(sharing, f.Pkg().Path()) {
+				return t // declared as type T bytes.Buffer
+			}
 			if c := copied(f.Type()); c != nil {
 				return c
 			}
@@ -327,11 +351,10 @@ func copied(t types.Type) types.Type {
 	return nil
 }
 
-// any is a type of memory in m that something may change, or nil. Where an error
-// is kept is not one: only errors.Join gives it, to code that is looked at.
+// any is a type of memory in m that something may change, or nil.
 func (m *memory) any() types.Type {
 	for _, t := range m.direct {
-		if !stdStays(t) && !isError(t) {
+		if !stdStays(t) {
 			return t
 		}
 	}

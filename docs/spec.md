@@ -5628,7 +5628,8 @@ shown to do nothing but give a result that its arguments alone decide. Its sourc
 is gone over, with every function it can reach, in every module, and it is refused
 where it, or one of those:
 
-- reads a package variable that `//go:embed` fills;
+- reads a package variable that `//go:embed` fills, or that an `init` gives the
+  address of, as a call of a method with a pointer receiver does;
 - writes to a package variable, or to memory that a package variable or an
   argument holds, or keeps an argument there;
 - reads a package variable that a function of its package, or the code that reads

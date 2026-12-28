@@ -225,6 +225,8 @@ func (a *Analyzer) read(p *pkg) error {
 		if at, ok := linked(f); ok {
 			return fmt.Errorf("%s: a //go:linkname ties it to code that is not read", p.at(at))
 		}
+		// Which variable a directive is of may be some lines below it.
+		embedding := slices.ContainsFunc(f.Comments, embeds)
 		for _, d := range f.Decls {
 			switch d := d.(type) {
 			case *ast.FuncDecl:
@@ -246,7 +248,7 @@ func (a *Analyzer) read(p *pkg) error {
 					for _, name := range vs.Names {
 						if v, ok := p.info.Defs[name].(*types.Var); ok {
 							p.values[v] = vs
-							if embeds(d.Doc) || embeds(vs.Doc) {
+							if embedding && len(vs.Values) == 0 {
 								p.written[v] = &Effect{At: p.at(name.Pos()), What: "gives it what a file holds (//go:embed)"}
 							}
 						}
@@ -284,12 +286,14 @@ func (a *Analyzer) changedBy(p *pkg, v *types.Var) *Effect {
 				if fd, ok := d.(*ast.FuncDecl); ok && (fd.Recv != nil || fd.Name.Name != "init") {
 					continue
 				}
+				atOnce := p.runAtOnce(d)
 				ast.Inspect(d, func(n ast.Node) bool {
 					lit, ok := n.(*ast.FuncLit)
-					if ok {
-						w.queue(p, lit)
+					if !ok || atOnce[lit] {
+						return true
 					}
-					return !ok
+					w.queue(p, lit)
+					return false
 				})
 			}
 		}
@@ -304,20 +308,73 @@ func (a *Analyzer) changedBy(p *pkg, v *types.Var) *Effect {
 	return by
 }
 
+// runAtOnce are the functions written in d, code that runs when the program
+// starts, that run only then: one that is called where it is written, or by the
+// name of a local variable that is only called, and not from another.
+func (p *pkg) runAtOnce(d ast.Decl) map[*ast.FuncLit]bool {
+	once := map[*ast.FuncLit]bool{}
+	called := map[*ast.Ident]bool{}
+	named := map[types.Object]*ast.FuncLit{}
+	depth := 0
+	var stack []ast.Node
+	later := map[types.Object]bool{}
+	ast.Inspect(d, func(n ast.Node) bool {
+		if n == nil {
+			if _, ok := stack[len(stack)-1].(*ast.FuncLit); ok {
+				depth--
+			}
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			depth++
+		case *ast.CallExpr:
+			switch fun := ast.Unparen(n.Fun).(type) {
+			case *ast.FuncLit:
+				once[fun] = true
+			case *ast.Ident:
+				called[fun] = depth == 0
+			}
+		case *ast.AssignStmt:
+			for i, l := range n.Lhs {
+				id, isIdent := l.(*ast.Ident)
+				if lit, ok := n.Rhs[min(i, len(n.Rhs)-1)].(*ast.FuncLit); ok && isIdent && n.Tok == token.DEFINE {
+					if obj := p.info.Defs[id]; obj != nil {
+						named[obj] = lit
+					}
+				}
+			}
+		case *ast.Ident:
+			if obj := p.info.Uses[n]; obj != nil && !called[n] {
+				later[obj] = true
+			}
+		}
+		return true
+	})
+	for obj, lit := range named {
+		if !later[obj] {
+			once[lit] = true
+		}
+	}
+	return once
+}
+
 // changes is changedBy of a variable that was not asked of yet.
 func (p *pkg) changes(v *types.Var) *Effect {
-	inside := copied(v.Type())
-	if !holds(v.Type(), isReference) && inside == nil {
-		return nil
-	}
-	if p.writes.effect != nil {
-		return p.writes.effect
-	}
 	t := v.Type()
 	if types.IsInterface(t) {
 		if t = p.given(v); t == nil {
 			t = v.Type()
 		}
+	}
+	inside := copied(t)
+	if !holds(t, isReference) && inside == nil {
+		return nil
+	}
+	if p.writes.effect != nil {
+		return p.writes.effect
 	}
 	var m memory
 	m.add(t)
@@ -329,7 +386,7 @@ func (p *pkg) changes(v *types.Var) *Effect {
 
 // embeds reports whether doc has a //go:embed directive.
 func embeds(doc *ast.CommentGroup) bool {
-	return doc != nil && slices.ContainsFunc(doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:embed") })
+	return slices.ContainsFunc(doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:embed") })
 }
 
 // linked finds a //go:linkname directive in f.
