@@ -25,7 +25,7 @@ func TestACounterexampleHasSmallIntegers(t *testing.T) {
 		// with other bytes would break nothing.
 		{"a callee that reads bytes",
 			"fn head0(s String) Int\n  ensures result >= 0\n{\n  match toBytes(s) {\n    [a, b, c, d, x, ..rest] => x,\n    _ => 0,\n  }\n}\n\n" +
-				"fn f(s String, n Int) Int\n  requires s == \"aaaaz\"\n  requires n >= 122\n  ensures result > n\n{\n  head0(s)\n}\n", "f", ""},
+				"fn f(s String, n Int) Int\n  requires s == \"aaaaz\"\n  requires n >= 122\n  ensures result > n\n{\n  head0(s)\n}\n", "f", `s = "aaaaz", n = 122`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -33,7 +33,7 @@ func TestACounterexampleHasSmallIntegers(t *testing.T) {
 			if rep.Status != verify.Counterexample {
 				t.Fatalf("want a counterexample, got %+v", rep)
 			}
-			if tc.detail != "" && rep.Detail != tc.detail {
+			if rep.Detail != tc.detail {
 				t.Errorf("want %s, got %+v", tc.detail, rep)
 			}
 			if rep.NotSmall {

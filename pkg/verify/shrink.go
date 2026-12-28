@@ -60,6 +60,7 @@ type shrinker struct {
 	best    map[string]sexp
 	asked   int
 	giveUps int
+	finer   int  // questions of between that were undecided
 	stopped bool // z3 was stopped at a question
 	failed  bool // a question could not be asked
 }
@@ -147,6 +148,10 @@ func (s *shrinker) settle(i, top int) {
 // between them in few steps. Near where a multiplication overflows it does not,
 // and a number it got part of the way to would be no smaller to read.
 func (s *shrinker) between(l intLeaf, below, above *big.Int) *big.Int {
+	// Not asked any more once that many were undecided, whatever the leaf.
+	if s.finer >= shrinkGiveUps {
+		return above
+	}
 	whole, before, kept := s.limit.Steps, s.giveUps, s.best
 	s.limit.Steps = min(betweenSteps, whole)
 	defer func() { s.limit.Steps = whole }()
@@ -160,6 +165,8 @@ func (s *shrinker) between(l intLeaf, below, above *big.Int) *big.Int {
 			below = mid
 		default:
 			if !s.failed {
+				// Counted apart from the grid's questions, which are still asked.
+				s.finer += s.giveUps - before
 				s.giveUps, s.best = before, kept
 			}
 			return above
