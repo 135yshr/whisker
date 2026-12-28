@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -325,12 +326,14 @@ func TestTheCasesHaveNothingToUnfold(t *testing.T) {
 (set-logic ALL)
 (declare-datatypes ((L 0)) (((nil) (cons (hd Int) (tl L)))))
 (define-fun-rec len ((l L)) Int (ite ((_ is nil) l) 0 (+ 1 (len (tl l)))))
+(define-fun size ((l L)) Int (len l))
+(define-fun other ((l L)) Int (+ (len l) 1))
 (declare-const xs L)
 (assert (forall ((l L)) (>= (len l) 0))) ; lemma
 (assert (forall ((l L)) (>= (len l) 0)))
 (assert (> (len xs) 0))
 `)
-	if strings.Contains(head, "define-fun-rec") || strings.Contains(head, "forall") || !slices.Equal(recs, []string{"len"}) {
+	if strings.Contains(head, "define-fun-rec") || strings.Contains(head, "forall") || !maps.Equal(recs, map[string]string{"len": "len", "size": "len"}) {
 		t.Errorf("recs %v, head:\n%s", recs, head)
 	}
 	for _, want := range []string{"(declare-fun len (L) Int)", "(define-fun len.once ((l L)) Int ", "(assert (> (len xs) 0))"} {
@@ -338,7 +341,7 @@ func TestTheCasesHaveNothingToUnfold(t *testing.T) {
 			t.Errorf("no %s in:\n%s", want, head)
 		}
 	}
-	if got := unfolded(recs, `(> (len (tl xs)) 0)`, `(= s "(len xs)")`); got != "(assert (= (len (tl xs)) (len.once (tl xs))))\n" {
+	if got := unfolded(recs, `(> (size (tl xs)) 0)`, `(= s "(len xs)")`); got != "(assert (= (size (tl xs)) (len.once (tl xs))))\n" {
 		t.Errorf("unfolded: %s", got)
 	}
 }

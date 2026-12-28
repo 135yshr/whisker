@@ -97,7 +97,7 @@ What keeps this from proving what is not so:
   none is lost.
 
 Each case is given a fixed part of the question's steps, and no more are asked
-once eight were not decided in theirs, so the answer is the same on any machine
+of one induction once eight were not decided in theirs, so the answer is the same on any machine
 and arithmetic beyond the solver does not hold the question up for long. The tests make programs at random and run what was shown of
 them on some thousands of lists (`pkg/verify/induction_internal_test.go`), and
 hold contracts that are nearly right to a counterexample or `unknown`

@@ -42,6 +42,7 @@ func TestAFoldIsShownByInduction(t *testing.T) {
 func TestAFilterAndAMapAreShownByInduction(t *testing.T) {
 	t.Parallel()
 	for name, src := range map[string]string{
+		"append":     "fn f(xs List[Int], y Int) List[Int]\n  ensures filter(result, fn(x) { x != y }) == result\n{\n  filter(append(xs, y), fn(x) { x != y })\n}\n",
 		"none left":  "fn f(xs List[Int]) List[Int]\n  ensures len(filter(result, fn(x) { x <= 0 })) == 0\n{\n  filter(xs, fn(x) { x > 0 })\n}\n",
 		"all kept":   "fn f(xs List[Int]) List[Int]\n  ensures filter(result, fn(x) { x > 0 }) == result\n{\n  filter(xs, fn(x) { x > 0 })\n}\n",
 		"map":        "fn f(xs List[Int]) List[Int]\n  ensures len(filter(result, fn(x) { x < 0 })) == 0\n{\n  map(xs, fn(x) { if x < 0 { 0 } else { x } })\n}\n",
