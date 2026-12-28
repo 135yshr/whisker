@@ -149,6 +149,22 @@ func (s *propSettings) get() (seed uint64, count int, err error) {
 	return s.seed, s.count, s.err
 }
 
+// goRunCases is how many inputs the trial of a function that calls Go that is
+// not read is given: the cases asked for, or when none are, many more than a
+// proof is tried by, since only running it tells anything of it.
+func (s *propSettings) goRunCases() int {
+	getenv := s.getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if getenv(rttesting.EnvPropCount) != "" {
+		return 0
+	}
+	return defaultGoRunCases
+}
+
+const defaultGoRunCases = 10_000
+
 // propCount is rttesting.PropCount, read from the settings' environment.
 func (s *propSettings) propCount() (int, error) {
 	if s.getenv == nil {

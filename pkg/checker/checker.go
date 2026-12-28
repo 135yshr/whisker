@@ -107,6 +107,15 @@ type TypeInfo struct {
 	// member is has Path the package and Name the type, a dot, and the method,
 	// as Go spells them. verify expands such a call too.
 	GoReadMethods map[*ast.MemberExpr]types.GoMember
+	// GoRun holds the members that name a Go function, or in a call a method
+	// (named as in GoReadMethods), that is not read completely and is known to
+	// have no side effects (types.GoEffects): a pure function may call it, and
+	// what it does is known by running it alone.
+	GoRun map[*ast.MemberExpr]types.GoMember
+	// Effects says, of each function that may have side effects, an effect fn or
+	// one a test runner runs, what it was first found to do that has some.
+	// An assertion is not said: it does nothing but stop a run.
+	Effects map[string]string
 	// GoSentinels holds the members that name a sentinel error of the user's
 	// module, with what the member is: the String of its Message, which a backend
 	// reads with its Error method.
@@ -163,6 +172,8 @@ func NewTypeInfo() *TypeInfo {
 		GoModelCalls:   make(map[*ast.MemberExpr]GoModelCall),
 		GoInvariants:   make(map[*ast.InvariantStmt]GoInvariant),
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
+		GoRun:          make(map[*ast.MemberExpr]types.GoMember),
+		Effects:        make(map[string]string),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
 
@@ -2319,7 +2330,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		// Check built-in functions, when the name still reaches one here.
 		if c.reachesBuiltin(ident.Name) {
 			if effectBuiltin(ident.Name) {
-				c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", ident.Name))
+				c.noteBuiltinEffect(e.Token.Pos, ident.Name)
 			}
 			c.noteCallbackEffects(e, ident.Name)
 			c.checkParMapArg(e, ident.Name)

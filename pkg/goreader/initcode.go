@@ -65,8 +65,9 @@ func sameDir(a, b string) bool {
 // in each but those of the standard library and of the modules in trusted.
 // Published modules the module requires are looked in as the module is: a
 // program that links one would run its initialization code too. It answers
-// the first found, or nil.
-func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots []string, trusted []Trusted) (*InitCode, error) {
+// the first found, or nil. harmless, when it is not nil, is asked about a
+// package that has some, and what it answers for is passed over.
+func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots []string, trusted []Trusted, harmless func(importPath string) bool) (*InitCode, error) {
 	// JSON, which holds any path as it is: a tab or a comma in the name of
 	// a directory or a file does not hide a package.
 	const fields = "ImportPath,Dir,Module,GoFiles,CgoFiles,Standard"
@@ -138,6 +139,9 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 		// The line is the one in the file, not one a //line directive names.
 		for i, file := range files {
 			if pos, ok := initCodeIn(file, declared); ok {
+				if harmless != nil && harmless(p.path) {
+					break
+				}
 				return &InitCode{Pkg: p.path, At: at(p.goFiles[i], fset.PositionFor(pos, false).Line)}, nil
 			}
 		}

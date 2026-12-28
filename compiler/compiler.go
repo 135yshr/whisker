@@ -57,6 +57,9 @@ type Compiler struct {
 	// solveLimit is what the solver is given for one function's inputs (see
 	// SetSolveLimit).
 	solveLimit verify.Limit
+	// goRunCases is how many inputs the trial of a function that calls Go that
+	// is not read is given (see SetGoRunCases).
+	goRunCases int
 	// solveStopped says, of each function whose inputs z3 was interrupted
 	// at finding, why.
 	solveStopped map[string]string
@@ -201,11 +204,12 @@ func (c *Compiler) compileProgToGo(prog *ast.Program, filename string, site *bui
 // compileProgWith is compileProgToGo with the Go written by write, given the
 // generator set up for the program.
 func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *buildSite, write func(*codegen.Generator, *ast.Program) (string, error)) (string, error) {
-	// A program that imports its own Go module is read the way a build reads
-	// it, in a build directory that is removed again, so that what is pure is
-	// the same for transpile as for run and check. Any other program is only
-	// shown, and keeps the lenient reading.
-	if site == nil && c.importsUserModule(prog, filename) {
+	// A program that imports its own Go module, or whose pure functions call
+	// the Go of another, is read the way a build reads it, in a build directory
+	// that is removed again, so that what is pure is the same for transpile as
+	// for run and check. Any other program is only shown, and keeps the lenient
+	// reading.
+	if site == nil && (c.importsUserModule(prog, filename) || pureCallsModule(prog)) {
 		own, siteErr := newBuildSite("whisker-transpile-*", filename)
 		if siteErr != nil {
 			return "", siteErr

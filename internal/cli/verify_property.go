@@ -92,6 +92,9 @@ type verification struct {
 	unread bool
 	// atRun counts the contracts reported as checked only when they run.
 	atRun int
+	// tried counts those reported as tried and not proved, for the Go that
+	// they call.
+	tried int
 	// typesAtRun are the types counted in it, each with its file.
 	typesAtRun                 map[string]bool
 	refused, refusedProperties bool
@@ -887,6 +890,9 @@ func (v *verification) print(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome
 	case o.err != nil:
 		fmt.Fprintln(v.stderr, o.err)
 		v.status = 1
+	case o.held && (o.skipped != "" || o.rep.Status == verify.Unknown):
+		fmt.Fprintf(stdout, "not proved: %s (%s)\n", label(fn), orElse(o.skipped, o.rep.Detail))
+		v.tried++
 	case o.skipped != "":
 		fmt.Fprintf(stdout, "skipped: %s (%s)\n", label(fn), o.skipped)
 		// A function with no contract has nothing that a skip would leave

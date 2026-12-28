@@ -111,7 +111,8 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // being counted: one the function refuses is no counterexample. A result that
 // breaks an ensures clause, or any other failure, falsifies the contract, and
 // the input is shrunk. When nearly every input is dropped the contract was not
-// really tried, and the trial is skipped. hints, what the requires says of
+// really tried, and the trial is skipped: as many as a trial has by default are
+// enough, however many more were asked for. hints, what the requires says of
 // the inputs, narrow the generators and give inputs to run first (see Hint).
 func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
 	return trialContract(fnName, names, typeNames, fn, seed, count, false, nil, hints)
@@ -124,6 +125,9 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
+	}
+	if len(typeNames) == 0 {
+		count = 1 // there is one input
 	}
 	plan, why := planInputs(typeNames, hints)
 	if why != "" {
@@ -214,7 +218,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		trial.Message = "no input that satisfied requires was done within the steps a run has, so the contract was not tried"
 		return trial
 	}
-	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < count && refused*discardDen >= trial.Attempts*discardNum {
+	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < min(count, DefaultPropCount) && refused*discardDen >= trial.Attempts*discardNum {
 		trial.Outcome = TrialSkipped
 		kept := "satisfied requires"
 		if trustCallees {

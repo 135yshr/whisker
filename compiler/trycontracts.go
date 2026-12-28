@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/verify"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
@@ -50,6 +51,7 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 		return nil, err
 	}
 	prog.Stmts = declarationsOf(prog)
+	var mentions map[string]checker.Mentions
 
 	site, err := newBuildSite("whisker-trial-*", srcPath)
 	if err != nil {
@@ -61,6 +63,7 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 		g.SetInputSolver(c.inputSolver(p))
 		code, notTried, genErr := g.GenerateTrial(p, fns)
 		out.NotTried = notTried
+		mentions = g.Mentions(p)
 		return code, genErr
 	})
 	if err != nil {
@@ -81,16 +84,78 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 	if err != nil {
 		return nil, err
 	}
-	runTrials(bin, tried, seed, count, out)
+	runTrials(bin, tried, func(fn string) trialRun { return c.trialRun(site, mentions[fn], seed, count) }, out)
 	return out, nil
+}
+
+// SetGoRunCases sets how many inputs a trial of a function that calls Go that
+// is not read (see checker.TypeInfo.GoRun) is given, when it is more than the
+// count of the others: running it is all that tells anything of what it does.
+func (c *Compiler) SetGoRunCases(n int) { c.goRunCases = n }
+
+// trialRun is what the run of one trial is given.
+type trialRun struct {
+	seed  uint64
+	count int
+	// values are what the inputs are made of, "" for none in particular.
+	values string
+}
+
+// maxTrialValues is how many bytes the text of the values of a trial may be:
+// a system bounds the environment of a process.
+const maxTrialValues = 16 << 10
+
+// trialRun is what the trial of a function that names what m says is given.
+func (c *Compiler) trialRun(site *buildSite, m checker.Mentions, seed uint64, count int) trialRun {
+	run := trialRun{seed: seed, count: count}
+	if len(m.GoRun) == 0 {
+		return run
+	}
+	run.count = max(count, c.goRunCases)
+	v := rttesting.TrialValues{Strings: m.Strings, Runes: m.Runes, Ints: m.Ints}
+	for _, gf := range m.GoRun {
+		if j, effect := site.effects.Func(gf.Path, gf.Name); effect == nil {
+			v.Strings = append(v.Strings, j.Strings...)
+			v.Runes = append(v.Runes, j.Runes...)
+			v.Ints = append(v.Ints, j.Ints...)
+		}
+	}
+	v.Strings = slices.DeleteFunc(v.Strings, func(s string) bool { return len(s) > maxTrialString })
+	slices.Sort(v.Strings)
+	slices.Sort(v.Runes)
+	slices.Sort(v.Ints)
+	v.Strings, v.Runes, v.Ints = slices.Compact(v.Strings), slices.Compact(v.Runes), slices.Compact(v.Ints)
+	for {
+		text, err := json.Marshal(v)
+		if err != nil {
+			return run
+		}
+		if len(text) <= maxTrialValues {
+			run.values = string(text)
+			return run
+		}
+		// Every other one is left out, so that what is kept is from all of them.
+		v.Strings, v.Runes, v.Ints = half(v.Strings), half(v.Runes), half(v.Ints)
+	}
+}
+
+// maxTrialString is how long a string that inputs are made of may be, in bytes.
+const maxTrialString = 32
+
+func half[T any](xs []T) []T {
+	var out []T
+	for i := 0; i < len(xs); i += 2 {
+		out = append(out, xs[i])
+	}
+	return out
 }
 
 // runTrials runs bin for each function of tried and puts what became of it in
 // out. Each is tried in a run of its own, so that one whose run ends the
 // process, as a stack that overflows does, leaves the others alone.
-func runTrials(bin string, tried []string, seed uint64, count int, out *ContractTrials) {
+func runTrials(bin string, tried []string, given func(fn string) trialRun, out *ContractTrials) {
 	for i, fn := range tried {
-		trial, why, err := runTrial(bin, fn, seed, count)
+		trial, why, err := runTrial(bin, fn, given(fn))
 		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
 			out.Interrupted[fn] = stopped
 			continue
@@ -113,12 +178,13 @@ func runTrials(bin string, tried []string, seed uint64, count int, out *Contract
 // runTrial runs bin, a program of TryContracts or TryProperties, to try fn
 // alone, and answers the trial, or why the run did not give one. The error is
 // a run that could not be made at all, or a *verify.Interrupted.
-func runTrial(bin, fn string, seed uint64, count int) (trial *rttesting.ContractTrial, why string, err error) {
+func runTrial(bin, fn string, given trialRun) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer
 	err = runAlone(bin, []string{
-		rttesting.EnvPropSeed + "=" + strconv.FormatUint(seed, 10),
-		rttesting.EnvPropCount + "=" + strconv.Itoa(count),
+		rttesting.EnvPropSeed + "=" + strconv.FormatUint(given.seed, 10),
+		rttesting.EnvPropCount + "=" + strconv.Itoa(given.count),
 		rttesting.EnvTrialFunc + "=" + fn,
+		rttesting.EnvTrialValues + "=" + given.values,
 	}, &stdout, &stderr)
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
 		return nil, "", stopped

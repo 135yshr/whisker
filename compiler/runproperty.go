@@ -69,7 +69,8 @@ func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []stri
 		return nil, err
 	}
 	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, NotTried: map[string]string{}}
-	runTrials(bin, fns, seed, count, out)
+	mentions := typeInfo.MentionsOf(prog)
+	runTrials(bin, fns, func(fn string) trialRun { return c.trialRun(site, mentions[fn], seed, count) }, out)
 	return out, nil
 }
 

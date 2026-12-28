@@ -279,9 +279,9 @@ func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
 }
 
 // [AC6] An error made in a body (errors.New, fmt.Errorf), a wrapped error and
-// an error type of the module are not read: the Go function is not pure, and
-// the program does not check, with the reason verify gives.
-func TestAGoErrorThatIsNotReadLeavesTheFunctionImpure(t *testing.T) {
+// an error type of the module are not read: the function that calls the Go
+// function is left out, with the reason verify gives.
+func TestAGoErrorThatIsNotReadLeavesTheFunctionOut(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ body, why string }{
 		"errors.New in a body": {"return 0, errors.New(\"zero\")", "a call of errors.New, which is outside the module, is not read"},
@@ -294,14 +294,10 @@ func TestAGoErrorThatIsNotReadLeavesTheFunctionImpure(t *testing.T) {
 			lib := "package lib\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrZero = errors.New(\"zero\")\n\n" +
 				"var _ = fmt.Sprint\n\ntype MyErr struct{ Code int }\n\nfunc (e MyErr) Error() string { return \"my\" }\n\n" +
 				"func F(n int) (int, error) {\n\tif n == 0 {\n\t\t" + tc.body + "\n\t}\n\treturn n, nil\n}\n"
-			_, _, cerrs := checkGoFiles(t, map[string]string{"lib/lib.go": lib},
-				"fn f(n Int) Bool {\n  match lib.f(n) {\n    Ok(v) => true\n    Err(e) => false\n  }\n}\n")
-			var all []string
-			for _, e := range cerrs {
-				all = append(all, e.Error())
-			}
-			if got := strings.Join(all, "\n"); !strings.Contains(got, "cannot call lib.f, which has side effects") || !strings.Contains(got, tc.why) {
-				t.Errorf("check: %s", got)
+			got := notWritten(t, map[string]string{"lib/lib.go": lib},
+				"fn f(n Int) Bool {\n  match lib.f(n) {\n    Ok(v) => true\n    Err(e) => false\n  }\n}\n", "f")
+			if !strings.Contains(got, "it calls lib.f, Go that is not read") || !strings.Contains(got, tc.why) {
+				t.Errorf("got %q", got)
 			}
 		})
 	}

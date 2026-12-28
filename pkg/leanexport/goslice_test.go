@@ -267,8 +267,8 @@ func TestAnAppendToAParameterIsWritten(t *testing.T) {
 }
 
 // [AC8] What verify does not read of slices and maps is not read at all: the
-// Go function is not pure to the checker, which says why in verify's words,
-// so no pure function calls it and the file is not written.
+// checker refuses a pure function that calls the Go function, or, when it has
+// no side effects, the function is left out. Either says why in verify's words.
 func TestAGoSliceOrMapVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
@@ -280,9 +280,8 @@ func TestAGoSliceOrMapVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, _, errs := checkGoFiles(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn g(xs List[Int]) Int { lib.f(xs) }\n")
-			if len(errs) == 0 || !strings.Contains(errs[0].Error(), tc.why) {
-				t.Errorf("check: %v", errs)
+			if got := notWritten(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn g(xs List[Int]) Int { lib.f(xs) }\n", "g"); !strings.Contains(got, tc.why) {
+				t.Errorf("got %q", got)
 			}
 		})
 	}

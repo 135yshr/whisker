@@ -14,10 +14,11 @@ import (
 // of the file at path as it was read, on generated inputs (see
 // compiler.TryContracts), with the inputs z3 finds to satisfy their requires
 // run first (see useSolver). A test stands in a trial.
-var tryContracts = func(path string, source readAs, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+var tryContracts = func(path string, source readAs, fns []string, seed uint64, count, goRunCases int, limit verify.Limit) (*compiler.ContractTrials, error) {
 	c := source.compiler()
 	_ = useSolver(c)
 	c.SetSolveLimit(limit)
+	c.SetGoRunCases(goRunCases)
 	return c.TryContracts(path, source.text, fns, seed, count)
 }
 
@@ -102,7 +103,7 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 	for _, fn := range order {
 		o := outcomes[fn.Name]
 		// Where there is no input, a trial has none to try.
-		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
+		if o == nil || o.err != nil || len(fn.Ensures) == 0 && (!o.goRun || !hasContract(fn)) || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
 			continue
 		}
 		if o.early != nil {
@@ -118,7 +119,7 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, source, fns, seed, count, limit)
+	trials, err := tryContracts(path, source, fns, seed, count, settings.goRunCases(), limit)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -133,14 +134,17 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 
 // tryProperties tries, on generated inputs, each property of order that is
 // unknown, as tryUnproved tries a contract: one an input falsifies is a
-// counterexample. A skipped one is not run: it may be skipped for what it does
-// when run, such as printing.
+// counterexample. A skipped one is not run, since it may be skipped for what it
+// does when run, such as printing, unless it is skipped for the Go it calls and
+// nothing it does has side effects.
 func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || o.skipped != "" || !verify.IsProperty(fn) ||
-			o.rep.Status != verify.Unknown || o.rep.NoInput {
+		if o == nil || o.err != nil || !verify.IsProperty(fn) {
+			continue
+		}
+		if o.skipped != "" && (!o.goRun || o.effect) || o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput) {
 			continue
 		}
 		fns = append(fns, fn.Name)
@@ -152,7 +156,7 @@ func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcom
 	if err != nil {
 		return err
 	}
-	trials, err := tryPropertyTrials(p, fns, seed, count)
+	trials, err := tryPropertyTrials(p, fns, seed, count, settings.goRunCases())
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -167,12 +171,14 @@ func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcom
 
 // tryPropertyTrials tries the properties fns of p (see
 // compiler.TryProperties). A test stands in a trial.
-var tryPropertyTrials = func(p program, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+var tryPropertyTrials = func(p program, fns []string, seed uint64, count, goRunCases int) (*compiler.ContractTrials, error) {
 	path := p.path
 	if p.test != nil {
 		path = inferSourceFile(path)
 	}
-	return compiler.New(nil).TryProperties(path, p.source, p.test, fns, seed, count)
+	c := compiler.New(nil)
+	c.SetGoRunCases(goRunCases)
+	return c.TryProperties(path, p.source, p.test, fns, seed, count)
 }
 
 // triedAs says in o, the outcome of the function name, what became of its
@@ -195,6 +201,9 @@ func (o *outcome) triedAs(name string, trials *compiler.ContractTrials) {
 	case rttesting.TrialFailed:
 		o.brokeOn(t)
 	case rttesting.TrialPassed:
+		// Where more inputs did not end than did, what the function does is
+		// not known on most of those its requires takes.
+		o.held = o.goRun && t.Cases > t.Slow
 		o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 		if t.Solved > 0 {
 			o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
@@ -232,7 +241,7 @@ func tryBeforeProving(path string, source readAs, fn *ast.FuncStmt, o *outcome, 
 	if err != nil {
 		return
 	}
-	trials, err := tryContracts(path, source, []string{fn.Name}, seed, count, limit)
+	trials, err := tryContracts(path, source, []string{fn.Name}, seed, count, settings.goRunCases(), limit)
 	if err != nil {
 		return
 	}

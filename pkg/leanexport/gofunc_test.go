@@ -46,6 +46,21 @@ func exportGoFilesIn(t *testing.T, env []string, files map[string]string, src st
 	return leanexport.Export(prog, info, leanexport.Options{Theorems: true})
 }
 
+// notWritten answers why the function fn of src is not written: what the checker
+// says of the program, or why it is left out.
+func notWritten(t *testing.T, files map[string]string, src, fn string) string {
+	t.Helper()
+	prog, info, errs := checkGoFiles(t, files, src)
+	if len(errs) > 0 {
+		var all []string
+		for _, e := range errs {
+			all = append(all, e.Error())
+		}
+		return strings.Join(all, "\n")
+	}
+	return skippedFor(leanexport.Export(prog, info, leanexport.Options{Theorems: true}), fn)
+}
+
 // checkGoFiles writes the files into the module as exportGoFiles does, and
 // checks the program as export checks it.
 func checkGoFiles(t *testing.T, files map[string]string, src string) (*ast.Program, *checker.TypeInfo, []*checker.TypeError) {

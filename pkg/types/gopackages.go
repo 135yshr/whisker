@@ -155,3 +155,14 @@ type GoPurity interface {
 	// another module): nothing is known of what it does.
 	Pure(path, name string) (pure bool, why string)
 }
+
+// GoEffects is what a GoPackages may also offer: whether a Go function that is
+// not read completely is known all the same to do nothing but give a result,
+// the same one for the same arguments. A pure function may call it; what it
+// gives is found by running it, so no proof goes through it.
+type GoEffects interface {
+	// NoEffect is asked of a function as GoPurity.Pure is. When it answers
+	// false, why says where and why, or is empty when the function is not in a
+	// package that is looked at (the standard library).
+	NoEffect(path, name string) (free bool, why string)
+}

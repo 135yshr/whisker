@@ -19,7 +19,8 @@ func runCheckCommand(args []string) {
 // the proof file of each file that has one beside it (see checkLean), unless
 // -no-lean is given. Each always runs, so the person sees every problem and not
 // only the first. It answers 1 when one failed, and 0 when all passed; the last
-// line then says how many contracts are checked only when they run. With no
+// line then says how many contracts are not proved: those checked only when they
+// run, and those of functions that call Go that is not read, which were tried. With no
 // files at all it refuses, once, unless -allow-empty is given: then it passes
 // with a note.
 func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
@@ -103,7 +104,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	status, atRun := runVerifyCounting(e, verifyArgs, stdout, stderr)
+	status, left := runVerifyCounting(e, verifyArgs, stdout, stderr)
 	if hasSince {
 		guardArgs := slices.Concat([]string{"-since", since}, limitArgs, patterns)
 		if runGuard(e, guardArgs, stdout, stderr) != 0 {
@@ -118,13 +119,26 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: check refused this change\n")
 		return 1
 	}
-	switch atRun {
-	case 0:
-		fmt.Fprintln(stdout, "All checks passed")
-	case 1:
-		fmt.Fprintln(stdout, "All checks passed, but 1 contract is not proved: it is checked only when it runs (named above)")
-	default:
-		fmt.Fprintf(stdout, "All checks passed, but %d contracts are not proved: they are checked only when they run (named above)\n", atRun)
-	}
+	fmt.Fprintln(stdout, passed(left))
 	return 0
+}
+
+// passed is the last line of a check that passed, which counts the contracts
+// that are not proved.
+func passed(left notProved) string {
+	n := left.atRun + left.tried
+	many := fmt.Sprintf("All checks passed, but %d contracts are not proved: ", n)
+	switch {
+	case n == 0:
+		return "All checks passed"
+	case n == 1 && left.tried == 1:
+		return "All checks passed, but 1 contract is not proved: it was only tried on generated inputs (named above)"
+	case n == 1:
+		return "All checks passed, but 1 contract is not proved: it is checked only when it runs (named above)"
+	case left.tried == 0:
+		return many + "they are checked only when they run (named above)"
+	case left.atRun == 0:
+		return many + "they were only tried on generated inputs (named above)"
+	}
+	return many + fmt.Sprintf("%d only tried on generated inputs, and %d checked only when run (named above)", left.tried, left.atRun)
 }

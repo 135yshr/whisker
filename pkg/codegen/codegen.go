@@ -125,8 +125,11 @@ type Generator struct {
 	// generators of a property's inputs are built from. genDecls are those
 	// the generators reach, at the arguments they are used with, in the order
 	// first reached, for the program to describe to runtime/testing.
-	typeDecls   map[string]ast.Stmt
-	genDecls    []*genDecl
+	typeDecls map[string]ast.Stmt
+	genDecls  []*genDecl
+	// goStructs lets a struct of a Go package be one of them (see
+	// GenerateTrial); whether a value of it can be made is found by the run.
+	goStructs   bool
 	genDeclared map[string]bool
 }
 
@@ -302,6 +305,12 @@ func NewTest() *Generator {
 // SetTypeInfo stores type checking results for use in code generation.
 func (g *Generator) SetTypeInfo(ti *checker.TypeInfo) {
 	g.typeInfo = ti
+}
+
+// Mentions is checker.TypeInfo.MentionsOf of a program the generator is set up
+// for.
+func (g *Generator) Mentions(prog *ast.Program) map[string]checker.Mentions {
+	return g.typeInfo.MentionsOf(prog)
 }
 
 // prefixes are the test-function prefixes of the program's dialect.

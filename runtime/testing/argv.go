@@ -97,6 +97,9 @@ func (w *argWriter) value(v rt.Value) (string, bool) {
 		s, ok := w.values(vals)
 		return x.Type() + "(" + s + ")", ok
 	case *rt.Map:
+		if _, isGo := goStructOf(x); isGo {
+			return "", false // a Dict is no value of the struct's type
+		}
 		var parts []string
 		for k, item := range x.All() {
 			val, ok := w.value(item)

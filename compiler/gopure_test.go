@@ -46,36 +46,43 @@ func TestPureFnCallsAGoFunctionThatIsRead(t *testing.T) {
 	}
 }
 
-// A pure fn calling a Go function with a loop does not compile, and the error
-// says where the Go function stops being readable.
-func TestPureFnCallingAGoFunctionWithALoopFails(t *testing.T) {
+// A pure fn calls a Go function that is not read, here for its loop, when it is
+// shown to have no effects: run and transpile accept it, through another
+// package too.
+func TestPureFnCallsAGoFunctionWithALoopThatHasNoEffects(t *testing.T) {
 	t.Parallel()
 	env := offlineGo(t)
-	app := pureApp(t, pureImports+"fn total(n Int) Int { loop.sum(n) }\nprint(total(3))\n")
-	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
-	if err == nil {
-		t.Fatal("should not compile")
-	}
-	for _, want := range []string{
-		"function total is pure, so it cannot call loop.sum, which has side effects",
-		"loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read",
-		"declare it as effect fn",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("missing %q in:\n%v", want, err)
-		}
+	app := pureApp(t, pureImports+"fn total(n Int) Int { loop.sum(n) }\nfn both(n Int) Int { viaLoop.twice(n) }\nprint(total(3))\nprint(both(3))\n")
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
+	if err != nil || out != "6\n12\n" {
+		t.Fatalf("got %q, %v", out, err)
 	}
 }
 
-// What a Go function calls is read too, across packages: the reason points at
-// the function that has the loop.
-func TestPureFnCallingAGoFunctionThatCallsALoopFails(t *testing.T) {
+// A Go function with a loop that has an effect does not compile, and the error
+// says where the reader stops and where the effect is, across packages.
+func TestPureFnCallingAGoFunctionWithAnEffectFails(t *testing.T) {
 	t.Parallel()
 	env := offlineGo(t)
-	app := pureApp(t, pureImports+"fn total(n Int) Int { viaLoop.twice(n) }\nprint(total(3))\n")
-	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
-	if err == nil || !strings.Contains(err.Error(), "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
-		t.Fatalf("got %v", err)
+	const count = "package count\n\nvar calls int\n\nfunc Sum(n int) int {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal += i\n\t}\n\tcalls++\n\treturn total\n}\n"
+	const via = "package via\n\nimport \"example.com/app/count\"\n\nfunc Twice(n int) int { return count.Sum(n) * 2 }\n"
+	for call, name := range map[string]string{"count.sum": "count", "via.twice": "via"} {
+		app := pureApp(t, "import go \"example.com/app/"+name+"\"\n\nfn total(n Int) Int { "+call+"(n) }\nprint(total(3))\n")
+		writeModTree(t, app, map[string]string{"count/count.go": count, "via/via.go": via})
+		_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
+		if err == nil {
+			t.Fatal("should not compile")
+		}
+		for _, want := range []string{
+			"function total is pure, so it cannot call " + call + ", which has side effects",
+			"count/count.go:7: a loop whose condition is not i < a bound that does not change is not read",
+			"count/count.go:10: it changes",
+			"declare it as effect fn",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("missing %q in:\n%v", want, err)
+			}
+		}
 	}
 }
 

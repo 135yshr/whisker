@@ -69,6 +69,7 @@ const maxNarrowLen = 50 * MaxLen
 // parameter, narrowed where a hint bounds it, the orders to put pairs of them
 // in, and the inputs the solver found.
 type inputPlan struct {
+	types  []string
 	gens   []Gen
 	orders []planOrder
 	solved [][]rt.Value
@@ -259,7 +260,7 @@ func (sp *span) narrow(op string, k int64) bool {
 // makes its inputs, given what hints its requires says. The error is a type
 // with no generator.
 func planInputs(typeNames []string, hints []Hint) (plan *inputPlan, whyNot string) {
-	plan = &inputPlan{gens: make([]Gen, len(typeNames))}
+	plan = &inputPlan{types: typeNames, gens: make([]Gen, len(typeNames))}
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
 		if !ok {
@@ -359,6 +360,9 @@ func (p *inputPlan) generate(r *rand.Rand, i int) []rt.Value {
 		// Each argument starts at its own edge, so the edge phase pairs
 		// different edge values rather than the same one with itself.
 		args[j] = g.Generate(r, i+j)
+		if named != nil && j > 0 && p.types[j-1] == p.types[j] && r.IntN(4) == 0 {
+			args[j] = like(r, args[j-1], args[j])
+		}
 	}
 	// Swapping one pair can put another out of order: the pairs are gone over
 	// until none is.
@@ -455,6 +459,13 @@ func (sc *scale) narrowGen(base Gen, sp span) (Gen, bool) {
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if k, ok := pick(edges, i); ok {
 				return sc.val(k)
+			}
+			if named != nil && r.IntN(2) == 0 {
+				// The generator of the whole type knows the values of the run.
+				v := base.Generate(r, edgeSkip)
+				if k, ok := sc.key(v); ok && in(k) {
+					return v
+				}
 			}
 			k := min(max(sc.draw(r, sp.lo, sp.hi, c), sp.lo), sp.hi)
 			if v, ok := sc.validIn(k, sp); ok {

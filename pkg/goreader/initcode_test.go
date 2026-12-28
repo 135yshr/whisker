@@ -134,7 +134,7 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 				files[k] = v
 			}
 			root := initModule(t, files)
-			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil)
+			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,7 +193,7 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 				}
 				trusted = append(trusted, tr)
 			}
-			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, trusted)
+			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, trusted, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +226,7 @@ func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil)
+	found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestInitCodeInAModuleCacheWithATabIsFound(t *testing.T) {
 			"GONOSUMCHECK=1", "GOFLAGS=-mod=mod -modcacherw", "GOSUMDB=off", "GOWORK=off", "GOTOOLCHAIN=local")
 		return cmd
 	}
-	found, err := goreader.FindInitCode(goCmd, root, []string{module + "/calc"}, nil)
+	found, err := goreader.FindInitCode(goCmd, root, []string{module + "/calc"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

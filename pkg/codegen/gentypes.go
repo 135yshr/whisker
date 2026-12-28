@@ -25,6 +25,9 @@ type genDecl struct {
 	// check is the Go function that checks a record's requires clauses, "" for
 	// a type with none.
 	check string
+	// goRef is how the generated Go writes a struct of the Go package imported
+	// as goPkg, "" for a type of the program's: it has none of the rest.
+	goRef, goPkg string
 }
 
 type genField struct {
@@ -166,6 +169,14 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 		return "(" + strings.Join(elems, ", ") + ")", ""
 	case *ast.NamedType:
 		if t.Pkg != "" {
+			if goPkg, isGo := n.g.resolveGoImport(t.Pkg); isGo && n.g.goStructs && len(t.Args) == 0 {
+				name := "go:" + typeWord(t)
+				if n.pending[name] == nil {
+					n.pending[name] = &genDecl{name: name, goRef: fmt.Sprintf("go_%s.%s", goPkg, t.Name), goPkg: goPkg}
+					n.order = append(n.order, n.pending[name])
+				}
+				return name, ""
+			}
 			break
 		}
 		if param, ok := env[t.Name]; ok && len(t.Args) == 0 {
@@ -339,6 +350,11 @@ func (g *Generator) declareCall() string {
 	var b strings.Builder
 	b.WriteString("rt_testing.Declare(\n")
 	for _, d := range g.genDecls {
+		if d.goRef != "" {
+			g.markPackageUsed(d.goPkg)
+			fmt.Fprintf(&b, "\t\trt_testing.GoStruct[%s](%q),\n", d.goRef, d.name)
+			continue
+		}
 		fmt.Fprintf(&b, "\t\trt_testing.TypeDecl{Name: %q, Type: %q", d.name, d.typ)
 		if d.variants != nil {
 			vs := make([]string, len(d.variants))

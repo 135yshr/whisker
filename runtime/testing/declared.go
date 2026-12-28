@@ -2,6 +2,7 @@ package rttesting
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -46,6 +47,9 @@ type TypeDecl struct {
 	// Check is set on a record with requires clauses: it panics as making the
 	// value does when one of them does not hold.
 	Check func(rt.Value)
+	// goType is set on a struct a Go package declares (see GoStruct), and then
+	// nothing but Name is.
+	goType reflect.Type
 }
 
 func (d TypeDecl) isSum() bool { return d.Variants != nil }
@@ -406,9 +410,12 @@ func (b *genBuilder) named(name string, d int) (Gen, bool) {
 	g := &Gen{Name: name}
 	b.memo[key] = g
 	var ok bool
-	if decl.isSum() {
+	switch {
+	case decl.goType != nil:
+		ok = goRecord(g, decl.goType)
+	case decl.isSum():
 		ok = b.sum(g, decl, d)
-	} else {
+	default:
 		ok = b.record(g, decl, d)
 	}
 	if !ok {

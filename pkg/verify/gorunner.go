@@ -135,7 +135,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	}
 	// What a package of the module does when the program starts was never
 	// read, so a program that would do it is not built.
-	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil)
+	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,11 @@ worst failure Whisker can have.
 | A change that removes or rewrites a contract clause, or makes a pure function `effect fn` | `guard` and `check -since` refuse it, as they do a change of [what the clause uses](spec.md#what-a-promise-rests-on), a `requires` added to a contract, and other parameters. A changed contract that z3 proves no looser passes, with a note. `verify` alone does not. What they do not see is below |
 | A proof an AI wrote | Lean checks it. `sorry`, new axioms, anything that could change or hide a statement, and [anything that has Lean run code or read a file](spec.md#whiskers-lean-library) are turned away before Lean sees them, in an AI's answer and in a committed proof file alike. Lean's parser then compares the definitions, and every other command of the file, with what `whisker` wrote. Lean also checks each theorem against the statement `whisker` wrote, given ahead of the proofs |
 
+A contract that is only tried, one over Go that is [not read but
+run](spec.md#go-that-is-only-run) or on an `effect fn`, gets no `proved` at all, and
+neither does one of a function that calls it. `check` names each and counts them in
+its last line.
+
 ## What is trusted
 
 Whisker itself (the translation to z3 and to Lean, the code generator and the
@@ -38,6 +43,15 @@ it, not that it is what was wanted.
 - **A contract on an `effect fn`.** It is checked when the program runs and is
   never proved. `check` passes, names it, and says in its last line how many
   contracts are not proved.
+- **A contract that was only tried.** 10,000 inputs that did not break it are not
+  every input, and none of them is a nil pointer from Go. `check` passes, so read
+  its last line: `All checks passed, but ...` is not a proof of those it counts.
+- **Go that is wrongly taken to have no side effects.** Go that is only run is gone
+  over in source for effects, and the standard library by a list. What the list says
+  of a function is trusted. A package variable is taken to hold what it was given
+  at the start when its own package never changes it: another package that
+  assigns an exported one is not seen. A mistake
+  here lets a pure `fn` have an effect. It gets no contract proved.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a
   property uses and that its test file does not declare, a field added to a type
@@ -49,7 +63,8 @@ it, not that it is what was wanted.
   person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a
   program with `import go` fetch and compile Go, and `verify`, `check` and
-  `prove` build and run its functions. The runs those three make get an empty
+  `prove` build and run its functions, those of the libraries it imports and the
+  initialization code of their packages included. The runs those three make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,

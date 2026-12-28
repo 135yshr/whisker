@@ -256,10 +256,9 @@ func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
 	}
 }
 
-// [AC8] A loop verify does not read is not read at all: the Go function is
-// not pure to the checker, which says why in verify's words, so no pure
-// function calls it and the file is not written. So is a function with a
-// loop that calls itself, which a loop's definition would be defined with.
+// [AC8] A loop verify does not read is not read at all: the function that calls
+// the Go function is left out, and why is said in verify's words. So is a
+// function with a loop that calls itself, which a loop's definition would be defined with.
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
@@ -268,9 +267,8 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, _, errs := checkGoFiles(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn f(n Int) Int { lib.f(n) }\n")
-			if len(errs) != 1 || !strings.Contains(errs[0].Error(), tc.why) {
-				t.Errorf("check: %v", errs)
+			if got := notWritten(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn f(n Int) Int { lib.f(n) }\n", "f"); !strings.Contains(got, tc.why) {
+				t.Errorf("got %q", got)
 			}
 		})
 	}

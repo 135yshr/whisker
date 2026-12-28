@@ -18,8 +18,8 @@ func GetX(p *S) int { return p.X }
 `
 
 // A value of a Go struct that a caller passes may be a nil pointer from Go,
-// which the model does not hold: a function that takes one is skipped, not
-// proved, since Go panics on it.
+// which the model does not hold: a function that takes one is only tried, on
+// structs that are there, and not proved, since Go panics on it.
 func TestAGoStructParameterThatMayBeNilIsNotProved(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
@@ -27,7 +27,7 @@ func TestAGoStructParameterThatMayBeNilIsNotProved(t *testing.T) {
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn getX(p lib.S) Int\n  ensures result == result\n{\n  lib.getX(p)\n}\n\nprint(getX(lib.none()))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", nilGo)
 	out, errs, code := verifyIn(t, path)
-	want := "skipped: getX (parameter p: a value of a Go struct from a caller may be a nil pointer from Go, which is not read)"
+	want := "not proved: getX (parameter p: a value of a Go struct from a caller may be a nil pointer from Go, which is not read)"
 	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}

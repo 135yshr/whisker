@@ -80,6 +80,7 @@ func Load(lister Lister, paths ...string) (map[string]Info, error) {
 			Name:       l.Name,
 			Dir:        l.Dir,
 			GoFiles:    append(append([]string(nil), l.GoFiles...), l.CgoFiles...),
+			Cgo:        len(l.CgoFiles) > 0,
 			Export:     l.Export,
 		}
 		if l.Module != nil {
