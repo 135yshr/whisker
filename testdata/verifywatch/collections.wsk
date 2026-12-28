@@ -31,3 +31,15 @@ fn propUpperKeepsEmpty(s String) {
     assert(upper(s) == "")
   }
 }
+
+fn best(xs List[Int]) Int
+  ensures result >= 0
+{
+  fold(xs, 0, fn(acc, x) { if x > acc { x } else { acc } })
+}
+
+fn positives(xs List[Int]) List[Int]
+  ensures len(filter(result, fn(x) { x <= 0 })) == 0
+{
+  filter(xs, fn(x) { x > 0 })
+}

@@ -76,6 +76,8 @@ verify testdata/verifywatch/collections.wsk
   proved: size
   proved: count
   proved: property propUpperKeepsEmpty
+  proved: best
+  proved: positives
 verify testdata/verifywatch/evenodd.wsk
   exit 0
   proved: isEven

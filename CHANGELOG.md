@@ -1,3 +1,8 @@
+# [v0.153.0](https://github.com/135yshr/whisker/compare/v0.152.0...v0.153.0) (2026-12-28)
+
+## ✨ New Features
+- [`3a00b2b`](https://github.com/135yshr/whisker/commit/3a00b2b)  feat: prove what a fold, a map or a filter gives by induction (#352) (Issues: [`#352`](https://github.com/135yshr/whisker/issues/352) [`#345`](https://github.com/135yshr/whisker/issues/345))
+
 # [v0.152.0](https://github.com/135yshr/whisker/compare/v0.151.0...v0.152.0) (2026-12-28)
 
 ## ✨ New Features
