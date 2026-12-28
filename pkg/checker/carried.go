@@ -255,14 +255,19 @@ func (c *Checker) effectfulBindings(prog *ast.Program) map[string]bool {
 		}
 		for _, name := range names {
 			t, ok := c.scopes[0][name]
-			if !ok || !mayHoldFunc(t) {
+			if !ok {
 				continue
 			}
 			if c.carriesEffect(t) {
 				add(name)
 			}
+			// What another binding holds can only be hidden in a part of
+			// this one that has no known type.
+			if !hasUnknown(t) {
+				continue
+			}
 			for node := range ast.Preorder(value) {
-				if id, ok := node.(*ast.Ident); ok && c.topLevelNames[id.Name] {
+				if id, ok := node.(*ast.Ident); ok && c.topLevelNames[id.Name] && !c.info.LocalRefs[id] {
 					namedBy[id.Name] = append(namedBy[id.Name], name)
 				}
 			}
@@ -278,19 +283,29 @@ func (c *Checker) effectfulBindings(prog *ast.Program) map[string]bool {
 	return found
 }
 
-// mayHoldFunc reports whether a value of type t could be, or hold, a function.
-func mayHoldFunc(t types.Type) bool {
+// hasUnknown reports whether t has in it a part of no known type.
+func hasUnknown(t types.Type) bool {
 	switch x := types.Unwrap(t).(type) {
-	case types.IntType, types.UIntType, types.FloatType, types.RuneType, types.StringType, types.BoolType, types.UnitType:
-		return false
+	case types.AnyType:
+		return true
+	case types.FuncType:
+		return hasUnknown(x.Return) || slices.ContainsFunc(x.Params, hasUnknown)
 	case types.ListType:
-		return mayHoldFunc(x.Elem)
+		return hasUnknown(x.Elem)
 	case types.MapType:
-		return mayHoldFunc(x.Val)
+		return hasUnknown(x.Val)
+	case types.DecoderType:
+		return hasUnknown(x.Elem)
 	case types.TupleType:
-		return slices.ContainsFunc(x.Elems, mayHoldFunc)
+		return slices.ContainsFunc(x.Elems, hasUnknown)
+	case types.StructType:
+		return slices.ContainsFunc(x.Args, hasUnknown)
+	case types.SumType:
+		return slices.ContainsFunc(x.Args, hasUnknown)
+	case types.NewType:
+		return hasUnknown(x.Underlying)
 	}
-	return true
+	return false
 }
 
 // unknownPartOf is the type of a part taken out of a value of type whole when

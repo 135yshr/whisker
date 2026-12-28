@@ -298,9 +298,10 @@ type Checker struct {
 // enterBody forgets the handler and lazy parts around a function or lambda
 // body, returning a function that restores them.
 func (c *Checker) enterBody() func() {
-	prevLazy := c.lazy
+	prevLazy, prevReturns := c.lazy, c.effectReturns
 	c.lazy = 0
-	return func() { c.lazy = prevLazy }
+	// Nor do its returns count as returns of what encloses it.
+	return func() { c.lazy, c.effectReturns = prevLazy, prevReturns }
 }
 
 // lazily checks a part of an expression that may not run, so that a `?` in it can be refused: the failure it passes on is worked
