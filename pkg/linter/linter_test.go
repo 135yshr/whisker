@@ -67,6 +67,9 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		"spare := print(1)\n",
 		"effect fn f() Int { print(1)\n 1 }\nspare := 1 + f()\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := 1 |> show(2)\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := [1] |> map(show(1))\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := show(1)(2)\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := show(1)\nspare := later(2)\n",
 	} {
 		if found := findByRule(lint(t, src), "unused-var"); len(found) != 1 {
 			t.Errorf("%q: %v, want one finding", src, found)

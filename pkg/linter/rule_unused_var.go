@@ -57,12 +57,12 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 				effects[s.Name] = len(s.Params)
 			}
 		case *ast.VarStmt:
-			effects[s.Name] = pure
+			effects[s.Name] = later(s.Value, effects)
 		}
 	}
 	if slices.ContainsFunc(prog.Stmts, func(s ast.Stmt) bool {
 		v, ok := s.(*ast.VarStmt)
-		return !ast.Declares(s) || ok && (v.Name == "_" || acts(v.Value, effects)) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
+		return !ast.Declares(s) || ok && (v.Name == "_" || later(v.Value, effects) == pure && acts(v.Value, effects)) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
 	}) {
 		v.reportUnused()
 	}
@@ -74,18 +74,18 @@ const pure = -1
 
 // acts reports whether e, evaluated, calls a function with side effects: one of
 // effects, which says of what the file declares how many arguments make it act,
-// or a builtin. One given fewer is a function still to be called.
+// or a builtin. One given fewer is handed on to what may call it.
 func acts(e ast.Expr, effects map[string]int) bool {
-	acting := func(fn ast.Expr, args int) bool {
+	acting := func(fn ast.Expr) bool {
 		id, ok := fn.(*ast.Ident)
 		if !ok {
 			return false
 		}
 		if takes, own := effects[id.Name]; own {
-			return takes != pure && args >= takes
+			return takes != pure
 		}
 		b, known := builtins.Lookup(id.Name)
-		return known && b.Purity == builtins.Impure && args >= b.Arity
+		return known && b.Purity == builtins.Impure
 	}
 	// What a lambda does, it does when it is called.
 	later := map[ast.Node]bool{}
@@ -99,20 +99,33 @@ func acts(e ast.Expr, effects map[string]int) bool {
 	for n := range ast.Preorder(e) {
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			if !later[n] && acting(n.Fn, len(n.Args)) {
+			if !later[n] && acting(n.Fn) {
 				return true
 			}
 		case *ast.PipeExpr:
-			right, args := n.Right, 1
-			if call, ok := right.(*ast.CallExpr); ok {
-				right, args = call.Fn, args+len(call.Args)
-			}
-			if !later[n] && acting(right, args) {
+			if !later[n] && acting(n.Right) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// later is how many arguments e still takes to act, when it is a function of
+// effects given fewer than it takes, and pure for any other value.
+func later(e ast.Expr, effects map[string]int) int {
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return pure
+	}
+	id, ok := call.Fn.(*ast.Ident)
+	if !ok || slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return acts(a, effects) }) {
+		return pure
+	}
+	if takes, own := effects[id.Name]; own && takes > len(call.Args) {
+		return takes - len(call.Args)
+	}
+	return pure
 }
 
 type unusedChecker struct {
