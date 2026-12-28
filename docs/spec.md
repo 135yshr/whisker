@@ -4205,7 +4205,7 @@ counterexample: property propNeverSeven (x = 7)
 - A counterexample is reported only when a run of the property on that input
   fails, as `whisker test` runs it, `-no-try` or not; otherwise the property is
   `unknown`. An `unknown` property is then run on generated inputs, as the
-  contract of an unproved function is (see [Verification](#verification)),
+  contract of an unproved function is (see [Verify](#verify)),
   unless `-no-try` is given: one that fails is a counterexample, `found by a run
   on generated inputs`. Its `seed(...)` inputs are not part of that run, and a
   `skipped` property is not run.
