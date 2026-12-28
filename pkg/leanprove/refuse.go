@@ -89,8 +89,8 @@ var (
 	hashCmd = regexp.MustCompile(`#[A-Za-z]`)
 	// quoted is a name in «»: an identifier whatever its letters spell, so
 	// «axiom», the name of a function called axiom, is no axiom command.
-	// Only letters, digits and _ may stand between the marks.
-	quoted = regexp.MustCompile(`«[\p{L}\p{N}_]+»`)
+	// Only letters, digits, _ and ' may stand between the marks.
+	quoted = regexp.MustCompile(`«[\p{L}\p{N}_']+»`)
 	// simpAttribute is the one attribute a proof may give.
 	simpAttribute = regexp.MustCompile(`^@\[\s*simp\s*\]`)
 

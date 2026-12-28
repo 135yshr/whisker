@@ -156,7 +156,7 @@ func nameEnd(s string) (int, error) {
 		if strings.HasPrefix(s[n:], "«") {
 			name := quoted.FindString(s[n:])
 			if name == "" || !strings.HasPrefix(s[n:], name) {
-				return 0, errors.New("has a « that does not start a name of letters, digits and _")
+				return 0, errors.New("has a « that does not start a name of letters, digits, _ and '")
 			}
 			n += len(name)
 		} else {

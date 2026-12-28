@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
@@ -268,14 +269,14 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
 	if !unchangedThrough(sources, stderr, func(stderr io.Writer) bool {
-		return e.proveCompare()(model{path: file, source: ex.source, under: ex.under, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr)
+		return e.proveCompare()(model{path: file, source: ex.source, under: ex.under, files: ex.files, prog: ex.prog, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr)
 	}) {
 		return 1
 	}
 	if check != "" {
 		code := checkProofs(check, f, *kept, committed, lean, stderr)
 		if code == 0 {
-			noteOutside(file, res, stderr)
+			noteOutside(file, ex.prog, res, stderr)
 		}
 		return code
 	}
@@ -298,6 +299,11 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	var found searched
 	if try && !unchangedThrough(sources, stderr, func(stderr io.Writer) bool {
 		found, ok = e.proveSearch()(search{path: file, ex: ex, settings: settings}, stderr)
+		if changed := ex.files.changed(); ok && ex.imports && changed != "" {
+			// The runs of the search read the files imported again.
+			fmt.Fprintf(stderr, "error: %s changed while prove ran, so what it found may not be of the theorems: run prove again\n", changed)
+			return false
+		}
 		return ok
 	}) {
 		return 1
@@ -335,7 +341,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	reportTheorems(outcome, out, found.found, restsOf(res), stderr)
-	noteOutside(file, res, stderr)
+	noteOutside(file, ex.prog, res, stderr)
 	if outcome.Proved {
 		if outcome.Tries == 0 {
 			fmt.Fprintf(stderr, "note: every proof was kept from %s; the AI was not asked\n", out)
@@ -450,13 +456,27 @@ func reportTheorems(o leanprove.Outcome, keptFrom string, found, rests map[strin
 }
 
 // noteOutside says which ensures each theorem of res, the export of file, rests
-// on that are not proved here: those of the file that a test file tests, whose
-// theorems are in the export of that file.
-func noteOutside(file string, res *leanexport.Result, stderr io.Writer) {
+// on that are not proved here: those of the file that a test file tests, and of
+// a file imported, whose theorems are in the export of that file.
+func noteOutside(file string, prog *ast.Program, res *leanexport.Result, stderr io.Writer) {
+	in := map[string]string{}
+	for _, s := range prog.Stmts {
+		if fn, ok := s.(*ast.FuncStmt); ok {
+			in[fn.Name] = fn.Pos().File
+		}
+	}
 	for _, t := range res.Theorems {
-		if len(t.RestsOutside) > 0 {
+		byFile := map[string][]string{}
+		var files []string
+		for _, fn := range t.RestsOutside {
+			if byFile[in[fn]] == nil {
+				files = append(files, in[fn])
+			}
+			byFile[in[fn]] = append(byFile[in[fn]], fn)
+		}
+		for _, f := range files {
 			fmt.Fprintf(stderr, "note: %s rests on the ensures of %s, which this does not prove: whisker prove %s does\n",
-				t.Name, strings.Join(t.RestsOutside, ", "), inferSourceFile(file))
+				t.Name, prog.Shown(file, strings.Join(byFile[f], ", ")), f)
 		}
 	}
 }

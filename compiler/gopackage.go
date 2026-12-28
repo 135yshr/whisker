@@ -19,7 +19,7 @@ import (
 // opts.Requirement, when left empty, is the runtime module at the version of
 // this compiler, which is what the package has to be built with.
 func (c *Compiler) CompileToGoPackage(source, filename string, opts codegen.PackageOptions) (*codegen.Package, error) {
-	prog, err := c.parse(source, filename)
+	prog, err := c.program(sourceFile{path: filename, name: filename, text: source})
 	if err != nil {
 		return nil, err
 	}

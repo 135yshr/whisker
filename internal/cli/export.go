@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,10 +10,12 @@ import (
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/link"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -110,92 +113,130 @@ type leanExport struct {
 	// under are the bytes of the file that source, a test file, tests, when
 	// the two were read as one, and nil otherwise.
 	under []byte
+	// files are the bytes of every file read, and imports says that the
+	// program is of files that others import too.
+	files   *reader
+	imports bool
 }
 
-// readUnder reads the file that the test file at path tests, as verify does,
-// when tests holds a property: foo.wsk for foo_test.wsk. under is nil when
-// there is none to read. ok is false, with stderr told why, when the file is
-// there and cannot be read, and, whatever tests holds, when it imports a file:
-// a name of its own may stand for a builtin that tests calls.
+// errSaid is an error that stderr was told already.
+var errSaid = errors.New("said")
+
+// leanProgram reads the program of the file at path with the files it imports,
+// and with the file it tests, as verify does, when it is a test file that holds
+// a property or names what that file declares: foo.wsk for foo_test.wsk, whose
+// bytes under is, nil when it is not read. A name of foo.wsk may stand for a
+// builtin, and be read as the builtin without it. The error is one said to
+// stderr.
 //
 // A program that imports Go is not joined: prove would build the two from
 // less than it read.
-func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte, prog *ast.Program, ok bool) {
-	if !isTestFile(path) {
-		return nil, nil, true
+func leanProgram(files *reader, path string, stderr io.Writer) (read *linked, under []byte, err error) {
+	readAll := func(paths ...string) (*linked, error) {
+		whole, readErr := files.program(paths...)
+		if bad, ok := errors.AsType[*unreadable](readErr); ok {
+			cannotRead(stderr, bad.path, bad.err)
+			return nil, errSaid
+		}
+		if readErr != nil {
+			fmt.Fprintln(stderr, readErr)
+			return nil, errSaid
+		}
+		return whole, nil
+	}
+	read, err = readAll(path)
+	if err != nil || !isTestFile(path) {
+		return read, nil, err
 	}
 	src := inferSourceFile(path)
-	if info, err := os.Stat(src); err != nil || info.IsDir() {
-		return nil, nil, true
+	if info, statErr := os.Stat(src); statErr != nil || info.IsDir() {
+		return read, nil, nil
 	}
-	under, err := os.ReadFile(src)
+	under, err = files.file(src)
 	if err != nil {
 		cannotRead(stderr, src, err)
-		return nil, nil, false
+		return nil, nil, errSaid
 	}
-	prog, perrs := whisker.Parse(string(under), src)
-	properties := slices.ContainsFunc(tests.Stmts, func(s ast.Stmt) bool {
+	property := slices.ContainsFunc(read.roots[0], func(s ast.Stmt) bool {
 		fn, isFunc := s.(*ast.FuncStmt)
 		return isFunc && verify.IsProperty(fn)
 	})
+	tested, perrs := whisker.Parse(string(under), src)
+	if len(perrs) > 0 && !property {
+		return read, nil, nil
+	}
 	if len(perrs) > 0 {
-		if !properties {
-			return nil, nil, true
-		}
 		writeParseErrors(stderr, perrs, src, under)
-		return nil, nil, false
+		return nil, nil, errSaid
 	}
-	if link.ImportsFiles(prog) {
-		fmt.Fprintf(stderr, "error: %s, which %s tests, imports another file, and export lean and prove do not read a program of several files yet\n", src, path)
-		return nil, nil, false
+	named := namedIn(path, read, link.TopNames(tested))
+	if !property && len(named) == 0 {
+		return read, nil, nil
 	}
-	if !properties {
-		return nil, nil, true
+	both, err := readAll(src, path)
+	if err != nil {
+		return nil, nil, err
 	}
-	imports := func(s ast.Stmt) bool {
-		_, is := s.(*ast.FetchStmt)
-		return is
-	}
-	if slices.ContainsFunc(prog.Stmts, imports) || slices.ContainsFunc(tests.Stmts, imports) {
+	if slices.ContainsFunc(both.prog.Stmts, func(s ast.Stmt) bool {
+		f, is := s.(*ast.FetchStmt)
+		return is && f.Go
+	}) {
+		if i := slices.IndexFunc(named, builtins.Known); i >= 0 {
+			fmt.Fprintf(stderr, "error: %s declares a %s of its own, which %s calls: export lean does not yet join a test file to a program that imports Go\n", src, named[i], path)
+			return nil, nil, errSaid
+		}
 		fmt.Fprintf(stderr, "note: %s is not read with %s: export lean does not yet join a test file to a program that imports Go\n", src, path)
-		return nil, nil, true
+		return read, nil, nil
 	}
-	return under, prog, true
+	return both, under, nil
 }
 
-// exportLeanKeeping is exportLean, answering as well the bytes of the file it
+// namedIn is those of names that file, one of read, writes for something it
+// does not bind itself where it does, or declares too.
+func namedIn(file string, read *linked, names []string) []string {
+	text, _ := read.source(file)
+	prog, _ := whisker.Parse(text, file)
+	named := map[string]bool{}
+	for _, name := range link.TopNames(prog) {
+		named[name] = true
+	}
+	for _, s := range prog.Stmts {
+		scope.Walk(s, nil, func(key string, name *string, in *scope.Bound) {
+			if in.Find(key) == nil {
+				named[*name] = true
+			}
+		}, nil)
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !named[n] })
+}
+
+// exportLeanKeeping is exportLean, answering as well the bytes of the files it
 // read, the program and the Go packages it was checked with, which are kept
 // until release is called: prove builds the Whisker functions from the same
 // bytes, and the Go functions where they were read, and verifies the
 // functions the theorems are about. release is never nil, and ex neither.
 func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release func(), ok bool) {
-	ex, release = &leanExport{}, func() {}
-	source, err := os.ReadFile(file)
+	ex, release = &leanExport{files: &reader{}}, func() {}
+	read, under, err := leanProgram(ex.files, file, stderr)
+	if err != nil {
+		return ex, release, false
+	}
+	prog := read.prog
+	source, err := ex.files.file(file)
 	if err != nil {
 		cannotRead(stderr, file, err)
 		return ex, release, false
 	}
-	prog, perrs := whisker.Parse(string(source), file)
-	if len(perrs) > 0 {
-		writeParseErrors(stderr, perrs, file, source)
-		return ex, release, false
-	}
-	under, tested, ok := readUnder(file, prog, stderr)
-	if !ok {
-		return ex, release, false
-	}
-	// Of a test file read with the file it tests, the contracts written are
-	// its own: the others are theorems of that file's export.
+	// Of a program of several files, the contracts written are those of the
+	// file named: the others are theorems of the export of their own file.
 	var contract func(*ast.FuncStmt) bool
-	if under != nil {
-		mine := map[*ast.FuncStmt]bool{}
-		for _, s := range prog.Stmts {
-			if fn, isFunc := s.(*ast.FuncStmt); isFunc {
-				mine[fn] = true
-			}
+	ex.imports = len(read.imported) > 0
+	if under != nil || ex.imports {
+		mine := map[ast.Stmt]bool{}
+		for _, s := range read.roots[len(read.roots)-1] {
+			mine[s] = true
 		}
 		contract = func(fn *ast.FuncStmt) bool { return mine[fn] }
-		prog.Stmts = compiler.JoinTest(tested.Stmts, prog.Stmts)
 	}
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
@@ -232,8 +273,17 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		Tool:     dialect.Whisker.Name,
 		Contract: contract,
 	})
+	imported := map[string]bool{}
+	for s := range prog.Imported {
+		if fn, isFunc := s.(*ast.FuncStmt); isFunc {
+			imported[fn.Name] = true
+		}
+	}
 	for _, s := range res.Skipped {
-		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
+		if imported[s.Func] {
+			continue // of a file imported, whose own export says it
+		}
+		fmt.Fprintln(stderr, prog.Shown(file, fmt.Sprintf("skipped: %s (%s)", s.Func, s.Reason)))
 	}
 	ex.res = res
 	if len(res.Exported) == 0 && len(res.Theorems) == 0 {

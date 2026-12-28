@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -443,7 +444,7 @@ func (e *exporter) ctorName(d *dataType, variant string) string {
 	case prelude.None:
 		return "Option.none"
 	}
-	return e.typeName(d.key) + "." + name(prelude.Shared(variant))
+	return e.typeName(d.key) + "." + name(dialect.SharedWord(variant))
 }
 
 // ctorOf answers the type a constructor's name builds, and which of its
@@ -522,7 +523,7 @@ func (e *exporter) declaration(d *dataType) string {
 	b.WriteString(" where\n")
 	for _, v := range d.variants {
 		if d.kind == sumKind {
-			b.WriteString("  | " + name(prelude.Shared(v.Name)))
+			b.WriteString("  | " + name(dialect.SharedWord(v.Name)))
 		}
 		for _, f := range v.Fields {
 			ty, _ := e.leanType(f.Type)

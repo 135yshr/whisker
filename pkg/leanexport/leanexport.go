@@ -63,12 +63,15 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	leanlib "github.com/135yshr/whisker/lean"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -160,7 +163,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if tool == "" {
 		tool = "whisker"
 	}
-	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts, lang: lang, resultName: "Result"}
+	e := &exporter{info: info, prog: prog, funcs: map[string]*ast.FuncStmt{}, opts: opts, lang: lang, resultName: "Result"}
 	// Taken to be imported until every name is known, below.
 	e.library = lang == leanlib.Namespace
 	e.goPackages(prog)
@@ -169,10 +172,13 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// stands, in file order. A pure function has no reason yet: whether it can
 	// be written is settled below.
 	var declared []Skipped
+	needed := scope.Reached(prog)
 	for _, s := range prog.Stmts {
 		if s, ok := s.(*ast.FuncStmt); ok {
 			e.funcs[s.Name] = s
 			switch {
+			case !needed(s):
+				// What only an imported file calls is in its own export.
 			case isProperty(s):
 				// A property is a theorem, not a definition (see property.go).
 				properties = append(properties, s)
@@ -613,6 +619,7 @@ func contains(xs []string, x string) bool {
 
 type exporter struct {
 	info  *checker.TypeInfo
+	prog  *ast.Program
 	funcs map[string]*ast.FuncStmt
 	opts  Options
 	// The Go functions of the user's module the program calls, and those
@@ -951,12 +958,35 @@ func init() {
 	}
 }
 
-// name writes an identifier, in «guillemets» when Lean reserves it.
+// name writes an identifier, in «guillemets» when Lean reserves it or does not
+// read its letters as those of a name. What an imported file declares,
+// money·addTax, is money'addTax: a program cannot write a ', so it is no other
+// name of the file. It is not money.addTax, whose body Lean would read with the
+// names of money before the others: a max of money.wsk would be read there
+// where Lean's own is meant.
 func name(n string) string {
-	if leanReserved[n] {
+	if strings.HasPrefix(n, "«") {
+		return n // written so already
+	}
+	n = strings.ReplaceAll(n, dialect.LabelSep, "'")
+	if leanReserved[n] || strings.ContainsFunc(n, func(r rune) bool { return !leanLetter(r) }) {
 		return "«" + n + "»"
 	}
 	return n
+}
+
+// leanLetter reports whether Lean reads r in a name as it stands, wherever in
+// it a program can write r (Init/Meta/Defs.lean, isIdFirst and isIdRest).
+func leanLetter(r rune) bool {
+	in := func(from, to rune) bool { return from <= r && r <= to }
+	switch {
+	case r < utf8.RuneSelf:
+		return r == '_' || r == '\'' || in('a', 'z') || in('A', 'Z') || in('0', '9')
+	case r == 'λ' || r == 'Π' || r == 'Σ' || r == '×' || r == '÷':
+		return false
+	}
+	return in(0x3b1, 0x3fb) || in(0x391, 0x3a9) || in(0x1f00, 0x1ffe) || in(0x2100, 0x214f) ||
+		in(0x1d49c, 0x1d59f) || in(0xc0, 0x17f)
 }
 
 // translator state for one function.
@@ -2507,7 +2537,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		// that name in the namespace would be what a later (n : Int) names,
 		// where a protected one is reached only by its full name. A clause
 		// with none is named by its position, and gives way to any name taken.
-		head := "-- " + english(fn, i) + "\n"
+		head := "-- " + e.prog.Shown(fn.Pos().File, english(fn, i)) + "\n"
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
 		if id := fn.EnsuresID(i); id != "" {
 			tn = ast.TheoremName(id)

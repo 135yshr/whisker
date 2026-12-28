@@ -323,8 +323,12 @@ func topLevelSpace(s string) bool {
 	depth := 0
 	var quote rune
 	escaped := false
+	named := false // the character before is of a name, and so is a ' after it
 	for _, r := range s {
+		inName := named
+		named = quote == 0 && identRune(r) && (inName || r != '\'')
 		switch {
+		case named:
 		case escaped:
 			escaped = false
 		case quote != 0 && r == '\\':

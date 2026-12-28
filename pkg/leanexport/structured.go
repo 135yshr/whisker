@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/types"
@@ -415,6 +416,10 @@ func outsideBrackets(s string) string {
 	depth := 0
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
+		case c == '\'' && i > 0 && identRune(lastRune(s[:i])):
+			if depth == 0 {
+				b.WriteByte(c) // of a name
+			}
 		case c == '"':
 			for i++; i < len(s) && s[i] != '"'; i++ {
 				if s[i] == '\\' {
@@ -435,6 +440,11 @@ func outsideBrackets(s string) string {
 		}
 	}
 	return b.String()
+}
+
+func lastRune(s string) rune {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return r
 }
 
 // indentAfterFirst indents every line of s but the first.
