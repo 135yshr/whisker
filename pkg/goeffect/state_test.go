@@ -245,6 +245,18 @@ func F() int { var e *E; if errors.As(top, &e) { e.n++; return e.n }; return -1 
 //go:embed limit.txt
 var limit string
 func F() int { return len(limit) }`},
+		{"the errors of fmt.Errorf", `import ("errors"; "fmt"; "io")
+var top = fmt.Errorf("%w %w", io.EOF, io.ErrUnexpectedEOF)
+func us() []error { return top.(interface{ Unwrap() []error }).Unwrap() }
+func F() bool { was := errors.Is(top, io.EOF); us()[0] = io.ErrShortWrite; return was }`},
+		{"the errors of errors.Join, by a pointer", `import ("errors"; "io")
+var top = errors.Join(io.EOF, io.ErrUnexpectedEOF)
+func us() []error { return top.(interface{ Unwrap() []error }).Unwrap() }
+func F() bool { was := errors.Is(top, io.EOF); p := &us()[0]; *p = io.ErrShortWrite; return was }`},
+		{"the errors of errors.Join, by reflect", `import ("errors"; "io"; "reflect")
+var top = errors.Join(io.EOF, io.ErrNoProgress)
+func Mut() int { reflect.ValueOf(top).MethodByName("Unwrap").Call(nil)[0].Index(0).Set(reflect.ValueOf(io.ErrShortWrite)); return 1 }
+func F() bool { return errors.Is(top, io.EOF) }`},
 		{"a copy with comma ok", `import "math/big"
 var limits = map[string]big.Int{"a": *big.NewInt(1000000)}
 func F() bool { x, _ := limits["a"]; x.Sub(&x, big.NewInt(1)); return x.Int64() > 900000 }`},

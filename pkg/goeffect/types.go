@@ -129,9 +129,8 @@ type memory struct {
 	// a struct; one a slice is of may only be in an array.
 	pointed []types.Type
 	seen    []types.Type
-	// anError says that an error is among them, which may be any, and errorList
-	// that code may have a hold of the list of those that errors.Join joined.
-	anError, errorList bool
+	// anError says that an error is among them, which may be any.
+	anError bool
 }
 
 // has reports whether t is in list, by what it is made of: a value may be seen
@@ -266,9 +265,6 @@ func (m *memory) meets(wr write) types.Type {
 		if has(m.direct, t) && !stdStays(t) {
 			return t
 		}
-	}
-	if m.errorList && wr.isSlice && isError(wr.path[len(wr.path)-1]) {
-		return errorType
 	}
 	if slices.ContainsFunc(m.direct, isGeneric) {
 		return wr.path[0]

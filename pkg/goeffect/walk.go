@@ -299,7 +299,9 @@ func (w *walk) changesOf(m *memory) *Effect {
 	name := func(t types.Type) string { return types.TypeString(t, (*types.Package).Name) }
 	if m.anError {
 		// An error is a value of any type that has the method.
-		m.errorList = w.unwraps
+		if w.unwraps {
+			m.lead(errorType) // the list of those that errors.Join joined
+		}
 		for _, t := range w.namedTypes() {
 			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
 				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
@@ -886,7 +888,14 @@ func (p *pkg) isTextError(e ast.Expr, depth int) bool {
 		case "errors.New":
 			return true
 		case "fmt.Errorf":
-			return !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+			errs := 0
+			for _, arg := range call.Args {
+				if isError(typeOf(p, arg)) {
+					errs++
+				}
+			}
+			// One of more than one error keeps a list of them.
+			return errs <= 1 && !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
 				_, isBasic := typeOf(p, arg).Underlying().(*types.Basic)
 				return !isBasic && (!isError(typeOf(p, arg)) || !p.isTextError(arg, depth))
 			})
@@ -1041,7 +1050,7 @@ func (w *walk) changesInside(at string, t types.Type) {
 	if w.opaque == nil {
 		w.opaque = &Effect{At: at, What: "it calls a method of a " + types.TypeString(t, (*types.Package).Name)}
 	}
-	w.opaqueAny = true
+	w.opaqueAny, w.unwraps = true, true
 }
 
 // write notes that e is given a value.
