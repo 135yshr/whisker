@@ -1,7 +1,5 @@
 package rt
 
-import "strings"
-
 // Tuple is a tuple value: a fixed number, two or more, of values each of its
 // own type, written (a, b). Unit is the tuple of none and is a UnitValue, so a
 // Tuple always holds at least two elements. It is immutable, it is compared
@@ -20,14 +18,7 @@ func (t *Tuple) IsTruthy() bool { return true }
 
 // String writes a tuple as a list is written, element by element, in
 // parentheses: (1, a). A string is not quoted, as in a list.
-func (t *Tuple) String() string {
-	nested()
-	parts := make([]string, len(t.Elems))
-	for i, v := range t.Elems {
-		parts[i] = v.String()
-	}
-	return "(" + strings.Join(parts, ", ") + ")"
-}
+func (t *Tuple) String() string { return written(t) }
 
 func tupleEqual(a, b *Tuple) bool {
 	nested()

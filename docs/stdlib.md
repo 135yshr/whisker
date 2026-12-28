@@ -96,7 +96,9 @@ print(put({"a": 1}, "b", 2), remove({"a": 1, "b": 2}, "a"))   // {a: 1, b: 2} {b
 element and in order; only how long it takes is different. A compiled program
 shares the elements among as many goroutines as `GOMAXPROCS` says, the number of
 cores unless the environment sets it; the playground works them out one after
-another. It pays off when `fn` does real work for each element. For a short list
+another. Those goroutines are shared by all the parallel calls of the program: a
+`parMap` or a `par2` that finds fewer than two of them free, as one inside
+another may, works on the goroutine it is called from. It pays off when `fn` does real work for each element. For a short list
 or a cheap function, starting the goroutines costs more than it saves, and `map`
 is faster.
 

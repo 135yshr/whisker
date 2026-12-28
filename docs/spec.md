@@ -820,8 +820,9 @@ and exit status 3. So is comparing or writing out values nested that deep. This
 is so on amd64 and arm64; on other processors Go itself ends the program, as it
 does for a recursion inside a Go function a program calls, and in the trials
 `verify` makes of a contract. A recursion through `parMap` or `par2` to `par8`
-starts a stack of its own at each level, so it is not stopped by this, and runs
-out of memory. The playground, which runs
+is stopped the same way: parallel calls one inside another share the program's
+goroutines, and one that finds fewer than two free runs on its caller's stack.
+The playground, which runs
 programs without a Go toolchain, bounds the number of calls, 10,000, and a call
 nested deeper is a defect too. The playground counts the expressions being
 evaluated, one inside another, in the same budget as the calls (a call is worth
