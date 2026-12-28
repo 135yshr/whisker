@@ -345,3 +345,19 @@ func TestVerifyDotReadsOnlyTheCurrentDirectory(t *testing.T) {
 		}
 	})
 }
+
+// Two files with the same function are told apart by where each counterexample
+// is said to be.
+func TestVerifySaysWhereACounterexampleIs(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	src := "// doubled\nfn bad(x Int) Int\n  ensures result > x\n{\n  x * 2\n}\n"
+	dir := writeFiles(t, map[string]string{"a.wsk": src, "b.wsk": src})
+	out, code := verifyPaths(t, dir)
+	for _, name := range []string{"a.wsk", "b.wsk"} {
+		want := "counterexample: bad (x = 0)\n  at: " + filepath.Join(dir, name) + ":2\n  breaks: ensures result > x\n"
+		if code != 1 || !strings.Contains(out, want) {
+			t.Errorf("code %d, no %q in:\n%s", code, want, out)
+		}
+	}
+}

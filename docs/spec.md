@@ -3622,17 +3622,25 @@ counterexample: total (price = 1000000000, qty = 10000000000)
 ```
 
 The integers of an input that z3 finds are made small before it is reported.
-A magnitude is taken from every integer up to a million and the powers of ten
-above that: first the least that every integer of the input can be within, then
-for each parameter in turn, the first first, the least it can be within, the
-positive number of the two where both break it. What is not an integer (a
+First all of them are brought within one magnitude, taken from every integer up
+to a million and the powers of ten above that: the least that will do. Then for
+each parameter in turn, the first first, the least magnitude it can have within
+that is looked for, and of two numbers of a magnitude the positive one is taken
+where both break the contract. Above a million, the least is kept only where z3
+decides every question on the way to it in few steps, as for a sum or a
+comparison, and the power of ten otherwise, as near where a multiplication
+overflows. What is not an integer (a
 `Bool`, a string, a `Float`, a `Rune`, a dict) keeps the value z3 found, and so
 do the length of a list and the variant of a value. Only the first eight
-integers of an input are made small. Each question is given a part of the
-[steps](#how-much-z3-is-given) a proof is, so an input can stay larger than the
-least where z3 does not decide one, and the verdict is never changed by it. An
-input that reads the bytes of a string is not made small, nor is one found by
-trying generated inputs, which shrinks its own.
+integers of an input are made small.
+
+Each question is given a part of the [steps](#how-much-z3-is-given) a proof is,
+so an input can stay larger than the least where z3 does not decide one, as
+near where a multiplication overflows, and the verdict is never changed by it.
+Where z3 is stopped while it is asked, by `-timeout` or by the system, the
+input is as first found, and `not made small:` says so under it. An input that
+reads the bytes of a string is not made small, nor is one found by trying
+generated inputs, which shrinks its own.
 
 ##### How much z3 is given
 

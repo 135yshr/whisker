@@ -24,6 +24,10 @@ const exactTo = 1_000_000
 // shrinkSteps is what z3 is given for each of those questions.
 const shrinkSteps = 2_000_000
 
+// betweenSteps is what it is given for one between two magnitudes of the grid:
+// a sum or a comparison takes a few thousand.
+const betweenSteps = 200_000
+
 // shrinkGiveUps is how many of the questions z3 may leave undecided before no
 // more are asked, and shrinkLeaves how many integers of an input are made
 // small.
@@ -52,24 +56,25 @@ type shrinker struct {
 	bounds  []string // asserted of the leaves that are settled
 	best    map[string]sexp
 	giveUps int
+	stopped bool // z3 was stopped at a question
 }
 
 // shrink answers an input that breaks the goal asked after head, with smaller
 // integers than model has. It answers model when there is none to be had: it
 // holds no integer, or z3 did not say of a smaller one.
-func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map[string]sexp, limit Limit) map[string]sexp {
+func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map[string]sexp, limit Limit) (small map[string]sexp, stopped bool) {
 	if readsBytes(finish(head, goal)) || len(v.byteRoots) > 0 {
-		return model
+		return model, false
 	}
 	s := &shrinker{z3: z3, head: head, goal: goal, params: withTraces(v.Params, traces), bytesArgs: v.bytesArgs, best: model,
-		limit: Limit{Steps: shrinkSteps, Time: limit.Time}}
+		limit: Limit{Steps: min(shrinkSteps, limit.steps(head)), Time: limit.Time}}
 	var fixed strings.Builder
 	for _, p := range v.Params {
 		template := s.template(valueOf(model, p), p)
 		fmt.Fprintf(&fixed, "(assert (= %s %s))\n", p.Sym, render(template))
 	}
 	if len(s.leaves) == 0 {
-		return model
+		return model, false
 	}
 	var decls strings.Builder
 	for _, l := range s.leaves {
@@ -97,8 +102,12 @@ func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map
 	for i := range s.leaves {
 		s.settle(i, top)
 	}
+	// A model made small in part would depend on when z3 was stopped.
+	if s.stopped {
+		return model, true
+	}
 	// Every bound asserted holds in the model kept.
-	return s.best
+	return s.best, false
 }
 
 // settle makes the leaf i as small as it can be, with the leaves before it as
@@ -113,28 +122,40 @@ func (s *shrinker) settle(i, top int) {
 		at = s.least(top-1, within)
 	}
 	magnitude := gridValue(at)
+	if at > exactTo {
+		magnitude = s.between(l, gridValue(at-1), magnitude)
+	}
 	s.bounds = append(s.bounds, l.within(magnitude))
-	if magnitude.Sign() == 0 {
-		return
-	}
 	// The number itself, and the positive one where there are two.
-	if s.pin(l, magnitude) || s.pin(l, new(big.Int).Neg(magnitude)) || at <= exactTo {
-		return
+	if magnitude.Sign() != 0 && !s.pin(l, magnitude) {
+		s.pin(l, new(big.Int).Neg(magnitude))
 	}
-	// Between two powers of ten, the least magnitude is looked for.
-	below, above := gridValue(at-1), magnitude
-	for new(big.Int).Sub(above, below).Cmp(big.NewInt(1)) > 0 && s.giveUps < shrinkGiveUps {
-		mid := new(big.Int).Rsh(new(big.Int).Add(below, above), 1)
-		if s.ask(within(mid)...) {
-			above = mid
-		} else {
+}
+
+// between is the least magnitude of the leaf l from below, which is not
+// enough, to above, which is: above itself unless z3 decides every question
+// between them in few steps. Near where a multiplication overflows it does not,
+// and a number it got part of the way to would be no smaller to read.
+func (s *shrinker) between(l intLeaf, below, above *big.Int) *big.Int {
+	whole, before, kept := s.limit.Steps, s.giveUps, s.best
+	s.limit.Steps = min(betweenSteps, whole)
+	defer func() { s.limit.Steps = whole }()
+	one, least := big.NewInt(1), above
+	for new(big.Int).Sub(least, below).Cmp(one) > 0 {
+		mid := new(big.Int).Rsh(new(big.Int).Add(below, least), 1)
+		switch {
+		case s.ask(l.within(mid)):
+			least = mid
+		case s.giveUps == before:
 			below = mid
+		default:
+			if !s.stopped {
+				s.giveUps, s.best = before, kept
+			}
+			return above
 		}
 	}
-	s.bounds = append(s.bounds, l.within(above))
-	if !s.pin(l, above) {
-		s.pin(l, new(big.Int).Neg(above))
-	}
+	return least
 }
 
 // pin holds the leaf l at n when an input with it breaks the goal.
@@ -259,7 +280,7 @@ func (s *shrinker) ask(also ...string) bool {
 	verdict, model, agree, err := solve(s.z3, sb.String(), s.params, s.bytesArgs, s.limit)
 	switch {
 	case err != nil:
-		s.giveUps = shrinkGiveUps
+		s.giveUps, s.stopped = shrinkGiveUps, true
 		return false
 	case verdict == "sat" && agree:
 		for _, p := range s.params {
@@ -309,29 +330,37 @@ func (l intLeaf) literal(n *big.Int) string {
 	return fmt.Sprintf("(_ bv%s %d)", n, l.bits)
 }
 
-// smallInput is the counterexample of o, the input of model and where Go returned
-// on it, with smaller integers when an input with them passes what model did.
-// broken is what the input was last found to break: o, or o with what it calls
-// opened (opened).
-func (v *Verification) smallInput(z3 string, o, broken Obligation, model map[string]sexp, inGo []string, limit Limit, checked, opened bool) (smaller map[string]sexp, returns []string, err error) {
-	small := v.shrink(z3, broken.head, broken.goal, broken.traces, model, limit)
+// smallInput is the counterexample of o, the input of model and where Go
+// returned on it, with smaller integers when an input with them passes what
+// model did. broken is what the input was last found to break: o, or o with
+// what it calls opened (opened). stopped says that z3 was stopped while it was
+// asked, so that the input was left as it was.
+func (v *Verification) smallInput(z3 string, o, broken Obligation, model map[string]sexp, inGo []string, limit Limit, checked, opened bool) (smaller map[string]sexp, returns []string, stopped bool) {
+	small, stopped := v.shrink(z3, broken.head, broken.goal, broken.traces, model, limit)
 	if sameInput(v.Params, small, model) {
-		return model, inGo, nil
+		return model, inGo, stopped
 	}
 	if isFinite, ok := finite(v.Params, small); !ok || !isFinite {
-		return model, inGo, nil
+		return model, inGo, false
 	}
+	// The input has to pass the check model passed: what is asked in shrinking
+	// leaves out what that check adds, as the bytes of the strings a callee
+	// reads. A check z3 was stopped at leaves the counterexample as it was.
 	switch {
 	case checked:
-		answer, found, at, checkErr := v.checkInput(z3, o, small, limit)
-		if checkErr != nil || answer != inputReal {
-			return model, inGo, checkErr
+		answer, found, at, err := v.checkInput(z3, o, small, limit)
+		if err != nil || answer != inputReal {
+			return model, inGo, err != nil
 		}
-		return found, at, nil
+		return found, at, false
 	case opened:
-		return small, traced(broken.traces, small), nil
+		at, ok, err := v.confirm(z3, o, small, limit, nil)
+		if err != nil || !ok {
+			return model, inGo, err != nil
+		}
+		return small, at, false
 	}
-	return small, traced(o.traces, small), nil
+	return small, traced(o.traces, small), false
 }
 
 // sameInput reports whether two models give every parameter the same value.

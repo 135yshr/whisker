@@ -1,0 +1,37 @@
+package verify_test
+
+import "testing"
+
+func TestACounterexampleHasSmallIntegers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, src, fn, detail string }{
+		{"a bound", "fn f(n Int) Int\n  requires n > 100\n  ensures result == 0\n{\n  n\n}\n", "f", "n = 101"},
+		{"the positive of two", "fn f(n Int) Int\n  requires n > 7 || n < -7\n  ensures result == 0\n{\n  n\n}\n", "f", "n = 8"},
+		{"above the grid's exact part",
+			"fn f(a Int, b Int) Int\n  requires a > 1234567 && b > 2345678\n  ensures result == 0\n{\n  1\n}\n", "f", "a = 1234568, b = 2345679"},
+		// Near the boundary z3 does not decide, so the powers of ten stay.
+		{"a product that overflows",
+			"fn f(price Int, qty Int) Int\n  requires price > 0 && qty > 0\n  ensures result > 0\n{\n  price * qty\n}\n", "f",
+			"price = 1000000000, qty = 10000000000"},
+		{"a list and a tuple",
+			"fn f(xs List[Int], p (Int, Int)) Bool\n  requires len(xs) == 2\n  ensures result\n{\n  match p { (a, b) => a + b != 5 || len(xs) != 2 }\n}\n",
+			"f", "xs = [0, 0], p = (2, 3)"},
+		// What the callee reads of the string's bytes is not asked while the
+		// input is made small, so the input z3 first found is kept: a smaller n
+		// with other bytes would break nothing.
+		{"a callee that reads bytes",
+			"fn head0(s String) Int\n  ensures result >= 0\n{\n  match toBytes(s) {\n    [a, b, c, d, x, ..rest] => x,\n    _ => 0,\n  }\n}\n\n" +
+				"fn f(s String, n Int) Int\n  requires s == \"aaaaz\"\n  requires n >= 122\n  ensures result > n\n{\n  head0(s)\n}\n", "f", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rep := solveWith(t, mustTranslate(t, tc.src, tc.fn))
+			if tc.detail != "" && rep.Detail != tc.detail {
+				t.Errorf("want %s, got %+v", tc.detail, rep)
+			}
+			if rep.NotSmall {
+				t.Errorf("z3 was stopped: %+v", rep)
+			}
+		})
+	}
+}

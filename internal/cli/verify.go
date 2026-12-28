@@ -208,6 +208,9 @@ func counterexampleLines(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome) []
 	if o.run != "" {
 		lines = append(lines, "confirmed by a run: "+o.run)
 	}
+	if o.rep.NotSmall {
+		lines = append(lines, "not made small: z3 was stopped; run it again for a smaller input")
+	}
 	return lines
 }
 

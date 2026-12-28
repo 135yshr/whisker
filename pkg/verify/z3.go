@@ -41,6 +41,9 @@ type Report struct {
 	Detail string
 	// Violates says which obligation the counterexample breaks.
 	Violates string
+	// NotSmall says, of a counterexample, that z3 was stopped while it was
+	// asked for smaller integers, so the input is as it was first found.
+	NotSmall bool
 	// InGo says, for a counterexample, where the Go functions the proof
 	// expanded returned on it: `calc.Add returned at calc/calc.go:4`.
 	InGo []string
@@ -424,18 +427,13 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			}
 			// That an integer does not fall at a call is broken on inputs a run
 			// returns from too, so the input a run is to decide stays as it is.
+			notSmall := false
 			if o.Kind != decreaseKind {
-				model, inGo, err = v.smallInput(z3, o, broken, model, inGo, limit, checked, len(reliesOn) > 0)
-				if err != nil {
-					if stop(err) {
-						continue
-					}
-					return Report{}, err
-				}
+				model, inGo, notSmall = v.smallInput(z3, o, broken, model, inGo, limit, checked, len(reliesOn) > 0)
 			}
 			args, raw, runes := modelArgs(v.Params, model)
 			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
-				Args: args, Raw: raw, Runes: runes}, nil
+				Args: args, Raw: raw, Runes: runes, NotSmall: notSmall}, nil
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
