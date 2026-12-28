@@ -99,11 +99,16 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	switch {
 	case site != nil && site.userPath != "":
 		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, paths, c.goTargetOf(site.dir), lister, load)
-	case site != nil && slices.ContainsFunc(paths, goreader.IsStdPackage):
+	case slices.ContainsFunc(paths, goreader.IsStdPackage):
 		// No package of a module of the user's is imported, but one of
 		// the standard library whose functions verify models is: a reader
-		// of no module reads those.
-		pkgs.(*goPackages).reader = newModuleReader("", "", paths, c.goTargetOf(site.dir), lister, load)
+		// of no module reads those. It reads them where nothing is built
+		// too, so that what is pure is the same for transpile as for run.
+		dir := c.dir
+		if site != nil {
+			dir = site.dir
+		}
+		pkgs.(*goPackages).reader = newModuleReader("", "", paths, c.goTargetOf(dir), lister, load)
 	}
 	return goEnv{src: src, pkgs: pkgs}, nil
 }

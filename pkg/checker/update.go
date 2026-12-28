@@ -64,6 +64,13 @@ func (c *Checker) inferUpdate(e *ast.UpdateExpr) types.Type {
 	return types.AnyType{}
 }
 
+// isPureBuiltin reports whether e names a builtin that has no effects: it has
+// no function type, and is known to be pure all the same.
+func (c *Checker) isPureBuiltin(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && c.info.BuiltinRefs[id] && !effectBuiltin(id.Name)
+}
+
 // Composition: `f >> g` is a function that gives g(f(x)), and `f << g` one that
 // gives f(g(x)). The operand that runs first is f for >> and g for <<.
 func (c *Checker) inferCompose(e *ast.BinaryExpr) types.Type {
@@ -118,6 +125,17 @@ func (c *Checker) inferCompose(e *ast.BinaryExpr) types.Type {
 	if fs[1] != nil {
 		out.Return = fs[1].Return
 		out.Effect = out.Effect || fs[1].Effect
+	}
+	// An operand of no known type has effects where one with effects went
+	// into it, and strictly wherever it cannot be shown to have none.
+	for i, t := range []types.Type{firstType, secondType} {
+		operand := first
+		if i == 1 {
+			operand = second
+		}
+		if fs[i] == nil && (c.carriesEffect(t) || c.strict && !c.isPureBuiltin(operand)) {
+			out.Effect = true
+		}
 	}
 	return out
 }

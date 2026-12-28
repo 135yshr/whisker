@@ -77,6 +77,16 @@ type ContractTrial struct {
 // breaks its ensures is dropped, as one fnName refuses is, and that function
 // answers for it. With EnvTrialFunc set to another function, it does nothing.
 func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, hints ...Hint) rt.Value {
+	return tryAndPrint(fnName, names, typeNames, fn, true, hints)
+}
+
+// TryProperty is TryContract of a property. It takes nothing on trust: a
+// callee that breaks its ensures fails the property, as under `whisker test`.
+func TryProperty(name string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
+	return tryAndPrint(name, names, typeNames, fn, false, nil)
+}
+
+func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, trustCallees bool, hints []Hint) rt.Value {
 	if only := os.Getenv(EnvTrialFunc); only != "" && only != fnName {
 		return rt.NewUnit()
 	}
@@ -86,7 +96,7 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, true, &budget{left: TrialSteps}, hints)
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, trustCallees, &budget{left: TrialSteps}, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
