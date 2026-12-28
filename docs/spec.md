@@ -3642,7 +3642,8 @@ input is as first found, and `not made small:` says so under it. These are not
 made small either:
 
 - an input of a function that calls itself, alone or with others, or whose proof
-  rests on lemmas, where one question about a smaller input can take minutes;
+  rests on lemmas, or that uses `map`, `filter` or `fold`, where one question
+  about a smaller input can take long;
 - one that a Go function reads the bytes of with `s[i]`, and one where the
   smaller input does not pass the check the first one passed;
 - one found by trying generated inputs, which shrinks its own.

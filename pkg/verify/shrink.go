@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 )
 
@@ -29,11 +30,13 @@ const shrinkSteps = 2_000_000
 const betweenSteps = 200_000
 
 // shrinkGiveUps is how many of the questions z3 may leave undecided before no
-// more are asked, and shrinkLeaves how many integers of an input are made
-// small.
+// more are asked, shrinkQuestions how many are asked in all, and shrinkLeaves
+// how many integers of an input are made small. Eight integers above a million
+// take under 300 questions.
 const (
-	shrinkGiveUps = 4
-	shrinkLeaves  = 8
+	shrinkGiveUps   = 2
+	shrinkQuestions = 300
+	shrinkLeaves    = 8
 )
 
 // intLeaf is an integer of an input, named sym in the questions.
@@ -55,6 +58,7 @@ type shrinker struct {
 	leaves  []intLeaf
 	bounds  []string // asserted of the leaves that are settled
 	best    map[string]sexp
+	asked   int
 	giveUps int
 	stopped bool // z3 was stopped at a question
 	failed  bool // a question could not be asked
@@ -66,7 +70,9 @@ type shrinker struct {
 func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map[string]sexp, limit Limit) (small map[string]sexp, stopped bool) {
 	// Of a function that calls itself, or rests on lemmas, one question about a
 	// smaller input can take a minute however few steps it is given.
-	recursive := v.Induction != "" || v.selfCalls || v.treeInduction || len(v.Group) > 0 || len(v.Lemmas) > 0
+	// So can one of what map, filter or fold make, which the script says as
+	// functions that call themselves.
+	recursive := v.Induction != "" || v.selfCalls || v.treeInduction || len(v.Group) > 0 || len(v.Lemmas) > 0 || saysHigherOrder(head)
 	if recursive || readsBytes(finish(head, goal)) || len(v.byteRoots) > 0 {
 		return model, false
 	}
@@ -150,10 +156,10 @@ func (s *shrinker) between(l intLeaf, below, above *big.Int) *big.Int {
 		switch {
 		case s.ask(l.within(mid)):
 			least = mid
-		case s.giveUps == before:
+		case s.giveUps == before && s.asked < shrinkQuestions:
 			below = mid
 		default:
-			if !s.stopped {
+			if !s.failed {
 				s.giveUps, s.best = before, kept
 			}
 			return above
@@ -195,6 +201,14 @@ func gridIndex(m *big.Int) int {
 	}
 	return i
 }
+
+// higherOrder is how a script names the function it makes of a map, a filter
+// or a fold.
+var higherOrder = regexp.MustCompile(`\(define-fun-rec \|?(map|filter|fold)`)
+
+// saysHigherOrder reports whether script has a function of a map, a filter or
+// a fold.
+func saysHigherOrder(script string) bool { return higherOrder.MatchString(script) }
 
 // template is value with a name in place of each integer, which it adds to the
 // leaves. A dict is kept whole.
@@ -254,7 +268,7 @@ func (s *shrinker) least(known int, within func(*big.Int) []string) int {
 			below = exactTo
 		}
 	}
-	for at-below > 1 && s.giveUps < shrinkGiveUps {
+	for at-below > 1 && s.giveUps < shrinkGiveUps && s.asked < shrinkQuestions {
 		mid := min((below+at)/2, 2*below+2)
 		if below >= exactTo {
 			mid = (below + at) / 2
@@ -271,9 +285,10 @@ func (s *shrinker) least(known int, within func(*big.Int) []string) int {
 // ask asks for an input that breaks the goal within the bounds and also, and
 // keeps it when there is one.
 func (s *shrinker) ask(also ...string) bool {
-	if s.giveUps >= shrinkGiveUps {
+	if s.giveUps >= shrinkGiveUps || s.asked >= shrinkQuestions {
 		return false
 	}
+	s.asked++
 	var sb strings.Builder
 	sb.WriteString(s.head)
 	sb.WriteString(s.fixed)
@@ -357,7 +372,7 @@ func (v *Verification) smallInput(z3 string, o, broken Obligation, model map[str
 		// One that check answers with another input, which may differ in what
 		// is no integer, is not taken.
 		if err != nil || answer != inputReal || !sameInput(v.Params, found, small) {
-			return model, inGo, err != nil
+			return model, inGo, interrupted(err) != nil
 		}
 		return found, at, false
 	case opened:

@@ -444,8 +444,6 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				// the one the run takes: the run's is the one named.
 				inGo, broken = confirmed, opened
 			}
-			// That an integer does not fall at a call is broken on inputs a run
-			// returns from too, so the input a run is to decide stays as it is.
 			args, raw, runes := modelArgs(v.Params, model)
 			out := Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
 				Args: args, Raw: raw, Runes: runes}
