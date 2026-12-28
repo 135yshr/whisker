@@ -110,6 +110,8 @@ func runTrials(bin string, tried []string, seed uint64, count int, out *Contract
 	}
 }
 
+// runTrial runs bin, a program of TryContracts or TryProperties, to try fn
+// alone, and answers the trial, or why the run did not give one. The error is
 // a run that could not be made at all, or a *verify.Interrupted.
 func runTrial(bin, fn string, seed uint64, count int) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer

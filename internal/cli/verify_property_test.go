@@ -838,6 +838,19 @@ func TestVerifyTriesAnUnknownProperty(t *testing.T) {
 	}
 }
 
+// A callee that breaks its ensures fails a property under `whisker test`, so
+// the run that tries an unknown property takes nothing on trust.
+func TestATriedPropertyTrustsNoCallee(t *testing.T) {
+	t.Parallel()
+	out, code := verifyPair(t, `fn half(n Int) Int
+  ensures result * 2 == n
+{ n / 2 }
+`, "fn propY(n Int) {\n  h := half(n)\n  assert(h == h)\n}\n")
+	if got := lineOf(out, "propY"); code != 1 || !strings.HasPrefix(got, "counterexample: property propY (n = ") {
+		t.Errorf("status %d:\n%s", code, out)
+	}
+}
+
 // Where the solver has no input to name, as of a function with no parameters,
 // the reason says it found a violation.
 func TestVerifyNamesNoInputOfAFunctionWithNone(t *testing.T) {

@@ -3585,7 +3585,7 @@ other assumption about overflow is made. A function of the program named `len` i
 builtin.
 
 When a run reports on more than one file, the files a program imports among
-them, the lines of each file follow a line that names it, `in money.wsk:`, since
+them and a file and its test file counted as one, the lines of each file follow a line that names it, `in money.wsk:`, since
 two files can declare the same names. A file with nothing to report has no such
 line.
 

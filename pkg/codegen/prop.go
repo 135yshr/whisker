@@ -116,7 +116,7 @@ func (g *Generator) emitPropTrial(pf propFunc) string {
 	for i := range args {
 		args[i] = fmt.Sprintf("args[%d]", i)
 	}
-	return fmt.Sprintf("\trt_testing.TryContract(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t})\n",
+	return fmt.Sprintf("\trt_testing.TryProperty(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t})\n",
 		pf.name, quoteStrings(pf.params), quoteStrings(pf.typeNames), pf.name, strings.Join(args, ", "))
 }
 

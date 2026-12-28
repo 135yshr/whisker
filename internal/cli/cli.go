@@ -1117,8 +1117,8 @@ unless -no-try is given. whisker test still runs a proved property.
 With no files, every .wsk file of the current directory and its subdirectories
 is verified, as with ./... ; "." reads only the current directory.
 
-Where more than one file is reported on, imported ones among them, the lines of
-each file follow "in <file>:".
+Where more than one file is reported on, imported ones among them (a file and
+its test file count as one), the lines of each file follow "in <file>:".
 
 Each function is reported as one of:
   proved: f                           no input breaks its contract
