@@ -104,5 +104,5 @@ func clean(s string) string {
 }
 
 func wide(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) || r >= 0xFF01 && r <= 0xFF60 || r >= 0x3000 && r <= 0x303F
+	return unicode.In(r, unicode.Han, unicode.Hangul) || r >= 0x3040 && r <= 0x30FF || r >= 0xFF01 && r <= 0xFF60 || r >= 0x3000 && r <= 0x303F
 }

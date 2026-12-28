@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
@@ -560,18 +561,20 @@ func (c *Checker) spelledHint(name string) string {
 // name in scope, or a builtin, one edit away, or two for a long name. Empty
 // where there is none. The answer is the same from run to run.
 func (c *Checker) nearHint(name string) string {
+	// Counted in characters, not in bytes.
+	length := utf8.RuneCountInString
 	limit := 1
 	switch {
-	case len(name) < 3:
+	case length(name) < 3:
 		return ""
-	case len(name) >= 6:
+	case length(name) >= 6:
 		limit = 2
 	}
 	best, bestAt := []string{}, limit
 	seen := map[string]bool{}
 	consider := func(other string) {
-		if seen[other] || other == name || strings.HasPrefix(other, "_") || len(other) < 3 ||
-			max(len(other), len(name))-min(len(other), len(name)) > limit {
+		if seen[other] || other == name || strings.HasPrefix(other, "_") || length(other) < 3 ||
+			max(length(other), length(name))-min(length(other), length(name)) > limit {
 			return
 		}
 		seen[other] = true

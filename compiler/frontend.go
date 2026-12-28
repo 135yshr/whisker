@@ -36,6 +36,19 @@ func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 	return prog, nil
 }
 
+// parseSnippet is parse of text the compiler writes itself and names after a
+// file of the program, whose own text is what an error there goes on showing.
+func (c *Compiler) parseSnippet(source, filename string) (*ast.Program, error) {
+	text, read := c.sources[filename]
+	prog, err := c.parse(source, filename)
+	if read {
+		c.sources[filename] = text
+	} else {
+		delete(c.sources, filename)
+	}
+	return prog, err
+}
+
 // newChecker makes a checker, reading the Go packages the program imports
 // through gp (nil for none).
 func (c *Compiler) newChecker(gp types.GoPackages, opts ...checker.Option) *checker.Checker {

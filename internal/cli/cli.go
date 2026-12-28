@@ -572,8 +572,7 @@ func runLintCommand(args []string) {
 		}
 		prog, parseErrs := whisker.Parse(string(source), f)
 		if len(parseErrs) > 0 {
-			at := func(e *whisker.ParseError) token.Position { return e.Pos }
-			fmt.Fprintln(errOut, diag.Lines(parseErrs, at, diag.File(f, string(source))))
+			writeParseErrors(errOut, parseErrs, f, source)
 			hasIssues = true
 			continue
 		}
@@ -587,6 +586,12 @@ func runLintCommand(args []string) {
 	if hasIssues {
 		os.Exit(1)
 	}
+}
+
+// writeParseErrors writes the syntax errors of a file, with their lines.
+func writeParseErrors(w io.Writer, errs []*whisker.ParseError, file string, source []byte) {
+	at := func(e *whisker.ParseError) token.Position { return e.Pos }
+	fmt.Fprintln(w, diag.Lines(errs, at, diag.File(file, string(source))))
 }
 
 func discoverSourceFiles(dir string) ([]string, error) {

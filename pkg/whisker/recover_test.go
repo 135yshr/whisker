@@ -20,31 +20,34 @@ func errorsOf(t *testing.T, src string) []string {
 func TestOneMistakeGivesOneError(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct{ src, want string }{
-		"no struct":       {"type Cart {\n  items List[Int]\n  total Int\n}\n", "needs the word struct: type Cart struct"},
-		"arrow lambda":    {"print(map([1], fn(x) => x + 1))\n", "=> is only for a match arm"},
-		"bare lambda":     {"print(map([1], x => x + 1))\n", "=> is only for a match arm"},
-		"and":             {"fn f(a Bool) Bool {\n  a and a\n}\n", "and is written &&"},
-		"or":              {"fn f(a Bool) Bool {\n  if a or a { true } else { false }\n}\n", "or is written ||"},
-		"not":             {"x := not true\n", "not is written !"},
-		"func":            {"func f() Int { 1 }\n", "declared with fn, not func: fn f("},
-		"var":             {"var x = 1\n", "has no var: write x := ..."},
-		"thin arrow":      {"fn f(x Int) -> Int { x }\n", "there is no ->"},
-		"arm arrow":       {"fn f(x Int) Int {\n  match x {\n    1 -> 2\n    _ -> 3\n  }\n}\n", "written with =>, not ->"},
-		"case":            {"fn f(x Int) Int {\n  match x {\n    case 1 => 2\n    _ => 3\n  }\n}\n", "has no case"},
-		"switch":          {"fn f(x Int) Int {\n  switch x {\n  case 1:\n    2\n  default:\n    3\n  }\n}\n", "there is no switch: write match x"},
-		"elif":            {"fn f(x Int) Int {\n  if x > 0 { 1 } elif x < 0 { 2 } else { 3 }\n}\n", "write else if"},
-		"colon type":      {"fn f(x: Int): Int { x }\n", "write x Int"},
-		"angle brackets":  {"fn f(x List<Int>) Int { len(x) }\n", "in brackets: List[T]"},
-		"slice type":      {"fn f(x []Int) Int { len(x) }\n", "written List[Int], not []Int"},
-		"semicolon":       {"x := 1; print(x);\n", "no semicolons"},
-		"hash comment":    {"# a comment\n", "begins with //"},
-		"open string":     {"print(\"abc)\nprint(1)\n", "string is never closed"},
-		"open comment":    {"x := 1\n/* abc\nprint(1)\n", "comment is never closed"},
-		"plus equal":      {"x := 1\nx += 1\n", "never changed"},
-		"record literal":  {"p := P{x: 1}\n", "calling its name"},
-		"open block":      {"fn f(x Int) Int {\n  x\nfn g() Int { 2 }\n", "the { on line 1 is not closed"},
-		"open bracket":    {"print((1 + 2)\nx := 1\n", "expected )"},
-		"nothing to hint": {"fn f(x Int Int {\n  x\n}\n", "expected ) but got"},
+		"no struct":         {"type Cart {\n  items List[Int]\n  total Int\n}\n", "needs the word struct: type Cart struct"},
+		"arrow lambda":      {"print(map([1], fn(x) => x + 1))\n", "=> is only for a match arm"},
+		"bare lambda":       {"print(map([1], x => x + 1))\n", "=> is only for a match arm"},
+		"and":               {"fn f(a Bool) Bool {\n  a and a\n}\n", "and is written &&"},
+		"or":                {"fn f(a Bool) Bool {\n  if a or a { true } else { false }\n}\n", "or is written ||"},
+		"not":               {"x := not true\n", "not is written !"},
+		"func":              {"func f() Int { 1 }\n", "declared with fn, not func: fn f("},
+		"var":               {"var x = 1\n", "has no var: write x := ..."},
+		"thin arrow":        {"fn f(x Int) -> Int { x }\n", "there is no ->"},
+		"arm arrow":         {"fn f(x Int) Int {\n  match x {\n    1 -> 2\n    _ -> 3\n  }\n}\n", "written with =>, not ->"},
+		"case":              {"fn f(x Int) Int {\n  match x {\n    case 1 => 2\n    _ => 3\n  }\n}\n", "has no case"},
+		"switch":            {"fn f(x Int) Int {\n  switch x {\n  case 1:\n    2\n  default:\n    3\n  }\n}\n", "there is no switch: write match x"},
+		"elif":              {"fn f(x Int) Int {\n  if x > 0 { 1 } elif x < 0 { 2 } else { 3 }\n}\n", "write else if"},
+		"colon type":        {"fn f(x: Int): Int { x }\n", "write x Int"},
+		"angle brackets":    {"fn f(x List<Int>) Int { len(x) }\n", "in brackets: List[T]"},
+		"slice type":        {"fn f(x []Int) Int { len(x) }\n", "written List[Int], not []Int"},
+		"semicolon":         {"x := 1; print(x);\n", "no semicolons"},
+		"hash comment":      {"# a comment\n", "begins with //"},
+		"open string":       {"print(\"abc)\nprint(1)\n", "string is never closed"},
+		"open comment":      {"x := 1\n/* abc\nprint(1)\n", "comment is never closed"},
+		"plus equal":        {"x := 1\nx += 1\n", "never changed"},
+		"record literal":    {"p := P{x: 1}\n", "calling its name"},
+		"open block":        {"fn f(x Int) Int {\n  x\nfn g() Int { 2 }\n", "the { on line 1 is not closed"},
+		"open bracket":      {"print((1 + 2)\nx := 1\n", "expected )"},
+		"no brace":          {"fn f(x Int) Int\n  if x > 0 {\n    print(x)\n  }\n  x\n}\nfn g() Int { 1 }\n", "expected { but got if"},
+		"no brace of an if": {"fn f(x Int) Int {\n  if x > 0\n    print(x)\n  }\n  x\n}\n", "expected { but got"},
+		"var named a type":  {"var list = [1]\n", "write list := ..."},
+		"nothing to hint":   {"fn f(x Int Int {\n  x\n}\n", "expected ) but got"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -54,6 +57,42 @@ func TestOneMistakeGivesOneError(t *testing.T) {
 				t.Errorf("want one error with %q, got:\n%s", tt.want, strings.Join(got, "\n"))
 			}
 		})
+	}
+}
+
+// The function a hint says to write is one that is read.
+func TestTheSuggestedLambdaIsRead(t *testing.T) {
+	t.Parallel()
+	got := errorsOf(t, "f := (x) => x\n")
+	if len(got) != 1 {
+		t.Fatalf("errors: %v", got)
+	}
+	_, written, ok := strings.Cut(got[0], "is written ")
+	if !ok {
+		t.Fatalf("no function is suggested: %s", got[0])
+	}
+	if errs := errorsOf(t, "f := "+written+"\n"); len(errs) != 0 {
+		t.Errorf("%q: %v", written, errs)
+	}
+}
+
+// A mistake that only looks like another language's is not said to be one.
+func TestNoHintWhereItWouldBeWrong(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct{ src, never string }{
+		"a named argument":        {"print(f(x: 1))\n", "no colon"},
+		"a slice":                 {"print(xs[a:b])\n", "no colon"},
+		"a loop's colon":          {"while true:\n", "no colon"},
+		"a keyed arm":             {"fn f(n Int) Int {\n  match n {\n    n: 1\n  }\n}\n", "no colon"},
+		"a binding named default": {"default := max(1 2)\n", "match arm"},
+		"a binding named case":    {"case := f(1 2)\n", "match arm"},
+		"a binding named or":      {"or := 1\nprint(or 2)\n", "written ||"},
+	}
+	for name, tt := range tests {
+		got := strings.Join(errorsOf(t, tt.src), "\n")
+		if got == "" || strings.Contains(got, tt.never) {
+			t.Errorf("%s: got %q", name, got)
+		}
 	}
 }
 

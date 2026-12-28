@@ -52,7 +52,9 @@ type Parser struct {
 	// blocks are being read (see recover.go).
 	panicking bool
 	errTok    int
-	blocks    int
+	// noBrace is set when that mistake is a block with no brace to open it.
+	noBrace bool
+	blocks  int
 	// nesting counts the expressions and blocks being read, one inside another.
 	nesting Nesting
 
@@ -360,6 +362,12 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 		// constant: `true := 1` binds true. Two names in a row cannot start
 		// an expression, so a second one (or fn) after the first is a type.
 		switch {
+		case (p.curWord("var") || p.curWord("const") || p.curWord("val")) && p.peek().Type == token.IDENT && p.peekAt(2).Type == token.ASSIGN:
+			word := p.advance()
+			nameTok := p.advance()
+			p.advance() // =
+			p.errorf(word.Pos, "Whisker has no %s: write %s := ... (a binding is never changed)", word.Literal, nameTok.Literal)
+			return p.finishBinding(nameTok, nil)
 		case p.peek().Type == token.DEFINE:
 			nameTok := p.advance()
 			p.advance() // :=
@@ -368,13 +376,6 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 			nameTok := p.advance()
 			typeAnn := p.parseValueType()
 			if p.cur.Type == token.ASSIGN {
-				if w := nameTok.Literal; w == "var" || w == "const" || w == "val" {
-					name := typeString(typeAnn)
-					p.errorf(nameTok.Pos, "Whisker has no %s: write %s := ... (a binding is never changed)", w, name)
-					p.advance()
-					p.bind(name)
-					return p.finishBinding(nameTok, nil)
-				}
 				p.errorf(nameTok.Pos, "%s %s = ... is not a binding; write %s %s := ...", nameTok.Literal, typeString(typeAnn), nameTok.Literal, typeString(typeAnn))
 				p.advance()
 				return p.finishBinding(nameTok, typeAnn)
@@ -808,6 +809,9 @@ func (p *Parser) parseBlock() []ast.Stmt {
 	defer p.nesting.Leave()
 	p.skipNewlines()
 	open := p.cur.Pos
+	if p.cur.Type != token.LBRACE && !p.panicking {
+		p.noBrace = true
+	}
 	p.expect(token.LBRACE)
 	p.blocks++
 	defer func() { p.blocks-- }()

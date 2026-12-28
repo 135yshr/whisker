@@ -20,6 +20,10 @@ func TestAnUndefinedNameSaysWhatWasMeant(t *testing.T) {
 			t.Errorf("%q: want %q, got %q", src, want, got)
 		}
 	}
+	// A name of other characters is not near, however its bytes count.
+	if got := checkErrors(t, "数量 := 1\nprint(価格)"); strings.Contains(got, "did you mean") {
+		t.Errorf("got %q", got)
+	}
 	// Nothing near is nothing said.
 	if got := checkErrors(t, `print(zzzzzz)`); strings.Contains(got, ";") {
 		t.Errorf("got %q", got)

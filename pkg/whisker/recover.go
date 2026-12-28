@@ -39,10 +39,19 @@ func (p *Parser) resync(start int) {
 		panic(nestingEnd{})
 	}
 	var open []token.TokenType
+	// Only where the mistake begins a line is the brace one left off the line
+	// above: further along a line, as at `a or b {`, the brace is still to come.
+	noBrace := p.noBrace && p.errTok > 0 && p.toks[p.errTok-1].Type == token.NEWLINE
+	p.noBrace = false
 	end := len(p.toks) - 1 // the end of the file
 	j := start
 scan:
 	for ; j < end; j++ {
+		// Where the brace of a block was left out, what follows is read as
+		// the block all the same, so that its closing brace closes it.
+		if noBrace && j == p.errTok-1 {
+			open = append(open, token.LBRACE)
+		}
 		switch t := p.toks[j].Type; t {
 		case token.LBRACE, token.LPAREN, token.LBRACKET:
 			open = append(open, t)
@@ -162,7 +171,8 @@ func (p *Parser) hint(at int) string {
 			return fmt.Sprintf("there is no switch: write match %s { 1 => ... _ => ... }", second.Literal)
 		}
 	}
-	if head.Type == token.IDENT && (head.Literal == "case" || head.Literal == "default") {
+	if head.Type == token.IDENT && (head.Literal == "case" || head.Literal == "default") &&
+		second.Type != token.DEFINE && second.Type != token.ASSIGN && p.matchBefore(first) {
 		return fmt.Sprintf("a match arm has no %s: write pattern => value, and _ => value for the rest", head.Literal)
 	}
 	for i := first; i <= at; i++ {
@@ -175,7 +185,8 @@ func (p *Parser) hint(at int) string {
 	}
 	// and, or and not: the word is at the error, or just before it.
 	for _, t := range []token.Token{tok, prev} {
-		if t.Type != token.IDENT {
+		// A name the program bound is that name.
+		if t.Type != token.IDENT || p.boundFrom(t.Literal, 0) {
 			continue
 		}
 		switch t.Literal {
@@ -190,20 +201,16 @@ func (p *Parser) hint(at int) string {
 
 	switch {
 	case tok.Type == token.ARROW:
-		return "=> is only for a match arm: a function value is written fn(x Int) Int { x + 1 }"
+		return "=> is only for a match arm: a function value is written fn(x Int) { x + 1 }"
 	case tok.Type == token.MINUS && next.Type == token.GT && adjacent(tok, next):
 		if p.matchBefore(at) {
 			return "a match arm is written with =>, not ->"
 		}
 		return "there is no ->: the result type follows the parameters, as in fn f(x Int) Int"
-	case tok.Type == token.COLON && prev.Type == token.RPAREN:
+	case tok.Type == token.COLON && prev.Type == token.RPAREN && next.Type == token.IDENT && isCapitalised(next.Literal):
 		return "no colon comes before a result type: write fn f(x Int) Int"
-	case tok.Type == token.COLON && prev.Type == token.IDENT:
-		typ := "Int"
-		if next.Type == token.IDENT && adjacentLine(tok, next) {
-			typ = next.Literal
-		}
-		return fmt.Sprintf("no colon comes between a name and its type: write %s %s", prev.Literal, typ)
+	case tok.Type == token.COLON && prev.Type == token.IDENT && next.Type == token.IDENT && isCapitalised(next.Literal) && p.declaresAt(at-1):
+		return fmt.Sprintf("no colon comes between a name and its type: write %s %s", prev.Literal, next.Literal)
 	case tok.Type == token.LT && prev.Type == token.IDENT && (isCapitalised(prev.Literal) || at > 1 && p.toks[at-2].Type == token.FUNC):
 		return fmt.Sprintf("type arguments are written in brackets: %s[T]", prev.Literal)
 	case tok.Type == token.LBRACKET && next.Type == token.RBRACKET:
@@ -227,7 +234,36 @@ func (p *Parser) hint(at int) string {
 	return ""
 }
 
-func adjacentLine(a, b token.Token) bool { return a.Pos.Line == b.Pos.Line }
+// declaresAt reports whether the name at the token of index i is where one
+// that takes a type is written: first on its line, or a parameter of a
+// function's declaration or of a lambda.
+func (p *Parser) declaresAt(i int) bool {
+	if i == 0 || p.toks[i-1].Type == token.NEWLINE {
+		return true
+	}
+	if t := p.toks[i-1].Type; t != token.LPAREN && t != token.COMMA {
+		return false
+	}
+	// The bracket the name is in, and what stands before it.
+	depth := 0
+	for j := i - 1; j > 0; j-- {
+		switch p.toks[j].Type {
+		case token.RPAREN:
+			depth++
+		case token.LPAREN:
+			if depth == 0 {
+				before := p.toks[j-1].Type
+				return before == token.FUNC || j > 1 && p.toks[j-2].Type == token.FUNC
+			}
+			depth--
+		case token.NEWLINE:
+			if depth == 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
 
 // matchBefore reports whether a match is open before the token of index at, in
 // the declaration it is in.

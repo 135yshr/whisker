@@ -136,9 +136,7 @@ func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte,
 	}
 	prog, perrs := whisker.Parse(string(under), src)
 	if len(perrs) > 0 {
-		for _, e := range perrs {
-			fmt.Fprintln(stderr, e)
-		}
+		writeParseErrors(stderr, perrs, src, under)
 		return nil, nil, false
 	}
 	imports := func(s ast.Stmt) bool {
@@ -166,9 +164,7 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 	}
 	prog, perrs := whisker.Parse(string(source), file)
 	if len(perrs) > 0 {
-		for _, e := range perrs {
-			fmt.Fprintln(stderr, e)
-		}
+		writeParseErrors(stderr, perrs, file, source)
 		return ex, release, false
 	}
 	under, tested, ok := readUnder(file, prog, stderr)
