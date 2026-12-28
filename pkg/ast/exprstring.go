@@ -127,6 +127,9 @@ func exprString(e Expr, parent int, x *exprCtx) string {
 	case *UnitLit:
 		return "nil"
 	case *Ident:
+		if e.Token.Literal != "" && strings.Contains(e.Name, dialect.LabelSep) {
+			return e.Token.Literal // as the file it is in writes it: money.addTax
+		}
 		return x.d.SpellSum(e.Name)
 	case *ResultExpr:
 		return x.res

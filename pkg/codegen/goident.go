@@ -1,6 +1,10 @@
 package codegen
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/dialect"
+)
 
 const kwPrefix = "rt_kw_"
 
@@ -38,7 +42,11 @@ var goReserved = map[string]bool{
 
 // goIdent maps a Whisker identifier to the name written in the generated Go.
 // Only the emitted text changes; type information stays keyed by Whisker names.
+//
+// A name of an imported file, money·addTax, is written money__addTax: a name of
+// a program has no underscore.
 func goIdent(name string) string {
+	name = strings.ReplaceAll(name, dialect.LabelSep, "__")
 	// A name that already starts with the prefix is escaped too, so that no two
 	// Whisker names can come out the same (`main` and `rt_kw_main` would).
 	//

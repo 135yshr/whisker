@@ -64,6 +64,8 @@ type Parser struct {
 	scopes []map[string]bool
 	// declaredTypes are the names the program declares types under.
 	declaredTypes map[string]bool
+	// files are the names the program gives the files it imports.
+	files map[string]bool
 	// typeClauseWords are where the clauses of type declarations start.
 	typeClauseWords []token.Position
 	// inEnsures is set while an ensures clause is read: `result` there is the
@@ -161,7 +163,26 @@ func New(tokens func(func(token.Token) bool)) *Parser {
 			p.declaredTypes[p.toks[i+1].Literal] = true
 		}
 	}
+	p.files = ImportedFiles(p.toks)
 	return p
+}
+
+// ImportedFiles are the names a program gives the files it imports, by its
+// tokens.
+func ImportedFiles(toks []token.Token) map[string]bool {
+	files := map[string]bool{}
+	for i := 0; i+2 < len(toks); i++ {
+		if toks[i].Type != token.IMPORT {
+			continue
+		}
+		switch next := toks[i+1]; {
+		case next.Type == token.STRING:
+			files[(&ast.FetchStmt{Path: next.Literal}).Name()] = true
+		case next.Type == token.IDENT && next.Literal != "go" && toks[i+2].Type == token.STRING:
+			files[next.Literal] = true
+		}
+	}
+	return files
 }
 
 // --- token stream ---
@@ -2106,6 +2127,15 @@ func (p *Parser) parsePattern() ast.Pattern {
 	}
 	if p.cur.Type == token.IDENT && p.peek().Type == token.LPAREN && isCapitalised(p.cur.Literal) {
 		return p.parseConstructorPattern()
+	}
+	if p.cur.Type == token.IDENT && p.peek().Type == token.DOT && p.peekAt(2).Type == token.IDENT &&
+		isCapitalised(p.peekAt(2).Literal) && p.peekAt(3).Type == token.LPAREN && p.files[p.cur.Literal] {
+		// money.Paid(x), of a type that the file money declares.
+		file := p.advance()
+		p.advance() // .
+		cp := p.parseConstructorPattern().(*ast.ConstructorPattern)
+		cp.Token, cp.Name = file, file.Literal+"."+cp.Token.Literal
+		return cp
 	}
 	expr := p.parsePostfix(p.parsePrefix())
 	if p.cur.Type == token.DOTDOT {

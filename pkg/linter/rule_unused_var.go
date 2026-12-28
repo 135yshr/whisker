@@ -2,9 +2,11 @@ package linter
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -42,7 +44,13 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	for _, stmt := range prog.Stmts {
 		v.checkStmt(stmt)
 	}
-	v.reportUnused()
+	// A file of declarations alone is for other files to import, and they use
+	// what this one does not. A test file is never imported.
+	if slices.ContainsFunc(prog.Stmts, func(s ast.Stmt) bool {
+		return !ast.Declares(s) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
+	}) {
+		v.reportUnused()
+	}
 	v.popScope()
 }
 

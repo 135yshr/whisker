@@ -1,0 +1,7 @@
+// A file in a folder, whose name is no name of a program.
+
+type Currency struct { code String }
+
+yen := Currency("JPY")
+
+fn helper(c Currency) String { "<" + c.code + ">" }

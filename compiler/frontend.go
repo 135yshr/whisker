@@ -2,11 +2,13 @@ package compiler
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/diag"
 	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -34,6 +36,40 @@ func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 		return nil, fmt.Errorf("%s", diag.Lines(errs, at, diag.File(filename, source)))
 	}
 	return prog, nil
+}
+
+// program reads file and the files it imports as one program.
+func (c *Compiler) program(file sourceFile) (*ast.Program, error) {
+	prog, err := c.parse(file.text, file.name)
+	if err != nil {
+		return nil, err
+	}
+	return c.link(link.Root{Path: file.path, Name: file.name, Prog: prog})
+}
+
+// link puts files together with those they import (see link.Program).
+func (c *Compiler) link(roots ...link.Root) (*ast.Program, error) {
+	prog, errs, err := link.Program(roots, func(path, name string) (*ast.Program, error) {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return nil, &ReadError{Path: path, Err: err}
+		}
+		return c.parse(string(text), name)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		at := func(e *link.Error) token.Position { return e.Pos }
+		return nil, fmt.Errorf("%s", diag.Lines(errs, at, c.source))
+	}
+	return prog, nil
+}
+
+// source is the text of a file read, by the name its positions carry.
+func (c *Compiler) source(file string) (string, bool) {
+	text, ok := c.sources[file]
+	return text, ok
 }
 
 // parseSnippet is parse of text the compiler writes itself and names after a
@@ -78,11 +114,7 @@ func (c *Compiler) check(prog *ast.Program, site *buildSite, opts ...checker.Opt
 	typeInfo, typeErrs := c.newChecker(env.pkgs, opts...).Check(prog)
 	if len(typeErrs) > 0 {
 		at := func(e *checker.TypeError) token.Position { return e.Pos }
-		source := func(file string) (string, bool) {
-			text, ok := c.sources[file]
-			return text, ok
-		}
-		return nil, goEnv{}, fmt.Errorf("%s", diag.Lines(typeErrs, at, source))
+		return nil, goEnv{}, fmt.Errorf("%s", diag.Lines(typeErrs, at, c.source))
 	}
 	return typeInfo, env, nil
 }

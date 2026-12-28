@@ -92,7 +92,7 @@ func Violated(kind, fn, clause, pos string, kv ...any) {
 		if val == nil {
 			val = NewUnit()
 		}
-		v.Names = append(v.Names, name)
+		v.Names = append(v.Names, displayName(name))
 		v.Values = append(v.Values, val)
 	}
 	if v.Position == "" {
@@ -171,7 +171,7 @@ func (v *Violation) Msg() string {
 	if v.Kind == KindDefect {
 		return v.Message
 	}
-	return fmt.Sprintf("contract violated: %s %s %s", v.Function, v.KindWord(), v.Clause)
+	return fmt.Sprintf("contract violated: %s %s %s", displayName(v.Function), v.KindWord(), v.Clause)
 }
 
 // Report is the whole report as it is printed: the position and the message,
@@ -386,7 +386,7 @@ func (v *Violation) Value() Value {
 	}
 	return NewStruct("ContractViolation",
 		[]string{"kind", "function", "clause", "values", "position"},
-		NewString(v.KindWord()), NewString(v.Function), NewString(v.Clause),
+		NewString(v.KindWord()), NewString(displayName(v.Function)), NewString(v.Clause),
 		NewMap(items), NewString(v.Position))
 }
 

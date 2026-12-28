@@ -1,0 +1,10 @@
+1650
+8 2 1003 5
+on Monday on tue not yet late 3
+Money{amount: 5, kind: Currency{code: JPY}} Money{amount: 5} Paid(x) High Cents{value: 4}
+<fn addTax> [11, 22] 110
+<JPY> true
+true 3 7
+10 1 20 5000050000
+6 5 Some(Low)
+Money{amount: 9, kind: Currency{code: JPY}}

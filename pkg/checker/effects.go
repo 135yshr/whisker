@@ -116,6 +116,8 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	case f != nil && f.pure:
 		c.doubt(f)
 		c.addError(pos, "%s %s is pure, so it cannot %s; declare it as %s to let it have side effects", f.kind, f.name, what, c.effectFn())
+	case f == nil && c.imported[c.topStmt]:
+		c.addError(pos, "%s is imported, so its top level cannot %s: put it in an %s that the file that is run calls", pos.File, what, c.effectFn())
 	case f == nil && c.topStmt != nil:
 		if _, noted := c.info.TopLevelEffects[c.topStmt]; !noted {
 			c.info.TopLevelEffects[c.topStmt] = what

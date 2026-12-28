@@ -39,7 +39,7 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 			t.Parallel()
 			goCode := "package main\n" + tt.goLine + "\n"
 			out := "# whisker_build\n./main.go:2:3: " + tt.goMsg + "\n"
-			got := explainBuildErrors(out, goCode, tt.source, "p.wsk")
+			got := explainBuildErrors(out, goCode, map[string]string{"p.wsk": tt.source}, "p.wsk")
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)
 			}
@@ -51,7 +51,7 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 
 	// Anything else is left as Go said it.
 	other := "./main.go:2:3: undefined: nope\n"
-	if got := explainBuildErrors(other, "package main\nx\n", "", "p.wsk"); got != other {
+	if got := explainBuildErrors(other, "package main\nx\n", nil, "p.wsk"); got != other {
 		t.Errorf("rewrote %q as %q", other, got)
 	}
 }

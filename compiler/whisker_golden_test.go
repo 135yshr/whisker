@@ -12,7 +12,8 @@ import (
 )
 
 // TestWhiskerGoldenFiles builds and runs each program in testdata/whisker
-// that has a .golden file, and compares what it prints. The programs are
+// that has a .golden file, and in files, whose programs are of several files,
+// and compares what it prints. The programs are
 // built at once, each by a compiler of its own: a build keeps the program's
 // Go pins in its compiler.
 func TestWhiskerGoldenFiles(t *testing.T) {
@@ -21,6 +22,11 @@ func TestWhiskerGoldenFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	several, err := filepath.Glob(filepath.Join("..", "testdata", "whisker", "files", "order*.wsk"))
+	if err != nil || len(several) == 0 {
+		t.Fatalf("no programs of several files (%v)", err)
+	}
+	files = append(files, several...)
 	ran := 0
 	for _, file := range files {
 		golden := strings.TrimSuffix(file, ".wsk") + ".golden"

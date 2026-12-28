@@ -1,8 +1,12 @@
 package checker
 
 import (
+	"regexp"
+	"strings"
+
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/desugar"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
@@ -16,7 +20,34 @@ func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	prelude.Inject(prog)
 	desugar.Values(prog)
 	desugar.Program(prog)
-	return c.check(prog)
+	c.imported = prog.Imported
+	info, errs := c.check(prog)
+	if len(c.unread) > 0 {
+		// Every use of what the files declare is an error too, and says less.
+		errs = c.unread
+	}
+	for _, e := range errs {
+		e.Message = shownNames(e.Message, prog.Labels[e.Pos.File])
+	}
+	return info, errs
+}
+
+var qualifiedName = regexp.MustCompile(`([\p{L}\p{Nd}]+)` + dialect.LabelSep)
+
+// shownNames is msg, said of the file with that label, with each name of an
+// imported file as a program writes it: one of the same file as it is, and one
+// of another as money.addTax.
+func shownNames(msg, label string) string {
+	if !strings.Contains(msg, dialect.LabelSep) {
+		return msg
+	}
+	return qualifiedName.ReplaceAllStringFunc(msg, func(m string) string {
+		of := strings.TrimSuffix(m, dialect.LabelSep)
+		if of == label {
+			return ""
+		}
+		return of + "."
+	})
 }
 
 // inferValue infers an expression used as a value. A Result is a value like

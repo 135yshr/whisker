@@ -23,7 +23,7 @@ func TestRulesReadContractClauses(t *testing.T) {
 			"fn outer() Int {\n  limit := 10\n  fn small(n Int) Int\n    requires n < limit\n    ensures result < limit\n  {\n    n\n  }\n  small(1)\n}\n",
 			"unused-var", ""},
 		{"a name used in no clause",
-			"limit := 10\nfn small(n Int) Int\n  requires n < 10\n{\n  n\n}\n", "unused-var", `"limit" is declared but never used`},
+			"limit := 10\nfn small(n Int) Int\n  requires n < 10\n{\n  n\n}\nprint(small(1))\n", "unused-var", `"limit" is declared but never used`},
 		{"an unused binding in a clause",
 			"fn small(n Int) Int\n  requires find([n], fn(v) {\n    spare := v\n    true\n  }) == None\n{\n  n\n}\n",
 			"unused-var", `"spare" is declared but never used`},

@@ -1,0 +1,61 @@
+// Imported by order.wsk. What it declares may have the name of something
+// order.wsk or another file declares.
+
+import codes "billing/order-codes"
+
+type Money struct { amount Int, kind codes.Currency }
+
+type State struct {
+  Paid(on String)
+  Unpaid
+  Late(days Int)
+}
+
+type Level struct {
+  Low
+  High = 5
+}
+
+type Range struct { lo Int, hi Int }
+  requires lo <= hi
+
+type Cents Int
+
+type Pair[T ordered] struct { a T, b T }
+
+type Same = Money
+
+rate := 10
+
+(low, high) := (1, rate * 2)
+
+fn helper(n Int) Int { n * rate / 100 }
+
+fn addTax(n Int) Int
+  requires n >= 0
+  ensures result >= n
+{
+  n + helper(n)
+}
+
+// A builtin's name, taken in this file alone.
+fn len(x Int) Int { x + 1000 }
+
+fn counted() Int { len(1) + testRate(1) }
+
+// In a file that is imported this is a function like any other.
+fn testRate(n Int) Int { n + 1 }
+
+fn label(s State) String {
+  match s {
+    Paid(on) => "paid " + on
+    Unpaid => "unpaid"
+    Late(d) => "late " + toString(d)
+  }
+}
+
+fn make(n Int) Same { Money(n, codes.yen) }
+
+fn sumTo(n Int, acc Int) Int {
+  if n == 0 { acc } else { sumTo(n - 1, acc + n) }
+}

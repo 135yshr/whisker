@@ -4341,11 +4341,82 @@ an `if` that ends the body, is a tail call and runs in constant stack.
 ImportStmt = "import" [ "go" ] [ identifier ] string_lit newline .
 ```
 
-`import go "github.com/x/y"` brings in a Go package. A name before the path
-renames the package: `import go yml "gopkg.in/yaml.v3"`. Whisker has no
-packages of its own, so an `import` without `go` is an error, and the error says
-what to write instead, as `import go "os"` for `import "file"`; the
+`import "money"` brings in another file of the program, `money.wsk`, and
+`import go "github.com/x/y"` a Go package. A name before the path renames what is
+imported: `import m "money"`, `import go yml "gopkg.in/yaml.v3"`. Whisker has no
+packages of its own, so an `import` without `go` that finds no file is an error;
+for a few names of Go's packages, such as `import "file"`, it says what to write
+instead (`import go "os"`), and the
 [standard library reference](stdlib.md#imports-whisker-refuses) lists them.
+
+#### Importing another file
+
+A program can be written in several files. `money.wsk`:
+
+```whisker
+type Price struct { amount Int }
+
+rate := 10
+
+fn addTax(n Int) Int
+  requires n >= 0
+  ensures result >= n
+{
+  n + n * rate / 100
+}
+```
+
+and `order.wsk` beside it, which `whisker run order.wsk` runs:
+
+```text
+import "money"
+
+fn total(price Int, count Int) Int
+  requires price >= 0
+  requires count >= 0
+{
+  money.addTax(price * count)
+}
+
+print(total(500, 3))         // 1650
+print(money.Price(3))        // Price{amount: 3}
+```
+
+**Names.** What the imported file declares at its top level, a function, a
+binding, a type or a constructor, is written after the name of the import and a
+dot, with its own capitals: `money.addTax`, `money.rate`, `money.Price` as a type
+and as a constructor, `money.Paid(on)` in a pattern. Every declaration of the top
+level can be reached. Two files can declare the same name, and a name a file gives
+that of a builtin takes the builtin's place in that file alone. What the
+imported file imports is not passed on: a program that wants it imports it too.
+
+**The path** is that of the file from the one that imports it, without its
+extension: `import "billing/tax"` is `billing/tax.wsk`, and `import "../money"` the
+file above. The parts are written with `/` on every system, and the capitals are
+those of the file, on macOS and Windows too. The import is called by the last part
+of the path; where that is no name a program can write (`"order-rules"`), a name
+before the path gives it one: `import rules "order-rules"`.
+
+**The top level** of an imported file only declares. A statement there, such as
+a `print`, and a binding whose value has a side effect are errors, so that an
+import does nothing by itself. What is bound at the top level of a file is bound
+before the files that import it run.
+
+**What is read** is decided by the imports alone, and never by the other files
+named on a command line. A file that two files import is read once, and its types
+are one type. These are errors:
+
+- files that import each other in a circle; the error names the files in it
+- a file imported twice from one file, or two imports of one name
+- an import with the name of something the file declares
+- a test file (`money_test.wsk`), which is run with the file it tests, and an
+  import of `money.wsk` from it, which uses the names of `money.wsk` as they are
+- a file under another `go.mod` than the file that imports it
+
+`run`, `build`, `transpile`, `test`, `fmt` and `lint` take a file that imports
+others. `verify`, `check`, `guard`, `prove` and `export` do not read a program of
+several files yet: they refuse a file that imports another, and prove nothing of
+it. Nor does the playground, which has one file.
 
 #### Importing a Go package
 

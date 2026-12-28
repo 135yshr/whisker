@@ -17,7 +17,7 @@ func TestUnusedVarLeavesTestsAndTheirNamesAlone(t *testing.T) {
 		"fromLam := lam()\n" +
 		"block := fn() {\n  n := 1\n  test(\"block {n}\", fn() { assert(true) })\n}\n" +
 		"fromBlock := block()\n" +
-		"unused := 1\n"
+		"unused := 1\nprint(1)\n"
 	got := findByRule(lint(t, src), "unused-var")
 	if len(got) != 1 || got[0].Message != `variable "unused" is declared but never used` {
 		t.Errorf("unused-var reported %v, want only unused", got)

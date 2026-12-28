@@ -52,10 +52,11 @@ Releases are automatic: a push to `main` runs semantic-release, which reads the 
 
 ## Architecture
 
-Pipeline: `.wsk → lexer → parser (pkg/whisker) → checker → codegen → .go → go build → binary`, orchestrated by `compiler/compiler.go`. The playground (`cmd/playground`, built to `static/playground/whisker.wasm`) runs the same AST on `pkg/interpreter` instead. A language change that touches semantics generally must be reflected in **both** codegen and the interpreter.
+Pipeline: `.wsk → lexer → parser (pkg/whisker) → link (pkg/link) → checker → codegen → .go → go build → binary`, orchestrated by `compiler/compiler.go`. The playground (`cmd/playground`, built to `static/playground/whisker.wasm`) runs the same AST on `pkg/interpreter` instead. A language change that touches semantics generally must be reflected in **both** codegen and the interpreter.
 
 - `pkg/dialect/whisker.go` — Whisker's keywords, test prefixes, retired names, comment syntax, pipe and the words its messages use.
 - `pkg/whisker` — Whisker's parser.
+- `pkg/link` — puts the files a program imports together into one AST before the checker, with the names of an imported file qualified (`money·addTax`, see `dialect.LabelSep`). `pkg/scope` finds what binds a name.
 - `pkg/builtins` — the one builtin table (canonical name, arity, Go function, purity).
 - `pkg/checker`, `pkg/types` — gradual type checker and effect checking (`effect fn`).
 - `pkg/codegen` — AST → Go source. `runtime/` (the core is `runtime/rt`) is linked into generated programs.

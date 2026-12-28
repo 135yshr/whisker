@@ -1,0 +1,26 @@
+// The test file of order.wsk, whose names it uses as they are. It imports
+// what it uses of another file itself.
+
+import "money"
+
+rate := 3
+
+testTotal := test("total of {rate}", fn() {
+  assertEq(total(100, 2), 220)
+  assertEq(total(100, 2), money.addTax(200))
+})
+
+testState := test("a state of money.wsk", fn() {
+  assertEq(told(money.Unpaid), "not yet")
+})
+
+fn propTotalIsNoLess(n Int) {
+  price := n % 1000 + 1000
+  assert(total(price, 2) >= price * 2)
+}
+
+// A value of a type another file declares is made for a property, and one that
+// its clauses refuse is not.
+fn propRange(r money.Range, s money.State) {
+  assert(r.lo <= r.hi, money.label(s))
+}

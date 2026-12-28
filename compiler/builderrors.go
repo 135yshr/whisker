@@ -1,8 +1,11 @@
 package compiler
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,7 +24,13 @@ var (
 )
 
 // explainBuildErrors rewrites the lines of a failed build that it understands.
-func explainBuildErrors(output, goCode, srcText, srcName string) string {
+// sources is the text of the files of the program, by name, and first the one
+// that is looked in before the others.
+func explainBuildErrors(output, goCode string, sources map[string]string, first string) string {
+	names := slices.Sorted(maps.Keys(sources))
+	slices.SortStableFunc(names, func(a, b string) int {
+		return cmp.Compare(strconv.FormatBool(b == first), strconv.FormatBool(a == first))
+	})
 	goLines := strings.Split(goCode, "\n")
 	lines := strings.Split(output, "\n")
 	for i, line := range lines {
@@ -64,11 +73,12 @@ func explainBuildErrors(output, goCode, srcText, srcName string) string {
 		default:
 			continue
 		}
-		line, col, ok := findMember(srcText, pkg, member)
-		if !ok {
-			continue
+		for _, name := range names {
+			if line, col, ok := findMember(sources[name], pkg, member); ok {
+				lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", name, line, col, pkg, wrote(sources[name], line, col, pkg), text)
+				break
+			}
 		}
-		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", srcName, line, col, pkg, wrote(srcText, line, col, pkg), text)
 	}
 	return strings.Join(lines, "\n")
 }
