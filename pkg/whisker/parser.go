@@ -826,8 +826,11 @@ func (p *Parser) parseBlock() []ast.Stmt {
 		stmts = appendStmt(stmts, p.parseStmt())
 		p.skipNewlines()
 	}
-	if p.cur.Type == token.EOF {
-		p.syntaxError(p.i, "expected } but got end of file: the { on line %d is not closed", open.Line)
+	if p.cur.Type == token.EOF && !p.panicking {
+		// Not by syntaxError, which would say what to write in the place of
+		// the word before the end: that the block is open is its own mistake.
+		p.errorf(p.cur.Pos, "expected } but got end of file: the { on line %d is not closed", open.Line)
+		p.panicking, p.errTok = true, p.i
 	}
 	p.expect(token.RBRACE)
 	return stmts

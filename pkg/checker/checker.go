@@ -575,7 +575,7 @@ func (c *Checker) nearHint(name string) string {
 	best, bestAt := []string{}, limit
 	seen := map[string]bool{}
 	consider := func(other string) {
-		if seen[other] || other == name || strings.HasPrefix(other, "_") || length(other) < 3 ||
+		if seen[other] || other == name || other == resultScopeName || strings.HasPrefix(other, "_") || length(other) < 3 ||
 			max(length(other), length(name))-min(length(other), length(name)) > limit {
 			return
 		}

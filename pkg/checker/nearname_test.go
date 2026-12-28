@@ -29,6 +29,10 @@ func TestAnUndefinedNameSaysWhatWasMeant(t *testing.T) {
 	if got := checkErrors(t, long+" := 1\nprint("+long+"b)"); strings.Contains(got, "did you mean") {
 		t.Errorf("a long name was compared")
 	}
+	// The name the checker keeps a returned value under is no name to write.
+	if got := checkErrors(t, "fn f(x Int) Int\n  ensures reslut == x {\n  x\n}"); strings.ContainsRune(got, 0) {
+		t.Errorf("got %q", got)
+	}
 	// Nothing near is nothing said.
 	if got := checkErrors(t, `print(zzzzzz)`); strings.Contains(got, ";") {
 		t.Errorf("got %q", got)

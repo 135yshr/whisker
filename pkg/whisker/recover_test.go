@@ -103,6 +103,16 @@ func TestNoHintWhereItWouldBeWrong(t *testing.T) {
 
 // Mistakes in different statements are each said, inside a block and between
 // declarations, however one of them leaves the brackets.
+// The word before the end of the file is no reason to leave unsaid that a
+// block is open: each is its own mistake.
+func TestAnOpenBlockIsNamedBesideTheWordBeforeTheEnd(t *testing.T) {
+	t.Parallel()
+	got := errorsOf(t, "fn f() Int {\n  a and")
+	if len(got) != 2 || !strings.Contains(got[1], "the { on line 1 is not closed") {
+		t.Errorf("got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 func TestEachStatementsMistakeIsSaid(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {

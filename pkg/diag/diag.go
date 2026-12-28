@@ -80,7 +80,7 @@ func excerpt(lines []string, pos token.Position) string {
 		switch {
 		case r == '\t':
 			pad.WriteByte('\t')
-		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf):
+		case unicode.In(r, unicode.Mn, unicode.Me):
 			// Drawn on the character before it, or not at all.
 		case wide(r):
 			pad.WriteString("  ")
