@@ -17,8 +17,7 @@ func (c *Checker) checkListIndex(e *ast.IndexExpr, container types.Type) {
 	index := c.typeOf(e.Index)
 	switch types.Peel(container).(type) {
 	case types.ListType:
-		switch types.Unwrap(index).(type) {
-		case types.FloatType, types.StringType, types.BoolType:
+		if !intArg.takes(index) {
 			c.notAnInt(e.Index, "a list index is", index)
 			return
 		}
@@ -39,9 +38,7 @@ func (c *Checker) checkSliceBounds(args []ast.Expr) {
 		return
 	}
 	for _, a := range args[1:] {
-		t := c.typeOf(a)
-		switch types.Unwrap(t).(type) {
-		case types.UIntType, types.RuneType, types.NewType, types.FloatType, types.StringType, types.BoolType:
+		if t := c.typeOf(a); !intArg.takes(t) {
 			c.notAnInt(a, "slice takes", t)
 		}
 	}

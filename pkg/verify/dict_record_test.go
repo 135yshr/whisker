@@ -75,7 +75,6 @@ func TestAValueOfAnotherTypeIsRefused(t *testing.T) {
 		"a result":      {"fn f() Dict[Int] {\n  d := {\"a\": \"x\"}\n  d\n}\n", "another type"},
 		"an argument":   {"fn g(d Dict[Int]) Bool\n  ensures result\n{\n  true\n}\nfn f() Bool {\n  d := {\"a\": \"x\"}\n  g(d)\n}\n", "another type"},
 		"a match arm":   {"fn f(b Bool, d Dict[Int]) Dict[Int] {\n  e := {\"a\": \"x\"}\n  match b {\n    true => d\n    _ => e\n  }\n}\n", "of different types"},
-		"a key":         {"fn f(d Dict[Int], k Int) Dict[Int] {\n  remove(d, k)\n}\n", "is not a string"},
 		"no type":       {"fn f(k String) Bool {\n  get(remove({}, k), k) == None\n}\n", "is not known"},
 	} {
 		t.Run(name, func(t *testing.T) {

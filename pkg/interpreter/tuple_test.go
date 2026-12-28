@@ -117,7 +117,7 @@ print(allOk, none)
 
 func TestPartitionOfSomethingElseIsADefect(t *testing.T) {
 	t.Parallel()
-	_, err := runErr(t, "print(partition([1, 2]))\n")
+	_, err := runErr(t, "fn f(xs Dynamic) Dynamic { partition(xs) }\nprint(f([1, 2]))\n")
 	if err == nil || !strings.Contains(err.Error(), "partition") {
 		t.Errorf("got %v", err)
 	}

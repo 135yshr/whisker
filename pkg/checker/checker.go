@@ -1750,6 +1750,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		leftType := c.inferValue(e.Left)
 		c.inferValue(e.Index)
 		c.checkListIndex(e, leftType)
+		c.checkIndexable(e, leftType)
 		if owner, ok := goOwnerOf(leftType); ok && owner.Repr == nil {
 			c.inferGoIndex(e, owner)
 			return types.AnyType{}
@@ -1773,6 +1774,13 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.called[right] = true
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
+			if ps := builtinParams[right.Name]; len(ps) == 1 && c.reachesBuiltin(right.Name) {
+				if ps[0] != checkedElsewhere {
+					c.checkBuiltinArg(right.Name, ps[0], e.Left, leftType)
+				} else if want, ok := builtinTakes(right.Name, leftType); !ok {
+					c.addError(e.Left.Pos(), "%s takes %s, but this is %s", right.Name, want, c.typeName(leftType))
+				}
+			}
 		}
 		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
 			if c.calledMembers == nil {
@@ -1872,6 +1880,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 				}
 			}
 			c.addError(e.Token.Pos, "%s has no field %s", kt.Name, e.Member)
+		}
+		if c.hasNoMembers(objType) {
+			c.noMember(e, objType, c.calledMembers[e])
 		}
 		return types.AnyType{}
 	case *ast.ResultExpr:
@@ -2253,6 +2264,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			c.checkParMapArg(e, ident.Name)
 			c.checkPassedValues(e, ident.Name)
 			c.checkElemArg(ident.Name, args)
+			c.checkBuiltinArgs(ident.Name, args)
 			if ident.Name == "unwrapOr" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t
@@ -2451,6 +2463,10 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		if gf, gname := c.goFuncOf(e); gf != nil {
 			return c.checkGoCall(e, gf, gname, nil)
+		}
+		if c.hasNoMembers(objType) {
+			c.noMember(member, recv, true)
+			return types.AnyType{}
 		}
 		typeName := ""
 		switch tt := objType.(type) {

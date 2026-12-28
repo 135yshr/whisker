@@ -455,6 +455,10 @@ func builtinTakes(builtin string, got types.Type) (want string, ok bool) {
 		_, isBool := got.(types.BoolType)
 		return "a Bool", isBool
 	}
+	// The rest are held by the table that holds a call of them.
+	if ps := builtinParams[builtin]; len(ps) == 1 && !ps[0].takes(got) {
+		return ps[0].words(), false
+	}
 	return "", true
 }
 
@@ -476,7 +480,10 @@ func (c *Checker) truncatedFrom(e *ast.CallExpr, args []ast.Expr) types.Type {
 // has to be true or false. One whose answer is not known is checked as filter
 // runs.
 func (c *Checker) checkPredicate(e *ast.CallExpr) {
-	for _, arg := range e.Args {
+	// The function is the second argument: a function written where the list
+	// goes is reported as no list, and nothing more.
+	args := c.callArgs(e)
+	for _, arg := range args[min(1, len(args)):] {
 		ft, ok := types.Unwrap(c.typeOf(arg)).(types.FuncType)
 		if !ok || ft.Return == nil || types.IsAny(ft.Return) {
 			continue

@@ -114,7 +114,7 @@ func TestAPureFunctionMayCallABindingThatTookAnImpureBuiltinsName(t *testing.T) 
 // The impure builtin itself is still refused.
 func TestAPureFunctionStillMayNotCallAnImpureBuiltin(t *testing.T) {
 	t.Parallel()
-	_, errs := check(t, `fn noisy(s String) String {
+	_, errs := check(t, `fn noisy(s Int) Int {
   exit(s)
 }`)
 	if len(errs) != 1 {

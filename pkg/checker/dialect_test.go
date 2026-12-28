@@ -111,7 +111,8 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 
 func TestFoldIsABuiltinAndReduceIsPointedAtIt(t *testing.T) {
 	t.Parallel()
-	fn, stmt := call("fold", intLit(1), intLit(2), intLit(3))
+	add := &ast.LambdaExpr{Params: []ast.Param{{Name: "a"}, {Name: "b"}}, Body: intLit(0)}
+	fn, stmt := call("fold", &ast.ListLit{}, intLit(2), add)
 	stmt = &ast.VarStmt{Name: "_", Value: stmt.(*ast.ExprStmt).Expr}
 	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 		t.Fatalf("fold: %v", errs)
