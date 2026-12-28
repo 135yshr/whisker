@@ -2,8 +2,9 @@
 
 The [Verification watch](../.github/workflows/verification-watch.yml) workflow
 runs every day and can be started by hand (Actions, Verification watch, Run
-workflow). When a scheduled or manual run fails, it opens the issue
-"Verification watch failed", or comments on the one that is open.
+workflow). Pull requests do not run it: after changing the watch itself, start
+it by hand on the branch. When a scheduled or manual run fails, it opens the
+issue "Verification watch failed", or comments on the one that is open.
 
 ## What it compares
 
@@ -11,6 +12,7 @@ workflow). When a scheduled or manual run fails, it opens the issue
 |---|---|---|
 | `answers` | What `verify` and `prove -check` answer on `examples/`, `testdata/whisker/` and `testdata/verifywatch/`, three times on an idle runner and twice on a busy one, with z3 4.13.3 and 4.13.4, against `testdata/verifywatch/results.txt` | An answer differs from the file, or from another run |
 | `speed` | The time of each of those with this `whisker` and with the one built from the commit in `testdata/verifywatch/reference`, in turn on one runner, the least of five runs | A case takes 1.5 times as long and 0.7s more, or all of them 1.2 times as long and 2s more |
+| `proofs` | The tests of the packages that ask z3, with z3 4.13.4 (CI runs them with 4.13.3) | A test fails |
 | `tests` | All the tests, with z3 and Lean, then the time of each of those in `testdata/verifywatch/tests.txt`, run alone | A test fails or no longer runs, or one takes twice as long as in the file and 30s more |
 
 The speed job times both whiskers on the same machine, so a slower runner does
@@ -26,8 +28,8 @@ counterexample is left out.
 ## When a change is right
 
 Run these from the root of the repository, with z3 4.13 and Lean on the PATH
-and `./whisker` built from the change (`make build`), and put the changed file in the same pull request as the change. A pull request
-that touches `testdata/verifywatch/` runs the watch.
+and `./whisker` built from the change (`make build`), and put the changed file in the same pull request as the change. Then start the
+watch by hand on the branch.
 
 - **An answer changed:** `go run ./scripts/verifywatch verdicts -update`. It
   writes nothing while a case answers differently from one run to the next, or
@@ -58,10 +60,11 @@ that touches `testdata/verifywatch/` runs the watch.
 ## macOS and Windows
 
 The [macOS and Windows](../.github/workflows/os.yml) workflow asks the same
-questions on those systems and holds them to the same `results.txt`, on each
-pull request and every day. A pull request runs `go test -short` there; the
-daily run, all the tests, and opens the issue "macOS and Windows run failed"
-when it fails. An answer that differs there and not on Linux is a fault of
-`whisker` on that system: do not record it.
+questions on those systems and holds them to the same `results.txt`, every day,
+with all the tests, and opens the issue "macOS and Windows run failed" when it
+fails. A pull request only tries `whisker` there (run, test, build, check), so
+that it ends within three minutes: after a change that may differ between
+systems, start the workflow by hand on the branch. An answer that differs there
+and not on Linux is a fault of `whisker` on that system: do not record it.
 
 A test that needs a shell script to stand in for z3 or Lean skips on Windows.

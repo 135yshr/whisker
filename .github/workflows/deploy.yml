@@ -27,6 +27,7 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     env:
       HUGO_VERSION: "0.155.3"
     steps:
@@ -83,6 +84,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     permissions:
       pages: write
       id-token: write

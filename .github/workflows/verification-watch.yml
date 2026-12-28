@@ -7,13 +7,6 @@ on:
   schedule:
     - cron: "0 18 * * *" # 03:00 in Japan
   workflow_dispatch:
-  # A change to the watch itself is tried before it is merged.
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/verification-watch.yml"
-      - "scripts/verifywatch/**"
-      - "testdata/verifywatch/**"
 
 permissions:
   contents: read
@@ -166,11 +159,39 @@ jobs:
           WHISKER_REQUIRE_LEAN: "1"
         run: go run ./scripts/verifywatch tests
 
+  # The proofs with the z3 release CI does not run them with: a change that
+  # only this one fails is seen here.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.4.0
+          mkdir "$RUNNER_TEMP/z3-bin"
+          ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
+          echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
+
+      - name: Test the proofs
+        run: |
+          z3 --version | grep -F "Z3 version 4.13.4 "
+          go test -count=1 -timeout 60m ./compiler/ ./internal/cli/ ./pkg/verify/ ./runtime/testing/
+
   # A failed scheduled or manual run is said in an issue, so that it is seen.
   notify:
-    needs: [answers, speed, tests]
+    needs: [answers, speed, tests, proofs]
     # A job that runs out of time ends as cancelled, not as failed.
-    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.event_name != 'pull_request' }}
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     # Two runs that fail at once do not each open an issue.
     concurrency:
@@ -183,7 +204,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RESULTS: "answers: ${{ needs.answers.result }}, speed: ${{ needs.speed.result }}, tests: ${{ needs.tests.result }}"
+          RESULTS: "answers: ${{ needs.answers.result }}, speed: ${{ needs.speed.result }}, tests: ${{ needs.tests.result }}, proofs: ${{ needs.proofs.result }}"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REF_NAME: ${{ github.ref_name }}
         run: |

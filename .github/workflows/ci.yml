@@ -3,11 +3,15 @@ name: CI
 # Tests the Whisker compiler: the Go code under cmd, compiler, internal, pkg
 # and runtime. The site itself is checked by the Deploy workflow.
 #
-# CI runs the tests that say the language still works, in about three
-# minutes: go test -short, with no z3. The proofs that need z3 run in the
-# proofs job, with each z3 release the proofs are checked with. The slow tests
-# that call short.Skip (internal/short), and the tests that need Lean, run with
-# make test.
+# Every job that checks a pull request or a push ends within three minutes: its
+# timeout-minutes fails it when it does not. What takes longer is shared out
+# among more jobs by scripts/testshard, or moved to a scheduled workflow.
+#
+# test runs go test -short with no z3, and proofs runs all the tests of the
+# packages that ask z3. The proofs are checked here with one z3 release, and
+# every day with the other (.github/workflows/verification-watch.yml). The slow
+# tests that call short.Skip (internal/short), and the tests that need Lean, run
+# with make test.
 
 on:
   push:
@@ -21,6 +25,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,21 +39,28 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A build cache of this job's own: under go.mod alone, the key every
+          # job has by default, a job that builds little saves it first.
+          cache-dependency-path: |
+            go.mod
+            scripts/testshard/main.go
 
       # The generated files are committed, so the tests need no go generate:
       # lint runs it.
       - name: Test
-        run: go test -short ./...
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: go run ./scripts/testshard -shard "$SHARD" -of "${{ strategy.job-total }}" -short ./...
 
-  # The tests of the packages that ask z3, with each release SolverVersions
-  # (pkg/verify) takes: a change that only one of them fails is seen here.
+  # All the tests of the packages that ask z3, shared out so that each job ends
+  # in time. To give them more jobs, lengthen the list of shards.
   proofs:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 3
     strategy:
       fail-fast: false
       matrix:
-        z3: ["4.13.3", "4.13.4"]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,13 +70,16 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A build cache of this job's own: under go.mod alone, the key every
+          # job has by default, a job that builds little saves it first.
+          cache-dependency-path: |
+            go.mod
+            scripts/testshard/weights.txt
 
       - name: Install z3
-        env:
-          Z3_VERSION: ${{ matrix.z3 }}
         run: |
           python3 -m venv "$RUNNER_TEMP/z3"
-          "$RUNNER_TEMP/z3/bin/pip" install "z3-solver==$Z3_VERSION.0"
+          "$RUNNER_TEMP/z3/bin/pip" install z3-solver==4.13.3.0
           mkdir "$RUNNER_TEMP/z3-bin"
           ln -s "$RUNNER_TEMP/z3/bin/z3" "$RUNNER_TEMP/z3-bin/z3"
           echo "$RUNNER_TEMP/z3-bin" >> "$GITHUB_PATH"
@@ -68,13 +87,14 @@ jobs:
       # Without z3 the proofs skip themselves: hold the step to the release.
       - name: Test the proofs
         env:
-          Z3_VERSION: ${{ matrix.z3 }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          z3 --version | grep -F "Z3 version $Z3_VERSION "
-          go test -count=1 -timeout 60m ./compiler/ ./internal/cli/ ./pkg/verify/ ./runtime/testing/
+          z3 --version | grep -F "Z3 version 4.13.3 "
+          go run ./scripts/testshard -shard "$SHARD" -of "${{ strategy.job-total }}" ./compiler/ ./internal/cli/ ./pkg/verify/ ./runtime/testing/
 
   wasm:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +110,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,6 +141,7 @@ jobs:
   # time to the run.
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
