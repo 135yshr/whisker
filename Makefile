@@ -15,8 +15,10 @@ install:
 # twice as long, near the 30 minutes go test gives a package, and the whole run
 # is no shorter.
 test:
-	pkgs=$$(go list ./...) && go test -timeout 30m $$(echo "$$pkgs" | grep -v '/internal/cli$$')
-	go test -timeout 30m ./internal/cli
+	pkgs=$$(go list ./...) || exit 1; status=0; \
+	go test -timeout 30m $$(echo "$$pkgs" | grep -v '/internal/cli$$') || status=1; \
+	go test -timeout 30m ./internal/cli || status=1; \
+	exit $$status
 
 ## test-update: Update golden files
 test-update:
