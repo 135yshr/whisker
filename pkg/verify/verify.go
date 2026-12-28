@@ -180,6 +180,10 @@ type Verification struct {
 	// the types it reads, tried as inputs (see candidates).
 	readsJSON   bool
 	jsonSamples []string
+	// byInput says that an input tried broke an obligation where the solver may
+	// have found another, or none (see Report.ByInput), and withoutInputs that
+	// none is tried so (see WithoutInputs).
+	byInput, withoutInputs bool
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB

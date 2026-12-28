@@ -216,3 +216,79 @@ func TestAGoStructWithASliceOfSlicesIsRefused(t *testing.T) {
 		t.Errorf("not refused:\n%s%s", out, errs)
 	}
 }
+
+// doubtfulJSONGo has functions whose model is not all that Go does: which of the
+// errors two are, what a panic becomes, and the bytes of a string made.
+const doubtfulJSONGo = `package lib
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+type order struct {
+	Amount int ` + "`json:\"amount\"`" + `
+}
+
+// ErrNegative is the error of no function here.
+var ErrNegative = errors.New("negative")
+
+func amount(s string) (int, error) {
+	var o order
+	err := json.Unmarshal([]byte(s), &o)
+	return o.Amount, err
+}
+
+// Neg reports whether s is an order with a negative amount.
+func Neg(s string) bool {
+	n, err := amount(s)
+	return err == nil && n < 0
+}
+
+// Probe reads what is no JSON when the order in s has a negative amount.
+func Probe(s string) (int, error) {
+	if !Neg(s) {
+		return 0, nil
+	}
+	return amount("x")
+}
+
+// Share panics when the amount of the order in s is 1.
+func Share(s string) (int, error) {
+	n, err := amount(s)
+	if err != nil {
+		return 0, err
+	}
+	return 100 / (n - 1), nil
+}
+
+// Dup is s twice.
+func Dup(s string) string { return s + s }
+`
+
+// An input tried that breaks a contract in the model alone is not in the way of
+// the counterexample there is to the rest of the contract.
+func TestAnInputARunDoesNotBreakHidesNoCounterexample(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	setenv(t, "WHISKER_PROP_COUNT", "5")
+	for _, c := range []struct{ name, clause string }{
+		{"the error of another", "match lib.probe(s) {\n    Ok(k) => true\n    Err(e) => e != lib.errNegative\n  }"},
+		{"a panic that is an error", "match lib.share(s) {\n    Ok(k) => true\n    Err(e) => true\n  }"},
+		{"the bytes of a string made", "!lib.neg(s) || len(toBytes(lib.dup(s))) > 100"},
+	} {
+		for _, flags := range [][]string{nil, {"-no-try"}} {
+			t.Run(strings.Join(append([]string{c.name}, flags...), " "), func(t *testing.T) {
+				t.Parallel()
+				path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+					"fn f(s String, n Int) Bool\n  ensures "+c.clause+"\n  ensures n != 123456789\n{\n  n == n\n}\n")
+				writeGuardFile(t, filepath.Dir(path), "lib/lib.go", doubtfulJSONGo)
+				out, errs, code := verifyIn(t, append(flags, "-steps", "10M", path)...)
+				if code != 1 || !strings.Contains(out, "counterexample: f (s = \"") || !strings.Contains(out, "n = 123456789)") || !strings.Contains(out, "confirmed by a run") {
+					t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+				}
+			})
+		}
+	}
+}

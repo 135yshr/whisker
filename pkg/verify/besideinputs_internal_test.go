@@ -107,7 +107,7 @@ func TestTheValuesTriedAreRead(t *testing.T) {
 	v := translated(t, src)
 	v.readsJSON, v.jsonSamples = true, []string{`{"amount":-1}`}
 	o := v.Obligations[0]
-	inputs := v.candidates(o)
+	inputs, _ := v.candidates(o)
 	if len(inputs) < 8 || len(inputs) > maxCandidates {
 		t.Fatalf("%d inputs are tried", len(inputs))
 	}
@@ -145,9 +145,12 @@ func TestAShortStringMeetsTheRequires(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := x.shortInput(z3, x.Obligations[0], Limit{})
-		if got != tc.want || err != nil {
-			t.Errorf("%s: %v, %v", tc.what, got, err)
+		if got := x.shortInput(z3, x.Obligations[0], Limit{}); got != tc.want {
+			t.Errorf("%s: %v", tc.what, got)
+		}
+		// A z3 that fails here says nothing: the whole question is asked then.
+		if x.shortInput(fakeSolver(t, "exit 3"), x.Obligations[0], Limit{}) {
+			t.Errorf("%s: a z3 that fails shows an input", tc.what)
 		}
 		if strings.Contains(x.Obligations[0].Script, "byte_at") {
 			t.Errorf("%s: the script is not the one of the requires alone", tc.what)

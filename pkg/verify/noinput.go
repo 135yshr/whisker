@@ -43,8 +43,8 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 		o := x.Obligations[0]
 		o.Script, o.head = dropJSONLemmas(o.Script, failed), dropJSONLemmas(o.head, failed)
 		if !v.takesClauses() {
-			if there, shortErr := x.shortInput(z3, o, limit); there || shortErr != nil {
-				return nil, "", shortErr
+			if x.shortInput(z3, o, limit) {
+				return nil, "", nil
 			}
 		}
 		verdict, model, _, err := solve(z3, o.Script, x.Params, x.bytesArgs, limit)
@@ -70,15 +70,16 @@ const inputShare = 10
 // input whose strings are one of a few short ones (see candidateStrings), which
 // it works out at once where it may make all its steps to find a string that
 // meets them, and no more is asked than whether there is one. It is asked only
-// where a part of the steps decides nothing: false says nothing.
-func (v *Verification) shortInput(z3 string, o Obligation, limit Limit) (bool, error) {
+// where a part of the steps decides nothing: false says nothing, and so does a
+// failure of z3 here.
+func (v *Verification) shortInput(z3 string, o Obligation, limit Limit) bool {
 	if !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Sort == "String" && p.Path == nil }) {
-		return false, nil
+		return false
 	}
 	limit, _ = limit.apart()
 	verdict, _, _, err := solve(z3, o.Script, nil, nil, limit.Share(inputShare))
-	if err != nil || verdict == "sat" || verdict == "unsat" {
-		return verdict == "sat", err
+	if err == nil && (verdict == "sat" || verdict == "unsat") {
+		return verdict == "sat"
 	}
 	var strs []Param
 	for _, p := range v.Params {
@@ -95,14 +96,11 @@ func (v *Verification) shortInput(z3 string, o Obligation, limit Limit) (bool, e
 		// An assertion more only leaves out inputs, so one that meets this
 		// meets the requires.
 		verdict, _, _, err := solve(z3, o.head+fixed+finish("", o.goal), nil, nil, limit.Share(candidateShare*maxCandidates))
-		if err != nil {
-			return false, err
-		}
-		if verdict == "sat" {
-			return true, nil
+		if err == nil && verdict == "sat" {
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 // unmet says which clauses no input meets, where t translated the

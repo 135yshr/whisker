@@ -78,6 +78,10 @@ type Report struct {
 	// ClauseArgs says that a parameter is, or holds, a value of a type with
 	// requires clauses, which the arguments of Args may not be able to make.
 	ClauseArgs bool
+	// ByInput says that a counterexample is of an input tried beside the solver
+	// (see besideInputs): one a run does not break on says nothing of the rest
+	// of the function (see Verification.WithoutInputs).
+	ByInput bool
 	// shrink makes the input of a counterexample small (see madeSmall).
 	shrink func(*Report)
 }
@@ -217,7 +221,7 @@ func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 
 func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 	rep := Report{Func: v.Func, Status: Proved}
-	v.falls = 0
+	v.falls, v.byInput = 0, false
 	defer func() { v.triedFirst = v.triedFirst || limit.early > 1 }()
 	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
@@ -265,6 +269,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				cv, cm, ca, cerr := v.tryCandidatesOnce(context.Background(), z3, o, limit)
 				if cerr == nil && cv == "sat" {
 					verdict, model, agree = cv, cm, ca
+					v.byInput = v.byInput || v.triesValues(o)
 				}
 				err = interrupted(cerr)
 			}
@@ -457,7 +462,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			}
 			args, raw, runes := modelArgs(v.Params, model)
 			out := Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
-				Args: args, Raw: raw, Runes: runes}
+				Args: args, Raw: raw, Runes: runes, ByInput: v.byInput}
 			// That an integer does not fall at a call is broken on inputs a run
 			// returns from too, so the input a run is to decide stays as it is.
 			if o.Kind != decreaseKind {

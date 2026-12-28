@@ -5046,6 +5046,8 @@ Once z3 has not decided the contract in a few steps, these inputs are tried
 beside it rather than after it, unless what is proved rests on the contract of
 another function or on a call of itself. One that breaks the contract is the
 answer whatever z3 comes to, so which of the two ends first changes nothing.
+Where a run of the program does not break on it, the function is verified again
+without these inputs, so that one it does break on is still found.
 
 ###### `regexp`
 

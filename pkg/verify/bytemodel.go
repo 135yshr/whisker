@@ -228,6 +228,7 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 		return verdict, nil, false, nil
 	}
 	if cv == "sat" || cerr != nil && verdict != "sat" {
+		v.byInput = v.byInput || v.triesValues(o)
 		return cv, cm, ca, cerr
 	}
 	return verdict, nil, false, nil
@@ -441,6 +442,9 @@ func (a asked) settled() bool {
 // v that is over, so that what is proved soon is not put with each of them.
 func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put func(context.Context, Limit) asked) (a asked, ok bool) {
 	ctx := context.Background()
+	if v.withoutInputs {
+		return put(ctx, limit), false
+	}
 	if limit.early > 1 && (!v.readsJSON || len(v.regexpSamples) > 0) {
 		// A first try is soon over where it is not of JSON, and the inputs are
 		// tried then; those of a pattern, which are dear and seldom settle a
@@ -473,6 +477,7 @@ func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put fu
 			return a, false
 		}
 		if c := <-inputs; c.settled() {
+			v.byInput = true
 			return c, true
 		}
 		return a, false
@@ -480,6 +485,7 @@ func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put fu
 		if c.settled() {
 			cancel()
 			<-whole
+			v.byInput = true
 			return c, true
 		}
 		return <-whole, false
@@ -506,9 +512,20 @@ func (v *Verification) takesCandidates(o Obligation) bool {
 	if len(v.Params) == 0 {
 		return false
 	}
-	return v.takesStrings(o) ||
-		v.readsJSON && !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Data != nil || p.Dict != nil || p.Path != nil })
+	return v.takesStrings(o) || v.triesValues(o)
 }
+
+// triesValues reports whether values of every kind are tried for o, and texts
+// of JSON among them.
+func (v *Verification) triesValues(o Obligation) bool {
+	return v.readsJSON && !v.withoutInputs && v.standsAlone(o) &&
+		!slices.ContainsFunc(v.Params, func(p Param) bool { return p.Data != nil || p.Dict != nil || p.Path != nil })
+}
+
+// WithoutInputs makes v put to the solver alone, but for the short strings
+// tried once it is done, for a counterexample of Report.ByInput that a run
+// does not break on: that input stands in the way of one the solver finds.
+func (v *Verification) WithoutInputs() { v.withoutInputs = true }
 
 // takesStrings reports whether every parameter of o is a string to try the
 // short ones as.
@@ -518,8 +535,8 @@ func (v *Verification) takesStrings(o Obligation) bool {
 }
 
 // candidates are the inputs tried for o: at most maxCandidates of strings, and
-// as many again where JSON is read.
-func (v *Verification) candidates(o Obligation) []map[string]sexp {
+// as many again where JSON is read, after the first own of them.
+func (v *Verification) candidates(o Obligation) (inputs []map[string]sexp, own int) {
 	var out []map[string]sexp
 	if v.takesStrings(o) {
 		for _, c := range candidateStrings(o.head, o.goal, v.regexpSamples) {
@@ -530,8 +547,9 @@ func (v *Verification) candidates(o Obligation) []map[string]sexp {
 			out = append(out, input)
 		}
 	}
-	if !v.readsJSON {
-		return out
+	own = len(out)
+	if !v.triesValues(o) {
+		return out, own
 	}
 	most := len(out) + maxCandidates
 	// Every parameter empty or zero (see valueOf), and then one of them
@@ -568,7 +586,7 @@ func (v *Verification) candidates(o Obligation) []map[string]sexp {
 			}
 		}
 	}
-	return out
+	return out, own
 }
 
 // tryCandidatesOnce is tryCandidates with all the steps, in a first try too: no
@@ -588,7 +606,8 @@ func (v *Verification) tryCandidatesOnce(ctx context.Context, z3 string, o Oblig
 	if short {
 		limit.ranOut()
 	}
-	if verdict == "unknown" && err == nil {
+	// An input the solver failed on breaks nothing the next time either.
+	if verdict == "unknown" && err == nil || err != nil && ctx.Err() == nil && interrupted(err) == nil && !v.takesStrings(o) {
 		if v.candidatesTried == nil {
 			v.candidatesTried = map[string]bool{}
 		}
@@ -615,7 +634,9 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 	stated := readsBytes(o.head) && !v.byteLoopRead && !slices.ContainsFunc(v.byteRoots, func(root string) bool {
 		return !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Sym == root })
 	})
-	inputs := v.candidates(o)
+	inputs, own := v.candidates(o)
+	// Each has its part of what they are given in all, however many they are.
+	each := max(candidateShare, (len(inputs)+candidateWorkers-1)/candidateWorkers)
 	var fallback *asked
 	for start := 0; start < len(inputs); start += candidateWorkers {
 		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
@@ -642,7 +663,7 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 						return
 					}
 				}
-				cv, cm, ca, cerr := ask(head, candidateShare)
+				cv, cm, ca, cerr := ask(head, each)
 				answers[i] = asked{cv, cm, ca, cerr}
 			})
 		}
@@ -662,8 +683,9 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 				return a.verdict, a.model, a.agree, nil
 			}
 		}
-		for _, a := range answers {
-			if a.verdict == "sat" && fallback == nil {
+		for i, a := range answers {
+			// A value that is no short string is an answer only where it is one.
+			if a.verdict == "sat" && fallback == nil && start+i < own {
 				fallback = &a
 			}
 		}

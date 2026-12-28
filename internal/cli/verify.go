@@ -334,6 +334,9 @@ type outcome struct {
 	// early is that trial, when it was made before the proof and broke nothing
 	// (see tryBeforeProving).
 	early *compiler.ContractTrials
+	// ran is what a run of the counterexample came to, where it was run before
+	// the others were (see confirmByRun).
+	ran *outcome
 	// found says that the counterexample was found by that trial.
 	found bool
 	// v is the translation of the function, when there is one, whose
@@ -381,11 +384,15 @@ const firstShare = 5
 // each is compared with Go compiled (cmp): a proof on a model that differs
 // is not taken.
 //
+// confirm runs the counterexample of a function, as confirmByRun does: where the
+// input was tried beside the solver and a run does not break on it, the function
+// is verified again without such inputs.
+//
 // tryFirst, when it is not nil, runs a function on inputs (see
 // tryBeforeProving). One z3 does not decide in the first steps of limit is run
 // before z3 is given all of them: a wrong contract is mostly broken by a run at
 // once, where z3 makes all its steps and finds nothing.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, limit verify.Limit, cmp *goComparer, tryFirst func(*ast.FuncStmt, *outcome)) (map[string]*outcome, error) {
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, limit verify.Limit, cmp *goComparer, confirm, tryFirst func(*ast.FuncStmt, *outcome)) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -564,10 +571,31 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.reads, o.v = v.ReadsGo, v
+		if verify.IsProperty(fn) {
+			// A run of a property is not one of confirm's.
+			v.WithoutInputs()
+		}
+		// real reports whether a counterexample is to stand.
+		real := func(rep verify.Report) bool {
+			if rep.Status != verify.Counterexample || !rep.ByInput {
+				return true
+			}
+			o.ran = &outcome{rep: rep, reads: v.ReadsGo, v: v}
+			confirm(fn, o.ran)
+			if o.ran.rep.Status == verify.Unknown {
+				o.ran = nil
+				v.WithoutInputs()
+				return false
+			}
+			return true
+		}
 		var rep verify.Report
 		again := true
 		if tryFirst != nil && len(fn.Ensures) > 0 {
 			rep, err = verify.Run(v, z3, limit.Early(firstShare))
+			if err == nil && !real(rep) {
+				rep, err = verify.Run(v, z3, limit.Early(firstShare))
+			}
 			switch {
 			case err != nil || rep.Status == verify.Proved || rep.Status == verify.Counterexample:
 				again = false
@@ -588,6 +616,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 		if again {
 			rep, err = verify.Run(v, z3, limit)
+			if err == nil && !real(rep) {
+				rep, err = verify.Run(v, z3, limit)
+			}
 		}
 		if err != nil {
 			fatal = err
@@ -678,6 +709,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.err = err
 			return o
 		}
+		v.WithoutInputs()
 		rep, err := verify.Run(v, z3, limit)
 		if err != nil {
 			fatal = err

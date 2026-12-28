@@ -329,7 +329,7 @@ func TestVerifyTriesBeforeZ3MakesAllItsSteps(t *testing.T) {
 	fn := prog.Stmts[len(prog.Stmts)-1].(*ast.FuncStmt)
 	for _, breaks := range []bool{true, false} {
 		tried := 0
-		out, err := verifyAll(prog, info, []*ast.FuncStmt{fn}, z3, verify.Limit{Steps: 1_000_000}, &goComparer{}, func(_ *ast.FuncStmt, o *outcome) {
+		out, err := verifyAll(prog, info, []*ast.FuncStmt{fn}, z3, verify.Limit{Steps: 1_000_000}, &goComparer{}, nil, func(_ *ast.FuncStmt, o *outcome) {
 			tried++
 			if breaks {
 				o.brokeOn(rttesting.ContractTrial{Func: "square", Args: "n = 0"})
