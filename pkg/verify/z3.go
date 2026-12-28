@@ -260,12 +260,13 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 		}
 		// Any other error of the solver's is met again below, if it is one of
 		// the question's own.
-		if shown {
+		switch {
+		case shown:
 			verdict = "unsat"
-		} else if byteWise {
+		case byteWise:
 			// Go reads bytes of a string (see bytemodel.go).
 			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
-		} else {
+		default:
 			a, _ := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) solution {
 				got, m, same, askErr := solveIn(ctx, z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, limit)
 				return solution{got, m, same, askErr}
