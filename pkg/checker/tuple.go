@@ -49,7 +49,11 @@ func (c *Checker) tupleElemTypes(p *ast.TuplePattern, want types.Type) []types.T
 		types.MapType, types.DecoderType, types.FuncType, types.StructType, types.SumType, types.NewType:
 		c.addError(p.Token.Pos, "a tuple pattern can never match a value of type %s", c.typeName(w))
 	}
-	return anyTypes(n)
+	out := anyTypes(n)
+	for i := range out {
+		out[i] = unknownPartOf(want)
+	}
+	return out
 }
 
 // checkTuplePattern checks (a, b) against what is matched, element by element.

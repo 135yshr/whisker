@@ -1585,11 +1585,33 @@ effects`). Since this is checked where they are called, they can only be called:
 bound to a name or handed to a function, they are an error (`par2 can only be
 called, not used as a value`).
 
-A value whose type is not known (the gradual `any`) is not checked, whether it
-is called or passed where a function is wanted: nothing can be said about it,
-and refusing it would make every program that mixes typed and untyped code
-unwritable. Neither is a call of a method of a Go value. They are where a pure
-function can reach an effect.
+Not every value has a type that says what is in it: a dict written out, a list
+of things of different types and a builtin named as a value (`p := print`) do
+not. The effects are kept all the same. What is taken out of a value that a
+function with effects went into (by an index, a pattern, `get`, a generic
+function and so on) may have effects, so a pure function or a contract clause
+may not call it:
+
+```whisker
+fn greet() {
+  d := {"say": print}
+  d["say"]("hi")
+  // error: function greet is pure, so it cannot call d["say"], which may have side
+  //        effects: its type is not known, and a function with side effects goes into it
+}
+```
+
+Which of them it is is not followed: a pure function may not call a pure
+function either when it takes it out of a dict that also holds one with
+effects, and such a value does not fit where a pure function type is wanted, at
+the top level too. A dict of pure functions is used as before.
+
+A value the program itself gives no type (a parameter, field or result written
+`Dynamic`, or a lambda's parameter that nothing gives a type) is not checked,
+whether it is called or passed where a function is wanted: nothing can be said
+about it, and refusing it would make every program that mixes typed and untyped
+code unwritable. Neither is a call of a method of a Go value. They are where a
+pure function can reach an effect.
 
 `whisker verify -strict` closes those places, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or

@@ -187,8 +187,18 @@ type Checker struct {
 	// strict is set by WithStrict: what cannot be shown to have no side
 	// effects counts as having them (see effects.go).
 	strict bool
-	info   *TypeInfo
-	errors []*TypeError
+	// sawEffectValue is set while an expression is inferred when a part of it
+	// may hold a function with effects (see carried.go).
+	sawEffectValue bool
+	// readForward are the top-level bindings read above where they are bound,
+	// and effectGlobals those of them known to hold a function with effects.
+	readForward   map[string]bool
+	effectGlobals map[string]bool
+	// declCarries says of a declared type whether it may hold a function
+	// with effects, once asked.
+	declCarries map[string]bool
+	info        *TypeInfo
+	errors      []*TypeError
 	// said is where in errors each was put, so that one is not said twice.
 	said              map[TypeError]int
 	scopes            []map[string]types.Type
@@ -368,6 +378,8 @@ func newChecker() *Checker {
 		lambdaHint:    make(map[*ast.LambdaExpr]types.FuncType),
 		genInst:       make(map[*ast.CallExpr]*genericCall),
 		preludeNames:  make(map[string]string),
+		readForward:   make(map[string]bool),
+		declCarries:   make(map[string]bool),
 	}
 	c.pushScope()
 	return c
@@ -522,6 +534,11 @@ func (c *Checker) lookup(name string) types.Type {
 		if t, ok := scope[name]; ok {
 			return t
 		}
+	}
+	if c.topLevelNames[name] {
+		// Read above where it is bound (see checkForwardReads).
+		c.readForward[name] = true
+		return types.AnyType{Effect: c.effectGlobals[name]}
 	}
 	return types.AnyType{}
 }
@@ -1073,6 +1090,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	if c.parCalled {
 		c.checkParStrictly(prog)
 	}
+	c.checkForwardReads(prog)
 
 	if len(c.errors) > 0 {
 		return c.info, c.errors
@@ -1676,7 +1694,16 @@ func (c *Checker) checkIfStmt(s *ast.IfStmt) {
 }
 
 func (c *Checker) inferExpr(expr ast.Expr) types.Type {
+	before := c.sawEffectValue
+	c.sawEffectValue = false
 	t := c.inferExprInner(expr)
+	// A type that says nothing of what it holds would forget the effects of
+	// what went into it, so it is told of them (see carried.go).
+	marked := c.sawEffectValue && !c.declaredField(expr)
+	if marked {
+		t = markEffect(t, false)
+	}
+	c.sawEffectValue = before || c.carriesEffect(t)
 	c.setType(expr, t)
 	return t
 }
@@ -1720,6 +1747,11 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.checkParallelRef(e)
 			if read, ok := decoderConstants[e.Name]; ok {
 				return types.DecoderType{Elem: read}
+			}
+			// A builtin that has effects, named to be handed on or kept,
+			// has no function type: the value says it has them.
+			if !c.called[e] && effectBuiltin(e.Name) {
+				return types.AnyType{Effect: true}
 			}
 		}
 		if sum, ok := c.info.VariantSum[e.Name]; ok && c.reachesConstructor(e.Name) {
@@ -1872,6 +1904,11 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 				c.info.GoSentinels[e] = m
 			}
 			return m.Type
+		}
+		if !c.calledMembers[e] {
+			if _, ok := c.effectfulMember(e); ok {
+				c.sawEffectValue = true
+			}
 		}
 		objType := c.completeType(types.Unwrap(c.inferValue(e.Object)))
 		if owner, ok := goOwnerOf(objType); ok {
@@ -2523,7 +2560,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 					case types.AnyType:
 						// Either nothing is known about the field, or
 						// inferSumMember has already said why it cannot be read.
-						c.noteUnknownCall(e.Token.Pos, typeName+"."+member.Member)
+						c.noteUnknownCall(e.Token.Pos, typeName+"."+member.Member, ft)
 						return types.AnyType{}
 					}
 					c.addError(e.Token.Pos, "%s.%s is %s, not a function, and cannot be called", typeName, member.Member, ft)
@@ -2539,7 +2576,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 					case types.FuncType:
 						return c.checkFuncCall(e, ft, typeName+"."+member.Member)
 					case types.AnyType:
-						c.noteUnknownCall(e.Token.Pos, typeName+"."+member.Member)
+						c.noteUnknownCall(e.Token.Pos, typeName+"."+member.Member, f.Type)
 						return types.AnyType{}
 					}
 					c.addError(e.Token.Pos, "%s.%s is %s, not a function, and cannot be called", typeName, member.Member, f.Type)
@@ -2550,7 +2587,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			return types.AnyType{}
 		}
 		// A member of a value whose type is not known.
-		c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+		c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn), recv)
 		return types.AnyType{}
 	}
 
@@ -2563,8 +2600,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		c.addError(e.Token.Pos, "cannot call a value of type %s: it is not a function", fnType)
 	}
 	if types.IsAny(types.Unwrap(fnType)) {
-		if id, isIdent := e.Fn.(*ast.Ident); !isIdent || c.bound(id.Name) {
-			c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+		if id, isIdent := e.Fn.(*ast.Ident); !isIdent || c.boundOrEffectful(id.Name) {
+			c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn), fnType)
 		}
 	}
 	return types.AnyType{}

@@ -59,7 +59,12 @@ func (UnitType) Equals(t Type) bool { _, ok := Peel(t).(UnitType); return ok }
 // a built-in operation answers when it cannot say (e.g. head of an unknown
 // list), and what Go gives back for an `any`. A program writes it `Dynamic`;
 // the checker treats it gradually, as it always has.
-type AnyType struct{}
+type AnyType struct {
+	// Effect is set on a value of no known type that may be, or may hold, a
+	// function that has side effects: the checker saw one go into it. It is
+	// no part of the type a program writes, and Equals does not look at it.
+	Effect bool
+}
 
 func (AnyType) String() string     { return "any" }
 func (AnyType) Equals(t Type) bool { _, ok := t.(AnyType); return ok }
