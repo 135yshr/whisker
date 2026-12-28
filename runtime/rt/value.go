@@ -216,14 +216,7 @@ func NewList(items ...Value) *List {
 
 func (l *List) Type() string   { return "List" }
 func (l *List) IsTruthy() bool { return len(l.Items) > 0 }
-func (l *List) String() string {
-	nested()
-	parts := make([]string, len(l.Items))
-	for i, v := range l.Items {
-		parts[i] = v.String()
-	}
-	return "[" + strings.Join(parts, ", ") + "]"
-}
+func (l *List) String() string { return written(l) }
 
 // Len returns the number of items in the list.
 func (l *List) Len() int {
@@ -332,27 +325,7 @@ func Compose(first, second Value) Value {
 
 func (k *Struct) Type() string   { return displayName(k.TypeName) }
 func (k *Struct) IsTruthy() bool { return true }
-func (k *Struct) String() string {
-	nested()
-	if k.Sum != "" {
-		// A variant reads the way it is written: Some(3), None. The predeclared
-		// ones are spelled in the program's dialect.
-		name := displayName(k.TypeName)
-		if len(k.FieldNames) == 0 {
-			return name
-		}
-		parts := make([]string, len(k.FieldNames))
-		for i, field := range k.FieldNames {
-			parts[i] = k.Fields[field].String()
-		}
-		return name + "(" + strings.Join(parts, ", ") + ")"
-	}
-	parts := make([]string, len(k.FieldNames))
-	for i, name := range k.FieldNames {
-		parts[i] = name + ": " + k.Fields[name].String()
-	}
-	return displayName(k.TypeName) + "{" + strings.Join(parts, ", ") + "}"
-}
+func (k *Struct) String() string { return written(k) }
 
 // GetField returns the value of a field by name. Returns a Failure if the
 // field does not exist.
@@ -381,73 +354,84 @@ func (m *Map) IsTruthy() bool { return m.Len() > 0 }
 
 // String writes a Dict by its keys in order, so that it prints the same from
 // one run to the next. ToJSON does the same.
-func (m *Map) String() string {
-	nested()
-	parts := make([]string, 0, m.Len())
-	for k, v := range m.All() {
-		parts = append(parts, k+": "+v.String())
-	}
-	return "{" + strings.Join(parts, ", ") + "}"
-}
+func (m *Map) String() string { return written(m) }
 
 // ToJSON serializes a Value to its JSON string representation.
 // On failure (unsupported type or Failure input) it returns the JSON-encoded
 // error message string, opening with "error:". Callers that need to
 // distinguish errors from valid JSON should use ToJSONValue.
 func ToJSON(v Value) string {
+	var b strings.Builder
+	writeJSON(&b, v)
+	return b.String()
+}
+
+// writeJSON writes what ToJSON answers. Everything goes into the one builder: a
+// string made of each value inside another would be copied once for every value
+// it is inside.
+func writeJSON(b *strings.Builder, v Value) {
 	nested()
+	quoted := func(s string) {
+		q, _ := json.Marshal(s)
+		b.Write(q)
+	}
+	elements := func(items []Value) {
+		b.WriteByte('[')
+		for i, item := range items {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			writeJSON(b, item)
+		}
+		b.WriteByte(']')
+	}
 	switch val := v.(type) {
 	case *String:
-		b, _ := json.Marshal(val.Val)
-		return string(b)
+		quoted(val.Val)
 	case *Int:
-		return fmt.Sprintf("%d", val.Val)
+		b.WriteString(strconv.FormatInt(val.Val, 10))
 	case *UInt:
-		return strconv.FormatUint(val.Val, 10)
+		b.WriteString(strconv.FormatUint(val.Val, 10))
 	case *Rune:
-		b, _ := json.Marshal(string(val.Val))
-		return string(b)
+		quoted(string(val.Val))
 	case *Float:
-		return fmt.Sprintf("%g", val.Val)
+		fmt.Fprintf(b, "%g", val.Val)
 	case *Bool:
-		if val.Val {
-			return "true"
-		}
-		return "false"
+		b.WriteString(strconv.FormatBool(val.Val))
 	case *UnitValue:
-		return "null"
+		b.WriteString("null")
 	case *List:
-		parts := make([]string, len(val.Items))
-		for i, item := range val.Items {
-			parts[i] = ToJSON(item)
-		}
-		return "[" + strings.Join(parts, ",") + "]"
+		elements(val.Items)
 	case *Tuple:
-		parts := make([]string, len(val.Elems))
-		for i, item := range val.Elems {
-			parts[i] = ToJSON(item)
-		}
-		return "[" + strings.Join(parts, ",") + "]"
+		elements(val.Elems)
 	case *Map:
-		parts := make([]string, 0, val.Len())
+		b.WriteByte('{')
+		first := true
 		for k, v := range val.All() {
-			kb, _ := json.Marshal(k)
-			parts = append(parts, string(kb)+":"+ToJSON(v))
+			if !first {
+				b.WriteByte(',')
+			}
+			first = false
+			quoted(k)
+			b.WriteByte(':')
+			writeJSON(b, v)
 		}
-		return "{" + strings.Join(parts, ",") + "}"
+		b.WriteByte('}')
 	case *Struct:
-		parts := make([]string, len(val.FieldNames))
+		b.WriteByte('{')
 		for i, name := range val.FieldNames {
-			kb, _ := json.Marshal(name)
-			parts[i] = string(kb) + ":" + ToJSON(val.Fields[name])
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			quoted(name)
+			b.WriteByte(':')
+			writeJSON(b, val.Fields[name])
 		}
-		return "{" + strings.Join(parts, ",") + "}"
+		b.WriteByte('}')
 	case *Failure:
-		b, _ := json.Marshal(val.Msg())
-		return string(b)
+		quoted(val.Msg())
 	default:
-		b, _ := json.Marshal(fmt.Sprintf("error: cannot serialize %s to JSON", v.Type()))
-		return string(b)
+		quoted(fmt.Sprintf("error: cannot serialize %s to JSON", v.Type()))
 	}
 }
 

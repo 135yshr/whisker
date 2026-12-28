@@ -71,3 +71,33 @@ func TestComparingAValueTooDeepIsADefect(t *testing.T) {
 		})
 	}
 }
+
+// A recursion through parMap or par2 is stopped as any other is: it does not
+// start a goroutine, and so a stack, for every level.
+func TestARecursionThroughAParallelCallIsADefect(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the stack is not read on " + runtime.GOARCH)
+	}
+	got := runBinary(t, `fn down(n Int) Int {
+  if n == 0 { 0 } else { fold(parMap([n - 1], fn(m) { down(m) }), 1, fn(a, b) { a + b }) }
+}
+fn both(n Int) Int {
+  if n == 0 { 0 } else {
+    (a, b) := par2(fn() { both(n - 1) }, fn() { 0 })
+    a + b
+  }
+}
+print(down(1000), both(1000))
+print(down(100000000))
+`)
+	want := defectOutcome{
+		stdout: "1000 0\n",
+		stderr: "prog.wsk:2:55: error: recursion too deep: the calls have filled the stack",
+		status: 3,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

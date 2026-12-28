@@ -16,6 +16,30 @@ import (
 // and so 2^depth times in all.
 var replaying atomic.Int32
 
+// working counts the goroutines parRun has started and that have not ended, in
+// all its calls together. It holds them to GOMAXPROCS. A parallel call that
+// finds fewer than two of those free runs on its own goroutine, so that a
+// recursion through parMap adds to one stack, and is stopped when it fills it
+// (see Deeper), where a goroutine for every level would run the machine out of
+// memory first.
+var working atomic.Int32
+
+// takeWorkers reserves up to n goroutines of those free, and answers how many
+// and whether no other call had any. Fewer than two are not worth starting, and
+// none are reserved.
+func takeWorkers(n int) (got int, outermost bool) {
+	for {
+		busy := working.Load()
+		got = min(n, runtime.GOMAXPROCS(0)-int(busy))
+		if got < 2 {
+			return 0, busy == 0
+		}
+		if working.CompareAndSwap(busy, busy+int32(got)) {
+			return got, busy == 0
+		}
+	}
+}
+
 // parRun is what parMap and par2 to par8 share: it answers call(0) to
 // call(n-1), in that order, worked out by up to GOMAXPROCS goroutines, each
 // result written to its own index. The calls are pure.
@@ -24,13 +48,20 @@ var replaying atomic.Int32
 // worker recovers it and records the index, and when every worker is done the
 // call is made again here, on the calling goroutine, for the lowest index that
 // failed: the one a run in order would have raised first, with its position
-// and the usual exit.
+// and the usual exit. Only the outermost parallel call does so, once every
+// goroutine of the program's parallel calls has ended: one inside it hands the
+// defect on as it is.
 func parRun(n int, call func(i int) Value) []Value {
 	from := Where()
 	result := make([]Value, n)
-	if replaying.Load() > 0 || steps.Counting() {
-		// The steps of the run are counted, and are the same each time only in
-		// order; or a defect is being replayed (below), and a replay runs in order: the
+	workers, outermost := 0, false
+	if replaying.Load() == 0 && !steps.Counting() {
+		workers, outermost = takeWorkers(n)
+	}
+	if workers == 0 {
+		// There are not two goroutines to be had; or the steps of the run are
+		// counted, and are the same each time only in order; or a defect is
+		// being replayed (below), and a replay runs in order: the
 		// first call that fails is the leftmost, so nothing needs sorting out
 		// afterwards, and a nested par does not replay itself again.
 		for i := range result {
@@ -59,8 +90,9 @@ func parRun(n int, call func(i int) Value) []Value {
 		}()
 		result[i] = call(i)
 	}
-	for range min(runtime.GOMAXPROCS(0), n) {
+	for range workers {
 		wg.Go(func() {
+			defer working.Add(-1)
 			for {
 				i := int(next.Add(1) - 1)
 				if i >= n {
@@ -82,6 +114,9 @@ func parRun(n int, call func(i int) Value) []Value {
 
 	Here(from)
 	if failed < n {
+		if !outermost {
+			panic(problem)
+		}
 		replaying.Add(1)
 		defer replaying.Add(-1)
 		call(failed)
@@ -93,7 +128,7 @@ func parRun(n int, call func(i int) Value) []Value {
 }
 
 // Par2 to Par8 (par2 .. par8) run up to eight functions of no arguments at
-// once, each on a goroutine of its own, at most GOMAXPROCS at a time, and
+// once where there are goroutines free for them (see working), and
 // answer their results as a tuple, in the order the functions are given. Each
 // result keeps its own type; a Result a function answers is an element of the
 // tuple like any other. A defect in one is the leftmost one's, at its own
