@@ -1,3 +1,8 @@
+# [v0.149.0](https://github.com/135yshr/whisker/compare/v0.148.0...v0.149.0) (2026-12-28)
+
+## ✨ New Features
+- [`da5bcab`](https://github.com/135yshr/whisker/commit/da5bcab)  feat: verify and check a program of several files (#341) (Issues: [`#341`](https://github.com/135yshr/whisker/issues/341) [`#339`](https://github.com/135yshr/whisker/issues/339) [`#339`](https://github.com/135yshr/whisker/issues/339))
+
 # [v0.148.0](https://github.com/135yshr/whisker/compare/v0.147.0...v0.148.0) (2026-12-28)
 
 ## ✨ New Features
