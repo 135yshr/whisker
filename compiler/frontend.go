@@ -170,11 +170,20 @@ func (c *Compiler) check(prog *ast.Program, site *buildSite, opts ...checker.Opt
 	if err != nil {
 		return nil, goEnv{}, err
 	}
+	typeInfo, err := c.checkWith(prog, env, opts...)
+	if err != nil {
+		return nil, goEnv{}, err
+	}
+	return typeInfo, env, nil
+}
+
+// checkWith type-checks prog with its Go packages read already.
+func (c *Compiler) checkWith(prog *ast.Program, env goEnv, opts ...checker.Option) (*checker.TypeInfo, error) {
 	c.logger.Debug("type checking")
 	typeInfo, typeErrs := c.newChecker(env.pkgs, opts...).Check(prog)
 	if len(typeErrs) > 0 {
 		at := func(e *checker.TypeError) token.Position { return e.Pos }
-		return nil, goEnv{}, fmt.Errorf("%s", diag.Lines(typeErrs, at, c.source))
+		return nil, fmt.Errorf("%s", diag.Lines(typeErrs, at, c.source))
 	}
-	return typeInfo, env, nil
+	return typeInfo, nil
 }
