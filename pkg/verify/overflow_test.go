@@ -36,7 +36,7 @@ func TestEachArithmeticOperationThatCanOverflowIsAnObligation(t *testing.T) {
 		name, src, fn, detail, violates string
 	}{
 		{"subtraction", "fn f(x Int) Int\n  ensures result < x\n{\n  x - 1\n}\n", "f", "x = -9223372036854775808", "x - 1 does not overflow"},
-		{"multiplication", "fn f(x Int) Int\n  ensures result == x * 2\n{\n  x * 2\n}\n", "f", "x = -9223372036854775808", "x * 2 does not overflow"},
+		{"multiplication", "fn f(x Int) Int\n  ensures result == x * 2\n{\n  x * 2\n}\n", "f", "x = 4611686018427387904", "x * 2 does not overflow"},
 		{"negation", "fn f(x Int) Int\n  ensures result == -x\n{\n  -x\n}\n", "f", "x = -9223372036854775808", "-x does not overflow"},
 		{"division", "fn f(x Int, y Int) Int\n  requires y != 0\n  ensures result == result\n{\n  x / y\n}\n", "f", "x = -9223372036854775808, y = -1", "x / y does not overflow"},
 		{"remainder", "fn f(x Int, y Int) Int\n  requires y != 0\n  ensures result == result\n{\n  x % y\n}\n", "f", "x = -9223372036854775808, y = -1", "x % y does not overflow"},

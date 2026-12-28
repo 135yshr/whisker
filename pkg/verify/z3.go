@@ -352,12 +352,12 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			// what a program can make.
 			checked := v.takesClauses()
 			if checked {
-				answer, found, at, err := v.checkInput(z3, o, model, limit)
-				if err != nil {
-					if stop(err) {
+				answer, found, at, checkErr := v.checkInput(z3, o, model, limit)
+				if checkErr != nil {
+					if stop(checkErr) {
 						continue
 					}
-					return Report{}, err
+					return Report{}, checkErr
 				}
 				switch answer {
 				case inputProved:
@@ -392,13 +392,15 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			if o.rests && v.Induction != "" {
 				reliesOn = append(reliesOn, v.Func)
 			}
+			// broken is what a smaller input is looked for on.
+			broken := o
 			if len(reliesOn) > 0 && !checked {
-				confirmed, ok, err := v.confirm(z3, o, model, limit, nil)
-				if err != nil {
-					if stop(err) {
+				confirmed, opened, ok, confirmErr := v.confirmAsked(z3, o, model, limit, nil)
+				if confirmErr != nil {
+					if stop(confirmErr) {
 						continue
 					}
-					return Report{}, err
+					return Report{}, confirmErr
 				}
 				if !ok {
 					// The solver was given what the callees promise, not what
@@ -418,7 +420,18 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 				// What a callee promises may lead Go down another path than
 				// the one the run takes: the run's is the one named.
-				inGo = confirmed
+				inGo, broken = confirmed, opened
+			}
+			// That an integer does not fall at a call is broken on inputs a run
+			// returns from too, so the input a run is to decide stays as it is.
+			if o.Kind != decreaseKind {
+				model, inGo, err = v.smallInput(z3, o, broken, model, inGo, limit, checked, len(reliesOn) > 0)
+				if err != nil {
+					if stop(err) {
+						continue
+					}
+					return Report{}, err
+				}
 			}
 			args, raw, runes := modelArgs(v.Params, model)
 			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,

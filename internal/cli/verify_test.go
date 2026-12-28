@@ -289,7 +289,7 @@ func TestVerifyReportsAnOverflowCounterexample(t *testing.T) {
 	wsk := "fn next(x Int) Int\n  ensures result > x\n{\n  x + 1\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
 	want := "counterexample: next (x = 9223372036854775807)\n  breaks: x + 1 does not overflow\n"
-	if code != 1 || !strings.Contains(out, want) {
+	if code != 1 || !strings.Contains(withoutAt(out), want) {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }

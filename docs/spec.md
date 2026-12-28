@@ -3584,7 +3584,7 @@ builtin.
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
-| `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
+| `counterexample: f (x = -9223372036854775808)` | this input does ([made small](#how-a-counterexample-reads)); the line `at: f.wsk:3` under it names where `f` is declared, and the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide it in [the steps it is given](#how-much-z3-is-given) (`-steps`, default 50M for each question), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `undecided: f (reason)` | z3 was stopped, by `-timeout` or by the system, before it had [made its steps](#how-much-z3-is-given), so nothing is known of `f`: run it again | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on what no measure is found for, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
@@ -3609,6 +3609,30 @@ function that a run could make breaks its `requires`, so it is a counterexample.
 A function that calls it where no run gets to is `unknown`, as for any callee
 that is not proved. Where z3 cannot tell whether an input exists, the function
 stays `proved`.
+
+##### How a counterexample reads
+
+Under the input, `at:` (left out of the other examples here) names the file and the line of the function (of the
+type, for one of a type's clauses), and `breaks:` says what the input breaks:
+
+```text
+counterexample: total (price = 1000000000, qty = 10000000000)
+  at: shop.wsk:1
+  breaks: price * qty does not overflow
+```
+
+The integers of an input that z3 finds are made small before it is reported.
+A magnitude is taken from every integer up to a million and the powers of ten
+above that: first the least that every integer of the input can be within, then
+for each parameter in turn, the first first, the least it can be within, the
+positive number of the two where both break it. What is not an integer (a
+`Bool`, a string, a `Float`, a `Rune`, a dict) keeps the value z3 found, and so
+do the length of a list and the variant of a value. Only the first eight
+integers of an input are made small. Each question is given a part of the
+[steps](#how-much-z3-is-given) a proof is, so an input can stay larger than the
+least where z3 does not decide one, and the verdict is never changed by it. An
+input that reads the bytes of a string is not made small, nor is one found by
+trying generated inputs, which shrinks its own.
 
 ##### How much z3 is given
 

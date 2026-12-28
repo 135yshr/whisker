@@ -118,7 +118,7 @@ func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
 		"fn h(x Int, n Int) Int\n  requires x > n\n  ensures result == x\n{\n  x\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 5\n{\n  h(f(n), n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-strict")
-	if code != 1 || !strings.Contains(out, "counterexample: g (n = 5)\n  breaks: contract violated: h requires x > n\n  confirmed by a run: ") {
+	if code != 1 || !strings.Contains(withoutAt(out), "counterexample: g (n = 5)\n  breaks: contract violated: h requires x > n\n  confirmed by a run: ") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -132,7 +132,7 @@ func TestVerifyNamesTheDefectOverTheSolversObligation(t *testing.T) {
 		"fn h(x Int) Int\n  requires x > 0\n  ensures result == x\n{\n  x\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 0\n{\n  h(f(n))\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-strict")
-	if code != 1 || !strings.Contains(out, "counterexample: g (n = 0)\n  breaks: error: Division by zero\n") {
+	if code != 1 || !strings.Contains(withoutAt(out), "counterexample: g (n = 0)\n  breaks: error: Division by zero\n") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -145,7 +145,7 @@ func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
 	src := "fn h(n Int) Int\n  ensures true\n{\n  t := toString(n)\n  n\n}\n\n" +
 		"fn f(n Int) Int\n  requires n == 1\n  ensures result > 0\n  ensures result == 0\n{\n  h(n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
-	if code != 1 || !strings.Contains(out, "counterexample: f (n = 1)\n  breaks: ensures result == 0\n") {
+	if code != 1 || !strings.Contains(withoutAt(out), "counterexample: f (n = 1)\n  breaks: ensures result == 0\n") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -162,7 +162,7 @@ func TestVerifyNamesWhatStoppedARunOnTheSolversCandidate(t *testing.T) {
 		t.Errorf("-no-try ran the candidate:\n%s", out)
 	}
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
-	if code != 1 || !strings.Contains(out, "counterexample: g (n = 0)\n  breaks: error: Division by zero\n  confirmed by a run: ") {
+	if code != 1 || !strings.Contains(withoutAt(out), "counterexample: g (n = 0)\n  breaks: error: Division by zero\n  confirmed by a run: ") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }

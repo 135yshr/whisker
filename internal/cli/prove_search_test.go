@@ -54,7 +54,7 @@ func TestProveRefusesATheoremTheProgramBreaks(t *testing.T) {
 		": contract violated: sign ensures result > 0\nproved: same_ensures_1\n",
 		"error: A counterexample shows SIGN_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other\n",
 	} {
-		if !strings.Contains(errOut, want) {
+		if !strings.Contains(withoutAt(errOut), want) {
 			t.Errorf("missing %q in:\n%s", want, errOut)
 		}
 	}
@@ -110,7 +110,7 @@ func TestProveTriesTheContractsWithNoZ3(t *testing.T) {
 		"refused: SIGN_1 (counterexample)\n  counterexample: sign (n = 0)\n  breaks: SIGN-1 (ensures result > 0)\n  found by a run on generated inputs, seed 7\n",
 		"error: unknown identifier 'bad_tactic'\n  tried: 20 generated inputs did not break it, seed 7\n",
 	} {
-		if !strings.Contains(errOut, want) {
+		if !strings.Contains(withoutAt(errOut), want) {
 			t.Errorf("missing %q", want)
 		}
 	}
@@ -214,7 +214,7 @@ func TestProveRefusesAnEnsuresThatCanStop(t *testing.T) {
 	withAI(t, noAI(t))
 	out, errOut, code := proveFile(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n{\n  x\n}\n", "-seed=1")
 	if code != 1 || out != "" || !strings.Contains(errOut, "refused: keep_ensures_1 (counterexample)\n  counterexample: keep (") ||
-		!strings.Contains(errOut, "d = 0)\n  breaks: the divisor in result / d is not zero\n  confirmed by a run: ") ||
+		!strings.Contains(withoutAt(errOut), "d = 0)\n  breaks: the divisor in result / d is not zero\n  confirmed by a run: ") ||
 		!strings.Contains(errOut, ": error: Division by zero\nerror: A counterexample shows keep_ensures_1 false, so no proof was asked for; nothing is written\n") {
 		t.Errorf("code %d, stdout %q:\n%s", code, out, errOut)
 	}
