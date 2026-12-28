@@ -97,6 +97,7 @@ Without the `requires` line the proof fails, because negating the smallest
 ```text
 $ whisker check abs.wsk
 counterexample: abs (x = -9223372036854775808)
+  at: abs.wsk:1
   breaks: 0 - x does not overflow
 error: check refused this change
 ```
@@ -405,7 +406,8 @@ shapes the message the agent gets back. Break the gate, say by writing `||` for
 `&&`, and the check refuses it with an input that gets a write through:
 
 ```text
-counterexample: canApprove (verified = false, newest = 1, second = 508, today = -9223372036854775808)
+counterexample: canApprove (verified = false, newest = 0, second = 0, today = -1)
+  at: referral.wsk:18
   breaks: ensures !result || verified
 error: check refused this change
 ```

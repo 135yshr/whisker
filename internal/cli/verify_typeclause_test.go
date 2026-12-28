@@ -82,7 +82,7 @@ func TestVerifyReportsATypeWithClauses(t *testing.T) {
 				t.Errorf("code %d, want %d:\n%s", code, tc.code, out)
 			}
 			for _, want := range tc.want {
-				if !strings.Contains(out, want) {
+				if !strings.Contains(withoutAt(out), want) {
 					t.Errorf("no %q in:\n%s", want, out)
 				}
 			}

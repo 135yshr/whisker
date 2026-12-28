@@ -168,7 +168,7 @@ fn propSame(a Int, b Int) {
 		"counterexample: property propSame (",
 		"  breaks: assertEq(a, b)\n  confirmed by a run: expected ",
 	} {
-		if !strings.Contains(out, want) {
+		if !strings.Contains(withoutAt(out), want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
 	}

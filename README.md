@@ -26,7 +26,8 @@ Change the last branch to `x + 1` and the proof fails, with an input that shows 
 
 ```sh
 $ whisker check clamp.wsk
-counterexample: clamp (x = 1570102604464127, lo = 1125899906842624, hi = 1570102604464127)
+counterexample: clamp (x = 0, lo = 0, hi = 0)
+  at: clamp.wsk:1
   breaks: ensures result <= hi
 error: check refused this change
 ```

@@ -143,7 +143,7 @@ func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
 		// Same calls itself for ever, which a run shows.
 		"counterexample: same (n = -1)\n  breaks: the call of lib.Same at lib/lib.go:25 is not on what lib.Same was given, on which it would call itself for ever\n  confirmed by a run: runtime: goroutine stack exceeds",
 	} {
-		if !strings.Contains(out, want) {
+		if !strings.Contains(withoutAt(out), want) {
 			t.Errorf("missing %q", want)
 		}
 	}

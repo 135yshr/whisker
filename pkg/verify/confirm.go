@@ -26,9 +26,16 @@ import (
 // counterexample comes with the Go returns its run goes through. The error is
 // that z3 was interrupted, so that whether it is confirmed is not known.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue) (inGo []string, ok bool, err error) {
+	inGo, _, ok, err = v.confirmAsked(z3, o, model, limit, inputs)
+	return inGo, ok, err
+}
+
+// confirmAsked is confirm, and answers the obligation that was broken too, of
+// the function with what it calls opened.
+func (v *Verification) confirmAsked(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue) (inGo []string, broken Obligation, ok bool, err error) {
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
 		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect" && o.Kind != assertKind && o.Kind != clauseKind) {
-		return nil, false, nil
+		return nil, Obligation{}, false, nil
 	}
 	unfolds := []int{unfoldFor(model, v.Params)}
 	if v.selfCalls || len(v.Group) > 0 {
@@ -43,29 +50,29 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, l
 		unfolds = append(unfolds, maxUnfold)
 	}
 	for _, unfold := range unfolds {
-		if inGo, ok, err = v.confirmOpen(z3, o, model, limit, inputs, unfold); ok || err != nil {
-			return inGo, ok, err
+		if inGo, broken, ok, err = v.confirmOpen(z3, o, model, limit, inputs, unfold); ok || err != nil {
+			return inGo, broken, ok, err
 		}
 	}
-	return nil, false, nil
+	return nil, Obligation{}, false, nil
 }
 
 // fewCalls is how many calls of a function on itself are opened at first.
 const fewCalls = 6
 
 // confirmOpen is confirm with a callee that calls itself opened unfold times.
-func (v *Verification) confirmOpen(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue, unfold int) (inGo []string, ok bool, err error) {
+func (v *Verification) confirmOpen(z3 string, o Obligation, model map[string]sexp, limit Limit, inputs []inputValue, unfold int) (inGo []string, broken Obligation, ok bool, err error) {
 	t := newTranslator(v.prog, v.info, v.fn, true, unfold, nil, -1, false)
 	t.openSelf = true
 	t.property = v.property
 	t.clauseOf, t.inputs = v.clauseOf, inputs
 	x, err := t.run()
 	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose || x.byteLoopRead {
-		return nil, false, nil
+		return nil, Obligation{}, false, nil
 	}
 	for i, p := range x.Params {
 		if p.Sym != v.Params[i].Sym {
-			return nil, false, nil
+			return nil, Obligation{}, false, nil
 		}
 	}
 	fixed := fixParams(x.Params, model)
@@ -77,13 +84,13 @@ func (v *Verification) confirmOpen(z3 string, o Obligation, model map[string]sex
 		// not, so the bytes are checked in this model too.
 		verdict, run, agree, err := solve(z3, xo.head+fixed+groundStrings(x.Params, model, xo.Script, x.byteRoots)+finish("", xo.goal), withTraces(nil, xo.traces), x.bytesArgs, limit)
 		if stopped := interrupted(err); stopped != nil {
-			return nil, false, stopped
+			return nil, Obligation{}, false, stopped
 		}
 		if err == nil && verdict == "sat" && agree {
-			return traced(xo.traces, run), true, nil
+			return traced(xo.traces, run), xo, true, nil
 		}
 	}
-	return nil, false, nil
+	return nil, Obligation{}, false, nil
 }
 
 // maxUnfold caps how many times a recursive callee is opened inside itself.

@@ -289,7 +289,7 @@ func TestVerifyReportsAnOverflowCounterexample(t *testing.T) {
 	wsk := "fn next(x Int) Int\n  ensures result > x\n{\n  x + 1\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
 	want := "counterexample: next (x = 9223372036854775807)\n  breaks: x + 1 does not overflow\n"
-	if code != 1 || !strings.Contains(out, want) {
+	if code != 1 || !strings.Contains(withoutAt(out), want) {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -344,4 +344,20 @@ func TestVerifyDotReadsOnlyTheCurrentDirectory(t *testing.T) {
 			t.Errorf("'.' reads only the current directory; code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errOut.String())
 		}
 	})
+}
+
+// Two files with the same function are told apart by where each counterexample
+// is said to be.
+func TestVerifySaysWhereACounterexampleIs(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	src := "// doubled\nfn bad(x Int) Int\n  ensures result > x\n{\n  x * 2\n}\n"
+	dir := writeFiles(t, map[string]string{"a.wsk": src, "b.wsk": src})
+	out, code := verifyPaths(t, dir)
+	for _, name := range []string{"a.wsk", "b.wsk"} {
+		want := "counterexample: bad (x = 0)\n  at: " + filepath.Join(dir, name) + ":2\n  breaks: ensures result > x\n"
+		if code != 1 || !strings.Contains(out, want) {
+			t.Errorf("code %d, no %q in:\n%s", code, want, out)
+		}
+	}
 }

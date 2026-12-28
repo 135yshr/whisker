@@ -41,6 +41,9 @@ type Report struct {
 	Detail string
 	// Violates says which obligation the counterexample breaks.
 	Violates string
+	// NotSmall says, of a counterexample, that z3 was stopped while it was
+	// asked for smaller integers, so the input is as it was first found.
+	NotSmall bool
 	// InGo says, for a counterexample, where the Go functions the proof
 	// expanded returned on it: `calc.Add returned at calc/calc.go:4`.
 	InGo []string
@@ -75,6 +78,8 @@ type Report struct {
 	// ClauseArgs says that a parameter is, or holds, a value of a type with
 	// requires clauses, which the arguments of Args may not be able to make.
 	ClauseArgs bool
+	// shrink makes the input of a counterexample small (see madeSmall).
+	shrink func(*Report)
 }
 
 // SolverVersions is the z3 releases the proofs are checked with, in words:
@@ -161,12 +166,29 @@ func solverVersion(path string) (string, error) {
 	return "", nil
 }
 
+// madeSmall is rep with the integers of its counterexample made small (see
+// shrink.go). It is asked for of the report that stands, and not of one a
+// measure is tried by, which may be many.
+func (r Report) madeSmall() Report {
+	if r.shrink != nil && r.Status == Counterexample {
+		r.shrink(&r)
+	}
+	r.shrink = nil
+	return r
+}
+
 // Run puts every obligation of v to the solver at z3, each given limit at
 // most. The function is proved when every
 // obligation is unsatisfiable; a satisfiable one is a counterexample, and the
 // model is read back as the parameters' values. A question z3 was interrupted
 // at makes the report Undecided, unless what was asked beside it settles it.
 func Run(v *Verification, z3 string, limit Limit) (Report, error) {
+	rep, err := runWhole(v, z3, limit)
+	return rep.madeSmall(), err
+}
+
+// runWhole is Run with a counterexample as z3 first found it.
+func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 	var short atomic.Bool
 	limit.short = &short
 	rep, err := runOrdered(v, z3, limit)
@@ -352,12 +374,12 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			// what a program can make.
 			checked := v.takesClauses()
 			if checked {
-				answer, found, at, err := v.checkInput(z3, o, model, limit)
-				if err != nil {
-					if stop(err) {
+				answer, found, at, checkErr := v.checkInput(z3, o, model, limit)
+				if checkErr != nil {
+					if stop(checkErr) {
 						continue
 					}
-					return Report{}, err
+					return Report{}, checkErr
 				}
 				switch answer {
 				case inputProved:
@@ -392,13 +414,15 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			if o.rests && v.Induction != "" {
 				reliesOn = append(reliesOn, v.Func)
 			}
+			// broken is what a smaller input is looked for on.
+			broken := o
 			if len(reliesOn) > 0 && !checked {
-				confirmed, ok, err := v.confirm(z3, o, model, limit, nil)
-				if err != nil {
-					if stop(err) {
+				confirmed, opened, ok, confirmErr := v.confirmAsked(z3, o, model, limit, nil)
+				if confirmErr != nil {
+					if stop(confirmErr) {
 						continue
 					}
-					return Report{}, err
+					return Report{}, confirmErr
 				}
 				if !ok {
 					// The solver was given what the callees promise, not what
@@ -418,11 +442,22 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 				// What a callee promises may lead Go down another path than
 				// the one the run takes: the run's is the one named.
-				inGo = confirmed
+				inGo, broken = confirmed, opened
 			}
 			args, raw, runes := modelArgs(v.Params, model)
-			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
-				Args: args, Raw: raw, Runes: runes}, nil
+			out := Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
+				Args: args, Raw: raw, Runes: runes}
+			// That an integer does not fall at a call is broken on inputs a run
+			// returns from too, so the input a run is to decide stays as it is.
+			if o.Kind != decreaseKind {
+				opened := len(reliesOn) > 0
+				out.shrink = func(rep *Report) {
+					small, returns, stopped := v.smallInput(z3, o, broken, model, inGo, limit, checked, opened)
+					rep.Detail, rep.InGo, rep.NotSmall = formatModel(v.Params, small), returns, stopped
+					rep.Args, rep.Raw, rep.Runes = modelArgs(v.Params, small)
+				}
+			}
+			return out, nil
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,

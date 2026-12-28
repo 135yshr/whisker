@@ -193,12 +193,13 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 }
 
 // counterexampleLines are what verify says of a function with a
-// counterexample, a line each: the input, what it breaks, where in Go, and
-// what a run that broke on it said. prove says the same of a theorem the
+// counterexample, a line each: the input, where the function is declared, what
+// it breaks, where in Go, and what a run that broke on it said. prove says the same of a theorem the
 // counterexample refuses.
 func counterexampleLines(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome) []string {
 	lines := []string{
 		fmt.Sprintf("counterexample: %s (%s)", label(fn), o.rep.Detail),
+		fmt.Sprintf("at: %s:%d", fn.Token.Pos.File, fn.Token.Pos.Line),
 		"breaks: " + withRequirementID(fn, order, o.rep.Violates),
 	}
 	for _, at := range o.rep.InGo {
@@ -206,6 +207,9 @@ func counterexampleLines(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome) []
 	}
 	if o.run != "" {
 		lines = append(lines, "confirmed by a run: "+o.run)
+	}
+	if o.rep.NotSmall {
+		lines = append(lines, "not made small: z3 was stopped; run it again for a smaller input")
 	}
 	return lines
 }
