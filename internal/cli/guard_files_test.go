@@ -317,6 +317,9 @@ func TestGuardOfSeveralFilesIsNotFooled(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			if strings.Contains(strings.Join(c.want, "\n"), "contract tightened") {
+				needZ3(t) // it is a proof that tells a tightened contract
+			}
 			args := c.args
 			if args == nil {
 				args = []string{"-since", "HEAD"}
