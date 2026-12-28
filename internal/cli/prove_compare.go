@@ -7,10 +7,13 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/leandiff"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -33,6 +36,11 @@ type model struct {
 	// under are the bytes of the file that source, a test file at path, was
 	// read with, and nil when it was read alone.
 	under []byte
+	// files are the files the program imports, as the model was written from
+	// them, and prog the program, which names what they declare; each nil when
+	// the program is of one file.
+	files *reader
+	prog  *ast.Program
 	// gp are the Go packages the program was checked with, kept until the
 	// comparison is done: the Go functions are built where they were read.
 	gp types.GoPackages
@@ -109,21 +117,46 @@ func compareModel(m model, stderr io.Writer) bool {
 		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: perInput, Start: leanTimeout,
 	})
 	if err != nil {
-		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", strings.TrimPrefix(err.Error(), "error: "))
+		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", m.shown(strings.TrimPrefix(err.Error(), "error: ")))
 		return false
 	}
 	if rep.Failed() {
 		fmt.Fprintln(stderr, "error: The Lean model does not do what the program does, so no proof is asked for:")
 		for _, p := range rep.Problems() {
-			fmt.Fprintf(stderr, "  %s\n", p)
+			fmt.Fprintf(stderr, "  %s\n", m.shown(p))
 		}
 		return false
 	}
-	fmt.Fprintln(stderr, rep.Summary())
+	fmt.Fprintln(stderr, m.shown(rep.Summary()))
 	for _, l := range rep.LeftOut() {
-		fmt.Fprintln(stderr, l)
+		fmt.Fprintln(stderr, m.shown(l))
 	}
 	return true
+}
+
+// leanText is a string literal, or what is between two.
+var leanText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^"]+`)
+
+// shown is said, a line about the program, with its names as the file of the
+// model writes them.
+func (m model) shown(said string) string {
+	if m.prog == nil {
+		return said
+	}
+	return m.prog.Shown(m.path, leanText.ReplaceAllStringFunc(said, func(part string) string {
+		if strings.HasPrefix(part, `"`) {
+			return part // a value
+		}
+		for _, d := range m.res.Defs {
+			if d.Func != nil && strings.HasPrefix(d.Name, "«") && strings.Contains(d.Func.Name, dialect.LabelSep) {
+				part = strings.ReplaceAll(part, d.Name, d.Func.Name)
+			}
+		}
+		for _, label := range m.prog.Labels {
+			part = strings.ReplaceAll(part, label+"'", label+dialect.LabelSep) // as leanexport writes it
+		}
+		return part
+	}))
 }
 
 // modelRun runs the definitions of a model as the program: a Go function by
@@ -164,10 +197,14 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 		}
 		var calls *compiler.Calls
 		var err error
+		c := compiler.New(nil)
+		if r.m.files != nil {
+			c.SetFiles(r.m.files.file)
+		}
 		if r.m.under == nil {
-			calls, err = compiler.New(nil).BuildCalls(r.m.path, r.m.source, names)
+			calls, err = c.BuildCalls(r.m.path, r.m.source, names)
 		} else {
-			calls, err = compiler.New(nil).BuildTestCalls(inferSourceFile(r.m.path), r.m.under, r.m.source, names)
+			calls, err = c.BuildTestCalls(inferSourceFile(r.m.path), r.m.under, r.m.source, names)
 		}
 		if err != nil {
 			return nil, err

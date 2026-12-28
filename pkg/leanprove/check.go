@@ -39,8 +39,8 @@ type Run struct {
 var standardAxioms = []string{"propext", "Classical.choice", "Quot.sound"}
 
 var (
-	dependsOn = regexp.MustCompile(`^'([^']+)' depends on axioms: \[(.*)\]`)
-	dependsNo = regexp.MustCompile(`^'([^']+)' does not depend on any axioms`)
+	dependsOn = regexp.MustCompile(`^'(\S+)' depends on axioms: \[(.*)\]`)
+	dependsNo = regexp.MustCompile(`^'(\S+)' does not depend on any axioms`)
 	errorLine = regexp.MustCompile(`:\d+:\d+: error`)
 	ownSorry  = regexp.MustCompile("declaration uses ['`]sorry['`]")
 	panicLine = regexp.MustCompile(`INTERNAL PANIC.*`)

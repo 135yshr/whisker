@@ -2,6 +2,9 @@ package codegen
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -119,9 +122,15 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	}
 
 	x := newExporter(g, opts)
+	file := fileOf(prog)
+	x.said = func(text string) string { return prog.Shown(file, text) }
+	x.typePrefixes = typePrefixes(prog, file)
 	x.problems = effects
 	x.claimInternalNames(fns)
 	for _, fn := range fns {
+		if prog.Imported[fn] {
+			continue // the package of its own file exports it
+		}
 		ft, ok := g.typeInfo.FuncTypes[fn.Name]
 		// What is not exported is still in the package, unexported, for the
 		// exported functions to call.
@@ -153,6 +162,18 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	return pkg, nil
 }
 
+// fileOf is the name of the file that prog, one of several files, is run from.
+func fileOf(prog *ast.Program) string {
+	for _, s := range prog.Stmts {
+		file := s.Pos().File
+		// What the language declares is of no file.
+		if _, isFile := prog.Calls[file]; isFile && !prog.Imported[s] {
+			return file
+		}
+	}
+	return ""
+}
+
 // isTestFunc reports whether a function's name marks it as one the test
 // runner calls: a test, a property, a fuzz target or an example.
 func isTestFunc(name string) bool {
@@ -179,6 +200,11 @@ func bindingNames(stmt ast.Stmt) string {
 type exporter struct {
 	g    *Generator
 	opts PackageOptions
+	// said is a text with the names of the program as its file writes them.
+	said func(string) string
+	// typePrefixes is what the Go name of a type starts with, by the label of the
+	// file that declares it.
+	typePrefixes map[string]string
 	// decls are the Go type declarations, in the order first reached, and
 	// declared the Whisker types they were made for, with what in a type the
 	// bridge cannot hand to Go when it has such a part (nil when not).
@@ -234,7 +260,7 @@ func (x *exporter) claim(name, what string) bool {
 }
 
 func (x *exporter) problem(format string, args ...any) {
-	x.problems = append(x.problems, fmt.Sprintf(format, args...))
+	x.problems = append(x.problems, x.said(fmt.Sprintf(format, args...)))
 }
 
 // exportedName is a Whisker name with its first letter upper-cased, which is
@@ -255,15 +281,55 @@ func typeName(name string) string {
 // it with, renamed as goIdent renames a function when Go or the package
 // itself already has it. A record rt would otherwise take the name of the
 // runtime the package imports as rt, and one named int64 the Go type its
-// fields are written with.
-func goTypeName(name string) string {
+// fields are written with. One of an imported file has the path of the file
+// before its own (MoneyPrice for money.Price), so that it is the same whatever
+// else is declared or imported.
+func (x *exporter) goTypeName(name string) string {
+	if label, own, ok := strings.Cut(name, dialect.LabelSep); ok {
+		return goIdent(x.typePrefixes[label] + own)
+	}
 	return goIdent(typeName(name))
+}
+
+// typePrefixes is, by the label of each file of prog, what the Go names of its
+// types start with: nothing for file itself, and the path from it for one it
+// imports, BillingMoney for billing/money and UpMoney for ../money.
+func typePrefixes(prog *ast.Program, file string) map[string]string {
+	out, taken := map[string]string{}, map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(prog.Labels)) {
+		label := prog.Labels[name]
+		if name == file {
+			out[label] = ""
+			continue
+		}
+		rel, err := filepath.Rel(filepath.Dir(filepath.FromSlash(file)), filepath.FromSlash(name))
+		if err != nil {
+			rel = name
+		}
+		var b strings.Builder
+		for word := range strings.FieldsFuncSeq(strings.ReplaceAll(strings.TrimSuffix(rel, dialect.Whisker.Ext), "..", "up"), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) {
+			word, _ = exportedName(word)
+			b.WriteString(word)
+		}
+		prefix := b.String()
+		if _, ok := exportedName(prefix); !ok {
+			prefix = "File" + prefix // Go exports no name that starts with 税
+		}
+		only := prefix
+		for n := 2; taken[only]; n++ {
+			only = fmt.Sprint(prefix, n) // billing/money and billingMoney
+		}
+		out[label], taken[only] = only, true
+	}
+	return out
 }
 
 // export writes the exported function for fn, or reports why it cannot be.
 func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 	at := fmt.Sprintf("%s: error: Cannot export %s to Go", fn.Pos(), fn.Name)
-	goName, ok := exportedName(fn.Name)
+	goName, ok := exportedName(dialect.Unqualified(fn.Name))
 	if !ok {
 		x.problem("%s: Go exports only a name that starts with an upper-case letter, and %s has none", at, fn.Name)
 		return
@@ -321,14 +387,14 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "// %s is %s of %s.\n", goName, fn.Name, x.opts.From)
+	fmt.Fprintf(&b, "// %s is %s of %s.\n", goName, dialect.Unqualified(fn.Name), x.opts.From)
 	if hasContract(fn) {
 		b.WriteString("//\n// It checks, on every call, that\n//\n")
 		for _, e := range fn.Requires {
-			fmt.Fprintf(&b, "//\trequires %s\n", ast.ExprStringSpelled(e))
+			fmt.Fprintf(&b, "//\trequires %s\n", x.said(ast.ExprStringSpelled(e)))
 		}
 		for _, e := range fn.Ensures {
-			fmt.Fprintf(&b, "//\tensures %s\n", ast.ExprStringSpelled(e))
+			fmt.Fprintf(&b, "//\tensures %s\n", x.said(ast.ExprStringSpelled(e)))
 		}
 		b.WriteString("//\n// and panics with a *rt.Defect when a clause does not hold.\n")
 	}
@@ -479,17 +545,17 @@ func (x *exporter) goType(t types.Type, vars map[int]string) (gt string, bad typ
 		if bad := x.declareRecord(t.Name); bad != nil {
 			return "", bad
 		}
-		return x.instance(goTypeName(t.Name), t.Args, vars)
+		return x.instance(x.goTypeName(t.Name), t.Args, vars)
 	case types.SumType:
 		if bad := x.declareSum(t.Name); bad != nil {
 			return "", bad
 		}
-		return x.instance(goTypeName(t.Name), t.Args, vars)
+		return x.instance(x.goTypeName(t.Name), t.Args, vars)
 	case types.NewType:
 		if bad := x.declareNewType(t.Name); bad != nil {
 			return "", bad
 		}
-		return goTypeName(t.Name), nil
+		return x.goTypeName(t.Name), nil
 	}
 	return "", t
 }
@@ -574,7 +640,7 @@ func (x *exporter) declareRecord(name string) types.Type {
 	}
 	x.declared[name] = nil
 	decl := x.g.typeInfo.StructTypes[name]
-	goName := goTypeName(name)
+	goName := x.goTypeName(name)
 	tdecl, _, vars := typeParams(decl.Params)
 	fields, bad := x.fieldList(name, decl.Fields, vars)
 	if bad != nil {
@@ -586,12 +652,12 @@ func (x *exporter) declareRecord(name string) types.Type {
 	if k := x.g.clauseTypes[name]; k != nil {
 		checks.WriteString("//\n// A value handed to the package is checked, to\n//\n")
 		for _, e := range k.Requires {
-			fmt.Fprintf(&checks, "//\trequires %s\n", ast.ExprStringSpelled(e))
+			fmt.Fprintf(&checks, "//\trequires %s\n", x.said(ast.ExprStringSpelled(e)))
 		}
 		checks.WriteString("//\n// and the call panics with a *rt.Defect when a clause does not hold.\n")
 	}
 	x.decls = append(x.decls, fmt.Sprintf("// %s is the record %s of %s.\n%stype %s%s struct {\n%s}",
-		goName, name, x.opts.From, checks.String(), goName, tdecl, fields))
+		goName, x.said(name), x.opts.From, checks.String(), goName, tdecl, fields))
 	return nil
 }
 
@@ -604,29 +670,29 @@ func (x *exporter) declareSum(name string) types.Type {
 	}
 	x.declared[name] = nil
 	decl := x.g.typeInfo.SumTypes[name]
-	goName := goTypeName(name)
+	goName := x.goTypeName(name)
 	tdecl, tuse, vars := typeParams(decl.Params)
 	marker := "is" + goName
 	markerArgs := strings.Trim(tuse, "[]")
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "// %s is the sum type %s of %s: one of", goName, typeName(name), x.opts.From)
+	fmt.Fprintf(&b, "// %s is the sum type %s of %s: one of", goName, x.said(typeName(name)), x.opts.From)
 	for i, v := range decl.Variants {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		b.WriteString(" " + goTypeName(v.Name))
+		b.WriteString(" " + x.goTypeName(v.Name))
 	}
 	fmt.Fprintf(&b, ".\ntype %s%s interface {\n\t%s(%s)\n}", goName, tdecl, marker, markerArgs)
 	for _, v := range decl.Variants {
-		vname := goTypeName(v.Name)
+		vname := x.goTypeName(v.Name)
 		fields, bad := x.fieldList(v.Name, v.Fields, vars)
 		if bad != nil {
 			x.declared[name] = bad
 			return bad
 		}
 		x.claim(vname, "variant "+typeName(v.Name)+" of "+typeName(name))
-		fmt.Fprintf(&b, "\n\n// %s is the variant %s of %s.\ntype %s%s struct {\n%s}", vname, typeName(v.Name), goName, vname, tdecl, fields)
+		fmt.Fprintf(&b, "\n\n// %s is the variant %s of %s.\ntype %s%s struct {\n%s}", vname, x.said(typeName(v.Name)), goName, vname, tdecl, fields)
 		fmt.Fprintf(&b, "\n\nfunc (%s%s) %s(%s) {}", vname, tuse, marker, markerArgs)
 	}
 	x.claim(goName, "type "+typeName(name))
@@ -645,9 +711,9 @@ func (x *exporter) declareNewType(name string) types.Type {
 		x.declared[name] = bad
 		return bad
 	}
-	goName := goTypeName(name)
+	goName := x.goTypeName(name)
 	x.claim(goName, "type "+name)
-	x.decls = append(x.decls, fmt.Sprintf("// %s is the new type %s of %s.\ntype %s %s", goName, name, x.opts.From, goName, under))
+	x.decls = append(x.decls, fmt.Sprintf("// %s is the new type %s of %s.\ntype %s %s", goName, x.said(name), x.opts.From, goName, under))
 	return nil
 }
 
@@ -771,7 +837,7 @@ func (x *exporter) toWhiskerBody(t types.Type) string {
 		self := x.helper("to", t)
 		b.WriteString("\tswitch v := v.(type) {\n")
 		for _, variant := range decl.Variants {
-			vt, _ := x.instance(goTypeName(variant.Name), t.Args, nil)
+			vt, _ := x.instance(x.goTypeName(variant.Name), t.Args, nil)
 			names, vals := x.fieldConversions(fieldsOf(variant.Fields, decl.Params, t.Args), "v.")
 			fmt.Fprintf(&b, "\tcase %s:\n\t\treturn rt.NewVariant(%q, %q, []string{%s}%s)\n", vt, t.Name, variant.Name, names, vals)
 			fmt.Fprintf(&b, "\tcase *%s:\n\t\tif v != nil {\n\t\t\treturn %s(*v)\n\t\t}\n", vt, self)
@@ -852,7 +918,7 @@ func (x *exporter) toGoBody(t types.Type, gt string) string {
 		decl := x.g.typeInfo.SumTypes[t.Name]
 		b.WriteString("\tswitch w.TypeName {\n")
 		for _, variant := range decl.Variants {
-			vt, _ := x.instance(goTypeName(variant.Name), t.Args, nil)
+			vt, _ := x.instance(x.goTypeName(variant.Name), t.Args, nil)
 			fmt.Fprintf(&b, "\tcase %q:\n\t\treturn %s{%s}\n", variant.Name, vt, x.fieldValues(fieldsOf(variant.Fields, decl.Params, t.Args)))
 		}
 		fmt.Fprintf(&b, "\t}\n\tpanic(__mismatch(%q, v))\n", types.Spell(t))

@@ -22,11 +22,15 @@ type File struct {
 	// the names it uses and declares as they are among the files.
 	Prog *ast.Program
 
-	shown *strings.Replacer
+	shown, apart *strings.Replacer
 }
 
 // Show is text, said of f, with each name as f writes it.
 func (f *File) Show(text string) string { return f.shown.Replace(text) }
+
+// ShowApart is text, said of none of the files f was read with, with each name
+// after that of its file.
+func (f *File) ShowApart(text string) string { return f.apart.Replace(text) }
 
 // Apart reads files and every file they import, and answers them apart, each
 // before those that import it, to be compared with what they were or came to
@@ -82,7 +86,7 @@ func Apart(dir string, roots []Root, moves Moves, parse Parse) ([]*File, []*Erro
 			}
 			return ok && !f.Go
 		})
-		out = append(out, &File{Name: m.name, Prog: &prog, shown: l.shown(m)})
+		out = append(out, &File{Name: m.name, Prog: &prog, shown: l.shown(m), apart: l.shown(&module{})})
 	}
 	return out, nil, nil
 }
@@ -95,7 +99,7 @@ func apartLabel(name string) string {
 
 // shown writes the names among the files as m does: its own as they are, one of a
 // file it imports after its name for that, and one of any other after the name of
-// its file.
+// its file. No file is an m that is empty.
 func (l *linker) shown(m *module) *strings.Replacer {
 	called := map[string]string{}
 	// What moved can be in a file that is not among these.

@@ -86,21 +86,26 @@ func acts(e ast.Expr, effects map[string]int) bool {
 			}
 		}
 	}
-	piped := map[ast.Node]bool{} // the call that a pipe gives its last argument
+	part := map[ast.Node]bool{} // the call that another gives more arguments
 	for n := range ast.Preorder(e) {
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
 			within(n, inLambda)
 		case *ast.CallExpr:
 			within(n, inCall)
+			if id, _ := called(n); id != nil {
+				part[n.Fn] = true
+			}
 		case *ast.PipeExpr:
 			within(n, inCall)
-			piped[n.Right] = true
+			if id, _ := called(n); id != nil {
+				part[n.Right] = true
+			}
 		}
 	}
 	for n := range ast.Preorder(e) {
 		e, ok := n.(ast.Expr)
-		if !ok || inLambda[n] || piped[n] {
+		if !ok || inLambda[n] || part[n] {
 			continue
 		}
 		id, given := called(e)
@@ -119,24 +124,24 @@ func acts(e ast.Expr, effects map[string]int) bool {
 }
 
 // called is the name of the function that e, a call or a pipe, calls and the
-// arguments it gives it, and nil for any other expression.
+// arguments it gives it, those of a call that e gives more arguments included,
+// and nil for any other expression.
 func called(e ast.Expr) (*ast.Ident, []ast.Expr) {
+	var fn ast.Expr
+	var given []ast.Expr
 	switch e := e.(type) {
 	case *ast.CallExpr:
-		if id, ok := e.Fn.(*ast.Ident); ok {
-			return id, e.Args
-		}
+		fn, given = e.Fn, e.Args
 	case *ast.PipeExpr:
-		if id, ok := e.Right.(*ast.Ident); ok {
-			return id, []ast.Expr{e.Left}
-		}
-		if call, ok := e.Right.(*ast.CallExpr); ok {
-			if id, ok := call.Fn.(*ast.Ident); ok {
-				return id, append([]ast.Expr{e.Left}, call.Args...)
-			}
-		}
+		fn, given = e.Right, []ast.Expr{e.Left}
+	default:
+		return nil, nil
 	}
-	return nil, nil
+	if id, ok := fn.(*ast.Ident); ok {
+		return id, given
+	}
+	id, before := called(fn)
+	return id, slices.Concat(before, given)
 }
 
 // later is how many arguments e still takes to act, when it is a function of

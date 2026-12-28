@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
@@ -138,9 +139,11 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		s.at[top] = gs
 	}
 	// A test file's theorems read the file it tests too. Git writes its paths
-	// with slashes on every system.
+	// with slashes on every system. What a program imports can be another file
+	// with none changed, through a symbolic link.
+	imported := importsFiles(path)
 	under := isTestFile(path) && slices.Contains(gs.changed, filepath.ToSlash(inferSourceFile(rel)))
-	if !under && !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
+	if !imported && !under && !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
 		return true
 	}
 	if _, err = gitOutput(dir, "cat-file", "-e", s.since+":./"+base); err != nil {
@@ -173,12 +176,26 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 			case d.Go != nil:
 				what = "Go " + d.Go.Qualified
 			case d.Func != nil:
-				what = d.Func.Name
+				what = now.prog.Shown(path, d.Func.Name)
 			}
 			fmt.Fprintf(stdout, "%s: %s reads %s, which changed since %s\n", proofFile(path), th, what, s.since)
 		}
 	}
 	return true
+}
+
+// importsFiles says whether the program at path imports files, itself or, for a
+// test file, through the one it tests. What a program that cannot be read
+// imports is not known, and prove -check reports why.
+func importsFiles(path string) bool {
+	files := []string{path}
+	if isTestFile(path) {
+		src := inferSourceFile(path)
+		if info, err := os.Stat(src); err == nil && !info.IsDir() {
+			files = append(files, src)
+		}
+	}
+	return len(withImported(files)) > len(files)
 }
 
 // defChanged says whether the text of d is not what it was: its own, or that
@@ -199,6 +216,7 @@ func defChanged(d leanexport.Def, was, now map[string]string) bool {
 // definitions by name.
 type leanDefs struct {
 	res    *leanexport.Result
+	prog   *ast.Program
 	bodies map[string]string
 }
 
@@ -210,7 +228,7 @@ func exportedDefs(path string) (d leanDefs, ok bool) {
 	if !ok {
 		return d, false
 	}
-	return leanDefs{res: ex.res, bodies: defBodies(ex.res.Source)}, true
+	return leanDefs{res: ex.res, prog: ex.prog, bodies: defBodies(ex.res.Source)}, true
 }
 
 // defLine starts a definition of a file export lean wrote.
@@ -238,7 +256,7 @@ func defBodies(src string) map[string]string {
 }
 
 // leanName is a name as a Lean file writes it: «quoted», or dotted.
-var leanName = regexp.MustCompile(`«[^»]*»|[A-Za-z_][A-Za-z0-9_'!?]*(?:\.[A-Za-z_][A-Za-z0-9_'!?]*)*`)
+var leanName = regexp.MustCompile(`«[^»]*»|[\p{L}_][\p{L}\p{N}_'!?]*(?:\.[\p{L}_][\p{L}\p{N}_'!?]*)*`)
 
 // leanReads answers the definitions of bodies that text names, and those that
 // they name, and so on. A name followed by a field (`lib.Clamp.toInt`) names

@@ -192,6 +192,8 @@ type typeReport struct {
 type reader struct {
 	// read are the bytes of each file read, by where it is.
 	read map[string][]byte
+	// links is where each path of a file read, or of an import in one, led.
+	links map[string]string
 }
 
 // realPath is where the file at path is, with no symbolic link in it.
@@ -203,11 +205,16 @@ func realPath(path string) string {
 	return at
 }
 
-// changed is a file that is not as it was read, "" for none. A run made to
+// changed is a file that is not as it was read, or a path that leads to another, "" for none. A run made to
 // confirm a counterexample reads the files that a program imports again.
 func (r *reader) changed() string {
 	for _, path := range slices.Sorted(maps.Keys(r.read)) {
 		if text, err := os.ReadFile(path); err != nil || !bytes.Equal(text, r.read[path]) {
+			return path
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(r.links)) {
+		if realPath(path) != r.links[path] {
 			return path
 		}
 	}
@@ -225,9 +232,17 @@ func (r *reader) file(path string) ([]byte, error) {
 		return nil, err
 	}
 	if r.read == nil {
-		r.read = map[string][]byte{}
+		r.read, r.links = map[string][]byte{}, map[string]string{}
 	}
-	r.read[at] = text
+	r.read[at], r.links[absPath(path)] = text, at
+	if prog, errs := whisker.Parse(string(text), path); len(errs) == 0 {
+		for _, s := range prog.Stmts {
+			if f, ok := s.(*ast.FetchStmt); ok && !f.Go {
+				to := filepath.Join(filepath.Dir(at), filepath.FromSlash(f.Path)+dialect.Whisker.Ext)
+				r.links[to] = realPath(to)
+			}
+		}
+	}
 	return text, nil
 }
 

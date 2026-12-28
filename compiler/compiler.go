@@ -42,7 +42,9 @@ type Compiler struct {
 	// tested, when set, is the file under test (see SetTested).
 	tested []byte
 	// calls is ast.Program.Calls of the program linked last.
-	calls        map[string]map[string]string
+	calls map[string]map[string]string
+	// files, when set, holds the files a program imports (see SetFiles).
+	files        func(path string) ([]byte, error)
 	coverEnabled bool
 	coverProfile string
 	// propSeed and propCount, when set, are handed to the test binary for its
@@ -125,6 +127,10 @@ func (c *Compiler) SetEnv(env []string) { c.env = env }
 // starts. Paths handed to the compiler are still read as they are given. An
 // empty dir is the working directory.
 func (c *Compiler) SetDir(dir string) { c.dir = dir }
+
+// SetFiles makes read answer the bytes of each file that a program imports, in
+// place of the file as it is, so that a program read before is built as it was.
+func (c *Compiler) SetFiles(read func(path string) ([]byte, error)) { c.files = read }
 
 // SetOutput makes stdout and stderr take what the compiler would write to the
 // process's standard output and error streams: what a program or a test run

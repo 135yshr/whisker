@@ -71,6 +71,8 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := show(1)(2)\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := show(1)\nspare := later(2)\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := 1 |> show\nspare := later(2)\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := 2 |> (1 |> show)\n",
+		"effect fn show(a Int, b Int, c Int) Int {\n  print(a)\n  b + c\n}\nspare := 3 |> (1 |> show(2))\n",
 	} {
 		if found := findByRule(lint(t, src), "unused-var"); len(found) != 1 {
 			t.Errorf("%q: %v, want one finding", src, found)
@@ -84,6 +86,8 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := show(1)\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nhandlers := [show(1)]\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nhandler := 1 |> show\n",
+		"effect fn show(a Int, b Int, c Int) Int {\n  print(a)\n  b + c\n}\nhandler := 2 |> (1 |> show)\n",
+		"effect fn show(a Int, b Int, c Int) Int {\n  print(a)\n  b + c\n}\nhandler := show(1)(2)\n",
 	} {
 		if found := findByRule(lint(t, src), "unused-var"); len(found) != 0 {
 			t.Errorf("%q: %v, want none", src, found)

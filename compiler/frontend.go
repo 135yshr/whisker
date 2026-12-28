@@ -102,7 +102,11 @@ func (c *Compiler) roots(companion *sourceFile, test sourceFile) ([]link.Root, e
 // link puts files together with those they import (see link.Program).
 func (c *Compiler) link(roots ...link.Root) (*ast.Program, error) {
 	prog, errs, err := link.Program(roots, func(path, name string) (*ast.Program, error) {
-		text, err := os.ReadFile(path)
+		read := os.ReadFile
+		if c.files != nil {
+			read = c.files
+		}
+		text, err := read(path)
 		if err != nil {
 			return nil, &ReadError{Path: path, Err: err}
 		}

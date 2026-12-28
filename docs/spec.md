@@ -4217,8 +4217,8 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
   as a statement; its program imports Go; or it does what no function is written
   for (`print`, another builtin not written yet, `assertViolates`).
 - `export lean foo.wsk` writes the properties `foo.wsk` holds. `export lean
-  foo_test.wsk`, when the test file holds a property and `foo.wsk` is beside it,
-  reads the two as one, as `verify` does, and writes the properties of both and
+  foo_test.wsk`, when the test file holds a property or names what `foo.wsk`
+  declares, and `foo.wsk` is beside it, reads the two as one, as `verify` does, and writes the properties of both and
   the contracts of the test file's own functions: the contracts of `foo.wsk` are
   the theorems of `foo.wsk`'s export. The proof file of `foo_test.wsk` is
   `foo_test.lean`. Two files that import Go are not joined.
@@ -4414,10 +4414,9 @@ are one type. These are errors:
 - a file under another `go.mod` than the file that imports it
 
 `run`, `build`, `transpile`, `test`, `fmt` and `lint` take a file that imports
-others, and so do `verify`, `check` and `guard`; `fmt` and `lint` read the files
-they are given, and not those imported. `prove` and `export` do not read a program
-of several files yet: they refuse a file that imports another. Nor does the
-playground, which has one file.
+others, and so do `verify`, `check`, `guard`, `prove` and `export`; `fmt` and
+`lint` read the files they are given, and not those imported. The playground has
+one file, and takes none that imports another.
 
 **What is proved.** `verify` and `check` verify, with each file they are given,
 every file it imports, directly or through others, and fail when one of those
@@ -4430,6 +4429,24 @@ The clauses of a generic type are proved at the types it is used at, so a file
 that declares one with `requires` clauses holds a function that makes a value of
 it: with none, the type is skipped with its file, which `check` refuses, whoever
 imports it.
+
+**In Lean.** `export lean order.wsk` writes the definitions of the imported
+functions that `order.wsk` reaches too, `money.addTax` as `money'addTax` (a program cannot
+write a `'`, so no other name is that one), and the theorems of `order.wsk`
+alone: those of `money.wsk` are in its own export, and its proofs in
+`money.lean`. `prove` compares the definitions of all of them with what runs, and
+names the contracts a theorem rests on that another file proves: `note:
+total_ensures_1 rests on the ensures of money.addTax, which this does not prove:
+whisker prove money.wsk does`. `check order.wsk` checks `money.lean` as well as
+`order.lean`.
+
+**In Go.** `export go order.wsk` writes one package. It exports the functions of
+`order.wsk`, and holds those of the files imported unexported. A type of an
+imported file that an exported function takes or gives has the path of the file
+before its own: `Price` of `import "money"` is `MoneyPrice`, and of `import
+"billing/money"` it is `BillingMoneyPrice`, whatever name it is imported by. Of
+two files that would give the same name, as `subMoney` and `sub/money`, one has
+a number after it: `SubMoney2Price`.
 
 **What is guarded.** `guard` compares, with each file it is given, those it
 imports or imported. What a contract uses of another file is followed there:
