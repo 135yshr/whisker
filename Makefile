@@ -11,8 +11,14 @@ install:
 	go install ./cmd/whisker
 
 ## test: Run all tests
+# internal/cli is run after the others, alone: beside them on 4 cores it takes
+# twice as long, near the 30 minutes go test gives a package, and the whole run
+# is no shorter.
 test:
-	go test -timeout 30m ./...
+	pkgs=$$(go list ./...) || exit 1; status=0; \
+	go test -timeout 30m $$(echo "$$pkgs" | grep -v '/internal/cli$$') || status=1; \
+	go test -timeout 30m ./internal/cli || status=1; \
+	exit $$status
 
 ## test-update: Update golden files
 test-update:
