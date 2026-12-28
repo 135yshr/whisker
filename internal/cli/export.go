@@ -115,15 +115,13 @@ type leanExport struct {
 // readUnder reads the file that the test file at path tests, as verify does,
 // when tests holds a property: foo.wsk for foo_test.wsk. under is nil when
 // there is none to read. ok is false, with stderr told why, when the file is
-// there and cannot be read.
+// there and cannot be read, and, whatever tests holds, when it imports a file:
+// a name of its own may stand for a builtin that tests calls.
 //
 // A program that imports Go is not joined: prove would build the two from
 // less than it read.
 func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte, prog *ast.Program, ok bool) {
-	if !isTestFile(path) || !slices.ContainsFunc(tests.Stmts, func(s ast.Stmt) bool {
-		fn, isFunc := s.(*ast.FuncStmt)
-		return isFunc && verify.IsProperty(fn)
-	}) {
+	if !isTestFile(path) {
 		return nil, nil, true
 	}
 	src := inferSourceFile(path)
@@ -136,13 +134,20 @@ func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte,
 		return nil, nil, false
 	}
 	prog, perrs := whisker.Parse(string(under), src)
-	if len(perrs) > 0 {
+	properties := slices.ContainsFunc(tests.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return isFunc && verify.IsProperty(fn)
+	})
+	if len(perrs) > 0 && properties {
 		writeParseErrors(stderr, perrs, src, under)
 		return nil, nil, false
 	}
 	if link.ImportsFiles(prog) {
 		fmt.Fprintf(stderr, "error: %s, which %s tests, imports another file, and export lean and prove do not read a program of several files yet\n", src, path)
 		return nil, nil, false
+	}
+	if !properties {
+		return nil, nil, true
 	}
 	imports := func(s ast.Stmt) bool {
 		_, is := s.(*ast.FetchStmt)
