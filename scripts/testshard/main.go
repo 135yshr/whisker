@@ -92,6 +92,11 @@ func run(shard, of int, short bool, timeout string, patterns []string) error {
 	if err != nil {
 		return err
 	}
+	// The weights are of a run of everything: under -short the slow tests
+	// skip, and shares made even by them would be uneven.
+	if short {
+		weights = map[test]float64{}
+	}
 	all := units(tests, weights)
 	share := deal(all, weights, of)[shard-1]
 	runs := plan(share, all)

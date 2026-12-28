@@ -64,3 +64,18 @@ func TestPlaygroundRefusesOtherGoPackages(t *testing.T) {
 		}
 	}
 }
+
+// A recursion up to the playground's limit answers, and one past it is a
+// defect: the JavaScript engine's own stack, which holds far fewer calls, is
+// emptied on the way down.
+func TestPlaygroundRecursesToItsLimit(t *testing.T) {
+	t.Parallel()
+	const sum = "fn sum(n Int) Int {\n  if n == 0 { 0 } else { n + sum(n - 1) }\n}\n"
+	if r := play(t, sum+"print(sum(9000))\n"); r.Error != "" || r.Output != "40504500\n" {
+		t.Errorf("output %q, error %q", r.Output, r.Error)
+	}
+	r := play(t, sum+"print(sum(100000))\n")
+	if want := "recursion depth exceeded"; !r.Defect || !strings.Contains(r.Error, want) {
+		t.Errorf("error %q lacks %q", r.Error, want)
+	}
+}

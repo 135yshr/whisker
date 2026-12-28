@@ -70,7 +70,7 @@ verify testdata/verifywatch/recursion.wsk
   proved: upTo
   proved: ack
   counterexample: inTurns
-  breaks: runtime: goroutine stack exceeds 1000000000-byte limit
+  breaks: error: recursion too deep: the calls have filled the stack
   counterexample: short
   breaks: ensures result <= 5
 verify testdata/verifywatch/theorems.wsk
@@ -128,7 +128,7 @@ verify testdata/whisker/contract.wsk
   counterexample: first
   breaks: ensures result > 0
   counterexample: fact
-  breaks: runtime: goroutine stack exceeds 1000000000-byte limit
+  breaks: error: recursion too deep: the calls have filled the stack
 verify testdata/whisker/contract_example.wsk
   exit 0
   proved: abs
@@ -143,7 +143,7 @@ verify testdata/whisker/contract_extra.wsk
   counterexample: first
   breaks: ensures result > 0
   counterexample: fact
-  breaks: runtime: goroutine stack exceeds 1000000000-byte limit
+  breaks: error: recursion too deep: the calls have filled the stack
 verify testdata/whisker/contract_ids.wsk
   exit 0
   skipped: clamp (it calls toString, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported))

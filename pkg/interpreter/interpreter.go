@@ -504,6 +504,7 @@ func (interp *Interpreter) deepen(weight int) {
 		failDepth(interp.depthLimit)
 	}
 	interp.depth += weight
+	rt.Yield()
 }
 
 // enter counts one more call running, failing it as a defect when that is more

@@ -1,3 +1,8 @@
+# [v0.145.8](https://github.com/135yshr/whisker/compare/v0.145.7...v0.145.8) (2026-12-28)
+
+## 🐛 Bug Fixes
+- [`32d6ba1`](https://github.com/135yshr/whisker/commit/32d6ba1)  fix: report a recursion that goes too deep as a Whisker error (#331) (Issues: [`#331`](https://github.com/135yshr/whisker/issues/331))
+
 # [v0.145.7](https://github.com/135yshr/whisker/compare/v0.145.6...v0.145.7) (2026-12-28)
 
 # [v0.145.6](https://github.com/135yshr/whisker/compare/v0.145.5...v0.145.6) (2026-12-28)

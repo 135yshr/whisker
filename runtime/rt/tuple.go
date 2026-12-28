@@ -21,6 +21,7 @@ func (t *Tuple) IsTruthy() bool { return true }
 // String writes a tuple as a list is written, element by element, in
 // parentheses: (1, a). A string is not quoted, as in a list.
 func (t *Tuple) String() string {
+	nested()
 	parts := make([]string, len(t.Elems))
 	for i, v := range t.Elems {
 		parts[i] = v.String()
@@ -29,6 +30,7 @@ func (t *Tuple) String() string {
 }
 
 func tupleEqual(a, b *Tuple) bool {
+	nested()
 	if len(a.Elems) != len(b.Elems) {
 		return false
 	}
