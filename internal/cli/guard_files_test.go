@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 const (
@@ -358,6 +360,65 @@ func TestGuardFollowsTheGoOfAFileImported(t *testing.T) {
 		if want := "main.wsk: Go calc.Small changed since HEAD, which is used by the contract of one"; code != 1 || !strings.Contains(out, want) {
 			t.Errorf("%q: missing %q; code %d\nstdout:\n%s\nstderr:\n%s", args, want, code, out, errs)
 		}
+	}
+}
+
+// An import that is another file now is compared, though no file of the program
+// changed: through a symbolic link, or of a file that git leaves out.
+func TestGuardFollowsAnImportThatIsAnotherFile(t *testing.T) {
+	t.Parallel()
+	const (
+		uses   = "import \"a\"\nimport \"b\"\nfn f(n Int) Int\n  ensures b.ok(result)\n{ a.one }\n"
+		strict = "one := 1\nfn ok(n Int) Bool { n == 1 }\n"
+		loose  = "one := 1\nfn ok(n Int) Bool { true }\n"
+	)
+	link := func(t *testing.T, dir, to, from string) {
+		t.Helper()
+		from = filepath.Join(dir, from)
+		if err := os.Remove(from); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, from); err != nil {
+			t.Skipf("no symbolic links here: %v", err)
+		}
+	}
+	said := func(t *testing.T, dir, want string) {
+		t.Helper()
+		for _, args := range [][]string{{"-since", "HEAD"}, {"-since", "HEAD", filepath.Join(dir, "main.wsk")}} {
+			out, errs, code := guardIn(t, dir, args...)
+			if code != 1 || !strings.Contains(out+errs, want) {
+				t.Errorf("%q: missing %q; code %d\nstdout:\n%s\nstderr:\n%s", args, want, code, out, errs)
+			}
+		}
+	}
+	t.Run("a link to another file", func(t *testing.T) {
+		t.Parallel()
+		// The files the program reads are the same two after it.
+		dir := guardRepo(t, map[string]string{"main.wsk": uses, "x.wsk": strict, "y.wsk": loose})
+		link(t, dir, "y.wsk", "a.wsk")
+		link(t, dir, "x.wsk", "b.wsk")
+		gitRun(t, dir, "add", "a.wsk", "b.wsk")
+		gitRun(t, dir, "commit", "-q", "-m", "links")
+		link(t, dir, "x.wsk", "a.wsk")
+		link(t, dir, "y.wsk", "b.wsk")
+		said(t, dir, "main.wsk: f: ensures removed or changed")
+	})
+	t.Run("a file git leaves out", func(t *testing.T) {
+		t.Parallel()
+		dir := guardRepo(t, map[string]string{".gitignore": "a.wsk\n", "main.wsk": "import \"a\"\nfn f(n Int) Int\n  ensures a.ok(result)\n{ 1 }\n"})
+		writeGuardFile(t, dir, "a.wsk", loose)
+		said(t, dir, "a.wsk")
+	})
+}
+
+// What moved out of a file that is gone is written after the file it is in.
+func TestGuardWritesWhatMovedAsItIsCalled(t *testing.T) {
+	t.Parallel()
+	out, errs, code := guardFilesIn(t,
+		map[string]string{"a.wsk": "fn size(n Int) Int\n  requires n > 0\n  ensures size(n) == n\n{ n }\n"},
+		map[string]string{"a.wsk": "", "b.v2.wsk": "fn size(n Int) Int\n  ensures size(n) == n\n{ n }\n"}, "-since", "HEAD")
+	if code != 1 || !strings.Contains(out, "requires removed or changed: n > 0") || strings.ContainsAny(out, "\x00"+dialect.LabelSep) {
+		t.Errorf("code %d\nstdout:\n%q\nstderr:\n%s", code, out, errs)
 	}
 }
 

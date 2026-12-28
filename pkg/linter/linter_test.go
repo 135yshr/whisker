@@ -70,6 +70,7 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := [1] |> map(show(1))\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nspare := show(1)(2)\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := show(1)\nspare := later(2)\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := 1 |> show\nspare := later(2)\n",
 	} {
 		if found := findByRule(lint(t, src), "unused-var"); len(found) != 1 {
 			t.Errorf("%q: %v, want one finding", src, found)
@@ -81,6 +82,8 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		"show := fn(s String) { print(s) }\nrate := 2\n",
 		"effect fn show(s String) { print(s) }\nhandlers := [show]\n",
 		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nlater := show(1)\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nhandlers := [show(1)]\n",
+		"effect fn show(a Int, b Int) Int {\n  print(a)\n  b\n}\nhandler := 1 |> show\n",
 	} {
 		if found := findByRule(lint(t, src), "unused-var"); len(found) != 0 {
 			t.Errorf("%q: %v, want none", src, found)

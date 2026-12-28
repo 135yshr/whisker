@@ -98,6 +98,12 @@ func apartLabel(name string) string {
 // its file.
 func (l *linker) shown(m *module) *strings.Replacer {
 	called := map[string]string{}
+	// What moved can be in a file that is not among these.
+	for _, names := range l.moves {
+		for _, to := range names {
+			called[apartLabel(to)] = strings.TrimSuffix(filepath.Base(to), dialect.Whisker.Ext) + "."
+		}
+	}
 	for _, other := range l.done {
 		called[other.label] = strings.TrimSuffix(filepath.Base(other.name), dialect.Whisker.Ext) + "."
 		for own, to := range other.goNames {

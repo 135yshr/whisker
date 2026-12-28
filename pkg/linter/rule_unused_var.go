@@ -62,7 +62,7 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	}
 	if slices.ContainsFunc(prog.Stmts, func(s ast.Stmt) bool {
 		v, ok := s.(*ast.VarStmt)
-		return !ast.Declares(s) || ok && (v.Name == "_" || later(v.Value, effects) == pure && acts(v.Value, effects)) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
+		return !ast.Declares(s) || ok && (v.Name == "_" || acts(v.Value, effects)) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
 	}) {
 		v.reportUnused()
 	}
@@ -74,56 +74,80 @@ const pure = -1
 
 // acts reports whether e, evaluated, calls a function with side effects: one of
 // effects, which says of what the file declares how many arguments make it act,
-// or a builtin. One given fewer is handed on to what may call it.
+// or a builtin. One given fewer acts where it is handed on to a call, which may
+// call it, and is a value anywhere else.
 func acts(e ast.Expr, effects map[string]int) bool {
-	acting := func(fn ast.Expr) bool {
-		id, ok := fn.(*ast.Ident)
-		if !ok {
-			return false
-		}
-		if takes, own := effects[id.Name]; own {
-			return takes != pure
-		}
-		b, known := builtins.Lookup(id.Name)
-		return known && b.Purity == builtins.Impure
-	}
 	// What a lambda does, it does when it is called.
-	later := map[ast.Node]bool{}
-	for n := range ast.Preorder(e) {
-		if l, ok := n.(*ast.LambdaExpr); ok {
-			for in := range ast.Preorder(l) {
-				later[in] = true
+	inLambda, inCall := map[ast.Node]bool{}, map[ast.Node]bool{}
+	within := func(n ast.Node, in map[ast.Node]bool) {
+		for part := range ast.Preorder(n) {
+			if part != n {
+				in[part] = true
 			}
 		}
 	}
+	piped := map[ast.Node]bool{} // the call that a pipe gives its last argument
 	for n := range ast.Preorder(e) {
 		switch n := n.(type) {
+		case *ast.LambdaExpr:
+			within(n, inLambda)
 		case *ast.CallExpr:
-			if !later[n] && acting(n.Fn) {
-				return true
-			}
+			within(n, inCall)
 		case *ast.PipeExpr:
-			if !later[n] && acting(n.Right) {
+			within(n, inCall)
+			piped[n.Right] = true
+		}
+	}
+	for n := range ast.Preorder(e) {
+		e, ok := n.(ast.Expr)
+		if !ok || inLambda[n] || piped[n] {
+			continue
+		}
+		id, given := called(e)
+		if id == nil {
+			continue
+		}
+		if takes, own := effects[id.Name]; own {
+			if takes != pure && (len(given) >= takes || inCall[n]) {
 				return true
 			}
+		} else if b, known := builtins.Lookup(id.Name); known && b.Purity == builtins.Impure {
+			return true
 		}
 	}
 	return false
 }
 
+// called is the name of the function that e, a call or a pipe, calls and the
+// arguments it gives it, and nil for any other expression.
+func called(e ast.Expr) (*ast.Ident, []ast.Expr) {
+	switch e := e.(type) {
+	case *ast.CallExpr:
+		if id, ok := e.Fn.(*ast.Ident); ok {
+			return id, e.Args
+		}
+	case *ast.PipeExpr:
+		if id, ok := e.Right.(*ast.Ident); ok {
+			return id, []ast.Expr{e.Left}
+		}
+		if call, ok := e.Right.(*ast.CallExpr); ok {
+			if id, ok := call.Fn.(*ast.Ident); ok {
+				return id, append([]ast.Expr{e.Left}, call.Args...)
+			}
+		}
+	}
+	return nil, nil
+}
+
 // later is how many arguments e still takes to act, when it is a function of
 // effects given fewer than it takes, and pure for any other value.
 func later(e ast.Expr, effects map[string]int) int {
-	call, ok := e.(*ast.CallExpr)
-	if !ok {
+	id, given := called(e)
+	if id == nil || slices.ContainsFunc(given, func(a ast.Expr) bool { return acts(a, effects) }) {
 		return pure
 	}
-	id, ok := call.Fn.(*ast.Ident)
-	if !ok || slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return acts(a, effects) }) {
-		return pure
-	}
-	if takes, own := effects[id.Name]; own && takes > len(call.Args) {
-		return takes - len(call.Args)
+	if takes, own := effects[id.Name]; own && takes > len(given) {
+		return takes - len(given)
 	}
 	return pure
 }

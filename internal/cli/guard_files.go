@@ -119,6 +119,23 @@ func (g *guardFiles) parse(rel string, old bool) *ast.Program {
 // imported are the files that those at rels import, directly or through others,
 // where they are in the repository. lost is set when one is not.
 func (g *guardFiles) imported(old bool, rels ...string) (out []string, lost bool) {
+	for _, i := range g.imports(old, rels...) {
+		if i.at == "" {
+			lost = true
+		} else if !slices.Contains(rels, i.at) && !slices.Contains(out, i.at) {
+			out = append(out, i.at)
+		}
+	}
+	return out, lost
+}
+
+// guardImport is an import of a file: the file that writes it, the path it writes
+// and where that is, "" when it is not in the repository.
+type guardImport struct{ from, path, at string }
+
+// imports are the imports of the files at rels and of those they import.
+func (g *guardFiles) imports(old bool, rels ...string) []guardImport {
+	var out []guardImport
 	seen := map[string]bool{}
 	left := slices.Clone(rels)
 	for len(left) > 0 {
@@ -134,26 +151,24 @@ func (g *guardFiles) imported(old bool, rels ...string) (out []string, lost bool
 				continue
 			}
 			at := g.real(path.Join(path.Dir(rel), f.Path+dialect.Whisker.Ext), old)
-			lost = lost || at == ""
-			if at == "" || seen[at] {
-				continue
-			}
-			seen[at] = true
-			left = append(left, at)
-			if !slices.Contains(rels, at) {
-				out = append(out, at)
+			out = append(out, guardImport{from: rel, path: f.Path, at: at})
+			if at != "" && !seen[at] {
+				seen[at] = true
+				left = append(left, at)
 			}
 		}
 	}
-	return out, lost
+	return out
 }
 
 // importsChanged reports whether a file that the one at rel or its test file
 // imports, directly or through others, changed since the revision, or may have:
-// one that is gone, or is not in the repository.
+// one that is gone, or is not in the repository, or that the import did not lead
+// to then, through a symbolic link or as one that git leaves out.
 func (g *guardFiles) importsChanged(rel string) bool {
-	files, lost := g.imported(false, rel, companionPath(rel))
-	return lost || slices.ContainsFunc(files, func(at string) bool { return slices.Contains(g.gs.changed, at) })
+	now := g.imports(false, rel, companionPath(rel))
+	return len(now) > 0 && (slices.ContainsFunc(now, func(i guardImport) bool { return i.at == "" || slices.Contains(g.gs.changed, i.at) }) ||
+		!slices.Equal(now, g.imports(true, rel, companionPath(rel))))
 }
 
 // importsGo reports whether the file at rel, or one it imports, imports Go.
