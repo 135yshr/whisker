@@ -1,3 +1,8 @@
+# [v0.153.1](https://github.com/135yshr/whisker/compare/v0.153.0...v0.153.1) (2026-12-28)
+
+## 🐛 Bug Fixes
+- [`f314fe5`](https://github.com/135yshr/whisker/commit/f314fe5)  fix: guard with Go imports and rewritten clauses, and a Windows test (#355) (Issues: [`#355`](https://github.com/135yshr/whisker/issues/355) [`#349`](https://github.com/135yshr/whisker/issues/349) [`#351`](https://github.com/135yshr/whisker/issues/351) [`#353`](https://github.com/135yshr/whisker/issues/353))
+
 # [v0.153.0](https://github.com/135yshr/whisker/compare/v0.152.0...v0.153.0) (2026-12-28)
 
 ## ✨ New Features
