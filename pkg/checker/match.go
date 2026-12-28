@@ -155,7 +155,7 @@ func (c *Checker) checkPattern(pat ast.Pattern, want types.Type) {
 func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
 	// What is taken out of a value that may hold a function with effects may
 	// hold one too.
-	elem := unknownPartOf(want)
+	var elem types.Type = unknownPartOf(want)
 	switch w := c.completeType(types.Unwrap(want)).(type) {
 	case types.ListType:
 		elem = w.Elem
@@ -190,9 +190,12 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 		c.addError(p.Token.Pos, "%s has %d field(s) but the pattern gives %d", p.Name, len(fields), len(p.Args))
 	}
 	for i, a := range p.Args {
-		ft := unknownPartOf(want)
+		var ft types.Type = unknownPartOf(want)
 		if i < len(fields) {
 			ft = c.completeType(types.Unwrap(fields[i].Type))
+		}
+		if unknownPartOf(want).Effect {
+			ft = markEffect(ft, false)
 		}
 		c.checkPattern(a, ft)
 	}

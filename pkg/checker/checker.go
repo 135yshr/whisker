@@ -190,6 +190,8 @@ type Checker struct {
 	// sawEffectValue is set while an expression is inferred when a part of it
 	// may hold a function with effects (see carried.go).
 	sawEffectValue bool
+	// effectReturns counts the returns of such a value.
+	effectReturns int
 	// readForward are the top-level bindings read above where they are bound,
 	// and effectGlobals those of them known to hold a function with effects.
 	readForward   map[string]bool
@@ -1394,6 +1396,10 @@ func (c *Checker) completeType(t types.Type) types.Type {
 }
 
 func (c *Checker) checkStmt(stmt ast.Stmt) {
+	// What a statement binds or drops is not what the block around it gives,
+	// so that block is not told of its effects; what it returns is.
+	saw, returned := c.sawEffectValue, c.effectReturns
+	defer func() { c.sawEffectValue = saw || c.effectReturns != returned }()
 	switch s := stmt.(type) {
 	case *ast.VarStmt:
 		c.checkVarStmt(s)
@@ -1403,6 +1409,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		c.checkFuncStmt(s)
 	case *ast.ReturnStmt:
 		c.checkReturnStmt(s)
+		if s.Value != nil && c.carriesEffect(c.typeOf(s.Value)) {
+			c.effectReturns++
+		}
 	case *ast.IfStmt:
 		c.checkIfStmt(s)
 	case *ast.ExprStmt:
