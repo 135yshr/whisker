@@ -900,6 +900,10 @@ write `len(xs)`), and an argument a built-in function does not take (`len(3)`,
 a `Bool`, a list, a dict, a function or a `Unit` is left to the run, since a
 value read out of Go keeps the Go methods of its type whatever type it is then
 given.
+The check takes a declared type at its word, as it does for an operator or an
+argument of a function the program declares: a function that says it returns an
+`Int` is refused where an `Int` is, even if a `Dynamic` could bring a `String`
+through it when it runs.
 
 A member reaches a field of a struct, the value inside a new type (`.value`),
 or a member of an imported Go package or of a value held from Go. A member read
