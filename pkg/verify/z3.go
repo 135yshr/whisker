@@ -254,10 +254,16 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			agree   bool
 			err     error
 		)
-		if byteWise {
+		shown, indErr := v.byInduction(z3, o, limit)
+		// An error leaves the question to be asked as ever: it is the solver's
+		// on a case, and one of the question's own is met again below.
+		switch {
+		case shown:
+			verdict = "unsat"
+		case byteWise:
 			// Go reads bytes of a string (see bytemodel.go).
 			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
-		} else {
+		default:
 			a, _ := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) solution {
 				got, m, same, askErr := solveIn(ctx, z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, limit)
 				return solution{got, m, same, askErr}
@@ -275,6 +281,10 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 				err = interrupted(cerr)
 			}
+		}
+		if err == nil && verdict != "unsat" && verdict != "sat" {
+			// The case interrupted might have shown what this did not decide.
+			err = interrupted(indErr)
 		}
 		if limit.early > 1 && (err != nil || verdict != "unsat") {
 			if v.undecided == nil {
