@@ -565,7 +565,9 @@ func (c *Checker) nearHint(name string) string {
 	length := utf8.RuneCountInString
 	limit := 1
 	switch {
-	case length(name) < 3:
+	case length(name) < 3 || length(name) > 64:
+		// Comparing takes the product of the two lengths, and nobody
+		// misspells a name of thousands of characters by one.
 		return ""
 	case length(name) >= 6:
 		limit = 2

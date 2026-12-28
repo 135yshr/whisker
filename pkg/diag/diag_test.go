@@ -23,6 +23,8 @@ func TestLines(t *testing.T) {
 		"a tab stays a tab":        {"\tx\n", 2, "e\n    1 | \tx\n      | \t^"},
 		"a wide character":         {"\"日本\" 1\n", 6, "e\n    1 | \"日本\" 1\n      |        ^"},
 		"a long vowel mark":        {"\"コー\" 1\n", 6, "e\n    1 | \"コー\" 1\n      |        ^"},
+		"a combining mark":         {"\"e\u0301\" 1\n", 6, "e\n    1 | \"e\u0301\" 1\n      |     ^"},
+		"an emoji":                 {"\"\U0001F600\" 1\n", 5, "e\n    1 | \"\U0001F600\" 1\n      |      ^"},
 		"a long line is cut":       {long, 501, "e\n    1 | ..." + long[450:550] + "...\n      |    " + strings.Repeat(" ", 50) + "^"},
 		"an empty line":            {"\n", 1, "e"},
 		"a control character":      {"a\x1b[2J\n", 2, "e\n    1 | a?[2J\n      |  ^"},

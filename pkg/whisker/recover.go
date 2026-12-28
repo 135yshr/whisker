@@ -39,9 +39,9 @@ func (p *Parser) resync(start int) {
 		panic(nestingEnd{})
 	}
 	var open []token.TokenType
-	// Only where the mistake begins a line is the brace one left off the line
-	// above: further along a line, as at `a or b {`, the brace is still to come.
-	noBrace := p.noBrace && p.errTok > 0 && p.toks[p.errTok-1].Type == token.NEWLINE
+	// The brace was left out where the mistake begins a line, or where none
+	// follows on the line: at `a or b {` it is still to come.
+	noBrace := p.noBrace && p.errTok > 0 && (p.toks[p.errTok-1].Type == token.NEWLINE || !p.braceAhead(p.errTok))
 	p.noBrace = false
 	end := len(p.toks) - 1 // the end of the file
 	j := start
@@ -83,6 +83,20 @@ scan:
 	// A statement is never begun again where it began, so a parse ends.
 	p.i = min(max(j, start+1), end)
 	p.cur = p.toks[p.i]
+}
+
+// braceAhead reports whether a brace opens on the rest of the line of the token
+// of index i.
+func (p *Parser) braceAhead(i int) bool {
+	for ; i < len(p.toks); i++ {
+		switch p.toks[i].Type {
+		case token.LBRACE:
+			return true
+		case token.NEWLINE, token.EOF:
+			return false
+		}
+	}
+	return false
 }
 
 // continues reports whether the token of index i, which begins a line, goes on
@@ -157,7 +171,7 @@ func (p *Parser) hint(at int) string {
 		second = p.toks[first+1]
 	}
 
-	if head.Type == token.IDENT && second.Type == token.IDENT {
+	if head.Type == token.IDENT && second.Type == token.IDENT && (first+2 >= len(p.toks) || p.toks[first+2].Type != token.DEFINE) {
 		switch head.Literal {
 		case "func", "def", "function", "fun":
 			return fmt.Sprintf("a function is declared with fn, not %s: fn %s(x Int) Int { ... }", head.Literal, second.Literal)
@@ -178,7 +192,8 @@ func (p *Parser) hint(at int) string {
 	for i := first; i <= at; i++ {
 		switch w := p.toks[i].Literal; w {
 		case "elif", "elsif", "elseif":
-			if p.toks[i].Type == token.IDENT {
+			// Only where an else would be: elsewhere it is a name.
+			if p.toks[i].Type == token.IDENT && p.afterBlock(i) {
 				return fmt.Sprintf("there is no %s: write else if", w)
 			}
 		}
@@ -265,15 +280,36 @@ func (p *Parser) declaresAt(i int) bool {
 	return false
 }
 
-// matchBefore reports whether a match is open before the token of index at, in
-// the declaration it is in.
+// afterBlock reports whether the token of index i follows the brace that
+// closes a block, past line breaks: where an else is written.
+func (p *Parser) afterBlock(i int) bool {
+	for i--; i >= 0 && p.toks[i].Type == token.NEWLINE; i-- {
+	}
+	return i >= 0 && p.toks[i].Type == token.RBRACE
+}
+
+// matchBefore reports whether the token of index at is inside the braces of a
+// match.
 func (p *Parser) matchBefore(at int) bool {
-	for i := at; i >= 0; i-- {
-		switch {
-		case p.toks[i].Type == token.MATCH:
-			return true
-		case p.startsDeclaration(i):
-			return false
+	closed := 0
+	for i := at - 1; i >= 0; i-- {
+		switch p.toks[i].Type {
+		case token.RBRACE:
+			closed++
+		case token.LBRACE:
+			if closed > 0 {
+				closed--
+				continue
+			}
+			// A brace still open: a match's, if match is on its line.
+			for j := i - 1; j >= 0 && p.toks[j].Type != token.NEWLINE && p.toks[j].Type != token.LBRACE; j-- {
+				if p.toks[j].Type == token.MATCH {
+					return true
+				}
+			}
+		}
+		if p.startsDeclaration(i) {
+			break
 		}
 	}
 	return false

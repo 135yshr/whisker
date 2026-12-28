@@ -24,6 +24,11 @@ func TestAnUndefinedNameSaysWhatWasMeant(t *testing.T) {
 	if got := checkErrors(t, "数量 := 1\nprint(価格)"); strings.Contains(got, "did you mean") {
 		t.Errorf("got %q", got)
 	}
+	// A very long name is not compared.
+	long := strings.Repeat("a", 20000)
+	if got := checkErrors(t, long+" := 1\nprint("+long+"b)"); strings.Contains(got, "did you mean") {
+		t.Errorf("a long name was compared")
+	}
 	// Nothing near is nothing said.
 	if got := checkErrors(t, `print(zzzzzz)`); strings.Contains(got, ";") {
 		t.Errorf("got %q", got)

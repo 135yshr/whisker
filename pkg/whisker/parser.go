@@ -1395,9 +1395,10 @@ func (p *Parser) parseType() ast.TypeExpr {
 	if p.cur.Type == token.LPAREN {
 		return p.parseTupleType()
 	}
+	at := p.i
 	tok := p.advance()
 	if tok.Type != token.IDENT {
-		p.syntaxError(p.i-1, "expected a type but got %s", describe(tok))
+		p.syntaxError(at, "expected a type but got %s", describe(tok))
 		return &ast.BasicType{Token: tok, Name: tok.Literal}
 	}
 	return p.typeOfWord(tok, func() (string, string) {
@@ -1781,8 +1782,10 @@ func (p *Parser) parsePrefix() ast.Expr {
 		p.syntaxError(p.i-1, "|> has nothing on its left; a chain continues across lines only when |> opens the line directly below the expression it continues")
 		return &ast.UnitLit{Token: tok}
 	}
+	// advance stays at the end of the file, so the index is taken first.
+	at := p.i
 	tok := p.advance()
-	p.syntaxError(p.i-1, "unexpected %s", describe(tok))
+	p.syntaxError(at, "unexpected %s", describe(tok))
 	return &ast.UnitLit{Token: tok}
 }
 

@@ -80,6 +80,8 @@ func excerpt(lines []string, pos token.Position) string {
 		switch {
 		case r == '\t':
 			pad.WriteByte('\t')
+		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf):
+			// Drawn on the character before it, or not at all.
 		case wide(r):
 			pad.WriteString("  ")
 		default:
@@ -104,5 +106,5 @@ func clean(s string) string {
 }
 
 func wide(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hangul) || r >= 0x3040 && r <= 0x30FF || r >= 0xFF01 && r <= 0xFF60 || r >= 0x3000 && r <= 0x303F
+	return unicode.In(r, unicode.Han, unicode.Hangul) || r >= 0x3040 && r <= 0x30FF || r >= 0xFF01 && r <= 0xFF60 || r >= 0x3000 && r <= 0x303F || r >= 0x1F300 && r <= 0x1FAFF
 }
