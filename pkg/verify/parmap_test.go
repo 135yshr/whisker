@@ -35,5 +35,5 @@ func TestParMapDoesNotMakeAListOfFloatsOrDicts(t *testing.T) {
 // those it can, which names parMap.
 func TestTheSupportedBuiltinsNameParMap(t *testing.T) {
 	t.Parallel()
-	refused(t, "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  len(reverse(xs))\n}\n", "slice, map, parMap, filter and fold are supported")
+	refused(t, "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  len(reverse(xs))\n}\n", "slice, append, map, parMap, filter and fold are supported")
 }

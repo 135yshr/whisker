@@ -103,6 +103,73 @@ func isListBuiltin(name string) bool {
 	return false
 }
 
+// appendBuiltin is append(xs, x): the list with x added at its end, the same
+// function of the solver that Go's append is read as (see snocFun). What it is
+// made of is recorded, for the facts of its elements (see nthFacts), and its
+// length is said as a fact.
+func (t *translator) appendBuiltin(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
+	if len(e.Args) != 2 {
+		return val{}, unsup("append is not fully applied")
+	}
+	// An empty list written here may not say what it is a list of, and then
+	// the element added does. An empty list does nothing when it runs, so
+	// the element can be translated first.
+	var xs, v val
+	var err error
+	untyped := false
+	if l, ok := e.Args[0].(*ast.ListLit); ok && len(l.Items) == 0 && (hint == nil || !hint.isList()) {
+		ls, why := t.sortOf(t.info.ExprTypes[l])
+		untyped = why != "" || !ls.isList()
+	}
+	if untyped {
+		if v, err = t.expr(e.Args[1], env, nil); err != nil {
+			return val{}, err
+		}
+		if v.fn != nil {
+			return val{}, unsup("the element added in %s is a function", ast.ExprString(shown))
+		}
+		elem := v.sort
+		xs.sort = sort{elem: &elem}
+	} else {
+		if xs, err = t.expr(e.Args[0], env, hint); err != nil {
+			return val{}, err
+		}
+		if xs.fn != nil || !xs.sort.isList() {
+			return val{}, unsup("append to something that is not a list is not supported")
+		}
+	}
+	elem := *xs.sort.elem
+	// A list of these is refused as a type (see sortPath).
+	if hasFloat(elem) || elem.holdsDict() {
+		return val{}, unsup("append of a Float or a dict, or a value that holds a dict, is not supported")
+	}
+	if untyped {
+		t.need(xs.sort)
+		xs.term = nilOf(xs.sort)
+	} else {
+		if v, err = t.expr(e.Args[1], env, &elem); err != nil {
+			return val{}, err
+		}
+		if v.fn != nil || !v.sort.equal(elem) {
+			return val{}, unsup("the element added in %s is not of the list's element type", ast.ExprString(shown))
+		}
+	}
+	// Bounds the length of the list added to (see lengthOf), so that the
+	// longer one is not thought to wrap.
+	length := t.lengthOf(xs).term
+	snoc := t.snocFun(xs.sort)
+	t.addsTo(xs.sort)
+	term := fmt.Sprintf("(%s %s %s)", snoc, xs.term, holding(v))
+	// Said as an assumption, not as an instance (see lengthFact), which the
+	// script without lemmas leaves out: it needs this to prove a length.
+	if fact := fmt.Sprintf("(= (%s %s) (bvadd %s (_ bv1 64)))", t.lenFun(xs.sort), term, length); !t.declared[fact] {
+		t.declared[fact] = true
+		t.assumptions = append(t.assumptions, fact)
+	}
+	t.madeBy(term, "snoc", xs.sort, xs.term, holding(v))
+	return val{term: term, sort: xs.sort}, nil
+}
+
 // letSpan writes term in the scope of the defs made from mark up to end, as
 // letIn does.
 func (t *translator) letSpan(mark, end int, term string) string {
@@ -328,6 +395,12 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	t.reached = t.reached[:reachedMark]
 
 	fun := t.fresh(kind + "_of")
+	// The function's definition is the next one made (see appendLemmas).
+	made := listFun{kind: kind, fun: fun, step: step, list: xs.sort, out: out.sort, def: len(t.defs)}
+	if outside == nil {
+		made.same = sameAs(kind, xs.sort, out.sort, t.letIn(letMark, out.term), own, t.aliases())
+	}
+	t.listFuns = append(t.listFuns, made)
 	switch kind {
 	case "map":
 		rs := sort{elem: &out.sort}

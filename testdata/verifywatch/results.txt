@@ -52,6 +52,25 @@ verify testdata/verifywatch/arithmetic.wsk
   proved: square
   counterexample: broken
   breaks: ensures result > 0
+verify testdata/verifywatch/append.wsk
+  exit 1
+  proved: added
+  proved: two
+  proved: positive
+  proved: evens
+  proved: mapped
+  proved: largest
+  proved: kept
+  proved: filled
+  counterexample: lost
+  breaks: ensures len(result) == len(xs)
+  counterexample: first
+  breaks: ensures result[0] == x
+  counterexample: odds
+  breaks: ensures len(filter(result, …)) == 0
+  counterexample: zero
+  breaks: ensures fold(result, 0, …) == 0
+  proved: under
 verify testdata/verifywatch/collections.wsk
   exit 0
   proved: size
@@ -160,7 +179,7 @@ verify testdata/whisker/contract_extra.wsk
   breaks: error: recursion too deep: the calls have filled the stack
 verify testdata/whisker/contract_ids.wsk
   exit 0
-  skipped: clamp (it calls toString, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported))
+  skipped: clamp (it calls toString, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, append, map, parMap, filter and fold are supported))
 verify testdata/whisker/contract_types.wsk
   exit 1
   proved: lineCount

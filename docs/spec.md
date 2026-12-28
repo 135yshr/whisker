@@ -3398,7 +3398,7 @@ one has a length `len` is assumed to give between 0 and 2^62, as any list does.
 A function that calls itself in a clause without a contract of its own
 (`contains(result, x)`) promises nothing of what it returns.
 
-Besides `len`, only `map`, `filter` and `fold`
+Besides `len`, only `append`, `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
@@ -3592,6 +3592,20 @@ the builtin as the program writes it. `contains`, `any` and `all` over a list do
 not exist as builtins (`contains` is a test on a string), and the other builtins
 over lists (`flatMap`, `partition`, `slice`, `sort`, `reverse`, ...) are still
 refused.
+
+`append(xs, v)` is `xs` with `v` added at its end, defined over the list
+datatype. It is one longer than `xs`, its element at `len(xs)` is `v` and those
+before are those of `xs`, and a `map`, `filter` or `fold` of it is that of `xs`
+and then of `v`: `filter(append(xs, v), p)` is `filter(xs, p)`, with `v` added
+where `p(v)`. These are true of every list and are said to the solver, so a
+function that builds a list by calling itself can promise its length
+(`len(result) == n`) or what its elements satisfy
+(`len(filter(result, fn(x) { x <= 0 })) == 0`): the contract of the call gives
+it of the list so far, and `append` carries it to the longer one. For that, the
+functions of the builtins in the two contracts must be written alike, up to the
+names of what they bind. A list of Floats or dicts is refused, as everywhere.
+`append` in a fold that builds a list (`fold(xs, [], fn(acc, x) { append(acc,
+x) })`) takes induction over the fold and is not proved.
 
 `len(xs)` of a list is supported, as a recursive function over the list datatype
 that gives a signed 64-bit `Int`, in `requires` and `ensures` clauses, in a
@@ -5848,6 +5862,12 @@ stands between the two. `verify` trusts, and does not prove:
   model on the same inputs, and a difference makes the proof `unknown` (see
   [Verify](#verify)). The exception is a function that takes a [modeled
   interface](#a-model-of-a-go-interface), which is not compared so.
+- **What is said of lists.** z3 has no induction, so facts that take one are
+  written into what it is asked: what `len` and an index give of a list that
+  `append` made, and that a `map`, `filter` or `fold` of it is that of the list
+  added to and then of the element added. Each follows from the definitions by
+  induction on the list, and Whisker's tests compare what is proved of them
+  with runs; z3 does not check them.
 - **z3.** A `proved` is z3's answer that no input breaks the contract.
   `unknown` and a time-out fail. A counterexample through Go is reported only
   when a run of the built program breaks on it too.

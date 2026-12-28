@@ -744,6 +744,11 @@ type translator struct {
 	// on one.
 	lenFacts       map[string]bool
 	stringLenAsked bool
+	// appended holds the sorts of list the program's append adds to, each
+	// with the sort of its elements.
+	appended map[string]string
+	// listFuns are the functions made for map, filter and fold.
+	listFuns []listFun
 	// listOps are the list terms made by set, snoc, rep or sub, with what
 	// they were made of, for the instances of their lemmas (see nthFacts).
 	listOps map[string]listOp
@@ -1712,6 +1717,8 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	default:
 		b.WriteString("(set-logic QF_BV)\n")
 	}
+	// This declares what the lemmas are of, so it comes first.
+	appendLemmas := t.appendLemmas()
 	for _, d := range t.datatypes {
 		b.WriteString(d + "\n")
 	}
@@ -1729,7 +1736,7 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		if t.stringLemmas {
 			d = opaqueStrings(d)
 		}
-		b.WriteString(d + "\n")
+		b.WriteString(t.opaqueAppend(d) + "\n")
 	}
 	if jsonSet != nil {
 		// The lemmas of encoding/json (see jsonlemma.go).
@@ -1758,7 +1765,7 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		}
 		fmt.Fprintf(&b, "(assert %s)\n", a)
 	}
-	for _, l := range t.lemmas {
+	for _, l := range append(slices.Clone(t.lemmas), appendLemmas...) {
 		fmt.Fprintf(&b, "(assert %s)%s\n", l, lemmaMark)
 	}
 	for _, l := range t.instances {
@@ -2802,6 +2809,8 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	if !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		switch id.Name {
+		case "append":
+			return t.appendBuiltin(e, shown, env, hint)
 		case "get":
 			return t.dictGet(e, shown, env)
 		case "put", "remove":
@@ -2828,7 +2837,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		return val{}, unsup("it calls %s, a function the test runner runs, whose assertions are not read", id.Name)
 	}
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, append, map, parMap, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
@@ -3691,6 +3700,11 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	s := l.sort
 	name := t.nthFun(s)
 	length := t.lengthOf(l).term
+	// What a list that append made holds at the index. A script that adds to
+	// no list is left as it was.
+	if _, added := t.appended[s.smt()]; added {
+		t.nthFacts(l.term, i.term)
+	}
 	out := fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	// A tuple element is held in a datatype of its own: read it back as one
