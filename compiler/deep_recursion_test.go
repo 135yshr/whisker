@@ -101,3 +101,29 @@ print(down(100000000))
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// The line is one of the recursion's, on every system: a function it calls on
+// its way, written above it and returning, is not named, however near the top
+// of the stack it was when the stack filled.
+func TestTheLineOfADeepRecursionIsNotAHelpers(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the stack is not read on " + runtime.GOARCH)
+	}
+	got := runBinary(t, `fn twice(n Int) Int { id(n) * 2 }
+fn id(n Int) Int { n }
+fn down(n Int) Int {
+  x := twice(n)
+  down(n + 1) + x
+}
+print(down(0))
+`)
+	want := defectOutcome{
+		stderr: "prog.wsk:5:15: error: recursion too deep: the calls have filled the stack",
+		status: 3,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

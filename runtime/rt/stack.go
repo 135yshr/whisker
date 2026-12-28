@@ -2,6 +2,7 @@ package rt
 
 import (
 	"cmp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,45 +35,78 @@ func LeaveStackToGo() { stackLimit = ^uintptr(0) }
 // a large function takes more than one of a small function. So which call of a
 // recursion is the one that fills it depends on the sizes of the calls, which
 // differ from one processor to another. The line reported does not: it is the
-// first in the source of the calls made as the stack was filling up (see
-// filling).
+// first in the source of the calls the recursion is made of (see filling).
 func Deeper() {
 	if used := stackUsed(); used > stackLimit-watched {
 		filling(used)
 	}
 }
 
-// watched is how much of the stack, at its end, the lines of the calls are
-// noted in: thousands of calls, and so every call of a recursion that goes
-// round through several functions, whichever of them comes last.
+// watched is how much of the stack, at its end, the calls are noted in:
+// thousands of them, and so every call of a recursion that goes round through
+// several functions.
 const watched uintptr = 1 << 20
 
-// entering is the first part of what is watched, where nothing is noted yet. A
-// recursion on its way down passes through it, and what was noted of an earlier
-// one, which came back up, is dropped there.
-const entering uintptr = 64 << 10
+// callSite is a place a call is made from, as Go sees it: the callers of a Whisker
+// function, enough of them to reach the one in the program where the runtime
+// is between, as it is under map.
+type callSite [8]uintptr
 
-// first is the earliest position noted since a recursion last entered what is
-// watched.
-var first struct {
+// noted are the lines of the calls made while the stack was filling up, by
+// where each was made from.
+var noted struct {
 	sync.Mutex
-	position string
+	lines map[callSite]string
 }
 
+// helpers is how many calls at the top of a full stack are not read: they can
+// be of a function the recursion calls on its way, which returns, and is no
+// part of it. sampled is how many below them are read.
+const (
+	helpers = 200
+	sampled = 4096
+)
+
+// filling notes the line of a call made near the end of the stack, and past the
+// end stops the program.
+//
+// The line is chosen from the calls still running below the top, so that it is
+// one of the recursion and not of whatever the call that filled the stack
+// happened to be, which is another on another processor.
+//
 //go:noinline
 func filling(used uintptr) {
-	first.Lock()
-	defer first.Unlock()
-	if used <= stackLimit-watched+entering {
-		first.position = ""
+	// Past runtime.Callers, this function, Deeper and the Whisker function:
+	// what is left begins at the call of that function.
+	const above = 4
+	var here callSite
+	runtime.Callers(above, here[:])
+
+	noted.Lock()
+	defer noted.Unlock()
+	if noted.lines == nil {
+		noted.lines = map[callSite]string{}
+	}
+	if _, ok := noted.lines[here]; !ok {
+		noted.lines[here] = Where()
+	}
+	if used <= stackLimit {
 		return
 	}
-	if at := Where(); first.position == "" || earlier(at, first.position) {
-		first.position = at
+
+	running := make([]uintptr, helpers+sampled)
+	running = running[:runtime.Callers(above, running)]
+	line := ""
+	for i := helpers; i+len(here) <= len(running); i++ {
+		at, ok := noted.lines[callSite(running[i:i+len(here)])]
+		if ok && (line == "" || earlier(at, line)) {
+			line = at
+		}
 	}
-	if used > stackLimit {
-		tooDeep(first.position)
+	if line == "" {
+		line = Where()
 	}
+	tooDeep(line)
 }
 
 // earlier reports whether the position a, file:line:column, comes before b.
