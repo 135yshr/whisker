@@ -68,7 +68,7 @@ var stdPackages = map[string]*stdPackage{
 	"math/cmplx":       {changes: none},
 	"net/url":          {not: []string{"URL.UnmarshalBinary"}, changes: none},
 	"path":             {changes: none},
-	"regexp":           {not: []string{"Regexp.Longest", "Regexp.UnmarshalText"}, changes: starting("Append", "Expand")},
+	"regexp":           {not: []string{"Regexp.SubexpNames", "Regexp.Longest", "Regexp.UnmarshalText"}, changes: starting("Append", "Expand", "MatchReader")},
 	"regexp/syntax":    {changes: none},
 	"slices":           {changes: starting("Sort", "Reverse", "Insert", "Delete", "Compact", "Grow", "Clip", "Replace", "Append")},
 	"sort":             {changes: starting("Sort", "Stable", "Slice", "Ints", "Strings", "Float64s", "Reverse")},
@@ -89,10 +89,14 @@ var stdPackages = map[string]*stdPackage{
 // are called on, as a type of the standard library has them.
 var stillMethods = []string{"Error", "String", "GoString", "Is", "As", "Unwrap", "Len", "Less"}
 
+// sliceMethods are the methods by which a type of the standard library that is a
+// slice or a map changes what it holds.
+var sliceMethods = []string{"Swap", "Sort", "Add", "Set", "Del"}
+
 // staying are the types of the standard library whose methods with a pointer
 // receiver do not change what it points at. None has a field that others reach.
 var staying = []string{"regexp.Regexp", "strings.Replacer", "time.Location", "encoding/base64.Encoding",
-	"encoding/base32.Encoding", "net/url.Userinfo", "hash/crc32.Table", "hash/crc64.Table"}
+	"encoding/base32.Encoding", "net/url.Userinfo"}
 
 // looking are methods with a pointer receiver that only look at it, and do not
 // give what it holds.
@@ -113,8 +117,9 @@ func (p *stdPackage) changesArgument(name string) bool {
 }
 
 // fillsArgument reports whether a method so named, of any type of the standard
-// library that has it, may write to a slice it is given.
-var fillsArgument = starting("Read", "Sum", "Append", "Put", "Encode", "Decode", "Fill", "Expand")
+// library that has it, may write to a slice, a writer or a reader it is given.
+var fillsArgument = starting("Read", "Sum", "Append", "Put", "Encode", "Decode", "Fill", "Expand",
+	"WriteTo", "WriteString", "MatchReader", "FindReader")
 
 // readingMethods are methods of a type of the standard library that is a slice
 // or a map, and that do not change it.
@@ -236,8 +241,10 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 		if changes && (path != "fmt" || i == 0) && isReference(t) && !isFuncOrChan(t) {
 			if _, isPtr := t.Underlying().(*types.Interface); !isPtr {
 				w.changes(it, arg)
-			} else if w.opaque == nil {
-				w.opaque = &Effect{At: at, What: "it calls " + shown}
+			} else {
+				if w.opaque == nil {
+					w.opaque = &Effect{At: at, What: "it calls " + shown}
+				}
 				w.opaqueAny = w.opaqueAny || path == "sort" || path == "container/heap" || !known
 			}
 		}
@@ -395,7 +402,12 @@ func tellsItself(t types.Type, verb rune) bool {
 func hasText(t types.Type) bool {
 	for _, name := range []string{"Error", "String"} {
 		m, _, _ := types.LookupFieldOrMethod(t, false, nil, name)
-		if fn, ok := m.(*types.Func); ok && fn.Type().(*types.Signature).Params().Len() == 0 {
+		fn, ok := m.(*types.Func)
+		if !ok {
+			continue
+		}
+		sig := fn.Type().(*types.Signature)
+		if sig.Params().Len() == 0 && sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
 			return true
 		}
 	}

@@ -119,7 +119,10 @@ func elem(t types.Type) types.Type {
 // elements of the arrays among those, which a slice may be of.
 type memory struct {
 	direct, within, inArray []types.Type
-	seen                    []types.Type
+	// pointed are those of direct that a pointer is to, which may be a part of
+	// a struct; one a slice is of may only be in an array.
+	pointed []types.Type
+	seen    []types.Type
 	// anError says that an error is among them, which may be any.
 	anError bool
 }
@@ -191,6 +194,7 @@ func (m *memory) add(t types.Type) {
 	case *types.Slice:
 		m.lead(u.Elem())
 	case *types.Pointer:
+		m.pointed = append(m.pointed, u.Elem())
 		m.lead(u.Elem())
 	case *types.Map:
 		m.direct = append(m.direct, t)
@@ -256,6 +260,12 @@ func (m *memory) meets(wr write) types.Type {
 			return t
 		}
 	}
+	if slices.ContainsFunc(m.direct, isGeneric) {
+		return wr.path[0]
+	}
+	if t := m.meetsPart(wr.path[0], false); t != nil {
+		return t
+	}
 	held := m.within
 	if wr.isSlice {
 		held = m.inArray
@@ -266,10 +276,62 @@ func (m *memory) meets(wr write) types.Type {
 	return nil
 }
 
-// any is a type of memory in m that something may change, or nil.
+// meetsPart answers a part of a value of type t that a reference in m may be to:
+// writing the whole writes it. inArray says that t is in an array.
+func (m *memory) meetsPart(t types.Type, inArray bool) types.Type {
+	if (has(m.pointed, t) || inArray && has(m.direct, t)) && !stdStays(t) {
+		return t
+	}
+	if isClosed(t) {
+		return nil
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return m.meetsPart(u.Elem(), true)
+	case *types.Struct:
+		for f := range u.Fields() {
+			// A slice of an array inside a struct of an array is of the
+			// inner one.
+			if part := m.meetsPart(f.Type(), false); part != nil {
+				return part
+			}
+		}
+	}
+	return nil
+}
+
+// copied answers a struct of the standard library within a value of type t, not
+// through a reference, that shares memory with a copy of it and has methods that
+// change that, or nil.
+func copied(t types.Type) types.Type {
+	if n, ok := types.Unalias(t).(*types.Named); ok && IsStdPath(pkgPath(n)) {
+		switch {
+		case !slices.Contains([]string{"bufio", "bytes", "container/list", "container/ring", "math/big", "strings", "io"}, pkgPath(n)), stdStays(t):
+			return nil
+		}
+		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
+			return t
+		}
+		return nil
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return copied(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if c := copied(f.Type()); c != nil {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+// any is a type of memory in m that something may change, or nil. Where an error
+// is kept is not one: only errors.Join gives it, to code that is looked at.
 func (m *memory) any() types.Type {
 	for _, t := range m.direct {
-		if !stdStays(t) {
+		if !stdStays(t) && !isError(t) {
 			return t
 		}
 	}

@@ -147,6 +147,12 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// refusedBy counts the inputs each requires clause refused, for a skip to
 	// name the one that refused the most.
 	refusedBy := map[string]int{}
+	again := &repeater{fn: fn}
+	if named != nil {
+		// Only a run tells anything of what is tried, so that it tells the
+		// same each time is seen to as well.
+		fn = again.call
+	}
 	r := NewRand(seed)
 	// The inputs the solver found are run first, then generated ones. Those
 	// the solver found are tried on top of the attempts the generated ones are
@@ -212,6 +218,11 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			trial.Breaks, trial.Message = breaksOf(fnName, sf), sf.Msg
 			return trial
 		}
+		again.keep(args)
+	}
+	if why := again.differs(names, b); why != "" {
+		trial.Outcome, trial.Message = TrialSkipped, why
+		return trial
 	}
 	if trial.Cases == 0 && trial.Slow > 0 {
 		trial.Outcome = TrialSkipped

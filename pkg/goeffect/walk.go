@@ -112,6 +112,44 @@ func (w *walk) judgment() *Judgment {
 func (w *walk) source() string {
 	parts := map[string]bool{}
 	qualified := func(p *types.Package) string { return p.Path() }
+	seen := map[types.Type]bool{}
+	var typed func(t types.Type)
+	typed = func(t types.Type) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch t := types.Unalias(t).(type) {
+		case *types.Named:
+			for arg := range t.TypeArgs().Types() {
+				typed(arg)
+			}
+			if o := t.Obj(); o.Pkg() != nil && !w.isStd(o.Pkg()) {
+				parts[fmt.Sprintf("type %s %s", types.TypeString(t, qualified), types.TypeString(t.Underlying(), qualified))] = true
+				typed(t.Underlying())
+			}
+		case *types.Pointer:
+			typed(t.Elem())
+		case *types.Slice:
+			typed(t.Elem())
+		case *types.Array:
+			typed(t.Elem())
+		case *types.Map:
+			typed(t.Key())
+			typed(t.Elem())
+		case *types.Struct:
+			for f := range t.Fields() {
+				typed(f.Type())
+			}
+		case *types.Tuple:
+			for v := range t.Variables() {
+				typed(v.Type())
+			}
+		case *types.Signature:
+			typed(t.Params())
+			typed(t.Results())
+		}
+	}
 	written := func(p *pkg, nodes ...ast.Node) {
 		var b strings.Builder
 		b.WriteString(p.path + "\n")
@@ -143,6 +181,9 @@ func (w *walk) source() string {
 	for _, it := range w.visited {
 		written(it.p, it.node)
 		ast.Inspect(it.node, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok {
+				typed(it.p.info.TypeOf(e))
+			}
 			id, ok := n.(*ast.Ident)
 			if !ok {
 				return true
@@ -160,9 +201,7 @@ func (w *walk) source() string {
 					}
 				}
 			case *types.TypeName:
-				if o.Pkg() != nil {
-					parts[fmt.Sprintf("type %s.%s %s", o.Pkg().Path(), o.Name(), types.TypeString(o.Type().Underlying(), qualified))] = true
-				}
+				typed(o.Type())
 			}
 			return true
 		})
@@ -176,6 +215,10 @@ func (w *walk) source() string {
 
 // taken notes a parameter of type t: what it leads to is the caller's.
 func (w *walk) taken(t types.Type, what string) {
+	if shared := copied(t); shared != nil {
+		w.fail("", "%s a copy of a %s, which shares memory with the caller's", what, types.TypeString(shared, (*types.Package).Name))
+		return
+	}
 	if foreign := foreignType(t); foreign != "" {
 		w.fail("", "%s a value of %s, and what that does is not known", what, foreign)
 		return
@@ -251,15 +294,19 @@ func (w *walk) follow() {
 
 // changesOf answers a write noted that may be of m, or nil.
 func (w *walk) changesOf(m *memory) *Effect {
+	name := func(t types.Type) string { return types.TypeString(t, (*types.Package).Name) }
 	if m.anError {
 		// An error is a value of any type that has the method.
+		m.lead(errorType) // errors.Join gives the errors it keeps
 		for _, t := range w.namedTypes() {
 			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
+				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
+					return &Effect{What: fmt.Sprintf("it uses an error that outlives the call, which may be a %s, and what that holds is not told by its type", name(t))}
+				}
 				m.add(types.NewPointer(t))
 			}
 		}
 	}
-	name := func(t types.Type) string { return types.TypeString(t, (*types.Package).Name) }
 	for _, wr := range w.writes {
 		if t := m.meets(wr); t != nil {
 			return &Effect{At: wr.at, What: fmt.Sprintf("it changes a %s, which may be one that outlives the call", name(t))}
@@ -372,6 +419,11 @@ func (w *walk) visit(it *item) {
 				return false
 			}
 		}
+		if e, ok := n.(ast.Expr); ok && len(parents) > 0 && copies(p, e, parents[len(parents)-1]) {
+			if shared := copied(typeOf(p, e)); shared != nil {
+				w.note(write{at: p.at(n.Pos()), path: []types.Type{shared}})
+			}
+		}
 		if lit, ok := n.(*ast.FuncLit); ok && it.init && !w.starting && n != it.node {
 			// It runs when it is called, not when the program starts.
 			w.work = append(w.work, &item{p: p, node: lit})
@@ -436,6 +488,40 @@ func (w *walk) visit(it *item) {
 			w.ints[i] = true
 		}
 	}
+}
+
+// copies reports whether e, a part of up, is a value that is copied: read from
+// where it is kept, or given by a call.
+func copies(p *pkg, e ast.Expr, up ast.Node) bool {
+	switch e.(type) {
+	case *ast.StarExpr, *ast.IndexExpr, *ast.SelectorExpr, *ast.CallExpr:
+	case *ast.Ident:
+		// A parameter is a copy, and so is what a range gives.
+		if _, isField := up.(*ast.Field); isField {
+			return true
+		}
+	default:
+		return false
+	}
+	if tv, ok := p.info.Types[e]; ok && !tv.IsValue() {
+		return false
+	}
+	switch up := up.(type) {
+	case *ast.SelectorExpr, *ast.ParenExpr, *ast.Field, *ast.ValueSpec, *ast.StarExpr:
+		vs, ok := up.(*ast.ValueSpec)
+		return ok && slices.Contains(vs.Values, e)
+	case *ast.UnaryExpr:
+		return up.Op != token.AND
+	case *ast.IndexExpr:
+		return up.X != e
+	case *ast.KeyValueExpr:
+		return up.Value == e
+	case *ast.AssignStmt:
+		return slices.Contains(up.Rhs, e)
+	case *ast.RangeStmt:
+		return up.Value == e || up.X == e
+	}
+	return true
 }
 
 // rangesInOrder reports whether each type that t, a type parameter, stands for
@@ -564,8 +650,11 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 			return
 		}
 		w.mayCall(iface, []string{fn.Name()})
-		if !slices.Contains(stillMethods, fn.Name()) && w.opaque == nil {
-			w.opaque = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
+		if !slices.Contains(stillMethods, fn.Name()) {
+			if w.opaque == nil {
+				w.opaque = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
+			}
+			w.opaqueAny = w.opaqueAny || slices.Contains(sliceMethods, fn.Name())
 		}
 		return
 	}
@@ -587,7 +676,20 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 		}
 	case !slices.Contains(readingMethods, fn.Name()):
 		// url.Values.Set changes the map it is called on.
-		w.changes(it, x.X)
+		if len(s.Index()) == 1 {
+			w.changes(it, x.X)
+			return
+		}
+		switch recv := fn.Type().(*types.Signature).Recv().Type(); u := recv.Underlying().(type) {
+		case *types.Slice:
+			w.note(write{at: at, path: []types.Type{u.Elem()}, isSlice: true})
+		case *types.Map:
+			w.note(write{at: at, path: []types.Type{recv}})
+		default:
+			if !isClosed(recv) && holds(recv, isReference) {
+				w.fail(at, "it calls %s.%s, which may change what it is called on", fn.Pkg().Name(), fn.Name())
+			}
+		}
 	}
 }
 
@@ -699,6 +801,9 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 		break
 	}
 	t := typeOf(it.p, e)
+	if shared := copied(t); shared != nil {
+		w.roots.lead(shared)
+	}
 	if !holds(t, isReference) {
 		return
 	}
@@ -712,6 +817,10 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 			w.fail(at, "it uses the package variable %s, and what it holds is not told by its type", v.Name())
 			return
 		}
+		if holds(t, isFuncOrChan) && makesFunc(p, v) {
+			w.fail(at, "it uses the package variable %s, which holds a function that may keep something between calls", v.Name())
+			return
+		}
 	}
 	if holds(t, isOpenInterface) {
 		w.fail(at, "it uses the package variable %s, and what it holds is not told by its type", v.Name())
@@ -721,8 +830,8 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 }
 
 // given is the type of the one value that the package variable v, an interface,
-// is ever given, or nil. An error that the standard library makes is of a type
-// of its own, and so leads to nothing: it is given as a string.
+// is ever given, or nil. The error that errors.New makes is of a type of its own,
+// and so leads to nothing: it is given as a string.
 func (p *pkg) given(v *types.Var) types.Type {
 	vs := p.values[v]
 	if p.byInit[v] || vs == nil || len(vs.Values) != len(vs.Names) {
@@ -737,7 +846,7 @@ func (p *pkg) given(v *types.Var) types.Type {
 		if call, ok := e.(*ast.CallExpr); ok && isError(t) {
 			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
 				fn, ok := p.info.Uses[sel.Sel].(*types.Func)
-				if ok && fn.Pkg() != nil && (fn.Pkg().Path() == "errors" && fn.Name() == "New" || fn.Pkg().Path() == "fmt") {
+				if ok && fn.Pkg() != nil && fn.Pkg().Path() == "errors" && fn.Name() == "New" {
 					return types.Typ[types.String]
 				}
 			}
@@ -763,7 +872,7 @@ func makesFunc(p *pkg, v *types.Var) bool {
 					if x, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
 						called[x] = true
 					}
-					if !p.info.Types[n.Fun].IsType() && holds(typeOf(p, n), isFuncOrChan) {
+					if !p.info.Types[n.Fun].IsType() && holds(typeOf(p, n), func(t types.Type) bool { return isFuncOrChan(t) || types.IsInterface(t) }) {
 						made = true
 					}
 				case *ast.Ident:
@@ -857,6 +966,10 @@ func (w *walk) changes(it *item, e ast.Expr) {
 			return
 		}
 		w.fail(it.p.at(e.Pos()), "it changes a value whose type is not told")
+	default:
+		if !isClosed(t) && holds(t, isReference) {
+			w.fail(it.p.at(e.Pos()), "it changes what a %s leads to", types.TypeString(t, (*types.Package).Name))
+		}
 	}
 }
 

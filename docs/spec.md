@@ -4108,7 +4108,10 @@ tried as one that is not proved is, with these differences:
 - a parameter that is a struct of a Go package is given one, when each of its
   fields is exported and is a number, a `Bool`, a string, or a slice or a struct of
   these. A nil pointer is not tried;
-- a function with no parameters is run once, and one with a `requires` alone is
+- once they are run, up to 100 of the inputs are run again. A function that gives
+  another result then, or breaks its contract, keeps something between calls, and
+  counts as not tried;
+- a function with no parameters has a single input, and one with a `requires` alone is
   tried for whether it stops on a defect.
 
 When no input breaks it, it is reported as not proved, with why, and with what was
@@ -5625,6 +5628,7 @@ shown to do nothing but give a result that its arguments alone decide. Its sourc
 is gone over, with every function it can reach, in every module, and it is refused
 where it, or one of those:
 
+- reads a package variable that `//go:embed` fills;
 - writes to a package variable, or to memory that a package variable or an
   argument holds, or keeps an argument there;
 - reads a package variable that a function of its package, or the code that reads

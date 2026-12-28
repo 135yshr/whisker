@@ -45,6 +45,12 @@ func TestNoEffect(t *testing.T) {
 		"loops and locals": `func F(s string) int { n := 0; for i := len(s) - 1; i >= 0; i -= 2 { n += int(s[i]) }; return n }`,
 		"a table read": `var table = [][2]rune{{'a', 'z'}}
 func F(r rune) bool { for _, e := range table { if r >= e[0] && r <= e[1] { return true } }; return false }`,
+		"errors that are wrapped": `import ("errors"; "fmt")
+type E struct{ At int }
+func (e *E) Error() string { return fmt.Sprintf("at %d", e.At) }
+var ErrA = errors.New("a")
+var ErrB = fmt.Errorf("b: %w", ErrA)
+func F(n int) error { if n > 1 { return ErrB }; if n > 0 { return fmt.Errorf("%d: %w", n, ErrA) }; return &E{n} }`,
 		"a map read":            `var names = map[string]int{"a": 1}` + "\n" + `func F(s string) int { return names[s] }`,
 		"a map filled at init":  "var names = map[int]int{}\nfunc init() { for i := range 3 { names[i] = i } }\nfunc F(n int) int { return names[n] }",
 		"a local slice changed": `func F(s string) string { b := []byte(s); for i := range b { b[i] ^= 1 }; b = append(b, 'x'); return string(b) }`,
@@ -55,6 +61,8 @@ func (s *st) add(i int) { s.n++; s.out = append(s.out, i) }
 func F(n int) int { var s st; for i := range n { s.add(i) }; return len(s.out) }`,
 		"a builder": `import "strings"
 func F(s string) string { var b strings.Builder; b.WriteString(s); b.WriteByte('x'); return b.String() }`,
+		"a buffer written to another": `import "bytes"
+func F(s string) string { var a, b bytes.Buffer; a.WriteString(s); a.WriteTo(&b); return b.String() }`,
 		"a buffer handed on": `import ("bytes"; "fmt"; "io")
 func put(w io.Writer, s string) { fmt.Fprintf(w, "%s!", s) }
 func F(s string) string { b := &bytes.Buffer{}; put(b, s); return b.String() }`,
@@ -250,6 +258,7 @@ func other() int { return 1 }`
 		{"// F gives a number.", "// F gives\n// another.", true},
 		{"other() int { return 1 }", "other() int { return 2 }", true},
 		{"T struct{ N int }", "T struct{ M, N int }", false},
+		{"T struct{ N int }", "T struct{ N int; in in }\ntype in struct{ n int8 }", false},
 		{"c = 2", "c = 3", false},
 		{"t.N * c", "t.N + c", false},
 		{"var a = []int{1}\nvar b = []int{2}", "var b = []int{1}\nvar a = []int{2}", false},

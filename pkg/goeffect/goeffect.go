@@ -123,7 +123,9 @@ type pkg struct {
 	// writes are those the functions of the package may make, and what they
 	// call, of memory not made there: see changedBy.
 	writes *walk
-	err    error
+	// changed is what changedBy answered of each variable.
+	changed map[*types.Var]*Effect
+	err     error
 }
 
 func (p *pkg) at(pos token.Pos) string {
@@ -244,6 +246,9 @@ func (a *Analyzer) read(p *pkg) error {
 					for _, name := range vs.Names {
 						if v, ok := p.info.Defs[name].(*types.Var); ok {
 							p.values[v] = vs
+							if embeds(d.Doc) || embeds(vs.Doc) {
+								p.written[v] = &Effect{At: p.at(name.Pos()), What: "gives it what a file holds (//go:embed)"}
+							}
 						}
 					}
 					for _, v := range vs.Values {
@@ -272,9 +277,37 @@ func (a *Analyzer) changedBy(p *pkg, v *types.Var) *Effect {
 		for _, fn := range fns {
 			w.reach(fn)
 		}
+		// The functions written in the values of variables and in the inits
+		// may be called later as well.
+		for _, f := range p.files {
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && (fd.Recv != nil || fd.Name.Name != "init") {
+					continue
+				}
+				ast.Inspect(d, func(n ast.Node) bool {
+					lit, ok := n.(*ast.FuncLit)
+					if ok {
+						w.queue(p, lit)
+					}
+					return !ok
+				})
+			}
+		}
 		w.follow()
+		p.changed = map[*types.Var]*Effect{}
 	}
-	if !holds(v.Type(), isReference) {
+	by, known := p.changed[v]
+	if !known {
+		by = p.changes(v)
+		p.changed[v] = by
+	}
+	return by
+}
+
+// changes is changedBy of a variable that was not asked of yet.
+func (p *pkg) changes(v *types.Var) *Effect {
+	inside := copied(v.Type())
+	if !holds(v.Type(), isReference) && inside == nil {
 		return nil
 	}
 	if p.writes.effect != nil {
@@ -288,7 +321,15 @@ func (a *Analyzer) changedBy(p *pkg, v *types.Var) *Effect {
 	}
 	var m memory
 	m.add(t)
+	if inside != nil {
+		m.lead(inside)
+	}
 	return p.writes.changesOf(&m)
+}
+
+// embeds reports whether doc has a //go:embed directive.
+func embeds(doc *ast.CommentGroup) bool {
+	return doc != nil && slices.ContainsFunc(doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:embed") })
 }
 
 // linked finds a //go:linkname directive in f.
@@ -303,14 +344,17 @@ func linked(f *ast.File) (token.Pos, bool) {
 	return token.NoPos, false
 }
 
-// noteWrites notes the package variables n changes, or takes the address of.
+const changesIt = "changes it"
+
+// noteWrites notes the package variables n changes, or takes the address of:
+// something may change one through that later, in an init too.
 func (p *pkg) noteWrites(n ast.Node, inInit bool) {
 	note := func(e ast.Expr, how string) {
 		v := p.rootVar(e)
 		if !isPackageVar(v) {
 			return
 		}
-		if inInit && v.Pkg() == p.types {
+		if inInit && v.Pkg() == p.types && how == changesIt {
 			p.byInit[v] = true
 			return
 		}
@@ -323,18 +367,18 @@ func (p *pkg) noteWrites(n ast.Node, inInit bool) {
 		case *ast.AssignStmt:
 			if n.Tok != token.DEFINE {
 				for _, l := range n.Lhs {
-					note(l, "changes it")
+					note(l, changesIt)
 				}
 			}
 		case *ast.IncDecStmt:
-			note(n.X, "changes it")
+			note(n.X, changesIt)
 		case *ast.RangeStmt:
 			if n.Tok == token.ASSIGN {
 				if n.Key != nil {
-					note(n.Key, "changes it")
+					note(n.Key, changesIt)
 				}
 				if n.Value != nil {
-					note(n.Value, "changes it")
+					note(n.Value, changesIt)
 				}
 			}
 		case *ast.UnaryExpr:
@@ -349,7 +393,7 @@ func (p *pkg) noteWrites(n ast.Node, inInit bool) {
 			switch p.builtin(n) {
 			case "copy", "clear", "delete":
 				if len(n.Args) > 0 {
-					note(n.Args[0], "changes it")
+					note(n.Args[0], changesIt)
 				}
 			}
 		case *ast.SelectorExpr:
