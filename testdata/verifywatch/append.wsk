@@ -85,3 +85,10 @@ fn zero(n Int) List[Int]
 {
   if n == 0 { [] } else { append(zero(n - 1), n) }
 }
+
+fn under(n Int, lo Int) List[Int]
+  requires 0 <= n && n <= 50 && 0 <= lo && lo < 100
+  ensures len(filter(result, fn(x) { x < lo })) == 0
+{
+  if n == 0 { [] } else { append(under(n - 1, lo), lo) }
+}

@@ -398,7 +398,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	// The function's definition is the next one made (see appendLemmas).
 	made := listFun{kind: kind, fun: fun, step: step, list: xs.sort, out: out.sort, def: len(t.defs)}
 	if outside == nil {
-		made.same = sameAs(kind, xs.sort, out.sort, t.letIn(letMark, out.term), own)
+		made.same = sameAs(kind, xs.sort, out.sort, t.letIn(letMark, out.term), own, t.aliases())
 	}
 	t.listFuns = append(t.listFuns, made)
 	switch kind {

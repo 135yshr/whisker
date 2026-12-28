@@ -25,7 +25,7 @@ func TestVerifyProvesOfAppendWhatRunsKeep(t *testing.T) {
 	}
 	src := string(b)
 	out, code := verifyFile(t, dialect.Whisker, src, "-strict")
-	for _, name := range []string{"added", "two", "positive", "evens", "mapped", "largest", "kept", "filled"} {
+	for _, name := range []string{"added", "two", "positive", "evens", "mapped", "largest", "kept", "filled", "under"} {
 		if !strings.Contains(out, "proved: "+name+"\n") {
 			t.Errorf("%s is not proved, code %d:\n%s", name, code, out)
 		}
@@ -42,7 +42,7 @@ func TestVerifyProvesOfAppendWhatRunsKeep(t *testing.T) {
 	for i, xs := range lists {
 		fmt.Fprintf(&calls, "  print(len(added(%s, %d)))\n  print(len(kept(%s)))\n", xs, i-2, xs)
 	}
-	calls.WriteString("  print(len(two(1, -1)))\n  print(len(filled(0, 50, [])))\n")
+	calls.WriteString("  print(len(under(50, 7)))\n  print(len(two(1, -1)))\n  print(len(filled(0, 50, [])))\n")
 	for _, n := range []int{0, 1, 2, 3, 17, 50} {
 		for _, f := range []string{"positive", "evens", "mapped", "largest"} {
 			fmt.Fprintf(&calls, "  print(len(%s(%d)))\n", f, n)

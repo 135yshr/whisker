@@ -70,6 +70,7 @@ verify testdata/verifywatch/append.wsk
   breaks: ensures len(filter(result, …)) == 0
   counterexample: zero
   breaks: ensures fold(result, 0, …) == 0
+  proved: under
 verify testdata/verifywatch/collections.wsk
   exit 0
   proved: size

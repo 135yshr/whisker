@@ -40,8 +40,10 @@ type listFun struct {
 var smtToken = regexp.MustCompile(`"(?:[^"]|"")*"|[()]|\s+|[^()\s"]+`)
 
 // sameAs writes the step of a function with the names that are its own, its
-// parameters and what it binds, named by the order they come in.
-func sameAs(kind string, list, out sort, term string, params []lamParam) string {
+// parameters and what it binds, named by the order they come in. A name of
+// aliases that is not one of those is written as what it is another name of,
+// as the parameter of a function called with one that was passed on is.
+func sameAs(kind string, list, out sort, term string, params []lamParam, aliases map[string]string) string {
 	tokens := smtToken.FindAllString(term, -1)
 	names := map[string]string{}
 	name := func(n string) {
@@ -59,6 +61,12 @@ func sameAs(kind string, list, out sort, term string, params []lamParam) string 
 		}
 	}
 	for i, tok := range tokens {
+		if _, ok := names[tok]; !ok {
+			// A name is defined after what it names, so this ends.
+			for to, ok := aliases[tok]; ok; to, ok = aliases[tok] {
+				tok, tokens[i] = to, to
+			}
+		}
 		if n, ok := names[tok]; ok {
 			tokens[i] = n
 		}
@@ -86,6 +94,17 @@ func (t *translator) opaqueAppend(def string) string {
 		}
 	}
 	return def
+}
+
+// aliases are the names of the script that are only another name of a symbol.
+func (t *translator) aliases() map[string]string {
+	out := map[string]string{}
+	for _, d := range t.defRecs {
+		if isAtom(d.term) {
+			out[d.name] = d.term
+		}
+	}
+	return out
 }
 
 // appendLemmas are the lemmas of the maps, filters and folds of the lists
