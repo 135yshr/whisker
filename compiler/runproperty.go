@@ -14,6 +14,8 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/verify"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // RunProperty builds the property fn alone, of source, the program of the file
@@ -36,6 +38,53 @@ func (c *Compiler) RunPropertyArguments(srcPath string, source, test []byte, fn 
 	return c.runProperty(srcPath, source, test, fn, true, args, raw, runes)
 }
 
+// TryProperties tries each property of fns, of source and test as RunProperty
+// reads them, on count inputs generated from seed, as TryContracts tries a
+// contract: a property that fails on one is falsified, with the smallest input
+// found.
+func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []string, seed uint64, count int) (*ContractTrials, error) {
+	prog, err := c.joined(srcPath, source, test)
+	if err != nil {
+		return nil, err
+	}
+	keepOnly(prog, fns)
+	site, err := newBuildSite("whisker-trial-*", srcPath)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(site.dir)
+	typeInfo, goSrc, err := c.check(prog, site, checker.WithTestFile())
+	if err != nil {
+		return nil, err
+	}
+	gen := codegen.NewTest()
+	gen.SetTypeInfo(typeInfo)
+	gen.SetGoPackages(goSrc.src)
+	goCode, err := gen.GeneratePropertyTrial(prog)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := c.buildDeclarations(site, goCode, "trial")
+	if err != nil {
+		return nil, err
+	}
+	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, NotTried: map[string]string{}}
+	runTrials(bin, fns, seed, count, out)
+	return out, nil
+}
+
+// keepOnly leaves of prog what it declares, without the functions the test
+// runner calls other than those of fns.
+func keepOnly(prog *ast.Program, fns []string) {
+	prefixes := dialect.Whisker.Prefixes
+	prog.Stmts = slices.DeleteFunc(declarationsOf(prog), func(s ast.Stmt) bool {
+		f, ok := s.(*ast.FuncStmt)
+		return ok && !slices.Contains(fns, f.Name) && slices.ContainsFunc(
+			[]string{prefixes.Test, prefixes.Prop, prefixes.Fuzz, prefixes.Output},
+			func(prefix string) bool { return dialect.HasPrefix(f.Name, prefix) })
+	})
+}
+
 // runProperty is RunProperty, with the property's body and clauses taken out
 // when empty is set.
 func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, empty bool, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
@@ -45,13 +94,7 @@ func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, e
 		return "", err
 	}
 	// The other functions the test runner calls are not part of this run.
-	prefixes := dialect.Whisker.Prefixes
-	prog.Stmts = slices.DeleteFunc(declarationsOf(prog), func(s ast.Stmt) bool {
-		f, ok := s.(*ast.FuncStmt)
-		return ok && f.Name != fn && slices.ContainsFunc(
-			[]string{prefixes.Test, prefixes.Prop, prefixes.Fuzz, prefixes.Output},
-			func(prefix string) bool { return dialect.HasPrefix(f.Name, prefix) })
-	})
+	keepOnly(prog, []string{fn})
 	if empty {
 		for _, s := range prog.Stmts {
 			if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {

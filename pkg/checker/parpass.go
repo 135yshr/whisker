@@ -276,6 +276,10 @@ func combineEffects(a, b types.Type, meet bool) (types.Type, bool) {
 	if a == nil || b == nil {
 		return a, false
 	}
+	// What either may be and the other says nothing of.
+	if u, ok := types.Unwrap(b).(types.AnyType); ok && u.Effect && !meet {
+		return markEffect(a, true), true
+	}
 	switch x := types.Unwrap(a).(type) {
 	case types.FuncType:
 		y, ok := types.Unwrap(b).(types.FuncType)

@@ -153,7 +153,9 @@ func (c *Checker) checkPattern(pat ast.Pattern, want types.Type) {
 // type the elements are of no known type either, and the length and the
 // elements are tested when the program runs.
 func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
-	var elem types.Type = types.AnyType{}
+	// What is taken out of a value that may hold a function with effects may
+	// hold one too.
+	var elem types.Type = unknownPartOf(want)
 	switch w := c.completeType(types.Unwrap(want)).(type) {
 	case types.ListType:
 		elem = w.Elem
@@ -180,7 +182,7 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 	} else {
 		c.addError(p.Token.Pos, "%s in a pattern is not a %s, %s or variant", p.Name, "struct", "new type")
 		for _, a := range p.Args {
-			c.checkPattern(a, types.AnyType{})
+			c.checkPattern(a, unknownPartOf(want))
 		}
 		return
 	}
@@ -188,9 +190,12 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 		c.addError(p.Token.Pos, "%s has %d field(s) but the pattern gives %d", p.Name, len(fields), len(p.Args))
 	}
 	for i, a := range p.Args {
-		var ft types.Type = types.AnyType{}
+		var ft types.Type = unknownPartOf(want)
 		if i < len(fields) {
 			ft = c.completeType(types.Unwrap(fields[i].Type))
+		}
+		if unknownPartOf(want).Effect {
+			ft = markEffect(ft, false)
 		}
 		c.checkPattern(a, ft)
 	}

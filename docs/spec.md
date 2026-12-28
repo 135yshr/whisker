@@ -1585,11 +1585,33 @@ effects`). Since this is checked where they are called, they can only be called:
 bound to a name or handed to a function, they are an error (`par2 can only be
 called, not used as a value`).
 
-A value whose type is not known (the gradual `any`) is not checked, whether it
-is called or passed where a function is wanted: nothing can be said about it,
-and refusing it would make every program that mixes typed and untyped code
-unwritable. Neither is a call of a method of a Go value. They are where a pure
-function can reach an effect.
+Not every value has a type that says what is in it: a dict written out, a list
+of things of different types and a builtin named as a value (`p := print`) do
+not. The effects are kept all the same. What is taken out of a value that a
+function with effects went into (by an index, a pattern, `get`, a generic
+function and so on) may have effects, so a pure function or a contract clause
+may not call it:
+
+```whisker
+fn greet() {
+  d := {"say": print}
+  d["say"]("hi")
+  // error: function greet is pure, so it cannot call d["say"], which may have side
+  //        effects: its type is not known, and a function with side effects goes into it
+}
+```
+
+Which of them it is is not followed: a pure function may not call a pure
+function either when it takes it out of a dict that also holds one with
+effects, and such a value does not fit where a pure function type is wanted, at
+the top level too. A dict of pure functions is used as before.
+
+A value the program itself gives no type (a parameter, field or result written
+`Dynamic`, or a lambda's parameter that nothing gives a type) is not checked,
+whether it is called or passed where a function is wanted: nothing can be said
+about it, and refusing it would make every program that mixes typed and untyped
+code unwritable. Neither is a call of a method of a Go value. They are where a
+pure function can reach an effect.
 
 `whisker verify -strict` closes those places, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or
@@ -3376,7 +3398,7 @@ one has a length `len` is assumed to give between 0 and 2^62, as any list does.
 A function that calls itself in a clause without a contract of its own
 (`contains(result, x)`) promises nothing of what it returns.
 
-Besides `len`, only `map`, `filter` and `fold`
+Besides `len`, only `append`, `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
@@ -3571,6 +3593,20 @@ not exist as builtins (`contains` is a test on a string), and the other builtins
 over lists (`flatMap`, `partition`, `slice`, `sort`, `reverse`, ...) are still
 refused.
 
+`append(xs, v)` is `xs` with `v` added at its end, defined over the list
+datatype. It is one longer than `xs`, its element at `len(xs)` is `v` and those
+before are those of `xs`, and a `map`, `filter` or `fold` of it is that of `xs`
+and then of `v`: `filter(append(xs, v), p)` is `filter(xs, p)`, with `v` added
+where `p(v)`. These are true of every list and are said to the solver, so a
+function that builds a list by calling itself can promise its length
+(`len(result) == n`) or what its elements satisfy
+(`len(filter(result, fn(x) { x <= 0 })) == 0`): the contract of the call gives
+it of the list so far, and `append` carries it to the longer one. For that, the
+functions of the builtins in the two contracts must be written alike, up to the
+names of what they bind. A list of Floats or dicts is refused, as everywhere.
+`append` in a fold that builds a list (`fold(xs, [], fn(acc, x) { append(acc,
+x) })`) takes induction over the fold and is not proved.
+
 `len(xs)` of a list is supported, as a recursive function over the list datatype
 that gives a signed 64-bit `Int`, in `requires` and `ensures` clauses, in a
 body and in the contract of a function that is called. Every length is assumed
@@ -3583,6 +3619,11 @@ more still fits. Without the second clause the same count is `unknown`, for the
 count of the rest might be the largest `Int`, and the `+ 1` could overflow. No
 other assumption about overflow is made. A function of the program named `len` is that function, not the
 builtin.
+
+When a run reports on more than one file, the files a program imports among
+them and a file and its test file counted as one, the lines of each file follow a line that names it, `in money.wsk:`, since
+two files can declare the same names. A file with nothing to report has no such
+line.
 
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
@@ -4163,8 +4204,11 @@ counterexample: property propNeverSeven (x = 7)
 
 - A counterexample is reported only when a run of the property on that input
   fails, as `whisker test` runs it, `-no-try` or not; otherwise the property is
-  `unknown`. An unproved property is not tried on generated inputs: `whisker
-  test` does that.
+  `unknown`. An `unknown` property is then run on generated inputs, as the
+  contract of an unproved function is (see [Verify](#verify)),
+  unless `-no-try` is given: one that fails is a counterexample, `found by a run
+  on generated inputs`. Its `seed(...)` inputs are not part of that run, and a
+  `skipped` property is not run.
 - `assertEq` compares what its two values print. So it is proved when the two
   are the same value: `assertEq(x, x)` holds for a `Float` that is NaN, though
   `x == x` does not, and `-0.0` is not `0.0`. The two must be of one type.
@@ -5818,6 +5862,12 @@ stands between the two. `verify` trusts, and does not prove:
   model on the same inputs, and a difference makes the proof `unknown` (see
   [Verify](#verify)). The exception is a function that takes a [modeled
   interface](#a-model-of-a-go-interface), which is not compared so.
+- **What is said of lists.** z3 has no induction, so facts that take one are
+  written into what it is asked: what `len` and an index give of a list that
+  `append` made, and that a `map`, `filter` or `fold` of it is that of the list
+  added to and then of the element added. Each follows from the definitions by
+  induction on the list, and Whisker's tests compare what is proved of them
+  with runs; z3 does not check them.
 - **z3.** A `proved` is z3's answer that no input breaks the contract.
   `unknown` and a time-out fail. A counterexample through Go is reported only
   when a run of the built program breaks on it too.

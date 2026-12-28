@@ -24,16 +24,23 @@ import (
 // When the packages cannot be read the error says why, with what the go
 // command wrote: nothing is answered in their place.
 func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackages, func(), error) {
+	env, release, err := c.readGoPackages(prog, srcPath)
+	return env.pkgs, release, err
+}
+
+// readGoPackages is GoPackages with the names the generator reads too, for
+// what checks a program as GoPackages' callers do and then writes its Go.
+func (c *Compiler) readGoPackages(prog *ast.Program, srcPath string) (goEnv, func(), error) {
 	none := func() {}
 	if len(goImportPaths(prog)) == 0 {
-		return nil, none, nil
+		return goEnv{}, none, nil
 	}
 	if err := c.recordGoPins(prog); err != nil {
-		return nil, none, err
+		return goEnv{}, none, err
 	}
 	site, err := newBuildSite("whisker-check-*", srcPath)
 	if err != nil {
-		return nil, none, err
+		return goEnv{}, none, err
 	}
 	cleanup := func() { os.RemoveAll(site.dir) }
 
@@ -46,7 +53,7 @@ func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackag
 		if detail := strings.TrimSpace(wrote.String()); detail != "" {
 			err = fmt.Errorf("%w\n%s", err, detail)
 		}
-		return nil, none, err
+		return goEnv{}, none, err
 	}
 	// Every imported package is read and compiled now, as a build compiles
 	// it: one that does not compile fails the check even when the program
@@ -54,9 +61,9 @@ func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackag
 	if pkgs, ok := env.pkgs.(*goPackages); ok {
 		if err := pkgs.readAll(goImportPaths(prog)); err != nil {
 			cleanup()
-			return nil, none, err
+			return goEnv{}, none, err
 		}
 		pkgs.buildDir, pkgs.goCmd = site.dir, c.goCommand
 	}
-	return env.pkgs, cleanup, nil
+	return env, cleanup, nil
 }

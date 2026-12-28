@@ -107,12 +107,15 @@ func TestVerifyReadsTheFilesAFileImports(t *testing.T) {
 	needZ3(t)
 	dir := inFiles(t, map[string]string{"order.wsk": orderFile, "money.wsk": moneyFile, "lib/more.wsk": moreFile})
 	out, code := verifyFiles(t, dir, "order.wsk")
-	want := `proved: total
+	want := `in order.wsk:
+proved: total
 proved: day
+in money.wsk:
 proved: addTax
 proved: price
 proved: type Price
   made in price
+in lib/more.wsk:
 proved: zero
 proved: cost
 `
@@ -188,7 +191,7 @@ fn f(n Int) Int
 }
 `})
 	out, code := verifyFiles(t, dir, "main.wsk", "-seed", "1")
-	want := "counterexample: f (n = 0)\n  at: main.wsk:3\n  breaks: the call lib.f(n - 1) satisfies requires n >= 0 of lib.f\nproved: f\n"
+	want := "in main.wsk:\ncounterexample: f (n = 0)\n  at: main.wsk:3\n  breaks: the call lib.f(n - 1) satisfies requires n >= 0 of lib.f\nin lib.wsk:\nproved: f\n"
 	if out != want || code != 1 {
 		t.Errorf("status %d, said\n%s\nwant\n%s", code, out, want)
 	}

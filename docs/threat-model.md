@@ -31,6 +31,10 @@ it, not that it is what was wanted.
 
 ## What is not defended against
 
+- **An effect reached through a value with no type, without `-strict`.** `run`,
+  `build` and `test` let a pure function call a value the program writes no type
+  for (`Dynamic`, or a lambda's parameter nothing gives one) and a method of a Go
+  value. `verify -strict`, and so `check`, refuses them.
 - **A contract on an `effect fn`.** It is checked when the program runs and is
   never proved. `check` passes, names it, and says in its last line how many
   contracts are not proved.

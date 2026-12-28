@@ -351,24 +351,24 @@ func confirmByRun(path string, source readAs, order []*ast.FuncStmt, outcomes ma
 		case err != nil:
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, InGo: o.rep.InGo,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go could not be made to confirm it: %s",
-					o.rep.Detail, o.rep.Violates, call, firstLine(err.Error()))}
+					verify.Found(o.rep.Detail), o.rep.Violates, call, firstLine(err.Error()))}
 		case said == "":
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go returns, so it is not reported as a counterexample",
-					o.rep.Detail, o.rep.Violates, call)}
+					verify.Found(o.rep.Detail), o.rep.Violates, call)}
 		case strings.Contains(said, "contract violated: "+fn.Name+" requires "):
 			// The run never got to the function's body: the input is one the
 			// function is not given.
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go stops on the requires of %s, which the input does not satisfy there, so it is not reported as a counterexample",
-					o.rep.Detail, o.rep.Violates, call, fn.Name)}
+					verify.Found(o.rep.Detail), o.rep.Violates, call, fn.Name)}
 		default:
 			if why := cannotMake(path, source, fn.Name, o); o.rep.Status == verify.Undecided {
 				continue
 			} else if why != "" {
 				o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
 					Detail: fmt.Sprintf("the solver found %s, which breaks %s, but the arguments of %s cannot be made (%s), so it is not reported as a counterexample",
-						o.rep.Detail, o.rep.Violates, call, why)}
+						verify.Found(o.rep.Detail), o.rep.Violates, call, why)}
 				continue
 			}
 			o.run = firstLine(said)

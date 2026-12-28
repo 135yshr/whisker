@@ -146,8 +146,9 @@ func TestStrictModeRefusesAnUnknownValueWhereAPureFunctionIsDeclared(t *testing.
 		{name: "an untyped value bound to a function type with effects",
 			wsk: "effect fn run(g Dynamic) Int {\n  f effect fn(Int) Int := g\n  f(1)\n}\n"},
 		{name: "an effect builtin bound to a pure function type",
-			wsk:     "fn run() Unit {\n  f fn(String) Unit := print\n  f(\"a\")\n}\n",
-			wantWsk: "the binding f: expected fn(String) Unit but got print, which has side effects"},
+			wsk:      "fn run() Unit {\n  f fn(String) Unit := print\n  f(\"a\")\n}\n",
+			wantWsk:  "the binding f: expected fn(String) Unit but got print, which has side effects",
+			looseWsk: "the binding f: expected fn(String) Unit but got print, which has side effects"},
 		{name: "a known pure function and a lambda bound to a pure function type",
 			wsk: "fn double(x Int) Int { x * 2 }\nfn run() Int {\n  f fn(Int) Int := double\n  g fn(Int) Int := fn(x Int) { x + 1 }\n  f(1) + g(1)\n}\n"},
 		{name: "an untyped value returned as a pure function type",
@@ -215,8 +216,9 @@ func TestStrictModeRefusesAnEffectBuiltinAsAPureFunctionValue(t *testing.T) {
 	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "print as a value for a pure function type",
-			wsk:     "fn run(f fn(Int) Unit, x Int) Unit { f(x) }\neffect fn main() {\n  run(print, 1)\n}\n",
-			wantWsk: "Argument 1: expected fn(Int) Unit but got print, which has side effects"},
+			wsk:      "fn run(f fn(Int) Unit, x Int) Unit { f(x) }\neffect fn main() {\n  run(print, 1)\n}\n",
+			wantWsk:  "Argument 1: expected fn(Int) Unit but got print, which has side effects",
+			looseWsk: "Argument 1: expected fn(Int) Unit but got print, which has side effects"},
 		{name: "an untyped value piped into a pure function type",
 			wsk:     "fn run(f fn(Int) Unit) Unit { f(1) }\neffect fn main(g Dynamic) {\n  g |> run\n}\n",
 			wantWsk: "Argument 1: g has no known type, so it cannot be shown to be a pure function of type fn(Int) Unit"},
@@ -326,5 +328,16 @@ func TestStrictModeRefusesAPartlyUnknownValueWhereAPureFunctionIsHeld(t *testing
 			wsk: "fn run(xs List[Int]) List[Int] { map(xs, fn(x) { x + 1 }) }\n"},
 		{name: "a list of unknowns bound as a list of functions with effects",
 			wsk: "effect fn run(xs List[Dynamic]) Int {\n  ys List[effect fn(Int) Int] := xs\n  0\n}\n"},
+	})
+}
+
+// A builtin named has no function type, and a pure one is pure all the same.
+func TestStrictModeAllowsAComposedPureBuiltin(t *testing.T) {
+	t.Parallel()
+	runStrictCases(t, []strictCase{
+		{name: "two pure builtins", wsk: "fn f() {\n  g := upper >> trim\n  _ := g(\" a \")\n}\n"},
+		{name: "two pure builtins the other way", wsk: "fn f() {\n  g := trim << upper\n  _ := g(\" a \")\n}\n"},
+		{name: "an unknown value with a pure builtin", wsk: "fn f(h Dynamic) {\n  g := upper >> h\n  _ := g(\"a\")\n}\n",
+			wantWsk: "which has side effects"},
 	})
 }
