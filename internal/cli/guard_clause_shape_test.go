@@ -28,8 +28,8 @@ func TestGuardSeesARewrittenClauseItCannotSpell(t *testing.T) {
 		},
 		{
 			"if",
-			list("if length(result) > 0 { result == xs } else { false }"),
-			list("if length(result) > 0 { true } else { true }"),
+			list("if len(result) > 0 { result == xs } else { false }"),
+			list("if len(result) > 0 { true } else { true }"),
 		},
 	}
 	for _, c := range cases {
