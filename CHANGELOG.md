@@ -1,3 +1,8 @@
+# [v0.146.1](https://github.com/135yshr/whisker/compare/v0.146.0...v0.146.1) (2026-12-28)
+
+## 🐛 Bug Fixes
+- [`7614f28`](https://github.com/135yshr/whisker/commit/7614f28)  fix: report in check what a value&#x27;s type shows will stop the program (#336) (Issues: [`#336`](https://github.com/135yshr/whisker/issues/336))
+
 # [v0.146.0](https://github.com/135yshr/whisker/compare/v0.145.9...v0.146.0) (2026-12-28)
 
 ## ✨ New Features
