@@ -103,6 +103,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() {
 		for _, g := range sinces {
+			g.letGo()
 			g.release()
 		}
 	}()
@@ -291,6 +292,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 		isTest := isTestFile(t.path)
 		several := among.several(t.rel)
+		readGo := among.gs.goSides(t.rel, t.path)
 		var lines, notes []string
 		if several {
 			prove := among.prover(t.rel, func(was, now *ast.Program) tightenProver {
@@ -298,7 +300,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				if noSolver != nil {
 					return nil
 				}
-				return programProver(z3, was, now, limit, stderr)
+				return programProver(z3, was, now, limit, readGo, stderr)
 			})
 			lines, notes, err = among.guardSeveral(t, ok && !otherTargeted, prove)
 			if err != nil {
@@ -307,7 +309,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				continue
 			}
 		} else {
-			lines, notes = guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, stderr))
+			lines, notes = guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, readGo, stderr))
 		}
 		if !several && !isTest {
 			lines = append(lines, guardUses(t.name, oldProg, newProg, nil, nil)...)
@@ -531,8 +533,8 @@ func gitFileAt(dir, rev, spec string) (string, error) {
 
 // guardCompare lists, one line each, what the new program loosened of the old
 // one's declarations; file is the name shown in front of each line. A contract
-// clause is compared as source text, so a rewritten clause counts as loosened:
-// whether it is weaker cannot be told, and the check fails closed.
+// clause is compared as it is written (see clauseKey), so a rewritten clause counts
+// as loosened: whether it is weaker cannot be told, and the check fails closed.
 func guardCompare(file string, oldProg, newProg *ast.Program) []string {
 	lines, _ := guardCompareWith(file, oldProg, newProg, nil)
 	return lines
@@ -543,12 +545,12 @@ func guardCompare(file string, oldProg, newProg *ast.Program) []string {
 type tightenProver func(name string, oldFn, newFn *ast.FuncStmt) bool
 
 // solverProver asks z3 (see verify.Tightens) about the functions of two
-// programs, given as source, that the checker accepts. It answers nil, so that
-// every change to a clause is reported as text, when z3 is missing or a program
-// does not check. It parses them itself: the checker rewrites what it reads,
+// programs, given as source. It answers nil, so that every change to a clause is
+// reported as text, when z3 is missing or a program does not parse. It parses
+// them itself: the checker rewrites what it reads,
 // and what guard compares has to stay as written. Each
 // question is given limit. That z3 was interrupted is said on stderr.
-func solverProver(oldSrc, newSrc string, limit verify.Limit, stderr io.Writer) tightenProver {
+func solverProver(oldSrc, newSrc string, limit verify.Limit, readGo goSides, stderr io.Writer) tightenProver {
 	z3, err := verify.FindSolver()
 	if err != nil {
 		return nil
@@ -558,24 +560,50 @@ func solverProver(oldSrc, newSrc string, limit verify.Limit, stderr io.Writer) t
 	if len(oldErrs)+len(newErrs) > 0 {
 		return nil
 	}
-	return programProver(z3, oldProg, newProg, limit, stderr)
+	return programProver(z3, oldProg, newProg, limit, readGo, stderr)
 }
 
 // programProver is solverProver of programs read already, which are the
-// checker's to rewrite.
-func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit, stderr io.Writer) tightenProver {
-	oldInfo, errs := checker.New().Check(oldProg)
-	if len(errs) > 0 {
-		return nil
+// checker's to rewrite. Each is checked, when the first question is asked, with
+// the Go it imports as readGo reads it for its side: the old one with the Go of
+// the revision, the new one with the Go as it is, as check reads it. When either
+// cannot be read or does not check, nothing is proved.
+func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit, readGo goSides, stderr io.Writer) tightenProver {
+	var oldInfo, newInfo *checker.TypeInfo
+	var oldFns, newFns map[string]*ast.FuncStmt
+	checked := false
+	check := func(prog *ast.Program, old bool) (*checker.TypeInfo, error) {
+		var opts []checker.Option
+		if len(guardGoImports(prog)) > 0 && readGo != nil {
+			gp, err := readGo(prog, old)
+			if err != nil {
+				return nil, err
+			}
+			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+		}
+		info, errs := checker.New(opts...).Check(prog)
+		if len(errs) > 0 {
+			return nil, nil
+		}
+		return info, nil
 	}
-	newInfo, errs := checker.New().Check(newProg)
-	if len(errs) > 0 {
-		return nil
-	}
-	oldFns, _ := guardFuncs(oldProg)
-	newFns, _ := guardFuncs(newProg)
 	return func(name string, oldFn, newFn *ast.FuncStmt) bool {
-		if strings.Contains(name, ".") {
+		unknown := func(why string) {
+			// The change is reported as one that was not proved, and why.
+			fmt.Fprintf(stderr, "note: whether the contract of %s was only tightened is not known: %s\n", name, strings.TrimPrefix(why, "error: "))
+		}
+		if !checked {
+			checked = true
+			var err error
+			if oldInfo, err = check(oldProg, true); err != nil {
+				unknown("the Go as it was cannot be read: " + err.Error())
+			} else if newInfo, err = check(newProg, false); err != nil {
+				unknown("the Go cannot be read: " + err.Error())
+			}
+			oldFns, _ = guardFuncs(oldProg)
+			newFns, _ = guardFuncs(newProg)
+		}
+		if oldInfo == nil || newInfo == nil || strings.Contains(name, ".") {
 			return false // a nested function is not translated alone
 		}
 		oldFn, newFn = oldFns[oldFn.Name], newFns[newFn.Name]
@@ -584,8 +612,7 @@ func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit,
 		}
 		tight, err := verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, limit)
 		if err != nil {
-			// The change is reported as one that was not proved, and why.
-			fmt.Fprintf(stderr, "note: whether the contract of %s was only tightened is not known: %s\n", name, strings.TrimPrefix(err.Error(), "error: "))
+			unknown(err.Error())
 		}
 		return tight
 	}
@@ -698,8 +725,29 @@ func lostClauses(old, now []ast.Expr) []string {
 
 func noID(int) string { return "" }
 
-// matchClauses pairs the old clauses with the new ones of the same source
-// text, those with the same requirement ID first, then the rest in the order
+// clauseKey is what two clauses are compared by: the source text of one, or,
+// where that leaves a part out (a match, a lambda, an if), its whole shape.
+func clauseKey(e ast.Expr) string {
+	s := ast.ExprStringSpelled(e)
+	if strings.Contains(s, "…") {
+		return "…" + shape(e)
+	}
+	return s
+}
+
+// clauseText is a clause as guard names it. It is for reading only: what is
+// not written out is shown as …, so clauses are compared by clauseKey and never
+// by this text.
+func clauseText(e ast.Expr) string {
+	s := ast.ExprStringSpelled(e)
+	if strings.Contains(s, "…") {
+		s = fmt.Sprintf("%s (line %d)", s, e.Pos().Line)
+	}
+	return s
+}
+
+// matchClauses pairs the old clauses with the new ones that say the same
+// (see clauseKey), those with the same requirement ID first, then the rest in the order
 // written. A requirement ID is no part of what a clause asks or promises, so
 // it does not decide whether a clause was kept. lost answers each old clause
 // left with no pair, with its ID in front as it is written
@@ -712,8 +760,8 @@ func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID 
 	}
 	left := map[string][]*clause{}
 	for i, e := range now {
-		s := ast.ExprStringSpelled(e)
-		left[s] = append(left[s], &clause{id: nowID(i)})
+		k := clauseKey(e)
+		left[k] = append(left[k], &clause{id: nowID(i)})
 	}
 	take := func(s string, ok func(*clause) bool) *clause {
 		for _, c := range left[s] {
@@ -726,13 +774,13 @@ func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID 
 	}
 	var rest []int
 	for i, e := range old {
-		if take(ast.ExprStringSpelled(e), func(c *clause) bool { return c.id == oldID(i) }) == nil {
+		if take(clauseKey(e), func(c *clause) bool { return c.id == oldID(i) }) == nil {
 			rest = append(rest, i)
 		}
 	}
 	for _, i := range rest {
-		s, id := ast.ExprStringSpelled(old[i]), oldID(i)
-		c := take(s, func(*clause) bool { return true })
+		s, id := clauseText(old[i]), oldID(i)
+		c := take(clauseKey(old[i]), func(*clause) bool { return true })
 		switch {
 		case c == nil && id != "":
 			lost = append(lost, fmt.Sprintf("%q: %s", id, s))
@@ -794,10 +842,10 @@ func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, o
 // contract clause is; an invariant that moved with its loop (see
 // ast.InvariantStmt.At) is one removed and another added.
 func guardInvariants(file string, oldProg, newProg *ast.Program) []string {
-	now := map[string]string{}
+	now := map[string]ast.Expr{}
 	for _, s := range newProg.Stmts {
 		if inv, ok := s.(*ast.InvariantStmt); ok {
-			now[inv.Target()+" "+inv.At] = ast.ExprStringSpelled(inv.Cond)
+			now[inv.Target()+" "+inv.At] = inv.Cond
 		}
 	}
 	var out []string
@@ -806,12 +854,12 @@ func guardInvariants(file string, oldProg, newProg *ast.Program) []string {
 		if !ok {
 			continue
 		}
-		was := ast.ExprStringSpelled(inv.Cond)
+		was := clauseText(inv.Cond)
 		switch cond, kept := now[inv.Target()+" "+inv.At]; {
 		case !kept:
 			out = append(out, fmt.Sprintf("%s: invariant %s at %q removed: %s", file, inv.Target(), inv.At, was))
-		case cond != was:
-			out = append(out, fmt.Sprintf("%s: invariant %s at %q changed: %s, now %s", file, inv.Target(), inv.At, was, cond))
+		case clauseKey(cond) != clauseKey(inv.Cond):
+			out = append(out, fmt.Sprintf("%s: invariant %s at %q changed: %s, now %s", file, inv.Target(), inv.At, was, clauseText(cond)))
 		}
 	}
 	return out

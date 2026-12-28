@@ -2,10 +2,12 @@ package verify
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	astscope "github.com/135yshr/whisker/pkg/scope"
 )
 
 // Tightens reports whether the contract of newFn is proved to be no looser than
@@ -22,7 +24,7 @@ import (
 // question cannot be put: a function that is effectful, generic or outside what
 // is translated; parameters or a result that differ in name or type; or a
 // clause that needs more than its parameters and the returned value, such as a
-// call, a value of a type with requires clauses, a division, an arithmetic
+// call, anything of Go (see usesGo), a value of a type with requires clauses, a division, an arithmetic
 // operation whose overflow would be an
 // obligation, or a local. Those are left to a person.
 //
@@ -32,17 +34,23 @@ import (
 func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncStmt,
 	newProg *ast.Program, newInfo *checker.TypeInfo, newFn *ast.FuncStmt,
 	z3 string, limit Limit) (bool, error) {
-	ot, oreq, oens, err := contractOf(oldProg, oldInfo, oldFn)
+	ot, oreq, oens, osorts, err := contractOf(oldProg, oldInfo, oldFn)
 	if err != nil {
 		return false, nil
 	}
-	nt, nreq, nens, err := contractOf(newProg, newInfo, newFn)
+	nt, nreq, nens, nsorts, err := contractOf(newProg, newInfo, newFn)
 	if err != nil {
 		return false, nil
 	}
 	// One script speaks for both, so the two must have declared the same
 	// symbols of the same sorts: the same parameters, and the same result.
 	if !slices.Equal(ot.datatypes, nt.datatypes) || !slices.Equal(ot.funs, nt.funs) || !slices.Equal(ot.decls, nt.decls) {
+		return false, nil
+	}
+	// A declaration does not say whether a bit vector is signed, and a type
+	// keeps its name when what it stands for changes (a Go alias made int of
+	// uint), so the sorts are compared too.
+	if !reflect.DeepEqual(osorts, nsorts) {
 		return false, nil
 	}
 	questions := []struct{ desc, assumed, goal string }{
@@ -62,17 +70,41 @@ func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncSt
 	return true, nil
 }
 
+// usesGo reports whether a clause of fn names a Go package that prog imports.
+// What it says of one is what the Go says, which may differ between the two
+// programs compared, so no implication is asked of it. A local of the same name
+// counts too.
+func usesGo(prog *ast.Program, fn *ast.FuncStmt) bool {
+	imports := map[string]bool{}
+	for _, s := range prog.Stmts {
+		if f, ok := s.(*ast.FetchStmt); ok && f.Go {
+			imports[f.Name()] = true
+		}
+	}
+	uses := false
+	for _, e := range slices.Concat(fn.Requires, fn.Ensures) {
+		astscope.EachNode(reflect.ValueOf(e), func(id *ast.Ident) bool {
+			uses = uses || imports[id.Name]
+			return true
+		})
+	}
+	return uses
+}
+
 // contractOf translates the clauses of fn alone: the conjunction of its
 // requires over its parameters, and of its ensures over its parameters and a
 // returned value that is any value of the result's sort. It refuses a clause
 // that adds an obligation, a definition or a callee's contract, since the
 // implication is asked of the clauses as written and nothing else.
-func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t *translator, req, ens string, err error) {
+func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t *translator, req, ens string, sorts []sort, err error) {
 	if fn.Effect {
-		return nil, "", "", unsup("it has side effects")
+		return nil, "", "", nil, unsup("it has side effects")
 	}
 	if len(fn.TypeParams) > 0 {
-		return nil, "", "", unsup("it is generic")
+		return nil, "", "", nil, unsup("it is generic")
+	}
+	if usesGo(prog, fn) {
+		return nil, "", "", nil, unsup("a clause names Go")
 	}
 	t = &translator{
 		measure:   -1,
@@ -98,18 +130,18 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 	}
 	ft, ok := info.FuncTypes[fn.Name]
 	if !ok || len(ft.Params) != len(fn.Params) {
-		return nil, "", "", unsup("its type is unknown")
+		return nil, "", "", nil, unsup("its type is unknown")
 	}
 	ret, why := t.sortOf(ft.Return)
 	if why != "" {
-		return nil, "", "", unsup("its result: %s", why)
+		return nil, "", "", nil, unsup("its result: %s", why)
 	}
 	env := scope{}
 	var params []Param
 	for i, p := range fn.Params {
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
-			return nil, "", "", unsup("parameter %s: %s", p.Name, why)
+			return nil, "", "", nil, unsup("parameter %s: %s", p.Name, why)
 		}
 		name := sym(p.Name)
 		if t.used[name] {
@@ -118,27 +150,34 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 		pv := t.param(p.Name, name, s, nil, &params)
 		pv.param = p.Name
 		env[p.Name] = pv
+		sorts = append(sorts, s)
 	}
 	var reqs []string
 	for _, e := range fn.Requires {
 		r, err := t.expr(e, env, &boolSort)
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", nil, err
 		}
 		reqs = append(reqs, r.term)
 	}
 	result := t.declare("result", ret)
+	sorts = append(sorts, ret)
 	envR := env.with(resultKey, result)
 	var enss []string
 	for _, e := range fn.Ensures {
 		r, err := t.expr(e, envR, &boolSort)
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", nil, err
 		}
 		enss = append(enss, r.term)
 	}
 	if t.opened > 0 || len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.lemmas) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
-		return nil, "", "", unsup("a clause needs more than its parameters and the returned value")
+		return nil, "", "", nil, unsup("a clause needs more than its parameters and the returned value")
 	}
-	return t, and(reqs...), and(enss...), nil
+	// What a type of Go holds, and which values it has, is of the Go of one
+	// side, and one script speaks for both.
+	if t.sorts.metGo {
+		return nil, "", "", nil, unsup("a value of it is of a Go type")
+	}
+	return t, and(reqs...), and(enss...), sorts, nil
 }

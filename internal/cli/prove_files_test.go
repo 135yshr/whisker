@@ -161,7 +161,9 @@ func TestProveAProgramOfSeveralFiles(t *testing.T) {
 			t.Fatalf("%s: code %d:\n%s", name, code, said)
 		}
 		for _, w := range want {
-			if !strings.Contains(said, w) {
+			// The path of a file imported is written with slashes on every
+			// system, and that of a file named as it was named.
+			if !strings.Contains(filepath.ToSlash(said), filepath.ToSlash(w)) {
 				t.Errorf("%s: no %q in:\n%s", name, w, said)
 			}
 		}

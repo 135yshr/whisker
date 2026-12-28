@@ -43,6 +43,40 @@ type goSince struct {
 	changed    []string // paths relative to top, slash separated
 	tree       string   // the revision's tree, extracted; "" until read
 	release    func()
+	held       []func() // the Go packages goSides read, and their release
+}
+
+// goSides reads the Go packages that one side of a comparison imports.
+type goSides func(prog *ast.Program, old bool) (types.GoPackages, error)
+
+// goSides reads, for the file at rel that is now at path, the Go of the revision
+// from its tree and the Go there is now from where the file is. The packages are
+// read and compiled as check reads them; nothing of them is run.
+func (g *goSince) goSides(rel, path string) goSides {
+	return func(prog *ast.Program, old bool) (types.GoPackages, error) {
+		at := path
+		if old {
+			tree, err := g.oldTree()
+			if err != nil {
+				return nil, fmt.Errorf("cannot read the tree at %s: %v", g.since, err)
+			}
+			at = filepath.Join(tree, filepath.FromSlash(rel))
+		}
+		gp, release, err := compiler.New(nil).GoPackages(prog, at)
+		if err != nil {
+			return nil, err
+		}
+		g.held = append(g.held, release)
+		return gp, nil
+	}
+}
+
+// letGo releases the Go packages goSides read.
+func (g *goSince) letGo() {
+	for _, release := range g.held {
+		release()
+	}
+	g.held = nil
 }
 
 // newGoSince lists the files changed at top since rev: in the work tree, the
