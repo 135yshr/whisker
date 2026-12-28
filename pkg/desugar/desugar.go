@@ -268,7 +268,14 @@ func (r *rewriter) tailStmt(s ast.Stmt, last bool) {
 				arm := &m.Arms[i]
 				r.pattern(arm.Pattern)
 				arm.Guard = r.expr(arm.Guard)
+				before := r.n
 				arm.Tail = r.body(arm.Tail, false)
+				if r.n != before {
+					// Body and Tail are two views of the arm, and share the
+					// expressions in which a `?` was just replaced by a name.
+					// What reads the match as a value has to see what binds it.
+					arm.Body = &ast.BlockExpr{Token: s.Token, Stmts: arm.Tail}
+				}
 			}
 			return
 		}

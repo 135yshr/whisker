@@ -221,10 +221,14 @@ func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName
 	c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", calleeName))
 }
 
-// noteUnknownCall notes, in strict mode, the call of name, a value whose type
-// is not known: nothing says it has no side effects.
-func (c *Checker) noteUnknownCall(pos token.Position, name string) {
+// noteUnknownCall notes the call of name, a value whose type is not known:
+// in strict mode nothing says it has no side effects, and in either mode it
+// may have them where a function that does went into it (t is its type).
+func (c *Checker) noteUnknownCall(pos token.Position, name string, t types.Type) {
 	if !c.strict {
+		if c.carriesEffect(t) {
+			c.noteEffect(pos, fmt.Sprintf("call %s, which may have side effects: its type is not known, and a function with side effects goes into it", name))
+		}
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", name))
@@ -273,7 +277,7 @@ func (c *Checker) argText(arg ast.Expr) string {
 // noteUnknownArg notes, in strict mode, a value whose type is not known handed
 // to a builtin that calls it.
 func (c *Checker) noteUnknownArg(arg ast.Expr, what string) {
-	if !c.strict || !c.isUnknownValue(arg) {
+	if !c.isUnknownValue(arg) || (!c.strict && !c.carriesEffect(c.typeOf(arg))) {
 		return
 	}
 	c.noteEffect(arg.Pos(), fmt.Sprintf("%s %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", what, c.argText(arg)))
@@ -295,7 +299,7 @@ func (c *Checker) checkUnknownFuncArg(i int, arg ast.Expr, param types.Type) {
 // refused where the type merely holds a pure function (see containsPureFunc),
 // since taking it apart would give a function believed pure.
 func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want types.Type) {
-	if !c.strict || arg == nil || want == nil {
+	if arg == nil || want == nil || (!c.strict && !c.carriesEffect(c.typeOf(arg))) {
 		return
 	}
 	switch t := types.Unwrap(want).(type) {
@@ -371,7 +375,7 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 		if ft, ok := types.Unwrap(t).(types.FuncType); ok && ft.Effect && len(ft.Params) <= 1 {
 			c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", r.Name))
 		} else if c.bound(r.Name) && types.IsAny(types.Unwrap(t)) {
-			c.noteUnknownCall(r.Token.Pos, r.Name)
+			c.noteUnknownCall(r.Token.Pos, r.Name, t)
 		}
 	case *ast.MemberExpr:
 		if c.goReadAsPure(r) {
@@ -383,12 +387,12 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 		} else if _, ok := goOwnerOf(c.typeOf(r.Object)); ok {
 			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringSpelled(r), "")
 		} else if t != nil && types.IsAny(types.Unwrap(t)) {
-			c.noteUnknownCall(r.Token.Pos, ast.ExprStringSpelled(r))
+			c.noteUnknownCall(r.Token.Pos, ast.ExprStringSpelled(r), t)
 		}
 	case *ast.CallExpr:
 	default:
 		if t != nil && types.IsAny(types.Unwrap(t)) {
-			c.noteUnknownCall(e.Pos(), ast.ExprStringSpelled(e))
+			c.noteUnknownCall(e.Pos(), ast.ExprStringSpelled(e), t)
 		}
 	}
 }
@@ -423,9 +427,6 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s with a function that has side effects", name))
 			return
 		}
-	}
-	if !c.strict {
-		return
 	}
 	// The function they call is the first argument of a decoder builtin
 	// (decodeMap(f, d), decodeAndThen(f, d)) and the last of the others
@@ -538,7 +539,7 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 					slot, c.typeName(want), c.typeName(got.typ), c.fitNote(want, got.typ))
 				break
 			}
-			if !c.strict {
+			if !c.strict && !c.carriesEffect(got.typ) {
 				continue
 			}
 			for _, w := range got.written {

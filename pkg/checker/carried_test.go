@@ -1,0 +1,77 @@
+package checker_test
+
+import "testing"
+
+// A function with side effects keeps them wherever it is put and taken out
+// again, though the type of what holds it says nothing of it.
+func TestEffectsSurviveAnUnknownType(t *testing.T) {
+	t.Parallel()
+	const shout = "effect fn shout(s String) { print(s) }\n" +
+		"fn id[T](x T) T { x }\ntype Box[T] struct { v T }\n"
+	const unknown = "which may have side effects: its type is not known, and a function with side effects goes into it"
+	call := func(body string) string {
+		return shout + "fn f() Int {\n" + body + "\n  1\n}\n"
+	}
+	bad := func(name, body string) effectCase {
+		return effectCase{name: name, wsk: call(body), want: unknown}
+	}
+	runEffectCases(t, []effectCase{
+		bad("a builtin in a list", `  x := [print]
+  x[0]("hi")`),
+		bad("a builtin bound to a name", `  p := print
+  p("hi")`),
+		bad("a list written and indexed at once", `  [print][0]("hi")`),
+		bad("a builtin in a dict", `  d := {"a": print}
+  d["a"]("hi")`),
+		bad("a declared effect fn in a dict", `  d := {"a": shout}
+  d["a"]("hi")`),
+		bad("a dict in a dict", `  d := {"a": {"b": print}}
+  d["a"]["b"]("hi")`),
+		bad("a list of mixed functions", `  x := [1, shout]
+  x[1]("hi")`),
+		bad("append to an empty list", `  x := append([], print)
+  x[0]("hi")`),
+		bad("put into an empty dict", `  d := put({}, "a", print)
+  d["a"]("hi")`),
+		bad("get from a dict", `  match get({"a": shout}, "a") {
+    Some(g) => g("hi")
+    None => {}
+  }`),
+		bad("a list pattern over a value of a dict", `  d := {"a": [shout]}
+  match d["a"] {
+    [h, .._] => h("hi")
+    _ => {}
+  }`),
+		bad("a generic function", `  id(print)("hi")`),
+		bad("a tuple taken apart", `  (g, n) := (print, 1)
+  g("hi")
+  _ := n`),
+		bad("a generic struct", `  b := Box({"a": print})
+  b.v["a"]("hi")`),
+		bad("what a lambda returns", `  g := fn() { {"a": print} }
+  g()["a"]("hi")`),
+		bad("a pipe", `  d := {"a": print}
+  "hi" |> d["a"]`),
+		{name: "a contract clause", wsk: "fn f() Int ensures result == len([[print][0](\"c\")]) { 1 }\n",
+			want: "a contract clause must be pure"},
+		{name: "a binding above the function", wsk: "d := {\"a\": print}\nfn f() { d[\"a\"](\"hi\") }\n",
+			want: unknown},
+		{name: "a binding below the function", wsk: "fn f() { d[\"a\"](\"hi\") }\nd := {\"a\": print}\nf()\n",
+			want: unknown},
+		{name: "bindings below the function, one holding another",
+			wsk:  "fn f() { d[\"a\"](\"hi\") }\ne := [print]\nd := {\"a\": e[0]}\nf()\n",
+			want: unknown},
+		{name: "a declared dict of effect functions",
+			wsk:  shout + "fn f(d Dict[effect fn(String)]) { d[\"a\"](\"hi\") }\n",
+			want: unknown},
+
+		{name: "the top level may call what it took out",
+			wsk: "d := {\"a\": print, \"n\": 1}\nd[\"a\"](\"hi\")\np := print\np(\"a\", \"b\")\n"},
+		{name: "an effect fn may call what it took out",
+			wsk: "effect fn f() {\n  x := [print]\n  x[0](\"hi\")\n}\n"},
+		{name: "a pure function may hold and hand on a builtin with effects",
+			wsk: "fn f() Int {\n  x := [print]\n  g := print\n  _ := g\n  len(x)\n}\n"},
+		{name: "a pure function may call what it took from a dict of pure functions",
+			wsk: "fn double(n Int) Int { n * 2 }\nfn f() Int {\n  d := {\"a\": double}\n  g := d[\"a\"]\n  _ := g(1)\n  1\n}\n"},
+	})
+}
