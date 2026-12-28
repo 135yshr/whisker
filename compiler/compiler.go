@@ -39,6 +39,8 @@ type Compiler struct {
 	// sources is the text of each file read, by the name its positions carry,
 	// for an error to show the line it is about.
 	sources map[string]string
+	// tested, when set, is the file under test (see SetTested).
+	tested []byte
 	// calls is ast.Program.Calls of the program linked last.
 	calls        map[string]map[string]string
 	coverEnabled bool
@@ -419,16 +421,9 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	}
 
 	// Second pass: normal lex + parse.
-	var roots []link.Root
-	for _, f := range files {
-		part, err := c.parse(f.text, f.name)
-		if err != nil {
-			return "", err
-		}
-		if len(roots) > 0 {
-			part.Stmts = dropRepeatedTypeDecls(roots[0].Prog.Stmts, part.Stmts)
-		}
-		roots = append(roots, link.Root{Path: f.path, Name: f.name, Prog: part})
+	roots, err := c.roots(companion, test)
+	if err != nil {
+		return "", err
 	}
 	prog, err := c.link(roots...)
 	if err != nil {

@@ -176,3 +176,14 @@ func captureStderr(t *testing.T, fn func()) string {
 	b, _ := io.ReadAll(r)
 	return string(b)
 }
+
+// A function is named as the program declares it, that of another file without
+// the label of the file.
+func TestAViolationNamesTheFunctionAsItIsDeclared(t *testing.T) {
+	for name, want := range map[string]string{"__Some": "__Some", "money·add": "add"} {
+		v := &Violation{Function: name, Clause: "x > 0"}
+		if got := v.Msg(); got != "contract violated: "+want+" "+v.KindWord()+" x > 0" {
+			t.Errorf("got %q", got)
+		}
+	}
+}

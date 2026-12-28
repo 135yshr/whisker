@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -1067,6 +1068,32 @@ type ExprStmt struct {
 func (n *ExprStmt) Pos() token.Position { return n.Token.Pos }
 func (n *ExprStmt) nodeTag()            {}
 func (n *ExprStmt) stmtTag()            {}
+
+// writtenName is what Shown changes, or a literal, which it leaves.
+var writtenName = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)'|[\p{L}\p{Nd}_]+(?:` + dialect.LabelSep + `|\.)`)
+
+// Shown is text, said of file, with each name of another file or of a Go package
+// as file writes it: one of its own as it is, and one of a file it imports as
+// money.addTax. What is quoted is a value of the program, and left.
+func (p *Program) Shown(file, text string) string {
+	if p.Labels == nil {
+		return text
+	}
+	calls := p.Calls[file]
+	return writtenName.ReplaceAllStringFunc(text, func(m string) string {
+		if own, ok := calls[m]; ok {
+			return own
+		}
+		of, isLabel := strings.CutSuffix(m, dialect.LabelSep)
+		switch {
+		case !isLabel:
+			return m
+		case of == p.Labels[file]:
+			return ""
+		}
+		return of + "."
+	})
+}
 
 // Declares reports whether s, a statement of the top level, is a declaration: a
 // file of nothing else is one that another file can import. That what a binding

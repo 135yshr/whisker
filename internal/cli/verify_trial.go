@@ -14,11 +14,11 @@ import (
 // of the file at path as it was read, on generated inputs (see
 // compiler.TryContracts), with the inputs z3 finds to satisfy their requires
 // run first (see useSolver). A test stands in a trial.
-var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
-	c := compiler.New(nil)
+var tryContracts = func(path string, source readAs, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+	c := source.compiler()
 	_ = useSolver(c)
 	c.SetSolveLimit(limit)
-	return c.TryContracts(path, source, fns, seed, count)
+	return c.TryContracts(path, source.text, fns, seed, count)
 }
 
 // runCandidates runs each function of source, the file at path as it was
@@ -31,7 +31,7 @@ var tryContracts = func(path string, source []byte, fns []string, seed uint64, c
 // of a callee is the function's to satisfy, so a run that breaks one is a
 // counterexample. What breaks is what the run broke, which is not always the
 // clause the solver named.
-func runCandidates(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+func runCandidates(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
 		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Unknown || len(o.rep.Args) != len(fn.Params) || len(fn.Params) == 0 {
@@ -97,7 +97,7 @@ func withoutPosition(line string) string {
 // and says what was tried, as does one that could not be tried. The inputs
 // are drawn as settings say, and limit is what z3 is given to find some; the
 // error is a setting that is not valid, which stops the whole run.
-func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings, limit verify.Limit) error {
+func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings, limit verify.Limit) error {
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
@@ -183,7 +183,7 @@ func (o *outcome) brokeOn(t rttesting.ContractTrial) {
 // the counterexample when an input breaks it. Whatever else the trial comes to
 // says nothing yet, and is kept for tryUnproved, which says it of what is not
 // proved in the end. One that was cut short, or not made, is made again then.
-func tryBeforeProving(path string, source []byte, fn *ast.FuncStmt, o *outcome, settings *propSettings, limit verify.Limit) {
+func tryBeforeProving(path string, source readAs, fn *ast.FuncStmt, o *outcome, settings *propSettings, limit verify.Limit) {
 	seed, count, err := settings.get()
 	if err != nil {
 		return

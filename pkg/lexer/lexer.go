@@ -18,7 +18,13 @@ type Lexer struct {
 	line    int
 	col     int
 	dialect *dialect.Dialect
+	labels  bool
 }
+
+// ReadLabels has l read a name with the label of the file that declares it (see
+// dialect.LabelSep), which no program can write: the compiler does, in the
+// calls it adds to a program of several files.
+func (l *Lexer) ReadLabels() { l.labels = true }
 
 // New creates a new Lexer for Whisker source.
 func New(input, file string) *Lexer {
@@ -214,7 +220,7 @@ func (l *Lexer) readIdent() token.Token {
 	start := l.pos
 	for l.pos < len(l.input) {
 		r := l.peek()
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+		if !isIdentRune(r) && (!l.labels || string(r) != dialect.LabelSep) {
 			break
 		}
 		l.advance()

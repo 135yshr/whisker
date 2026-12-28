@@ -166,9 +166,14 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	}
 
 	v := &verification{z3: z3, strict: strict, try: try, limit: limit, settings: settings, stdout: stdout, stderr: stderr}
-	for _, u := range pairTests(files) {
+	for _, u := range v.withImports(pairTests(files)) {
 		if err := v.unit(u); err != nil {
 			return 1, 0
+		}
+	}
+	if v.imports {
+		if path := v.files.changed(); path != "" {
+			v.fail(fmt.Errorf("error: %s changed while it was verified: run verify again", path))
 		}
 	}
 	// Where a file could not be read, that there is nothing to verify is not
@@ -733,6 +738,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	// Every type with clauses that is not generic is verified, used or not.
 	for _, stmt := range prog.Stmts {
 		if ks, ok := stmt.(*ast.StructStmt); ok && len(ks.Requires) > 0 {
+			if prog.Imported[stmt] {
+				continue // it is with its own file, and here where it is rested on
+			}
 			if ct, why := verify.ClauseTypeNamed(info, ks.Name); why == "" {
 				resolveType(ct)
 			} else if len(ks.TypeParams) == 0 {

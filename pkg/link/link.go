@@ -19,7 +19,6 @@ package link
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -606,7 +605,12 @@ func (l *linker) rewrite(m *module) {
 		return name
 	}
 	v := reflect.ValueOf(m.prog)
+	// goPackages holds where a type names a Go package, u.Values, by its place.
+	goPackages := map[*string]bool{}
 	scope.EachNode(v, func(t *ast.NamedType) bool {
+		if t.Pkg != "" {
+			goPackages[&t.Pkg] = true
+		}
 		if from := m.imports[t.Pkg]; from != nil {
 			t.Token.Literal = t.Pkg + "." + t.Name
 			t.Pkg, t.Name = "", of(t.Token.Pos, from, t.Name)
@@ -623,15 +627,27 @@ func (l *linker) rewrite(m *module) {
 		if in.Find(key) != nil {
 			return
 		}
-		if key == scope.TypeKey(*name) && predeclared[*name] && !m.types[*name] {
+		if !goPackages[name] && key == scope.TypeKey(*name) && predeclared[*name] && !m.types[*name] {
 			return // a value of the name is another thing
 		}
-		*name = cmp.Or(m.goNames[*name], m.tops[*name], l.undeclared(m, *name), *name)
+		if to := cmp.Or(m.goNames[*name], m.tops[*name]); to != "" {
+			*name = to
+			return
+		}
+		*name = cmp.Or(l.undeclared(m, *name), *name)
 	}
 	member := func(e *ast.MemberExpr, in *scope.Bound) ast.Expr {
 		file := e.Object.(*ast.Ident)
 		from := m.imports[file.Name]
-		if from == nil || in.Find(file.Name) != nil {
+		if in.Find(file.Name) != nil {
+			return nil
+		}
+		if from == nil {
+			if builtins.Known(file.Name) && m.goNames[file.Name] == "" && m.tops[file.Name] == "" && l.hasGoPackage(file.Name) {
+				// The Go package of another file, and not the builtin, which has
+				// no members.
+				file.Name = dialect.Qualified(l.labelFor(m), file.Name)
+			}
 			return nil
 		}
 		tok := file.Token
@@ -665,14 +681,34 @@ func (l *linker) undeclared(m *module, name string) string {
 		return ""
 	}
 	for _, other := range l.done {
-		if slices.Contains(slices.Collect(maps.Values(other.goNames)), name) || other.root && other.tops[name] == name {
-			if m.label == "" {
-				m.label = l.fresh(m)
-			}
-			return dialect.Qualified(m.label, name)
+		if other.root && other.tops[name] == name {
+			return dialect.Qualified(l.labelFor(m), name)
 		}
 	}
+	if l.hasGoPackage(name) {
+		return dialect.Qualified(l.labelFor(m), name)
+	}
 	return ""
+}
+
+// hasGoPackage reports whether a Go package of the program has that name.
+func (l *linker) hasGoPackage(name string) bool {
+	return slices.ContainsFunc(l.done, func(m *module) bool {
+		for _, to := range m.goNames {
+			if to == name {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// labelFor is the label of m, made when it has none.
+func (l *linker) labelFor(m *module) string {
+	if m.label == "" {
+		m.label = l.fresh(m)
+	}
+	return m.label
 }
 
 // nameTest gives a name written in the name of a test, `test("{len} pins",

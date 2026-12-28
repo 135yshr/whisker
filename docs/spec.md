@@ -4414,10 +4414,22 @@ are one type. These are errors:
 - a file under another `go.mod` than the file that imports it
 
 `run`, `build`, `transpile`, `test`, `fmt` and `lint` take a file that imports
-others; `fmt` and `lint` read the files they are given, and not those imported.
-`verify`, `check`, `guard`, `prove` and `export` do not read a program of
-several files yet: they refuse a file that imports another, and prove nothing of
-it. Nor does the playground, which has one file.
+others, and so do `verify` and `check`; `fmt` and `lint` read the files they are
+given, and not those imported. `guard`, `prove` and `export` do not read a program
+of several files yet: they refuse a file that imports another. Nor does the
+playground, which has one file.
+
+**What is proved.** `verify` and `check` verify, with each file they are given,
+every file it imports, directly or through others, and fail when one of those
+does: `whisker check order.wsk` proves the contracts of `money.wsk` too. Each file
+is reported once. A proof in `order.wsk` that rests on the contract of
+`money.addTax` stands only if that contract is proved, as in one file. What is
+said of a file is the same whichever files are named with it, and in whatever
+order, since what a file is proved with is what it imports and nothing else.
+The clauses of a generic type are proved at the types it is used at, so a file
+that declares one with `requires` clauses holds a function that makes a value of
+it: with none, the type is skipped with its file, which `check` refuses, whoever
+imports it.
 
 #### Importing a Go package
 

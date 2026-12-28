@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -58,7 +59,7 @@ func migrateNames(toks []token.Token) []token.Token {
 	if len(modelLines) > 0 {
 		bound["error"] = true
 	}
-	files := whisker.ImportedFiles(toks)
+	files := whisker.ImportedFiles(slices.DeleteFunc(slices.Clone(toks), func(t token.Token) bool { return t.Type == token.COMMENT }))
 	out := make([]token.Token, len(toks))
 	copy(out, toks)
 	// before is the token n places before the one at i, comments aside.
@@ -73,6 +74,26 @@ func migrateNames(toks []token.Token) []token.Token {
 			}
 		}
 		return token.Token{Type: token.NEWLINE}
+	}
+	// ofFile reports whether the member at i is one of a file imported, which
+	// can be in parentheses: money.Price, or (money).Price.
+	ofFile := func(i int) bool {
+		n := 2
+		for before(i, n).Type == token.RPAREN {
+			n++
+		}
+		in := n - 2
+		if !files[before(i, n).Literal] {
+			return false
+		}
+		for range in {
+			n++
+			if before(i, n).Type != token.LPAREN {
+				return false
+			}
+		}
+		last := before(i, n+1).Type
+		return last != token.DOT && (in == 0 || last != token.IDENT && last != token.RPAREN && last != token.RBRACKET)
 	}
 	for i, t := range toks {
 		if t.Type != token.IDENT && t.Type != token.TYPE_UNIT {
@@ -90,7 +111,7 @@ func migrateNames(toks []token.Token) []token.Token {
 			// The interface of a model keeps the spelling of the type.
 		case modelLines[i]:
 			// So does the method a line of a model names.
-		case member && files[before(i, 2).Literal] && before(i, 3).Type != token.DOT:
+		case member && ofFile(i):
 			// A name another file declares, of a type or a constructor too.
 			renamed = camelName(lit)
 		case member:

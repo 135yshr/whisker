@@ -110,7 +110,7 @@ func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 		}
 	}
-	if checkLean(e, files, since, noLean, stdout, stderr) != 0 {
+	if checkLean(e, withImported(files), since, noLean, stdout, stderr) != 0 {
 		status = 1
 	}
 

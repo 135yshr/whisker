@@ -64,17 +64,9 @@ func (c *Compiler) BuildCalls(srcPath string, source []byte, fns []string) (*Cal
 // in fns are part of the program.
 func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []string) (*Calls, error) {
 	name := filepath.Base(srcPath)
-	prog, err := c.parse(string(source), name)
+	prog, err := c.joined(srcPath, source, test)
 	if err != nil {
 		return nil, err
-	}
-	if test != nil {
-		testName := strings.TrimSuffix(name, dialect.Whisker.Ext) + "_test" + dialect.Whisker.Ext
-		tests, terr := c.parse(string(test), testName)
-		if terr != nil {
-			return nil, terr
-		}
-		prog.Stmts = JoinTest(prog.Stmts, tests.Stmts)
 	}
 	prog.Stmts = declarationsOf(prog)
 	if test != nil {

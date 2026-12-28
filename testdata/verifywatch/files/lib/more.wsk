@@ -1,0 +1,15 @@
+// Imported by order.wsk.
+
+import "../money"
+
+fn zero() Int
+  ensures result == 0
+{
+  0
+}
+
+fn cost(p money.Price) Int
+  ensures result >= 0
+{
+  p.amount
+}

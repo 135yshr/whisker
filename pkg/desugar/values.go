@@ -38,7 +38,11 @@ func Values(prog *ast.Program) {
 			continue
 		}
 		k.ValuesDone = true
-		added = append(added, codeFunc(k), fromFunc(k))
+		code, from := codeFunc(k), fromFunc(k)
+		added = append(added, code, from)
+		if prog.Imported[k] {
+			prog.Imported[code], prog.Imported[from] = true, true
+		}
 	}
 	prog.Stmts = append(prog.Stmts, added...)
 }

@@ -39,6 +39,8 @@ type Limit struct {
 	// set when a question that was not decided made all it had.
 	early uint32
 	short *atomic.Bool
+	// known are the answers kept (see Remembering), nil when none are.
+	known *answers
 }
 
 // DefaultSteps is what z3 is given for a question on bit vectors alone, and

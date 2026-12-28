@@ -40,12 +40,25 @@ var toolchainUnicode = func() (string, error) {
 	return verify.GoRootUnicode(root)
 }
 
+// readAs is a file as it was read, and the file it tests where it is a test
+// file read with that one.
+type readAs struct{ text, tested []byte }
+
+// compiler is one that reads the file so.
+func (r readAs) compiler() *compiler.Compiler {
+	c := compiler.New(nil)
+	if r.tested != nil {
+		c.SetTested(r.tested)
+	}
+	return c
+}
+
 // runCall runs the function fn of source, the program of the file at path
 // as it was read, on args (see verify.Report.Raw for raw and
 // verify.Report.Runes for runes), built as `whisker run` builds it (see
 // compiler.RunCall). A test stands in a run.
-var runCall = func(path string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
-	return compiler.New(nil).RunCall(path, source, fn, args, raw, runes)
+var runCall = func(path string, source readAs, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return source.compiler().RunCall(path, source.text, fn, args, raw, runes)
 }
 
 // runProperty runs the property fn of source and test, its test file, as they
@@ -64,11 +77,11 @@ var runProperty = func(path string, source, test []byte, fn string, args []strin
 // the arguments are made says nothing of the function. It is asked by a run of
 // their own, since the function may make a value of the same type itself. One
 // that was interrupted leaves o undecided.
-func cannotMake(path string, source []byte, fn string, o *outcome) string {
+func cannotMake(path string, source readAs, fn string, o *outcome) string {
 	if !o.rep.ClauseArgs {
 		return ""
 	}
-	return o.whyNotMade(compiler.New(nil).RunArguments(path, source, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
+	return o.whyNotMade(source.compiler().RunArguments(path, source.text, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
 }
 
 // cannotMakeProperty is cannotMake of a property of p.
@@ -315,13 +328,13 @@ func (c *goComparer) build(funcs []*goreader.Func) (verify.GoRun, error) {
 // the effects of the file's top level (see compiler.RunCall): the counterexample
 // is one only if the run breaks too, on a contract or a defect. One the run
 // does not break, or that could not be run, is unknown.
-func confirmInGo(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+func confirmInGo(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome) {
 	confirmByRun(path, source, order, outcomes, false)
 }
 
 // confirmByRun is confirmInGo, for every function with a counterexample when
 // all is set: prove refuses a theorem only on a counterexample a run broke on.
-func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, all bool) {
+func confirmByRun(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome, all bool) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
 		if o != nil && o.ran != nil && o.rep.Status == verify.Counterexample && o.err == nil && o.skipped == "" {

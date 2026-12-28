@@ -1,12 +1,8 @@
 package checker
 
 import (
-	"regexp"
-	"strings"
-
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/desugar"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
@@ -27,34 +23,9 @@ func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		errs = c.unread
 	}
 	for _, e := range errs {
-		e.Message = shownNames(prog, e.Pos.File, e.Message)
+		e.Message = prog.Shown(e.Pos.File, e.Message)
 	}
 	return info, errs
-}
-
-var qualifiedName = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[\p{L}\p{Nd}]+(?:` + dialect.LabelSep + `|\.)`)
-
-// shownNames is msg, said of file, with each name of another file or of a Go
-// package as file writes it: one of its own as it is, and one of a file it
-// imports as money.addTax. What is quoted is a value of the program, and left.
-func shownNames(prog *ast.Program, file, msg string) string {
-	if prog.Labels == nil {
-		return msg
-	}
-	calls := prog.Calls[file]
-	return qualifiedName.ReplaceAllStringFunc(msg, func(m string) string {
-		if own, ok := calls[m]; ok {
-			return own
-		}
-		of, isLabel := strings.CutSuffix(m, dialect.LabelSep)
-		switch {
-		case !isLabel:
-			return m
-		case of == prog.Labels[file]:
-			return ""
-		}
-		return of + "."
-	})
 }
 
 // inferValue infers an expression used as a value. A Result is a value like
