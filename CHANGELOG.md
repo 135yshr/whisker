@@ -1,3 +1,8 @@
+# [v0.151.0](https://github.com/135yshr/whisker/compare/v0.150.1...v0.151.0) (2026-12-28)
+
+## ✨ New Features
+- [`e7018f3`](https://github.com/135yshr/whisker/commit/e7018f3)  feat: prove and export a program of several files (#343) (Issues: [`#343`](https://github.com/135yshr/whisker/issues/343) [`#342`](https://github.com/135yshr/whisker/issues/342))
+
 # [v0.150.1](https://github.com/135yshr/whisker/compare/v0.150.0...v0.150.1) (2026-12-28)
 
 # [v0.150.0](https://github.com/135yshr/whisker/compare/v0.149.0...v0.150.0) (2026-12-28)
