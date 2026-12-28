@@ -194,8 +194,11 @@ type Checker struct {
 	// and effectGlobals those of them known to hold a function with effects.
 	readForward   map[string]bool
 	effectGlobals map[string]bool
-	info          *TypeInfo
-	errors        []*TypeError
+	// declCarries says of a declared type whether it may hold a function
+	// with effects, once asked.
+	declCarries map[string]bool
+	info        *TypeInfo
+	errors      []*TypeError
 	// said is where in errors each was put, so that one is not said twice.
 	said              map[TypeError]int
 	scopes            []map[string]types.Type
@@ -376,6 +379,7 @@ func newChecker() *Checker {
 		genInst:       make(map[*ast.CallExpr]*genericCall),
 		preludeNames:  make(map[string]string),
 		readForward:   make(map[string]bool),
+		declCarries:   make(map[string]bool),
 	}
 	c.pushScope()
 	return c
@@ -1695,10 +1699,11 @@ func (c *Checker) inferExpr(expr ast.Expr) types.Type {
 	t := c.inferExprInner(expr)
 	// A type that says nothing of what it holds would forget the effects of
 	// what went into it, so it is told of them (see carried.go).
-	if c.sawEffectValue {
-		t = markEffect(t)
+	marked := c.sawEffectValue && !c.declaredField(expr)
+	if marked {
+		t = markEffect(t, false)
 	}
-	c.sawEffectValue = before || c.sawEffectValue || c.carriesEffect(t)
+	c.sawEffectValue = before || c.carriesEffect(t)
 	c.setType(expr, t)
 	return t
 }
@@ -2595,7 +2600,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		c.addError(e.Token.Pos, "cannot call a value of type %s: it is not a function", fnType)
 	}
 	if types.IsAny(types.Unwrap(fnType)) {
-		if id, isIdent := e.Fn.(*ast.Ident); !isIdent || c.bound(id.Name) {
+		if id, isIdent := e.Fn.(*ast.Ident); !isIdent || c.boundOrEffectful(id.Name) {
 			c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn), fnType)
 		}
 	}

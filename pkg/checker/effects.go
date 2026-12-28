@@ -259,7 +259,7 @@ func (c *Checker) isUnknownValue(arg ast.Expr) bool {
 	// branches are unknown, a call, a member, ...): what is not shown to be
 	// pure is not. A name that is not bound is an error of its own.
 	if a, ok := arg.(*ast.Ident); ok {
-		return c.bound(a.Name)
+		return c.boundOrEffectful(a.Name)
 	}
 	return true
 }
@@ -374,7 +374,7 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 		}
 		if ft, ok := types.Unwrap(t).(types.FuncType); ok && ft.Effect && len(ft.Params) <= 1 {
 			c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", r.Name))
-		} else if c.bound(r.Name) && types.IsAny(types.Unwrap(t)) {
+		} else if c.boundOrEffectful(r.Name) && types.IsAny(types.Unwrap(t)) {
 			c.noteUnknownCall(r.Token.Pos, r.Name, t)
 		}
 	case *ast.MemberExpr:
@@ -682,6 +682,14 @@ func (c *Checker) checkPassedToBuiltin(fn *ast.Ident, name string, got types.Typ
 func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) types.Type {
 	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
 		return result
+	}
+	// What is made of a value that may hold a function with effects, and of
+	// pure functions, holds either.
+	for _, arg := range args {
+		if hasEffectUnknown(c.typeOf(arg)) {
+			result = markEffect(result, true)
+			break
+		}
 	}
 	switch name {
 	case "append":
