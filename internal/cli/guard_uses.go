@@ -152,15 +152,15 @@ func fieldNames(s *ast.StructStmt) map[string]bool {
 	return out
 }
 
-// keptClauses are the clauses of was that now has word for word.
+// keptClauses are the clauses of was that now has, as they were (see clauseKey).
 func keptClauses(was, now []ast.Expr) []any {
 	have := map[string]bool{}
 	for _, e := range now {
-		have[ast.ExprStringSpelled(e)] = true
+		have[clauseKey(e)] = true
 	}
 	var out []any
 	for _, e := range was {
-		if have[ast.ExprStringSpelled(e)] {
+		if have[clauseKey(e)] {
 			out = append(out, e)
 		}
 	}

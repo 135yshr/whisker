@@ -533,8 +533,8 @@ func gitFileAt(dir, rev, spec string) (string, error) {
 
 // guardCompare lists, one line each, what the new program loosened of the old
 // one's declarations; file is the name shown in front of each line. A contract
-// clause is compared as source text, so a rewritten clause counts as loosened:
-// whether it is weaker cannot be told, and the check fails closed.
+// clause is compared as it is written (see clauseKey), so a rewritten clause counts
+// as loosened: whether it is weaker cannot be told, and the check fails closed.
 func guardCompare(file string, oldProg, newProg *ast.Program) []string {
 	lines, _ := guardCompareWith(file, oldProg, newProg, nil)
 	return lines
@@ -725,8 +725,29 @@ func lostClauses(old, now []ast.Expr) []string {
 
 func noID(int) string { return "" }
 
-// matchClauses pairs the old clauses with the new ones of the same source
-// text, those with the same requirement ID first, then the rest in the order
+// clauseKey is what two clauses are compared by: the source text of one, or,
+// where that leaves a part out (a match, a lambda, an if), its whole shape.
+func clauseKey(e ast.Expr) string {
+	s := ast.ExprStringSpelled(e)
+	if strings.Contains(s, "…") {
+		return "…" + shape(e)
+	}
+	return s
+}
+
+// clauseText is a clause as guard names it. It is for reading only: what is
+// not written out is shown as …, so clauses are compared by clauseKey and never
+// by this text.
+func clauseText(e ast.Expr) string {
+	s := ast.ExprStringSpelled(e)
+	if strings.Contains(s, "…") {
+		s = fmt.Sprintf("%s (line %d)", s, e.Pos().Line)
+	}
+	return s
+}
+
+// matchClauses pairs the old clauses with the new ones that say the same
+// (see clauseKey), those with the same requirement ID first, then the rest in the order
 // written. A requirement ID is no part of what a clause asks or promises, so
 // it does not decide whether a clause was kept. lost answers each old clause
 // left with no pair, with its ID in front as it is written
@@ -739,8 +760,8 @@ func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID 
 	}
 	left := map[string][]*clause{}
 	for i, e := range now {
-		s := ast.ExprStringSpelled(e)
-		left[s] = append(left[s], &clause{id: nowID(i)})
+		k := clauseKey(e)
+		left[k] = append(left[k], &clause{id: nowID(i)})
 	}
 	take := func(s string, ok func(*clause) bool) *clause {
 		for _, c := range left[s] {
@@ -753,13 +774,13 @@ func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID 
 	}
 	var rest []int
 	for i, e := range old {
-		if take(ast.ExprStringSpelled(e), func(c *clause) bool { return c.id == oldID(i) }) == nil {
+		if take(clauseKey(e), func(c *clause) bool { return c.id == oldID(i) }) == nil {
 			rest = append(rest, i)
 		}
 	}
 	for _, i := range rest {
-		s, id := ast.ExprStringSpelled(old[i]), oldID(i)
-		c := take(s, func(*clause) bool { return true })
+		s, id := clauseText(old[i]), oldID(i)
+		c := take(clauseKey(old[i]), func(*clause) bool { return true })
 		switch {
 		case c == nil && id != "":
 			lost = append(lost, fmt.Sprintf("%q: %s", id, s))
@@ -821,10 +842,10 @@ func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, o
 // contract clause is; an invariant that moved with its loop (see
 // ast.InvariantStmt.At) is one removed and another added.
 func guardInvariants(file string, oldProg, newProg *ast.Program) []string {
-	now := map[string]string{}
+	now := map[string]ast.Expr{}
 	for _, s := range newProg.Stmts {
 		if inv, ok := s.(*ast.InvariantStmt); ok {
-			now[inv.Target()+" "+inv.At] = ast.ExprStringSpelled(inv.Cond)
+			now[inv.Target()+" "+inv.At] = inv.Cond
 		}
 	}
 	var out []string
@@ -833,12 +854,12 @@ func guardInvariants(file string, oldProg, newProg *ast.Program) []string {
 		if !ok {
 			continue
 		}
-		was := ast.ExprStringSpelled(inv.Cond)
+		was := clauseText(inv.Cond)
 		switch cond, kept := now[inv.Target()+" "+inv.At]; {
 		case !kept:
 			out = append(out, fmt.Sprintf("%s: invariant %s at %q removed: %s", file, inv.Target(), inv.At, was))
-		case cond != was:
-			out = append(out, fmt.Sprintf("%s: invariant %s at %q changed: %s, now %s", file, inv.Target(), inv.At, was, cond))
+		case clauseKey(cond) != clauseKey(inv.Cond):
+			out = append(out, fmt.Sprintf("%s: invariant %s at %q changed: %s, now %s", file, inv.Target(), inv.At, was, clauseText(cond)))
 		}
 	}
 	return out

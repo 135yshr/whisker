@@ -52,6 +52,18 @@ func TestGuardTighteningWithGo(t *testing.T) {
 			strings.Replace(calc, "n * 2", "n * 3", 1), false, "inc: ensures removed or changed",
 		},
 		{"a parameter of a Go type", point("10"), point("100"), calc, strings.Replace(calc, "X int", "X int8", 1), false, "inc: requires removed or changed"},
+		{
+			"a Go alias now stands for a signed type",
+			incContract("  requires n < 100\n") + "fn size() calc.Size\n  ensures result >= 1u\n{ 200u }\n",
+			incContract("  requires n < 100\n") + "fn size() calc.Size\n  ensures result != 0\n{ -1 }\n",
+			calc + "\ntype Size = uint\n", calc + "\ntype Size = int\n", false, "size: ensures removed or changed",
+		},
+		{
+			"a field of a Go alias that now stands for a signed type",
+			incContract("") + "type Box struct { v calc.Size }\nfn box() Box\n  ensures result.v >= 1u\n{ Box(200u) }\n",
+			incContract("") + "type Box struct { v calc.Size }\nfn box() Box\n  ensures result.v != 0\n{ Box(-1) }\n",
+			calc + "\ntype Size = uint\n", calc + "\ntype Size = int\n", false, "box: ensures removed or changed",
+		},
 		{"the Go as it was cannot be read", narrow, wide, calc + "func broken( {\n", calc, false, "the Go as it was cannot be read"},
 		{"the Go cannot be read", narrow, wide, calc, calc + "func broken( {\n", false, "the Go cannot be read"},
 		{
