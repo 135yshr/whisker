@@ -155,6 +155,8 @@ func TestCallbackParameterTypes(t *testing.T) {
 			want: "toFloat takes an Int or a UInt, but it is given String"},
 		{name: "a builtin that asserts", builtin: "each([1], assert)", direct: "assert(1)",
 			want: "assert takes a Bool, but it is given Int"},
+		{name: "a builtin that takes one type", builtin: "print(map([1], upper))", direct: "print(upper(1))",
+			want: "Argument 1 of upper, which map calls: upper takes a String, but it is given Int"},
 	})
 }
 
@@ -175,7 +177,7 @@ func TestCallbackTypesThatFit(t *testing.T) {
 		fine("a generic constraint", "print(map([1], same))", "print(same(1))"),
 		fine("a generic struct", "print(map([1], Box))", "print(Box(1))"),
 		fine("a variant of any type", "print(map([1], Some))", "print(Some(1))"),
-		fine("a builtin that takes anything", "print(map([1], upper))", "print(upper(1))"),
+		fine("a builtin that takes anything", "print(map([1], toString))", "print(toString(1))"),
 		fine("a builtin that converts", "print(map([1], toFloat))", "print(toFloat(1))"),
 		fine("a lambda with no written type", "print(map([1], fn(x) { x + 1 }))", "print((fn(x) { x })(1))"),
 		fine("an accumulator with no written type", "print(fold([1.5], 0, fn(a, x) { x }))", "print((fn(a, x) { x })(0, 1.5))"),

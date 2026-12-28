@@ -42,8 +42,8 @@ func TestBuiltinMisuseIsADefect(t *testing.T) {
 	}{
 		{"print(sort([1, \"a\"]))\n", "sort cannot order"},
 		{"print(replace(\"abc\", \"\", \"x\"))\n", "something to search for"},
-		{"print(split(42, \",\"))\n", "split"},
-		{"print(len(42))\n", "length"},
+		{"fn f(s Dynamic) List[String] { split(s, \",\") }\nprint(f(42))\n", "split"},
+		{"fn f(x Dynamic) Int { len(x) }\nprint(f(42))\n", "length"},
 	}
 	for _, tt := range tests {
 		for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {

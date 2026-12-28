@@ -892,6 +892,15 @@ A list's position is an `Int`, and so are the bounds of `slice`: a `UInt`, a
 `toInt(u)` gives a `UInt` as an `Option[Int]`. An index whose type is not known
 when the program is checked, such as a `Dynamic` one, is checked when it runs.
 
+What the type shows is certain to stop the program is a compile error, on its
+line: an index of anything but a list or a dict, a dict key that is not a
+`String`, a field or method of a value that has none (`xs.length()` on a list:
+write `len(xs)`), and an argument a built-in function does not take (`len(3)`,
+`map(xs, 3)`). In a program with `import go`, a member of a number, a `String`,
+a `Bool`, a list, a dict, a function or a `Unit` is left to the run, since a
+value read out of Go keeps the Go methods of its type whatever type it is then
+given.
+
 A member reaches a field of a struct, the value inside a new type (`.value`),
 or a member of an imported Go package or of a value held from Go. A member read
 rather than called is a value of its own: a field is what it holds, and a Go
