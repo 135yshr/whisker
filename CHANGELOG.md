@@ -1,3 +1,8 @@
+# [v0.150.0](https://github.com/135yshr/whisker/compare/v0.149.0...v0.150.0) (2026-12-28)
+
+## ✨ New Features
+- [`5f97272`](https://github.com/135yshr/whisker/commit/5f97272)  feat: compare a program of several files with guard (#342) (Issues: [`#342`](https://github.com/135yshr/whisker/issues/342))
+
 # [v0.149.0](https://github.com/135yshr/whisker/compare/v0.148.0...v0.149.0) (2026-12-28)
 
 ## ✨ New Features
