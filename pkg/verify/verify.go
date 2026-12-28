@@ -3700,7 +3700,11 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	s := l.sort
 	name := t.nthFun(s)
 	length := t.lengthOf(l).term
-	t.nthFacts(l.term, i.term)
+	// What a list that append made holds at the index. A script that adds to
+	// no list is left as it was.
+	if _, added := t.appended[s.smt()]; added {
+		t.nthFacts(l.term, i.term)
+	}
 	out := fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	// A tuple element is held in a datatype of its own: read it back as one
