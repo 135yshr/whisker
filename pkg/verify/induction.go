@@ -47,12 +47,14 @@ import (
 
 // maxClaims is how many claims are tried of a fold, and maxClaimLen the
 // length of a term with what it names written into it, past which it is left.
+// maxUndecided is how many cases a function may leave undecided.
 const (
 	maxClaims   = 12
 	maxClaimLen = 1 << 15
 	// inductionShare is the part of a question's steps a case of an induction
 	// is given: they are decided in far fewer, or not at all.
 	inductionShare = 25
+	maxUndecided   = 8
 )
 
 // foldOf is a fold of the function's own, not one in a function given to
@@ -91,6 +93,10 @@ type inductions struct {
 	// facts are the claims shown of each fold, by the head they were shown
 	// under.
 	facts map[string][][]string
+	// tried are the obligations no induction showed, with the steps it had.
+	tried map[string]bool
+	// undecided is how many cases the solver did not decide.
+	undecided int
 }
 
 // inductive is what an obligation has for an induction.
@@ -145,7 +151,7 @@ func (t *translator) noteInductions(v *Verification) {
 	for _, d := range t.defRecs {
 		defs[d.name] = d.term
 	}
-	in := &inductions{facts: map[string][][]string{}}
+	in := &inductions{facts: map[string][][]string{}, tried: map[string]bool{}}
 	for _, f := range t.folds {
 		f.term, f.init, f.length = inlined(f.term, defs), inlined(f.init, defs), inlined(f.length, defs)
 		f.at, f.n = t.fresh("fold_at"), t.fresh("fold_len")
@@ -334,23 +340,45 @@ func unfolded(recs []string, terms ...string) string {
 }
 
 // byInduction reports whether o is shown by an induction over a list. False
-// says nothing of o.
+// says nothing of o, and neither does an error.
 func (v *Verification) byInduction(z3 string, o Obligation, limit Limit) (bool, error) {
-	in := v.inductions
-	if in == nil || o.ind == nil || o.ind.fold == notInductive || o.ind.goal == "" && o.ind.fold == 0 {
+	if !v.inductive(o) {
 		return false, nil
 	}
 	// That a case is not decided says nothing of the steps o needs.
 	limit = limit.whole().Share(inductionShare)
 	limit.short = nil
-	ofFold := o.ind.fold > 0
-	for _, f := range in.folds {
-		ofFold = ofFold || names(o.ind.goal, f.term)
+	key := fmt.Sprint(limit.steps(o.head)) + "\n" + o.key()
+	if v.inductions.tried[key] {
+		return false, nil
 	}
-	if ofFold {
+	shown, err := v.induct(z3, o, limit)
+	if !shown && err == nil {
+		v.inductions.tried[key] = true
+	}
+	return shown, err
+}
+
+// inductive reports whether an induction may be made for o.
+func (v *Verification) inductive(o Obligation) bool {
+	in := v.inductions
+	if in == nil || o.ind == nil || o.ind.fold == notInductive {
+		return false
+	}
+	return in.ofFold(o) || slices.ContainsFunc(in.lists, func(l listOf) bool { return names(o.ind.goal, l.term) })
+}
+
+// ofFold reports whether o is of a fold, or met in the function given to one.
+func (in *inductions) ofFold(o Obligation) bool {
+	return o.ind.fold > 0 || slices.ContainsFunc(in.folds, func(f foldOf) bool { return names(o.ind.goal, f.term) })
+}
+
+// induct makes the induction of byInduction, for an inductive o.
+func (v *Verification) induct(z3 string, o Obligation, limit Limit) (bool, error) {
+	if v.inductions.ofFold(o) {
 		return v.byFolds(z3, o, limit)
 	}
-	for _, l := range in.lists {
+	for _, l := range v.inductions.lists {
 		if !names(o.ind.goal, l.term) {
 			continue
 		}
@@ -361,9 +389,17 @@ func (v *Verification) byInduction(z3 string, o Obligation, limit Limit) (bool, 
 	return false, nil
 }
 
-// shows reports whether the solver finds script to have no model.
-func shows(z3, script string, limit Limit) (bool, error) {
+// shows reports whether the solver finds script to have no model. Past
+// maxUndecided questions it did not decide, it is not asked: the function's
+// arithmetic is then beyond it, and each more would take as long for nothing.
+func (in *inductions) shows(z3, script string, limit Limit) (bool, error) {
+	if in.undecided >= maxUndecided {
+		return false, nil
+	}
 	verdict, _, _, err := solve(z3, script, nil, nil, limit)
+	if err == nil && verdict != "unsat" && verdict != "sat" {
+		in.undecided++
+	}
 	return verdict == "unsat", err
 }
 
@@ -404,14 +440,14 @@ func (v *Verification) byList(z3 string, o Obligation, l listOf, limit Limit) (b
 	key := factsKey(head, limit)
 	facts, known := in.facts[key]
 	if !known {
-		held, err := kept(z3, head, in.claimsOn(l, recs), recs, func(c string) string {
+		held, err := in.kept(z3, head, in.claimsOn(l, recs), recs, func(c string) string {
 			return rewritten(c, l.term, nilOf(l.sort))
 		}, limit)
 		if err != nil {
 			return false, err
 		}
 		held, err = steady(held, func(held []string) ([]string, error) {
-			return kept(z3, head+saidOf(held, l.term, l.tail), held, recs, func(c string) string {
+			return in.kept(z3, head+saidOf(held, l.term, l.tail), held, recs, func(c string) string {
 				return rewritten(c, l.term, fmt.Sprintf("(cons_%s %s %s)", list, l.head, l.tail))
 			}, limit)
 		})
@@ -424,7 +460,7 @@ func (v *Verification) byList(z3 string, o Obligation, l listOf, limit Limit) (b
 	if len(facts[0]) == 0 {
 		return false, nil
 	}
-	return shows(z3, finish(head+saidOf(facts[0]), o.ind.goal), limit)
+	return in.shows(z3, finish(head+saidOf(facts[0]), o.ind.goal), limit)
 }
 
 // factsKey is what tells the facts shown under head from those under another:
@@ -483,11 +519,11 @@ func (v *Verification) byFolds(z3 string, o Obligation, limit Limit) (bool, erro
 		head += saidOf(facts[i], f.acc, f.term, f.at, f.n)
 	}
 	if o.ind.fold == 0 {
-		return shows(z3, finish(head, o.ind.goal), limit)
+		return in.shows(z3, finish(head, o.ind.goal), limit)
 	}
 	f := in.folds[o.ind.fold-1]
 	head += saidOf(facts[o.ind.fold-1])
-	return shows(z3, finish(head+inRange(f), o.ind.bad), limit)
+	return in.shows(z3, finish(head+inRange(f), o.ind.bad), limit)
 }
 
 // inRange says that f.at elements were folded and one is left.
@@ -509,14 +545,14 @@ func saidOf(claims []string, fromTo ...string) string {
 // together, given head.
 func (in *inductions) shownOf(z3, head string, f foldOf, limit Limit) ([]string, error) {
 	n := sort{bits: 64, signed: true}
-	held, err := kept(z3, head, in.claimsOf(f), nil, func(c string) string {
+	held, err := in.kept(z3, head, in.claimsOf(f), nil, func(c string) string {
 		return rewritten(c, f.acc, f.init, f.at, bvLit(0, n))
 	}, limit)
 	if err != nil {
 		return nil, err
 	}
 	return steady(held, func(held []string) ([]string, error) {
-		return kept(z3, head+inRange(f)+saidOf(held), held, nil, func(c string) string {
+		return in.kept(z3, head+inRange(f)+saidOf(held), held, nil, func(c string) string {
 			return rewritten(c, f.acc, f.step, f.at, fmt.Sprintf("(bvadd %s %s)", f.at, bvLit(1, n)))
 		}, limit)
 	})
@@ -524,7 +560,7 @@ func (in *inductions) shownOf(z3, head string, f foldOf, limit Limit) ([]string,
 
 // kept are those of claims that head shows to hold, each as at writes it, with
 // what the calls in them of the functions recs are.
-func kept(z3, head string, claims, recs []string, at func(string) string, limit Limit) ([]string, error) {
+func (in *inductions) kept(z3, head string, claims, recs []string, at func(string) string, limit Limit) ([]string, error) {
 	if len(claims) == 0 {
 		return nil, nil
 	}
@@ -532,12 +568,12 @@ func kept(z3, head string, claims, recs []string, at func(string) string, limit 
 	for i, c := range claims {
 		all[i] = at(c)
 	}
-	if ok, err := shows(z3, finish(head+unfolded(recs, all...), "(not "+and(all...)+")"), limit); ok || err != nil {
+	if ok, err := in.shows(z3, finish(head+unfolded(recs, all...), "(not "+and(all...)+")"), limit); ok || err != nil {
 		return claims, err
 	}
 	var out []string
 	for i, c := range claims {
-		ok, err := shows(z3, finish(head+unfolded(recs, all[i]), "(not "+all[i]+")"), limit)
+		ok, err := in.shows(z3, finish(head+unfolded(recs, all[i]), "(not "+all[i]+")"), limit)
 		if err != nil {
 			return nil, err
 		}

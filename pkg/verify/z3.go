@@ -255,11 +255,8 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			err     error
 		)
 		shown, indErr := v.byInduction(z3, o, limit)
-		if stop(indErr) {
-			continue
-		}
-		// Any other error of the solver's is met again below, if it is one of
-		// the question's own.
+		// An error leaves the question to be asked as ever: it is the solver's
+		// on a case, and one of the question's own is met again below.
 		switch {
 		case shown:
 			verdict = "unsat"
@@ -284,6 +281,10 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				}
 				err = interrupted(cerr)
 			}
+		}
+		if err == nil && verdict != "unsat" && verdict != "sat" {
+			// The case interrupted might have shown what this did not decide.
+			err = interrupted(indErr)
 		}
 		if limit.early > 1 && (err != nil || verdict != "unsat") {
 			if v.undecided == nil {

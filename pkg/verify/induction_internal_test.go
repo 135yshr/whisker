@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,9 +132,8 @@ func tryLists() [][]int64 {
 	return out
 }
 
-// shownIn is what of f, the last function of src, an induction shows: whether
-// each of its ensures and each of its other obligations are.
-func shownIn(t *testing.T, z3, src string) (ensures, others bool) {
+// lastFunc is the translation of the last function of src.
+func lastFunc(t *testing.T, src string) *Verification {
 	t.Helper()
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
@@ -146,9 +147,22 @@ func shownIn(t *testing.T, z3, src string) (ensures, others bool) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, src)
 	}
+	return v
+}
+
+// shownIn is what of f, the last function of src, an induction shows: whether
+// each of its ensures and each of its other obligations are.
+func shownIn(t *testing.T, z3, src string) (ensures, others bool) {
+	t.Helper()
+	v := lastFunc(t, src)
 	ensures, others = true, true
 	for _, o := range v.Obligations {
-		ok, err := v.byInduction(z3, o, Limit{})
+		// The induction alone, without what byInduction remembers.
+		ok := v.inductive(o)
+		var err error
+		if ok {
+			ok, err = v.induct(z3, o, Limit{}.Share(inductionShare))
+		}
 		if err != nil {
 			t.Fatalf("%v\n%s", err, src)
 		}
@@ -326,5 +340,37 @@ func TestTheCasesHaveNothingToUnfold(t *testing.T) {
 	}
 	if got := unfolded(recs, `(> (len (tl xs)) 0)`, `(= s "(len xs)")`); got != "(assert (= (len (tl xs)) (len.once (tl xs))))\n" {
 		t.Errorf("unfolded: %s", got)
+	}
+}
+
+// A case z3 is interrupted at loses no counterexample: the question is asked
+// as ever, and only one it does not decide is undecided.
+func TestAnInterruptedCaseLosesNoCounterexample(t *testing.T) {
+	t.Parallel()
+	solver, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script to stand in for z3")
+	}
+	// It is killed on every question with the steps of a case, and answers the
+	// others.
+	limit := Limit{Steps: 1_000_000}
+	steps := limit.Share(inductionShare).steps("")
+	z3 := filepath.Join(t.TempDir(), "z3")
+	stand := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rlimit=%d\\ *) kill -KILL $$;; esac\nexec %s \"$@\"\n", steps, solver)
+	if err := os.WriteFile(z3, []byte(stand), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ensures string
+		want    Status
+	}{{"result >= 1", Counterexample}, {"result >= 0", Undecided}} {
+		src := "fn f(xs List[Int]) Int\n  ensures " + c.ensures + "\n{\n  fold(xs, 0, fn(a, x) { if x > a { x } else { a } })\n}\n"
+		v := lastFunc(t, src)
+		if rep, err := Run(v, z3, limit); err != nil || rep.Status != c.want {
+			t.Errorf("%s: got %+v, %v, want %s", c.ensures, rep, err, c.want)
+		}
 	}
 }

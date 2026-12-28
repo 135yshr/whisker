@@ -96,8 +96,9 @@ What keeps this from proving what is not so:
   question is asked as it always was, so no counterexample comes from here and
   none is lost.
 
-Each case is given a fixed part of the question's steps, so the answer is the
-same on any machine. The tests make programs at random and run what was shown of
+Each case is given a fixed part of the question's steps, and no more are asked
+once eight were not decided in theirs, so the answer is the same on any machine
+and arithmetic beyond the solver does not hold the question up for long. The tests make programs at random and run what was shown of
 them on some thousands of lists (`pkg/verify/induction_internal_test.go`), and
 hold contracts that are nearly right to a counterexample or `unknown`
 (`pkg/verify/induction_test.go`).
