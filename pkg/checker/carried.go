@@ -193,23 +193,25 @@ func (c *Checker) boundOrEffectful(name string) bool {
 // above where it is bound turned out to hold a function with effects: the
 // body that read it did not know. What only that check says is added.
 func (c *Checker) checkForwardReads(prog *ast.Program) {
-	known := map[string]bool{}
+	if len(c.readForward) == 0 {
+		return
+	}
+	held := c.effectfulBindings(prog)
 	for name := range c.effectGlobals {
-		known[name] = true
+		held[name] = true
 	}
+	news := false
 	for name := range c.readForward {
-		if t, ok := c.scopes[0][name]; ok && !known[name] && c.carriesEffect(t) {
-			known[name] = true
-		}
+		news = news || (held[name] && !c.effectGlobals[name])
 	}
-	if len(known) == len(c.effectGlobals) {
+	if !news {
 		return
 	}
 	s := newChecker()
 	s.strict, s.testFile = c.strict, c.testFile
 	s.goPackages, s.info.GoPackages = c.goPackages, c.goPackages
 	s.goMemberErrors = c.goMemberErrors
-	s.effectGlobals = known
+	s.effectGlobals = held
 	s.check(prog)
 	said := map[string]bool{}
 	for _, e := range c.errors {
@@ -222,10 +224,94 @@ func (c *Checker) checkForwardReads(prog *ast.Program) {
 	}
 }
 
+// effectfulBindings are the top-level bindings that hold a function with
+// effects, and those made of one: a binding that names one above where it is
+// bound was checked without knowing, and so was what names that binding. All
+// of them are found here, so that one more check is enough however long the
+// chain is.
+func (c *Checker) effectfulBindings(prog *ast.Program) map[string]bool {
+	namedBy := map[string][]string{}
+	found := map[string]bool{}
+	var next []string
+	add := func(name string) {
+		if !found[name] {
+			found[name] = true
+			next = append(next, name)
+		}
+	}
+	for _, stmt := range prog.Stmts {
+		var names []string
+		var value ast.Expr
+		switch s := stmt.(type) {
+		case *ast.VarStmt:
+			names, value = []string{s.Name}, s.Value
+		case *ast.DestructStmt:
+			for _, b := range ast.PatternBindings(s.Pattern) {
+				names = append(names, b.Name)
+			}
+			value = s.Value
+		default:
+			continue
+		}
+		for _, name := range names {
+			t, ok := c.scopes[0][name]
+			if !ok {
+				continue
+			}
+			if c.carriesEffect(t) {
+				add(name)
+			}
+			// What another binding holds can only be hidden in a part of
+			// this one that has no known type.
+			if !hasUnknown(t) {
+				continue
+			}
+			for node := range ast.Preorder(value) {
+				if id, ok := node.(*ast.Ident); ok && c.topLevelNames[id.Name] && !c.info.LocalRefs[id] {
+					namedBy[id.Name] = append(namedBy[id.Name], name)
+				}
+			}
+		}
+	}
+	for len(next) > 0 {
+		name := next[len(next)-1]
+		next = next[:len(next)-1]
+		for _, by := range namedBy[name] {
+			add(by)
+		}
+	}
+	return found
+}
+
+// hasUnknown reports whether t has in it a part of no known type.
+func hasUnknown(t types.Type) bool {
+	switch x := types.Unwrap(t).(type) {
+	case types.AnyType:
+		return true
+	case types.FuncType:
+		return hasUnknown(x.Return) || slices.ContainsFunc(x.Params, hasUnknown)
+	case types.ListType:
+		return hasUnknown(x.Elem)
+	case types.MapType:
+		return hasUnknown(x.Val)
+	case types.DecoderType:
+		return hasUnknown(x.Elem)
+	case types.TupleType:
+		return slices.ContainsFunc(x.Elems, hasUnknown)
+	case types.StructType:
+		return slices.ContainsFunc(x.Args, hasUnknown)
+	case types.SumType:
+		return slices.ContainsFunc(x.Args, hasUnknown)
+	case types.NewType:
+		return hasUnknown(x.Underlying)
+	}
+	return false
+}
+
 // unknownPartOf is the type of a part taken out of a value of type whole when
 // nothing else says what it is: unknown, and able to hold a function with
 // effects where whole is.
-func unknownPartOf(whole types.Type) types.Type {
+func unknownPartOf(whole types.Type) types.AnyType {
 	a, ok := types.Unwrap(whole).(types.AnyType)
 	return types.AnyType{Effect: ok && a.Effect}
 }

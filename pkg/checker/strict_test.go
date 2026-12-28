@@ -330,3 +330,14 @@ func TestStrictModeRefusesAPartlyUnknownValueWhereAPureFunctionIsHeld(t *testing
 			wsk: "effect fn run(xs List[Dynamic]) Int {\n  ys List[effect fn(Int) Int] := xs\n  0\n}\n"},
 	})
 }
+
+// A builtin named has no function type, and a pure one is pure all the same.
+func TestStrictModeAllowsAComposedPureBuiltin(t *testing.T) {
+	t.Parallel()
+	runStrictCases(t, []strictCase{
+		{name: "two pure builtins", wsk: "fn f() {\n  g := upper >> trim\n  _ := g(\" a \")\n}\n"},
+		{name: "two pure builtins the other way", wsk: "fn f() {\n  g := trim << upper\n  _ := g(\" a \")\n}\n"},
+		{name: "an unknown value with a pure builtin", wsk: "fn f(h Dynamic) {\n  g := upper >> h\n  _ := g(\"a\")\n}\n",
+			wantWsk: "which has side effects"},
+	})
+}
