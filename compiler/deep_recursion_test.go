@@ -111,17 +111,20 @@ func TestTheLineOfADeepRecursionIsNotAHelpers(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("the stack is not read on " + runtime.GOARCH)
 	}
+	// down calls itself through map, so each of its calls takes much of the
+	// stack and there are few enough of them for each to afford sum, a recursion
+	// of its own that returns.
 	got := runBinary(t, `fn twice(n Int) Int { id(n) * 2 }
 fn id(n Int) Int { n }
 fn sum(n Int) Int { if n == 0 { 0 } else { n + sum(n - 1) } }
 fn down(n Int) Int {
-  x := twice(n) + sum(1000)
-  down(n + 1) + x
+  x := twice(n) + sum(60)
+  fold(map([n + 1], fn(m) { down(m) }), x, fn(a, b) { a + b })
 }
 print(down(0))
 `)
 	want := defectOutcome{
-		stderr: "prog.wsk:6:15: error: recursion too deep: the calls have filled the stack",
+		stderr: "prog.wsk:6:3: error: recursion too deep: the calls have filled the stack",
 		status: 3,
 	}
 	if got != want {
