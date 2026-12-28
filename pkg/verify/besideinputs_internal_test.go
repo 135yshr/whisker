@@ -47,6 +47,26 @@ esac`)
 	}
 }
 
+// The short strings are given as many steps where JSON is read, and values of its
+// types are tried after them, as where it is not.
+func TestTheShortStringsHaveTheirStepsWhereJSONIsRead(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	head := byteAtDecl + "\n(declare-const s String)\n"
+	o := Obligation{head: head, goal: "true", Script: finish(head, "true")}
+	z3 := fakeSolver(t, `case "$1 $script" in
+"rlimit=10000 "*'(define-fun byte_at'*'"c"'*) printf 'sat\n((s "c"))\n(:rlimit 10)\n' ;;
+*) printf 'unknown\n(:rlimit 999999999)\n' ;;
+esac`)
+	o.goal = `(= s "c")`
+	for _, json := range []bool{false, true} {
+		v := &Verification{Params: []Param{{Sym: "s", Sort: "String"}}, readsJSON: json, jsonSamples: jsonSamplesOf(&goreader.JSONType{Kind: goreader.JSONInt})}
+		verdict, model, _, err := v.tryCandidates(t.Context(), z3, o, Limit{Steps: 70_000, short: new(atomic.Bool)})
+		if verdict != "sat" || model["s"].atom != `"c"` || err != nil {
+			t.Errorf("JSON is read %v: %s, %v, %v", json, verdict, model, err)
+		}
+	}
+}
+
 // What rests on what is only promised is left to the solver first: an input
 // that breaks it may be no counterexample where another is.
 func TestAnInputIsNotPreferredWhereItMayNotBeReal(t *testing.T) {

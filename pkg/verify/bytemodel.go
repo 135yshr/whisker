@@ -635,8 +635,6 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 		return !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Sym == root })
 	})
 	inputs, own := v.candidates(o)
-	// Each has its part of what they are given in all, however many they are.
-	each := max(candidateShare, (len(inputs)+candidateWorkers-1)/candidateWorkers)
 	var fallback *asked
 	for start := 0; start < len(inputs); start += candidateWorkers {
 		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
@@ -652,6 +650,12 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 				script := stripMarked(head+fixed+groundStrings(v.Params, candidate, head, nil)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
 				return solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, limit.Share(share))
 			}
+			// The short strings have the part they have where no JSON is read,
+			// and the values after them half of it, for as much again at most.
+			share := candidateShare
+			if own > 0 && start+i >= own {
+				share *= 2
+			}
 			wg.Go(func() {
 				if stated && slices.ContainsFunc(v.Params, func(p Param) bool {
 					c, ok := stringValue(valueOf(candidate, p))
@@ -663,7 +667,7 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 						return
 					}
 				}
-				cv, cm, ca, cerr := ask(head, each)
+				cv, cm, ca, cerr := ask(head, share)
 				answers[i] = asked{cv, cm, ca, cerr}
 			})
 		}
