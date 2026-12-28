@@ -131,7 +131,7 @@ Whisker was forked from [Meow](https://github.com/135yshr/meow).
 ```sh
 make hooks        # once: git push then runs make test first
 make build        # go build -o whisker ./cmd/whisker
-make test         # go test ./...  (needs z3 4.13.3 or a later 4.13)
+make test         # all the tests  (needs z3 4.13.3 or a later 4.13)
 make test-update  # regenerate the golden files
 make lint         # golangci-lint run ./...
 make generate     # after changing the token types
