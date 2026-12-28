@@ -13,7 +13,6 @@ import (
 	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/scope"
-	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // A clause says what it says through the names it uses: `ensures small(result)`
@@ -54,7 +53,7 @@ func promisesOf(oldProg, newProg *ast.Program) []promise {
 	renames := guardRenames(oldFns, order, newFns, newOrder, nil)
 	for _, name := range order {
 		fn, now := oldFns[name], newFns[name]
-		property := verify.IsProperty(fn)
+		property := guardedProperty(fn)
 		if now == nil {
 			to := renames[name].to
 			if property {
@@ -260,6 +259,12 @@ func topNamesOf(p *ast.Program) *topNames {
 // What a property uses of the file it tests is what it tests, whose body is
 // free to change, so only what the test file itself declares is compared.
 func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program) []string {
+	return guardUsesAmong(file, oldProg, newProg, oldTested, newTested, oldTested != nil)
+}
+
+// guardUsesAmong is guardUses where oldTested and newTested are every other file
+// of the program, of which test says that file tests them.
+func guardUsesAmong(file string, oldProg, newProg, oldTested, newTested *ast.Program, test bool) []string {
 	join := func(tested, prog *ast.Program) *ast.Program {
 		if tested == nil {
 			return prog
@@ -299,7 +304,7 @@ func guardUses(file string, oldProg, newProg, oldTested, newTested *ast.Program)
 		// theirs reports whether name is declared by what a property tests.
 		// One in the file it tests cannot be told from what it tests.
 		theirs := func(name string) bool {
-			return p.property && wasTop.declared(name) && (oldTested == nil || tested.declared(name))
+			return p.property && wasTop.declared(name) && (!test || tested.declared(name))
 		}
 		use := func(name string) {
 			if !slices.Contains(users[name], p.what) {

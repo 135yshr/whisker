@@ -19,7 +19,6 @@ import (
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/verify"
-	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // What a proof reads of Go is part of what it proves: a theorem about a pure
@@ -271,13 +270,16 @@ func (g *goSince) keepOutsideReplaces(tree string) error {
 type goRead struct{ path, name string }
 
 // goReads lists the Go functions and methods of its module that prog reads
-// as pure, checked against gp.
-func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
+// as pure, checked against gp: in the file of that name, or in all of it for "".
+func goReads(prog *ast.Program, gp types.GoPackages, file string) []goRead {
 	info, _ := checker.New(checker.WithGoPackages(gp)).Check(prog)
 	seen := map[goRead]bool{}
 	var out []goRead
 	for _, ms := range []map[*ast.MemberExpr]types.GoMember{info.GoReadFuncs, info.GoReadMethods} {
-		for _, m := range ms {
+		for at, m := range ms {
+			if file != "" && at.Pos().File != file {
+				continue
+			}
 			r := goRead{m.Path, m.Name}
 			if !seen[r] {
 				seen[r] = true
@@ -301,7 +303,9 @@ func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
 type goFile struct {
 	name, rel, path string
 	prog, tested    *ast.Program
-	reads           bool
+	// all is the whole program that prog is a file of, when it imports others.
+	all   *ast.Program
+	reads bool
 }
 
 // guardGo compares the Go that the program of f, as it was at the revision,
@@ -312,7 +316,14 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	// The checker rewrites what it reads.
 	own := copyProgram(f.prog)
 	all, opts := own, []checker.Option(nil)
-	if f.tested != nil {
+	switch {
+	case f.all != nil:
+		all = copyProgram(f.all)
+		own = ofFile(all, f.rel)
+		if isTestFile(f.rel) {
+			opts = append(opts, checker.WithTestFile())
+		}
+	case f.tested != nil:
 		all, opts = joinTest(copyProgram(f.tested), own), append(opts, checker.WithTestFile())
 	}
 	if len(guardGoImports(all)) == 0 {
@@ -329,7 +340,11 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	defer releaseOld()
 	var reads []goRead
 	if f.reads {
-		reads = goReads(copyProgram(f.prog), oldGP)
+		if f.all != nil {
+			reads = goReads(copyProgram(f.all), oldGP, f.rel)
+		} else {
+			reads = goReads(copyProgram(f.prog), oldGP, "")
+		}
 	}
 	named := goNames(own, all)
 	if len(reads) == 0 && len(named) == 0 {
@@ -449,16 +464,6 @@ func goPackagesOf(f *goreader.Func) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// importsGo reports whether the program at path parses and imports Go.
-func importsGo(path string) bool {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	prog, errs := whisker.Parse(string(src), path)
-	return len(errs) == 0 && len(guardGoImports(prog)) > 0
 }
 
 // shortList is names joined with commas, the first few of them.

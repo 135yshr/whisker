@@ -16,7 +16,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -108,7 +107,20 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
+	repos := map[string]*guardFiles{}
+	filesAt := func(top string) (*guardFiles, error) {
+		if repos[top] == nil {
+			gs, err := sinceAt(top)
+			if err != nil {
+				return nil, err
+			}
+			repos[top] = newGuardFiles(gs)
+		}
+		return repos[top], nil
+	}
+
 	var targets []guardTarget
+	under := "" // what check verifies with no files named
 	if len(patterns) == 0 {
 		from := e.gitDir
 		if from == "" {
@@ -124,11 +136,17 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: %s is not a revision of this repository\n", since)
 			return 1
 		}
-		gs, err := sinceAt(top)
+		if under, err = gitOutput(from, "rev-parse", "--show-prefix"); err != nil {
+			fmt.Fprintf(stderr, "error: guard needs a git repository: %v\n", err)
+			return 1
+		}
+		under = strings.TrimSuffix(under, "\n")
+		among, err := filesAt(top)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
 		}
+		gs := among.gs
 		seen := map[string]bool{}
 		for _, name := range gs.changed {
 			if !strings.HasSuffix(name, dialect.Whisker.Ext) {
@@ -151,14 +169,15 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			seen[name] = true
 			path := filepath.Join(top, filepath.FromSlash(name))
 			switch {
-			case len(gs.goChanged(path)) > 0 && importsGo(path):
+			case among.importsChanged(name):
+				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name})
+			case len(gs.goChanged(path)) > 0 && among.importsGo(name):
 				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name, forGo: true})
 			case slices.Contains(gs.changed, proofFile(name)):
 				// Its proof file changed, and may be gone.
 				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name})
 			}
 		}
-		slices.SortFunc(targets, func(a, b guardTarget) int { return strings.Compare(a.name, b.name) })
 	} else {
 		files, err := resolveLintPaths(patterns)
 		if err != nil {
@@ -196,9 +215,27 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	targeted := map[string]bool{}
+	// What a file rests on is compared with it, as verify verifies it, whatever
+	// the command line names.
 	for _, t := range targets {
-		targeted[absPath(t.path)] = true
+		g, err := filesAt(t.top)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		g.targets[t.rel] = t
+		if strings.HasPrefix(t.rel, under) {
+			g.verify(t.rel)
+		}
+	}
+	for _, t := range slices.Clone(targets) {
+		targets = append(targets, repos[t.top].addImported(t)...)
+	}
+	if len(patterns) == 0 {
+		slices.SortFunc(targets, func(a, b guardTarget) int { return strings.Compare(a.name, b.name) })
+	}
+	for _, g := range repos {
+		g.findMoves()
 	}
 
 	if _, err := verify.FindSolver(); unsupportedSolver(err) && len(targets) > 0 {
@@ -236,15 +273,10 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		if link.ImportsFiles(oldProg) || link.ImportsFiles(newProg) {
-			fmt.Fprintf(stderr, "error: %s imports another file, and guard does not yet compare a program of several files\n", t.name)
-			status = 1
-			continue
-		}
-		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, stderr))
 		// A file and its test file are one program. What is compared of the
 		// two together is compared by the source file when both are.
-		otherTargeted := targeted[absPath(companionPath(t.path))]
+		among := repos[t.top]
+		_, otherTargeted := among.targets[companionPath(t.rel)]
 		said := stderr
 		if otherTargeted {
 			said = io.Discard // it is compared itself, and reports this
@@ -258,10 +290,29 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 		}
 		isTest := isTestFile(t.path)
-		if !isTest {
+		several := among.several(t.rel)
+		var lines, notes []string
+		if several {
+			prove := among.prover(t.rel, func(was, now *ast.Program) tightenProver {
+				z3, noSolver := verify.FindSolver()
+				if noSolver != nil {
+					return nil
+				}
+				return programProver(z3, was, now, limit, stderr)
+			})
+			lines, notes, err = among.guardSeveral(t, ok && !otherTargeted, prove)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				status = 1
+				continue
+			}
+		} else {
+			lines, notes = guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, stderr))
+		}
+		if !several && !isTest {
 			lines = append(lines, guardUses(t.name, oldProg, newProg, nil, nil)...)
 		}
-		if ok {
+		if ok && !several {
 			switch {
 			case isTest:
 				lines = append(lines, guardUses(t.name, oldProg, newProg, oldOther, newOther)...)
@@ -276,13 +327,13 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				lines = append(lines, guardModels(t.name, joinTest(oldOther, oldProg), joinTest(newOther, newProg))...)
 			}
 		}
-		if newSrc != "" {
+		if newSrc != "" || len(among.moves[t.rel]) > 0 {
 			gs, err := sinceAt(t.top)
 			if err != nil {
 				fmt.Fprintf(stderr, "error: %v\n", err)
 				return 1
 			}
-			if changed := gs.goChanged(t.path); len(changed) > 0 {
+			if changed := gs.goChanged(among.pathNow(t.rel)); len(changed) > 0 {
 				if t.forGo {
 					notes = append(notes, fmt.Sprintf("%s: compared because the Go of its module changed since %s (%s)", t.name, since, shortList(changed)))
 				}
@@ -293,7 +344,16 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				if ok && !isTest && !otherTargeted && len(newOther.Stmts) > 0 {
 					files = append(files, goFile{name: companionPath(t.name), rel: companionPath(t.rel), path: companionPath(t.path), prog: oldOther, tested: oldProg})
 				}
-				for _, f := range files {
+				for i, f := range files {
+					if several {
+						var err error
+						if files[i], err = among.goFileOf(f.name, f.rel, f.reads); err != nil {
+							fmt.Fprintf(stderr, "error: %s at %s cannot be read with what it imports:\n%v\n", f.name, since, err)
+							status = 1
+							continue
+						}
+						f = files[i]
+					}
 					goLines, err := gs.guardGo(f)
 					if err != nil {
 						fmt.Fprintf(stderr, "error: %v\n", err)
@@ -400,10 +460,6 @@ func guardCompanion(t guardTarget, since string, stderr io.Writer) (oldProg, new
 	oldProg, oldErrs := whisker.Parse(oldSrc, name)
 	newProg, newErrs := whisker.Parse(string(data), name)
 	if len(oldErrs)+len(newErrs) == 0 {
-		if link.ImportsFiles(oldProg) || link.ImportsFiles(newProg) {
-			fmt.Fprintf(stderr, "error: %s imports another file, and guard does not yet compare a program of several files\n", name)
-			return nil, nil, false, nil
-		}
 		return oldProg, newProg, true, nil
 	}
 	if len(oldErrs) > 0 {
@@ -502,6 +558,12 @@ func solverProver(oldSrc, newSrc string, limit verify.Limit, stderr io.Writer) t
 	if len(oldErrs)+len(newErrs) > 0 {
 		return nil
 	}
+	return programProver(z3, oldProg, newProg, limit, stderr)
+}
+
+// programProver is solverProver of programs read already, which are the
+// checker's to rewrite.
+func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit, stderr io.Writer) tightenProver {
 	oldInfo, errs := checker.New().Check(oldProg)
 	if len(errs) > 0 {
 		return nil
@@ -540,8 +602,10 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 }
 
 // guardDecls is guardCompareWith without what the declarations use and without
-// the models, which are compared with the companion file read too.
-func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
+// the models, which are compared with the companion file read too. imported are
+// Go packages whose import is not one added: what came from another file used
+// them there.
+func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver, imported ...string) (out, notes []string) {
 	req, ens, eff := "requires", "ensures", "effect"
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)
@@ -613,7 +677,7 @@ func guardDecls(file string, oldProg, newProg *ast.Program, prove tightenProver)
 	out, notes = append(out, lost...), append(notes, renamed...)
 	out = append(out, guardInvariants(file, oldProg, newProg)...)
 	had := map[string]bool{}
-	for _, p := range guardGoImports(oldProg) {
+	for _, p := range append(guardGoImports(oldProg), imported...) {
 		had[p] = true
 	}
 	for _, p := range guardGoImports(newProg) {

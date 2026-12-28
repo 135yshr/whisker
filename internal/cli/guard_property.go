@@ -9,7 +9,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/token"
-	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // guardProperties reports the properties that were loosened: one that is gone,
@@ -21,7 +20,7 @@ import (
 func guardProperties(file string, oldFns map[string]*ast.FuncStmt, order []string, newFns map[string]*ast.FuncStmt, newOrder []string) (out, notes []string) {
 	for _, name := range order {
 		of := oldFns[name]
-		if !verify.IsProperty(of) {
+		if !guardedProperty(of) {
 			continue
 		}
 		nf, ok := newFns[name]
@@ -49,7 +48,7 @@ func renamedProperty(of *ast.FuncStmt, oldFns, newFns map[string]*ast.FuncStmt, 
 	var same []string
 	for _, cand := range newOrder {
 		c := newFns[cand]
-		if _, existed := oldFns[cand]; !existed && verify.IsProperty(c) && sameSignature(of, c) &&
+		if _, existed := oldFns[cand]; !existed && guardedProperty(c) && sameSignature(of, c) &&
 			len(lostAssertions(of, c)) == 0 {
 			same = append(same, cand)
 		}
