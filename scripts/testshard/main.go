@@ -10,6 +10,10 @@
 // written down for it. weights.txt says how long the slow ones take, to make
 // the shares even; a test it does not name counts as a short one. REPORT is
 // what go test -json wrote.
+//
+// A test too long for one share is split: weights.txt names its subtests too,
+// each is dealt out as a test is, and the test's own share runs the rest of it,
+// the subtests not named included.
 package main
 
 import (
@@ -24,6 +28,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -37,6 +42,8 @@ const (
 	// the weight from which -weigh names one, both in seconds.
 	unnamed = 0.3
 	least   = 1.0
+	// split is the weight from which -weigh splits a test into its subtests.
+	split = 60.0
 )
 
 type test struct{ pkg, name string }
@@ -53,7 +60,7 @@ func main() {
 	short := flag.Bool("short", false, "pass -short to go test")
 	// Under CI's three minutes a job, so that a test that hangs is named by go
 	// test rather than lost when the job is canceled.
-	timeout := flag.String("timeout", "2m", "go test's -timeout")
+	timeout := flag.String("timeout", "150s", "go test's -timeout")
 	report := flag.String("weigh", "", "write weights.txt from this go test -json report")
 	flag.Parse()
 	var err error
@@ -85,53 +92,143 @@ func run(shard, of int, short bool, timeout string, patterns []string) error {
 	if err != nil {
 		return err
 	}
-	share := deal(tests, weights, of)[shard-1]
-	names := map[string][]string{}
-	for _, t := range share {
-		names[t.pkg] = append(names[t.pkg], t.name)
-	}
-	fmt.Printf("testshard: share %d of %d, %d of %d tests\n", shard, of, len(share), len(tests))
+	all := units(tests, weights)
+	share := deal(all, weights, of)[shard-1]
+	runs := plan(share, all)
+	fmt.Printf("testshard: share %d of %d, %d of %d tests and parts\n", shard, of, len(share), len(all))
 
-	// The packages run side by side, as many at once as go test would run,
-	// those with most to do first. Each one's output is kept until it ends,
-	// so that two are not mixed.
-	load := map[string]float64{}
-	for _, t := range share {
-		load[t.pkg] += max(weights[t], unnamed)
+	// The runs go side by side, as many at once as go test would run
+	// packages, those with most to do first. Each one's output is kept until
+	// it ends, so that two are not mixed.
+	for i := range runs {
+		for _, t := range runs[i].units {
+			runs[i].load += cmp.Or(weights[t], unnamed)
+		}
 	}
-	pkgs := slices.SortedFunc(maps.Keys(names), func(a, b string) int {
-		return cmp.Or(cmp.Compare(load[b], load[a]), cmp.Compare(a, b))
-	})
+	slices.SortStableFunc(runs, func(a, b goTest) int { return cmp.Compare(b.load, a.load) })
 	free := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
 		failed []string
 	)
-	for _, pkg := range pkgs {
-		in := names[pkg]
+	for _, r := range runs {
 		free <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-free }()
-			slices.Sort(in)
-			args := []string{"test", "-count=1", "-timeout", timeout, "-short=" + strconv.FormatBool(short),
-				"-run", "^(" + strings.Join(in, "|") + ")$", pkg}
-			out, err := exec.Command("go", args...).CombinedOutput()
+			args := append([]string{"test", "-count=1", "-timeout", timeout, "-short=" + strconv.FormatBool(short)}, r.args...)
+			out, err := exec.Command("go", append(args, r.pkg)...).CombinedOutput()
 			mu.Lock()
 			defer mu.Unlock()
 			_, _ = os.Stdout.Write(out)
 			if err != nil {
-				fmt.Printf("testshard: go test %s: %v\n", pkg, err)
-				failed = append(failed, pkg)
+				fmt.Printf("testshard: go test %s %s: %v\n", strings.Join(r.args, " "), r.pkg, err)
+				failed = append(failed, r.pkg)
 			}
 		})
 	}
 	wg.Wait()
 	if len(failed) > 0 {
 		slices.Sort(failed)
-		return fmt.Errorf("failed: %s", strings.Join(failed, " "))
+		return fmt.Errorf("failed: %s", strings.Join(slices.Compact(failed), " "))
 	}
 	return nil
+}
+
+// units are what is dealt out: each test, and the subtests weights names of
+// one, each under the name TEST/SUBTEST.
+func units(tests []test, weights map[test]float64) []test {
+	listed := map[test]bool{}
+	for _, t := range tests {
+		listed[t] = true
+	}
+	all := slices.Clone(tests)
+	for t := range weights {
+		if top, _, ok := strings.Cut(t.name, "/"); ok && listed[test{t.pkg, top}] {
+			all = append(all, t)
+		}
+	}
+	return all
+}
+
+// goTest is one run of go test: its flags, its package and what it covers.
+type goTest struct {
+	pkg   string
+	args  []string
+	units []test
+	load  float64
+}
+
+// plan is the runs that cover a share of all. The whole tests of a package run
+// together. A split test runs by itself: the share that has the test itself
+// runs all of it but the subtests other shares have, so that a subtest nothing
+// names yet is run too, and another share runs its own subtests alone.
+func plan(share, all []test) []goTest {
+	mine := map[test]bool{}
+	for _, t := range share {
+		mine[t] = true
+	}
+	subs := map[test][]string{}
+	for _, t := range all {
+		if top, sub, ok := strings.Cut(t.name, "/"); ok {
+			k := test{t.pkg, top}
+			subs[k] = append(subs[k], sub)
+		}
+	}
+	whole := map[string][]test{}
+	var runs []goTest
+	done := map[test]bool{}
+	for _, t := range share {
+		top, _, _ := strings.Cut(t.name, "/")
+		k := test{t.pkg, top}
+		if subs[k] == nil {
+			whole[t.pkg] = append(whole[t.pkg], t)
+			continue
+		}
+		if done[k] {
+			continue
+		}
+		done[k] = true
+		r := goTest{pkg: t.pkg}
+		var in, out []string
+		for _, sub := range subs[k] {
+			if u := (test{t.pkg, top + "/" + sub}); mine[u] {
+				in = append(in, sub)
+				r.units = append(r.units, u)
+			} else {
+				out = append(out, sub)
+			}
+		}
+		switch {
+		case !mine[k]:
+			r.args = []string{"-run", "^" + top + "$/" + anyOf(in)}
+		case len(out) == 0:
+			r.args = []string{"-run", "^" + top + "$"}
+			r.units = append(r.units, k)
+		default:
+			r.args = []string{"-run", "^" + top + "$", "-skip", "^" + top + "$/" + anyOf(out)}
+			r.units = append(r.units, k)
+		}
+		runs = append(runs, r)
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(whole)) {
+		var names []string
+		for _, t := range whole[pkg] {
+			names = append(names, t.name)
+		}
+		runs = append(runs, goTest{pkg: pkg, args: []string{"-run", anyOf(names)}, units: whole[pkg]})
+	}
+	return runs
+}
+
+// anyOf matches any of the names and nothing else.
+func anyOf(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = regexp.QuoteMeta(n)
+	}
+	slices.Sort(quoted)
+	return "^(" + strings.Join(quoted, "|") + ")$"
 }
 
 // list is every test, example and fuzz target of the packages.
@@ -227,8 +324,10 @@ func readWeights(r io.Reader) (map[test]float64, error) {
 }
 
 // weigh writes weights.txt from a report. A test's weight is the time of what
-// it runs: its subtests' when it has them, as a test that only starts parallel
-// ones is said to take no time.
+// it runs: that of its subtests, as a test that only starts parallel ones is
+// said to take little, or its own when that is more, as it is when the test
+// does work before them. A heavy test's subtests are named as well, and the
+// test is left with what they do not come to.
 func weigh(report string, out io.Writer) error {
 	f, err := os.Open(report)
 	if err != nil {
@@ -247,17 +346,41 @@ func weigh(report string, out io.Writer) error {
 			parents[test{t.pkg, t.name[:i]}] = true
 		}
 	}
+	// The time of each test and of each of its own subtests.
 	weights := map[test]float64{}
 	for t, s := range elapsed {
-		if !parents[t] {
-			top, _, _ := strings.Cut(t.name, "/")
-			weights[test{t.pkg, top}] += s
+		if parents[t] {
+			continue
+		}
+		top, rest, ok := strings.Cut(t.name, "/")
+		weights[test{t.pkg, top}] += s
+		if ok {
+			sub, _, _ := strings.Cut(rest, "/")
+			weights[test{t.pkg, top + "/" + sub}] += s
+		}
+	}
+	for t, s := range elapsed {
+		if w, ok := weights[t]; ok {
+			weights[t] = max(w, s)
+		}
+	}
+	total := maps.Clone(weights)
+	for t, w := range total {
+		top, _, ok := strings.Cut(t.name, "/")
+		k := test{t.pkg, top}
+		switch {
+		case !ok:
+		case total[k] < split:
+			delete(weights, t)
+		default:
+			weights[k] -= w
 		}
 	}
 	var lines []string
 	for t, w := range weights {
-		if w >= least {
-			lines = append(lines, fmt.Sprintf("%s %s %.1f\n", t.pkg, t.name, w))
+		_, _, sub := strings.Cut(t.name, "/")
+		if w >= least || !sub && total[t] >= split {
+			lines = append(lines, fmt.Sprintf("%s %s %.1f\n", t.pkg, t.name, max(w, 0.1)))
 		}
 	}
 	slices.Sort(lines)
