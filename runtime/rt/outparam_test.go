@@ -74,23 +74,23 @@ func TestOutParamAny(t *testing.T) {
 	if !isMap {
 		t.Fatalf("got %T, want a Dict", obj)
 	}
-	if got := m.Items["name"].String(); got != "Tama" {
+	if got := dictAt(m, "name").String(); got != "Tama" {
 		t.Errorf("name: %s", got)
 	}
-	if f, isFloat := m.Items["age"].(*rt.Float); !isFloat || f.Val != 3 {
-		t.Errorf("age: %v", m.Items["age"])
+	if f, isFloat := dictAt(m, "age").(*rt.Float); !isFloat || f.Val != 3 {
+		t.Errorf("age: %v", dictAt(m, "age"))
 	}
-	if l, isList := m.Items["tags"].(*rt.List); !isList || len(l.Items) != 2 || l.Items[1].String() != "b" {
-		t.Errorf("tags: %v", m.Items["tags"])
+	if l, isList := dictAt(m, "tags").(*rt.List); !isList || len(l.Items) != 2 || l.Items[1].String() != "b" {
+		t.Errorf("tags: %v", dictAt(m, "tags"))
 	}
-	if o, isMap := m.Items["owner"].(*rt.Map); !isMap || o.Items["id"].String() != "1.5" {
-		t.Errorf("owner: %v", m.Items["owner"])
+	if o, isMap := dictAt(m, "owner").(*rt.Map); !isMap || dictAt(o, "id").String() != "1.5" {
+		t.Errorf("owner: %v", dictAt(m, "owner"))
 	}
-	if _, isUnit := m.Items["x"].(*rt.UnitValue); !isUnit {
-		t.Errorf("x: %v", m.Items["x"])
+	if _, isUnit := dictAt(m, "x").(*rt.UnitValue); !isUnit {
+		t.Errorf("x: %v", dictAt(m, "x"))
 	}
-	if b, isBool := m.Items["ok"].(*rt.Bool); !isBool || !b.Val {
-		t.Errorf("ok: %v", m.Items["ok"])
+	if b, isBool := dictAt(m, "ok").(*rt.Bool); !isBool || !b.Val {
+		t.Errorf("ok: %v", dictAt(m, "ok"))
 	}
 
 	arr := okValue(t, unmarshal(`[1, "two", [3]]`))

@@ -2,9 +2,7 @@ package rttesting
 
 import (
 	"fmt"
-	"maps"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -100,8 +98,8 @@ func (w *argWriter) value(v rt.Value) (string, bool) {
 		return x.Type() + "(" + s + ")", ok
 	case *rt.Map:
 		var parts []string
-		for _, k := range slices.Sorted(maps.Keys(x.Items)) {
-			val, ok := w.value(x.Items[k])
+		for k, item := range x.All() {
+			val, ok := w.value(item)
 			if !ok {
 				return "", false
 			}

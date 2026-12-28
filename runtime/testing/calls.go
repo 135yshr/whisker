@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"maps"
 	"math"
 	"os"
 	"runtime/debug"
@@ -282,9 +281,9 @@ func EncodeValue(v rt.Value) string {
 	case *rt.Tuple:
 		return "(" + encodeAll(v.Elems) + ")"
 	case *rt.Map:
-		parts := make([]string, 0, len(v.Items))
-		for _, k := range slices.Sorted(maps.Keys(v.Items)) {
-			parts = append(parts, strconv.Quote(k)+":"+EncodeValue(v.Items[k]))
+		parts := make([]string, 0, v.Len())
+		for k, item := range v.All() {
+			parts = append(parts, strconv.Quote(k)+":"+EncodeValue(item))
 		}
 		return "%{" + strings.Join(parts, ",") + "}"
 	case *rt.Struct:

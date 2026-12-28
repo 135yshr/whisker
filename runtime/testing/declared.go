@@ -772,11 +772,10 @@ func DictGen(elem Gen) Gen {
 }
 
 func shrinkDict(m *rt.Map, shrinkVal func(rt.Value) []rt.Value) []rt.Value {
-	entries := make([]dictEntry, 0, len(m.Items))
-	for k, v := range m.Items {
+	entries := make([]dictEntry, 0, m.Len())
+	for k, v := range m.All() {
 		entries = append(entries, dictEntry{k, v})
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
 	var out []rt.Value
 	for _, c := range shrinkSlice(entries, func(e dictEntry) []dictEntry {
 		if shrinkVal == nil {

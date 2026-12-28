@@ -6,12 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -276,9 +274,9 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 		}
 	case leanexport.ShapeDict:
 		if m, ok := v.(*rt.Map); ok {
-			parts := make([]string, 0, len(m.Items))
-			for _, k := range slices.Sorted(maps.Keys(m.Items)) {
-				entry := []rt.Value{rt.NewString(k), m.Items[k]}
+			parts := make([]string, 0, m.Len())
+			for k, item := range m.All() {
+				entry := []rt.Value{rt.NewString(k), item}
 				shapes := []leanexport.Shape{{Kind: leanexport.ShapeBytes}, s.Elems[0]}
 				lit, err := literals(ns, entry, func(j int) leanexport.Shape { return shapes[j] }, "(", ")")
 				if err != nil {

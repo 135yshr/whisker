@@ -41,14 +41,14 @@ func TestAValueThatPointsBackAtItselfIsRead(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want a Dict", got)
 	}
-	if m.Items["name"].String() != "root" {
-		t.Errorf("name = %s, want root", m.Items["name"])
+	if dictAt(m, "name").String() != "root" {
+		t.Errorf("name = %s, want root", dictAt(m, "name"))
 	}
 	// What loops back is held, and is still the same Go value to hand on.
-	kids := m.Items["kids"].(*rt.List)
+	kids := dictAt(m, "kids").(*rt.List)
 	first := kids.Items[0].(*rt.Map)
-	if _, held := first.Items["parent"].(*rt.Opaque); !held {
-		t.Errorf("parent = %T, want it held", first.Items["parent"])
+	if _, held := dictAt(first, "parent").(*rt.Opaque); !held {
+		t.Errorf("parent = %T, want it held", dictAt(first, "parent"))
 	}
 	_ = got.String() // printing it must end too
 }
@@ -297,7 +297,7 @@ func TestPluralsAfterCapitalsStayWithTheirWord(t *testing.T) {
 	})
 	m := made.(*rt.Map)
 	for _, want := range []string{"uris", "root_cas", "policy_arns", "user_id", "http_server", "id"} {
-		if _, ok := m.Items[want]; !ok {
+		if _, ok := m.Get(want); !ok {
 			t.Errorf("no %q in %s", want, m)
 		}
 	}
@@ -382,7 +382,7 @@ func TestAMethodIsNotHiddenByAFieldThatDiffersInCase(t *testing.T) {
 	if got := rt.CallMember(made, "ok"); got.String() != "method" {
 		t.Errorf("v.ok() gave %s", got)
 	}
-	if got := made.(*rt.Map).Items["ok"]; got.String() != "true" {
+	if got := dictAt(made.(*rt.Map), "ok"); got.String() != "true" {
 		t.Errorf("v[\"ok\"] gave %s, want the field", got)
 	}
 	if got := rt.GetMember(made, "reason"); got.String() != "fine" {

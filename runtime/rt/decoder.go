@@ -1,9 +1,7 @@
 package rt
 
 import (
-	"maps"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -139,9 +137,9 @@ func DecodeDict(d Value) Value {
 		if !ok {
 			return nil, expected(path, "Dict", v)
 		}
-		out := make(map[string]Value, len(m.Items))
-		for _, k := range slices.Sorted(maps.Keys(m.Items)) {
-			got, msg := elem.run(m.Items[k], fieldPath(path, k))
+		out := make(map[string]Value, m.Len())
+		for k, v := range m.All() {
+			got, msg := elem.run(v, fieldPath(path, k))
 			if msg != "" {
 				return nil, msg
 			}

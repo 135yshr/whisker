@@ -820,8 +820,8 @@ func (x *exporter) toGoBody(t types.Type, gt string) string {
 		fmt.Fprintf(&b, "\t%s {\n\t\tout[i] = %s\n\t}\n\treturn out\n", rangeOver("i", "w.Items", t.Elem), x.toGo(t.Elem, "e"))
 	case types.MapType:
 		expect("*rt.Map", types.Spell(t))
-		fmt.Fprintf(&b, "\tout := make(%s, len(w.Items))\n", gt)
-		fmt.Fprintf(&b, "\t%s {\n\t\tout[k] = %s\n\t}\n\treturn out\n", rangeOver("k", "w.Items", t.Val), x.toGo(t.Val, "e"))
+		fmt.Fprintf(&b, "\tout := make(%s, w.Len())\n", gt)
+		fmt.Fprintf(&b, "\t%s {\n\t\tout[k] = %s\n\t}\n\treturn out\n", rangeOver("k", "w.All()", t.Val), x.toGo(t.Val, "e"))
 	case types.TupleType:
 		expect("*rt.Tuple", types.Spell(t))
 		fmt.Fprintf(&b, "\tif len(w.Elems) != %d {\n\t\tpanic(__mismatch(%q, v))\n\t}\n", len(t.Elems), types.Spell(t))

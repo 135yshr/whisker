@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -304,22 +303,19 @@ func (c *clipper) value(v Value) {
 		}
 		c.plain(")")
 	case *Map:
-		keys := make([]string, 0, len(v.Items))
-		for k := range v.Items {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
 		c.plain("{")
-		for i, k := range keys {
+		first := true
+		for k, item := range v.All() {
 			if c.cut {
 				return
 			}
-			if i > 0 {
+			if !first {
 				c.plain(", ")
 			}
+			first = false
 			c.plain(k)
 			c.plain(": ")
-			c.value(v.Items[k])
+			c.value(item)
 		}
 		c.plain("}")
 	case *Struct:
