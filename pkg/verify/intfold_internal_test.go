@@ -143,3 +143,16 @@ func TestTheFoldIsTheScript(t *testing.T) {
 		t.Error("no script was split or folded to false: the test reads nothing")
 	}
 }
+
+// A definition over several lines, as those of JSON are, is not read as its
+// first line: what is folded still calls it.
+func TestADefinitionOverSeveralLinesIsNotFolded(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"(let ((b (+ a 1)))", "(ite (< a 0) 0", "(+ a (* 2 a)"} {
+		def := "(define-fun g ((a Int)) Int " + first + "\n  (+ a 3)))\n"
+		folded, why := foldImageWhy("(declare-const x Int)\n" + def + "(assert (< (g (+ x 1 1)) 5))\n(check-sat)\n")
+		if !strings.Contains(folded, def) || !strings.Contains(folded, "(g (+ ") {
+			t.Errorf("%s: %s\n%s", first, why, folded)
+		}
+	}
+}

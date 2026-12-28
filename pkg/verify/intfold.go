@@ -107,13 +107,15 @@ func foldImageWhy(image string) (folded, why string) {
 		c := tops[0]
 		switch c.list[0].atom {
 		case "assert":
-			if len(c.list) == 2 {
+			if len(c.list) == 2 && closed(body) {
 				a := c.list[1]
 				lines = append(lines, line{text: l, mark: mark, assert: &a})
 				continue
 			}
 		case "define-fun":
-			if len(c.list) == 5 {
+			// Of one over several lines, as those of JSON are, the rest of
+			// the body is not read here: it is left a function by its name.
+			if len(c.list) == 5 && closed(body) {
 				var ps []string
 				for _, p := range c.list[2].list {
 					ps = append(ps, p.list[0].atom)
@@ -200,6 +202,23 @@ func foldImageWhy(image string) (folded, why string) {
 		fmt.Fprintf(&out, "(assert %s)%s\n", text, mark)
 	}
 	return out.String(), ""
+}
+
+// closed reports whether every parenthesis line opens is closed on it.
+func closed(line string) bool {
+	depth, in := 0, false
+	for i := range len(line) {
+		switch c := line[i]; {
+		case c == '"':
+			in = !in
+		case in:
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		}
+	}
+	return depth == 0
 }
 
 func (f *folder) datatypes(c sexp) {

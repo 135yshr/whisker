@@ -1,8 +1,10 @@
 package verify
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -446,6 +448,11 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 	if err != nil {
 		return nil, err
 	}
+	for _, c := range jsonSamplesOf(jt) {
+		if !slices.Contains(t.jsonSamples, c) {
+			t.jsonSamples = append(t.jsonSamples, c)
+		}
+	}
 	x := args[1]
 	cur := x.term
 	if jt.Kind == goreader.JSONSlice {
@@ -465,4 +472,50 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 		fmt.Sprintf(`(ite (= %s "") %s %s)`, syn, out, x.term),
 		fmt.Sprintf(`(ite (= %s "") (jr_sv %s) (goerr %s %s))`, syn, r, bvLit(errorMade, sort{bits: 32}), syn),
 	}, nil
+}
+
+// jsonSamplesOf are a few texts that are read as a value of jt, the simple ones
+// first: of a struct, an object with one of its fields.
+func jsonSamplesOf(jt *goreader.JSONType) []string {
+	switch jt.Kind {
+	case goreader.JSONBool:
+		return []string{"true", "false"}
+	case goreader.JSONInt:
+		return []string{"-1", "1", "0"}
+	case goreader.JSONUint:
+		return []string{"1", "0"}
+	case goreader.JSONString:
+		return []string{`"a"`, `""`}
+	case goreader.JSONSlice, goreader.JSONArray:
+		return []string{"[]"}
+	case goreader.JSONMap:
+		return []string{"{}"}
+	case goreader.JSONStruct:
+	default:
+		return nil
+	}
+	// The first text of each field, and then the second of each.
+	out := []string{"{}"}
+	for k := range 2 {
+		for _, f := range jt.Fields {
+			values := []string(nil)
+			if f.T.Kind != goreader.JSONStruct {
+				values = jsonSamplesOf(f.T)
+			}
+			if k >= len(values) {
+				continue
+			}
+			name, err := json.Marshal(f.Name)
+			value := values[k]
+			if f.Quoted {
+				var quoted []byte
+				quoted, _ = json.Marshal(value)
+				value = string(quoted)
+			}
+			if err == nil {
+				out = append(out, "{"+string(name)+":"+value+"}")
+			}
+		}
+	}
+	return out
 }

@@ -41,6 +41,8 @@ esac`)
 			}
 			l.short = new(atomic.Bool)
 			verdict, _, _, err := v.byteVerdict(z3, o, l)
+			// As run notes of a first try.
+			v.triedFirst, v.undecided = true, map[string]bool{o.key(): true}
 			if verdict == "sat" || verdict == "unsat" || err != nil || !l.short.Load() {
 				t.Errorf("%s: %s, out of steps %v, %v", tc.what, verdict, l.short.Load(), err)
 			}

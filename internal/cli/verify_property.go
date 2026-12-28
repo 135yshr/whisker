@@ -552,7 +552,10 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	if v.try {
 		tryFirst = func(fn *ast.FuncStmt, o *outcome) { tryBeforeProving(p.path, source, fn, o, v.settings, v.limit) }
 	}
-	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.limit, cmp, tryFirst)
+	confirm := func(fn *ast.FuncStmt, o *outcome) {
+		confirmInGo(p.path, source, []*ast.FuncStmt{fn}, map[string]*outcome{fn.Name: o})
+	}
+	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.limit, cmp, confirm, tryFirst)
 	release()
 	if fatal != nil {
 		fmt.Fprintln(v.stderr, fatal)
