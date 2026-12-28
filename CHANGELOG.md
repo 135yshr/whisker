@@ -1,3 +1,8 @@
+# [v0.146.0](https://github.com/135yshr/whisker/compare/v0.145.9...v0.146.0) (2026-12-28)
+
+## ✨ New Features
+- [`c63b091`](https://github.com/135yshr/whisker/commit/c63b091)  feat: say one mistake once, with what to write and the line it is on (#332) (Issues: [`#332`](https://github.com/135yshr/whisker/issues/332))
+
 # [v0.145.9](https://github.com/135yshr/whisker/compare/v0.145.8...v0.145.9) (2026-12-28)
 
 ## 🐛 Bug Fixes
