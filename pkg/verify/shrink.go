@@ -31,11 +31,11 @@ const betweenSteps = 200_000
 
 // shrinkGiveUps is how many of the questions z3 may leave undecided before no
 // more are asked, shrinkQuestions how many are asked in all, and shrinkLeaves
-// how many integers of an input are made small. Eight integers above a million
-// take under 300 questions.
+// how many integers of an input are made small. One takes under 90 questions,
+// so shrinkQuestions is more than that many of them take.
 const (
 	shrinkGiveUps   = 2
-	shrinkQuestions = 300
+	shrinkQuestions = 750
 	shrinkLeaves    = 8
 )
 

@@ -1,6 +1,7 @@
 package verify_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/verify"
@@ -13,6 +14,10 @@ func TestACounterexampleHasSmallIntegers(t *testing.T) {
 		{"the positive of two", "fn f(n Int) Int\n  requires n > 7 || n < -7\n  ensures result == 0\n{\n  n\n}\n", "f", "n = 8"},
 		{"above the grid's exact part",
 			"fn f(a Int, b Int) Int\n  requires a > 1234567 && b > 2345678\n  ensures result == 0\n{\n  1\n}\n", "f", "a = 1234568, b = 2345679"},
+		// Each takes many questions, and the last is made small like the first.
+		{"eight far above the grid's exact part",
+			"fn f(a Int, b Int, c Int, d Int, e Int, g Int, h Int, i Int) Int\n" + large("a", "b", "c", "d", "e", "g", "h", "i") + "  ensures result < 0\n{\n  1\n}\n", "f",
+			strings.ReplaceAll("a = N, b = N, c = N, d = N, e = N, g = N, h = N, i = N", "N", "500000000000000000")},
 		// Near the boundary z3 does not decide, so the powers of ten stay.
 		{"a product that overflows",
 			"fn f(price Int, qty Int) Int\n  requires price > 0 && qty > 0\n  ensures result > 0\n{\n  price * qty\n}\n", "f",
@@ -41,4 +46,13 @@ func TestACounterexampleHasSmallIntegers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// large requires each of the names to be at least 5 * 10^17.
+func large(names ...string) string {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString("  requires " + n + " >= 500000000000000000\n")
+	}
+	return b.String()
 }
