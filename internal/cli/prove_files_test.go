@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -177,11 +178,9 @@ func TestProveAProgramOfSeveralFiles(t *testing.T) {
 // changed, though the file itself did not.
 func TestCheckSaysWhatAFileImportedChanged(t *testing.T) {
 	t.Parallel()
-	dir := writeFiles(t, shopFiles)
-	writeGuardFile(t, dir, "order.lean", "")
-	gitRun(t, dir, "init", "-q")
-	gitRun(t, dir, "add", "-A")
-	gitRun(t, dir, "commit", "-qm", "one")
+	files := maps.Clone(shopFiles)
+	files["order.lean"] = ""
+	dir := guardRepo(t, files)
 	changed := strings.Replace(shopFiles["税.wsk"], "/ 10", "/ 20", 1)
 	writeGuardFile(t, dir, "税.wsk", changed)
 	s := &leanSince{since: "HEAD", at: map[string]*goSince{}}
@@ -278,15 +277,43 @@ func TestCheckSaysWhatAFileImportedByTheTestedOneChanged(t *testing.T) {
 		"foo_test.wsk":  "fn propTotal(n Int) { assert(total(n) == total(n)) }\n",
 		"foo_test.lean": "",
 	}
-	dir := writeFiles(t, files)
-	gitRun(t, dir, "init", "-q")
-	gitRun(t, dir, "add", "money.wsk", "foo.wsk", "foo_test.wsk")
-	gitRun(t, dir, "commit", "-qm", "one")
+	dir := guardRepo(t, files)
 	writeGuardFile(t, dir, "money.wsk", "fn tax(n Int) Int { n / 20 }\n")
 	s := &leanSince{since: "HEAD", at: map[string]*goSince{}}
 	defer s.release()
 	var out, errs strings.Builder
 	if !s.report(filepath.Join(dir, "foo_test.wsk"), &out, &errs) {
+		t.Fatal(errs.String())
+	}
+	if !strings.Contains(out.String(), "reads money.tax, which changed since HEAD") {
+		t.Errorf("got %q", out.String())
+	}
+}
+
+// An import leads to another file through a symbolic link, with none changed.
+func TestCheckSaysWhatALinkImportedChanged(t *testing.T) {
+	t.Parallel()
+	dir := guardRepo(t, map[string]string{
+		"x.wsk":   "fn tax(n Int) Int { n / 10 }\n",
+		"y.wsk":   "fn tax(n Int) Int { n / 20 }\n",
+		"foo.wsk": "import \"money\"\nfn total(n Int) Int\n  ensures result == n + money.tax(n)\n{ n + money.tax(n) }\n",
+	})
+	link := filepath.Join(dir, "money.wsk")
+	if err := os.Symlink("x.wsk", link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	gitRun(t, dir, "add", "money.wsk")
+	gitRun(t, dir, "commit", "-q", "-m", "link")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("y.wsk", link); err != nil {
+		t.Fatal(err)
+	}
+	s := &leanSince{since: "HEAD", at: map[string]*goSince{}}
+	defer s.release()
+	var out, errs strings.Builder
+	if !s.report(filepath.Join(dir, "foo.wsk"), &out, &errs) {
 		t.Fatal(errs.String())
 	}
 	if !strings.Contains(out.String(), "reads money.tax, which changed since HEAD") {
