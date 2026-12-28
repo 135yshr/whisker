@@ -377,9 +377,18 @@ func runOrdered(v *Verification, z3 string, limit Limit) (Report, error) {
 // with one measure for them all: another is looked for where the one they are
 // on is not shown to fall.
 func RunGroup(vs []*Verification, z3 string, limit Limit) ([]Report, error) {
+	reps, err := runGroupWhole(vs, z3, limit)
+	for i := range reps {
+		reps[i] = reps[i].madeSmall()
+	}
+	return reps, err
+}
+
+// runGroupWhole is RunGroup with the counterexamples as z3 first found them.
+func runGroupWhole(vs []*Verification, z3 string, limit Limit) ([]Report, error) {
 	runAll := func(vs []*Verification) (reps []Report, off bool, err error) {
 		for _, v := range vs {
-			rep, err := Run(v, z3, limit)
+			rep, err := runWhole(v, z3, limit)
 			if err != nil {
 				return nil, false, err
 			}

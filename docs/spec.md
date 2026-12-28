@@ -3624,7 +3624,7 @@ counterexample: total (price = 1000000000, qty = 10000000000)
 The integers of an input that z3 finds are made small before it is reported.
 First all of them are brought within one magnitude, taken from every integer up
 to a million and the powers of ten above that: the least that will do. Then for
-each parameter in turn, the first first, the least magnitude it can have within
+each parameter in turn, the first parameter first, the least magnitude it can have within
 that is looked for, and of two numbers of a magnitude the positive one is taken
 where both break the contract. Above a million, the least is kept only where z3
 decides every question on the way to it in few steps, as for a sum or a
@@ -3638,9 +3638,14 @@ Each question is given a part of the [steps](#how-much-z3-is-given) a proof is,
 so an input can stay larger than the least where z3 does not decide one, as
 near where a multiplication overflows, and the verdict is never changed by it.
 Where z3 is stopped while it is asked, by `-timeout` or by the system, the
-input is as first found, and `not made small:` says so under it. An input that
-reads the bytes of a string is not made small, nor is one found by trying
-generated inputs, which shrinks its own.
+input is as first found, and `not made small:` says so under it. These are not
+made small either:
+
+- an input of a function that calls itself, alone or with others, or whose proof
+  rests on lemmas, where one question about a smaller input can take minutes;
+- one that a Go function reads the bytes of with `s[i]`, and one where the
+  smaller input does not pass the check the first one passed;
+- one found by trying generated inputs, which shrinks its own.
 
 ##### How much z3 is given
 

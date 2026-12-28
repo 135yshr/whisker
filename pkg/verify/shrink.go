@@ -57,13 +57,17 @@ type shrinker struct {
 	best    map[string]sexp
 	giveUps int
 	stopped bool // z3 was stopped at a question
+	failed  bool // a question could not be asked
 }
 
 // shrink answers an input that breaks the goal asked after head, with smaller
 // integers than model has. It answers model when there is none to be had: it
 // holds no integer, or z3 did not say of a smaller one.
 func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map[string]sexp, limit Limit) (small map[string]sexp, stopped bool) {
-	if readsBytes(finish(head, goal)) || len(v.byteRoots) > 0 {
+	// Of a function that calls itself, or rests on lemmas, one question about a
+	// smaller input can take a minute however few steps it is given.
+	recursive := v.Induction != "" || v.selfCalls || v.treeInduction || len(v.Group) > 0 || len(v.Lemmas) > 0
+	if recursive || readsBytes(finish(head, goal)) || len(v.byteRoots) > 0 {
 		return model, false
 	}
 	s := &shrinker{z3: z3, head: head, goal: goal, params: withTraces(v.Params, traces), bytesArgs: v.bytesArgs, best: model,
@@ -103,8 +107,8 @@ func (v *Verification) shrink(z3, head, goal string, traces []goTrace, model map
 		s.settle(i, top)
 	}
 	// A model made small in part would depend on when z3 was stopped.
-	if s.stopped {
-		return model, true
+	if s.failed {
+		return model, s.stopped
 	}
 	// Every bound asserted holds in the model kept.
 	return s.best, false
@@ -280,7 +284,8 @@ func (s *shrinker) ask(also ...string) bool {
 	verdict, model, agree, err := solve(s.z3, sb.String(), s.params, s.bytesArgs, s.limit)
 	switch {
 	case err != nil:
-		s.giveUps, s.stopped = shrinkGiveUps, true
+		s.giveUps, s.failed = shrinkGiveUps, true
+		s.stopped = interrupted(err) != nil
 		return false
 	case verdict == "sat" && agree:
 		for _, p := range s.params {
@@ -349,7 +354,9 @@ func (v *Verification) smallInput(z3 string, o, broken Obligation, model map[str
 	switch {
 	case checked:
 		answer, found, at, err := v.checkInput(z3, o, small, limit)
-		if err != nil || answer != inputReal {
+		// One that check answers with another input, which may differ in what
+		// is no integer, is not taken.
+		if err != nil || answer != inputReal || !sameInput(v.Params, found, small) {
 			return model, inGo, err != nil
 		}
 		return found, at, false

@@ -1,6 +1,10 @@
 package verify_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/verify"
+)
 
 func TestACounterexampleHasSmallIntegers(t *testing.T) {
 	t.Parallel()
@@ -26,6 +30,9 @@ func TestACounterexampleHasSmallIntegers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rep := solveWith(t, mustTranslate(t, tc.src, tc.fn))
+			if rep.Status != verify.Counterexample {
+				t.Fatalf("want a counterexample, got %+v", rep)
+			}
 			if tc.detail != "" && rep.Detail != tc.detail {
 				t.Errorf("want %s, got %+v", tc.detail, rep)
 			}
