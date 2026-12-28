@@ -249,6 +249,11 @@ type Checker struct {
 	// topStmt is the statement of the top level being checked, while it is
 	// not a function.
 	topStmt ast.Stmt
+	// imported are the statements of files the program imports, whose top level
+	// has no side effects.
+	imported map[ast.Stmt]bool
+	// unread are the errors of imports of files that are not in the program.
+	unread []*TypeError
 	// topTypes are the struct declarations written at the top level.
 	topTypes map[*ast.StructStmt]bool
 	// lambdaEffects holds, for each lambda inferred to have effects, the
@@ -535,6 +540,11 @@ func (c *Checker) bound(name string) bool {
 // builtin such as string(v), or a snake_case one such as to_string, which is
 // toString now. Empty for any other name.
 func (c *Checker) spelledHint(name string) string {
+	if _, written, ok := strings.Cut(name, dialect.LabelSep); ok {
+		// Declared by another file of the program, and not by the one it is
+		// written in, whose own names alone are near.
+		return c.removedHint(written)
+	}
 	if hint := c.removedHint(name); hint != "" {
 		return hint
 	}
@@ -580,6 +590,9 @@ func (c *Checker) nearHint(name string) string {
 			return
 		}
 		seen[other] = true
+		if strings.Contains(other, dialect.LabelSep) {
+			return
+		}
 		switch d := editDistance(name, other); {
 		case d < bestAt:
 			best, bestAt = []string{other}, d
@@ -1391,9 +1404,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 	}
 }
 
-// checkFetchStmt refuses an import of a package by a bare name (file, http,
-// ...): Whisker reaches Go's packages with import go, and says what to write
-// instead.
+// checkFetchStmt refuses an import of a file, which pkg/link takes out of a
+// program it reads whole. A name a program might try for a package of Go's
+// (file, http, ...) is answered with what to write instead.
 func (c *Checker) checkFetchStmt(s *ast.FetchStmt) {
 	if s.Go {
 		return
@@ -1402,7 +1415,8 @@ func (c *Checker) checkFetchStmt(s *ast.FetchStmt) {
 		c.addError(s.Token.Pos, "%q is not a %s package; use %s", s.Path, title(dialect.Whisker.Name), instead)
 		return
 	}
-	c.addError(s.Token.Pos, "%q is not a %s package; a Go package is imported by its path, as import go \"net/url\"", s.Path, title(dialect.Whisker.Name))
+	c.addError(s.Token.Pos, "import %q names another file, and this reads one file: only whisker run, build, test and transpile read a program of several files yet; a Go package is imported by its path, as import go \"net/url\"", s.Path)
+	c.unread = append(c.unread, c.errors[len(c.errors)-1])
 }
 
 // title is name with its first letter capitalised: whisker is Whisker.

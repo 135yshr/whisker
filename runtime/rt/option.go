@@ -12,6 +12,7 @@ import "strings"
 // are shown.
 const (
 	internalPrefix = "__"
+	labelSep       = "·"
 	SumOption      = internalPrefix + "Option"
 	VariantSome    = internalPrefix + "Some"
 	VariantNone    = internalPrefix + "None"
@@ -25,12 +26,21 @@ var sharedWords = map[string]bool{"Option": true, "Result": true, "Some": true, 
 // displayName is how a type or variant of the given name is written in a
 // message or a printed value: a built-in one without its internal prefix (Some
 // for __Some), any other as the program declared it.
+//
+// A name an imported file declares is qualified with a label (money·Price, see
+// pkg/dialect.LabelSep), and shown as that file writes it.
 func displayName(name string) string {
+	if i := strings.LastIndex(name, labelSep); i >= 0 {
+		return name[i+len(labelSep):]
+	}
 	if rest, ok := strings.CutPrefix(name, internalPrefix); ok && sharedWords[rest] {
 		return rest
 	}
 	return name
 }
+
+// DisplayName is name as it is shown (see displayName).
+func DisplayName(name string) string { return displayName(name) }
 
 // Some is the Option that holds v.
 func Some(v Value) Value {

@@ -39,7 +39,7 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 			t.Parallel()
 			goCode := "package main\n" + tt.goLine + "\n"
 			out := "# whisker_build\n./main.go:2:3: " + tt.goMsg + "\n"
-			got := explainBuildErrors(out, goCode, tt.source, "p.wsk")
+			got := explainBuildErrors(out, goCode, map[string]string{"p.wsk": tt.source}, nil, "p.wsk")
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)
 			}
@@ -49,9 +49,18 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 		})
 	}
 
+	// In a program of several files the package can have another name than the
+	// one its file writes, and the name another file gives something else.
+	got := explainBuildErrors("./main.go:2:3: go_u2.Values (type) is not an expression\n", "package main\nx\n",
+		map[string]string{"a.wsk": "u.values\n", "b.wsk": "\nu.values\n"},
+		map[string]map[string]string{"b.wsk": {"u2.": "u."}}, "a.wsk")
+	if want := "b.wsk:2:1: error: u.values is a Go type"; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
 	// Anything else is left as Go said it.
 	other := "./main.go:2:3: undefined: nope\n"
-	if got := explainBuildErrors(other, "package main\nx\n", "", "p.wsk"); got != other {
+	if got := explainBuildErrors(other, "package main\nx\n", nil, nil, "p.wsk"); got != other {
 		t.Errorf("rewrote %q as %q", other, got)
 	}
 }

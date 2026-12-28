@@ -1,8 +1,11 @@
 package compiler
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,7 +24,14 @@ var (
 )
 
 // explainBuildErrors rewrites the lines of a failed build that it understands.
-func explainBuildErrors(output, goCode, srcText, srcName string) string {
+// sources is the text of the files of the program, by name, and first the one
+// that is looked in before the others. calls is what each file writes for a
+// name of the program (see ast.Program.Calls).
+func explainBuildErrors(output, goCode string, sources map[string]string, calls map[string]map[string]string, first string) string {
+	names := slices.Sorted(maps.Keys(sources))
+	slices.SortStableFunc(names, func(a, b string) int {
+		return cmp.Compare(strconv.FormatBool(b == first), strconv.FormatBool(a == first))
+	})
 	goLines := strings.Split(goCode, "\n")
 	lines := strings.Split(output, "\n")
 	for i, line := range lines {
@@ -64,13 +74,28 @@ func explainBuildErrors(output, goCode, srcText, srcName string) string {
 		default:
 			continue
 		}
-		line, col, ok := findMember(srcText, pkg, member)
-		if !ok {
-			continue
+		for _, name := range names {
+			own, ok := packageIn(calls[name], pkg)
+			if !ok {
+				continue
+			}
+			if line, col, ok := findMember(sources[name], own, member); ok {
+				lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", name, line, col, own, wrote(sources[name], line, col, own), text)
+				break
+			}
 		}
-		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", srcName, line, col, pkg, wrote(srcText, line, col, pkg), text)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// packageIn is what a file writes for the Go package that the program calls pkg:
+// another name where another file has that one. It is false for a file that has
+// the name for something else.
+func packageIn(calls map[string]string, pkg string) (string, bool) {
+	if own, ok := calls[pkg+"."]; ok {
+		return strings.TrimSuffix(own, "."), true
+	}
+	return pkg, !slices.Contains(slices.Collect(maps.Values(calls)), pkg+".")
 }
 
 // squash makes a Whisker member and a Go one comparable: toUpper and ToUpper.

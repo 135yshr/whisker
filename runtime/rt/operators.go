@@ -212,7 +212,7 @@ func structEqual(a, b *Struct) bool {
 		if a.isWrapper() && b.isWrapper() {
 			return false
 		}
-		Defectf("error: Cannot compare %s and %s", a.TypeName, b.TypeName)
+		Defectf("error: Cannot compare %s and %s", displayName(a.TypeName), displayName(b.TypeName))
 		return false
 	}
 	if len(a.FieldNames) != len(b.FieldNames) {

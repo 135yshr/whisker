@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -215,7 +216,7 @@ func writeShape(b *strings.Builder, v reflect.Value, self string) {
 	case reflect.Struct:
 		b.WriteString(v.Type().Name())
 		b.WriteString("{")
-		eachPart(v, func(f reflect.Value) {
+		scope.EachPart(v, func(f reflect.Value) {
 			writeShape(b, f, self)
 			b.WriteString(",")
 		})

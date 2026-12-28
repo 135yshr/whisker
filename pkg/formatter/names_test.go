@@ -34,3 +34,13 @@ func TestFormatLeavesNamesThatLookLikeClauses(t *testing.T) {
 		})
 	}
 }
+
+// A comment between the name of a file and what it declares changes nothing.
+func TestFormatKeepsATypeOfAnotherFileAfterAComment(t *testing.T) {
+	t.Parallel()
+	const src = "import \"a\"\nprint(a /* hi */ .T(2), a.T(2))\n"
+	const want = "import \"a\"\nprint(a /* hi */.T(2), a.T(2))\n"
+	if got := plain(src, "test.wsk"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

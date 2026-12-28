@@ -7,6 +7,7 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // oldTypes are the spellings Whisker's built-in types had before they were
@@ -31,7 +32,7 @@ var oldTypes = map[string]string{
 //   - a name with an underscore is camelCase: unwrap_or is unwrapOr, test_add
 //     is testAdd, parse_age is parseAge, and so are fields and parameters;
 //   - a member is written with a lowercase first letter: strings.ToUpper is
-//     strings.toUpper.
+//     strings.toUpper. What a file imported declares keeps its capital.
 //
 // int(v) and float(v) are left as written: which of parseInt, truncate,
 // parseFloat and toFloat is meant depends on the type of v, and the compiler's
@@ -57,8 +58,22 @@ func migrateNames(toks []token.Token) []token.Token {
 	if len(modelLines) > 0 {
 		bound["error"] = true
 	}
+	files := whisker.ImportedFiles(toks)
 	out := make([]token.Token, len(toks))
 	copy(out, toks)
+	// before is the token n places before the one at i, comments aside.
+	before := func(i, n int) token.Token {
+		for i--; i >= 0; i-- {
+			if toks[i].Type == token.COMMENT {
+				continue
+			}
+			n--
+			if n == 0 {
+				return toks[i]
+			}
+		}
+		return token.Token{Type: token.NEWLINE}
+	}
 	for i, t := range toks {
 		if t.Type != token.IDENT && t.Type != token.TYPE_UNIT {
 			continue
@@ -75,6 +90,9 @@ func migrateNames(toks []token.Token) []token.Token {
 			// The interface of a model keeps the spelling of the type.
 		case modelLines[i]:
 			// So does the method a line of a model names.
+		case member && files[before(i, 2).Literal] && before(i, 3).Type != token.DOT:
+			// A name another file declares, of a type or a constructor too.
+			renamed = camelName(lit)
 		case member:
 			renamed = lowerMember(lit)
 		case oldTypes[lit] != "" && !bound[lit]:

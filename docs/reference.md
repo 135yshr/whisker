@@ -555,6 +555,14 @@ print(describe(show, User("Hoge", 3)))
 
 ### Imports
 
+```text
+import "money"                    // money.wsk beside this file: money.addTax(5)
+import tax "billing/tax-rules"    // billing/tax-rules.wsk, called tax
+```
+
+An imported file only declares, and everything its top level declares can be
+reached. See [Importing another file](spec.md#importing-another-file).
+
 ```whisker
 import go "strings"               // a Go package
 import go "net/http"              // reached as http

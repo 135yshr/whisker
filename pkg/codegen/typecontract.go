@@ -15,8 +15,10 @@ import (
 // this.
 
 // checkName is the Go function that checks the clauses of the type called name.
-// No name a program writes has an underscore, so it can take nothing's.
-func checkName(name string) string { return "__check_" + name }
+// Nothing else the generator writes begins so.
+func checkName(name string) string {
+	return "__check_" + goIdent(name)
+}
 
 // updateCheck is the Go function a record update passes its value through, in a
 // program that has a type with clauses: the type of the value is known for

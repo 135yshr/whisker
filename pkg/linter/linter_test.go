@@ -40,10 +40,46 @@ func findByRule(diags []Diagnostic, rule string) []Diagnostic {
 
 func TestUnusedVarRule_Unused(t *testing.T) {
 	t.Parallel()
-	diags := lint(t, `x := 1`)
+	diags := lint(t, "x := 1\nprint(2)\n")
 	found := findByRule(diags, "unused-var")
 	if len(found) == 0 {
 		t.Fatal("expected unused-var warning for x")
+	}
+}
+
+// A file of declarations alone is imported, and what it declares used, by
+// others. A test file is not.
+func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
+	t.Parallel()
+	const src = "rate := 1\nfn f() Int {\n  spare := 1\n  2\n}\n"
+	for file, want := range map[string]int{"money.wsk": 1, "money_test.wsk": 2} {
+		prog, errs := whisker.Parse(src, file)
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		if found := findByRule(New().Lint(prog), "unused-var"); len(found) != want {
+			t.Errorf("%s: %v, want %d findings", file, found, want)
+		}
+	}
+	// Nor is one that does something.
+	for _, src := range []string{
+		"rate := 1\nspare := 2\n_ := print(rate)\n",
+		"spare := print(1)\n",
+		"effect fn f() Int { print(1)\n 1 }\nspare := 1 + f()\n",
+	} {
+		if found := findByRule(lint(t, src), "unused-var"); len(found) != 1 {
+			t.Errorf("%q: %v, want one finding", src, found)
+		}
+	}
+	// A function that is only named does nothing.
+	for _, src := range []string{
+		"seed := 42\nrate := seed * 2\n",
+		"show := fn(s String) { print(s) }\nrate := 2\n",
+		"effect fn show(s String) { print(s) }\nhandlers := [show]\n",
+	} {
+		if found := findByRule(lint(t, src), "unused-var"); len(found) != 0 {
+			t.Errorf("%q: %v, want none", src, found)
+		}
 	}
 }
 

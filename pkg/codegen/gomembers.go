@@ -75,7 +75,13 @@ func (g *Generator) resolveGoMembers(prog *ast.Program) error {
 		}
 		pick, candidates := gopkg.Match(m.Member, exports)
 		if pick == "" {
-			return g.goMemberError(m, obj.Name, path, candidates)
+			written := obj.Name
+			if own, ok := prog.Calls[m.Token.Pos.File][obj.Name+"."]; ok {
+				// Another file of the program has the name: say the one this
+				// file writes.
+				written = strings.TrimSuffix(own, ".")
+			}
+			return g.goMemberError(m, written, path, candidates)
 		}
 		if g.goMembers == nil {
 			g.goMembers = make(map[goMember]string)

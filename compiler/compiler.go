@@ -27,6 +27,7 @@ import (
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/mutation"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -37,7 +38,9 @@ type Compiler struct {
 	logger *slog.Logger
 	// sources is the text of each file read, by the name its positions carry,
 	// for an error to show the line it is about.
-	sources      map[string]string
+	sources map[string]string
+	// calls is ast.Program.Calls of the program linked last.
+	calls        map[string]map[string]string
 	coverEnabled bool
 	coverProfile string
 	// propSeed and propCount, when set, are handed to the test binary for its
@@ -165,15 +168,17 @@ func (c *Compiler) EnableCoverage(profile string) {
 	c.coverProfile = profile
 }
 
-// CompileToGo compiles a .wsk file to Go source code.
+// CompileToGo compiles a .wsk file to Go source code. The files it imports are
+// found from filename.
 func (c *Compiler) CompileToGo(source, filename string) (string, error) {
-	return c.compileToGo(source, filename, nil)
+	return c.compileToGo(sourceFile{filename, source, filename}, nil)
 }
 
 // compileToGo is CompileToGo, reading the names of the program's Go packages
 // from site when there is one (see goPackages).
-func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string, error) {
-	prog, err := c.parse(source, filename)
+func (c *Compiler) compileToGo(file sourceFile, site *buildSite) (string, error) {
+	filename := file.name
+	prog, err := c.program(file)
 	if err != nil {
 		return "", err
 	}
@@ -315,7 +320,8 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	goCode, err := c.compileToGo(string(source), filepath.Base(srcPath), site)
+	c.sources = nil // of what was built before
+	goCode, err := c.compileToGo(fileAt(srcPath, source), site)
 	if err != nil {
 		return err
 	}
@@ -336,7 +342,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
 	if buildOut.Len() > 0 {
-		fmt.Fprint(c.errStream(), explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
+		fmt.Fprint(c.errStream(), explainBuildErrors(buildOut.String(), goCode, c.sources, c.calls, filepath.Base(srcPath)))
 	}
 	if err != nil {
 		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
@@ -379,13 +385,20 @@ func (c *Compiler) Run(srcPath string, args ...string) error {
 
 // CompileTestToGo compiles a .wsk file to Go source in test mode.
 func (c *Compiler) CompileTestToGo(source, filename string) (string, error) {
-	return c.compileTestFiles(nil, sourceFile{name: filename, text: source}, nil)
+	return c.compileTestFiles(nil, sourceFile{filename, source, filename}, nil)
 }
 
-// sourceFile is one .wsk source together with the name its positions carry.
+// sourceFile is one .wsk source together with the name its positions carry and
+// the path its imports are found from.
 type sourceFile struct {
 	name string
 	text string
+	path string
+}
+
+// fileAt is the source read at path, whose positions carry its base name.
+func fileAt(path string, source []byte) sourceFile {
+	return sourceFile{name: filepath.Base(path), text: string(source), path: path}
 }
 
 // compileTestFiles compiles a test file, optionally preceded by the companion
@@ -406,27 +419,30 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	}
 
 	// Second pass: normal lex + parse.
-	prog := &ast.Program{}
-	// The functions of the source under test: their contracts are tried on
-	// generated inputs, with no property written for them.
-	var contractTargets []string
-	for i, f := range files {
+	var roots []link.Root
+	for _, f := range files {
 		part, err := c.parse(f.text, f.name)
 		if err != nil {
 			return "", err
 		}
-		stmts := part.Stmts
-		if len(prog.Stmts) > 0 {
-			stmts = JoinTest(prog.Stmts, stmts)[len(prog.Stmts):]
+		if len(roots) > 0 {
+			part.Stmts = dropRepeatedTypeDecls(roots[0].Prog.Stmts, part.Stmts)
 		}
-		if companion != nil && i == 0 {
-			for _, st := range stmts {
-				if fn, ok := st.(*ast.FuncStmt); ok {
-					contractTargets = append(contractTargets, fn.Name)
-				}
+		roots = append(roots, link.Root{Path: f.path, Name: f.name, Prog: part})
+	}
+	prog, err := c.link(roots...)
+	if err != nil {
+		return "", err
+	}
+	// The functions of the source under test: their contracts are tried on
+	// generated inputs, with no property written for them.
+	var contractTargets []string
+	if companion != nil {
+		for _, st := range roots[0].Prog.Stmts {
+			if fn, ok := st.(*ast.FuncStmt); ok {
+				contractTargets = append(contractTargets, fn.Name)
 			}
 		}
-		prog.Stmts = append(prog.Stmts, stmts...)
 	}
 	filename := test.name
 
@@ -473,7 +489,8 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 		companionData, readErr := os.ReadFile(companionPath)
 		if readErr == nil {
 			c.logger.Debug("including companion source", "file", companionPath)
-			companion = &sourceFile{name: filepath.Base(companionPath), text: string(companionData)}
+			file := fileAt(companionPath, companionData)
+			companion = &file
 		} else if !os.IsNotExist(readErr) {
 			return &ReadError{What: "companion ", Path: companionPath, Err: readErr}
 		}
@@ -486,7 +503,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	goCode, err := c.compileTestFiles(companion, sourceFile{name: filepath.Base(srcPath), text: string(source)}, site)
+	goCode, err := c.compileTestFiles(companion, fileAt(srcPath, source), site)
 	if err != nil {
 		return err
 	}
@@ -513,13 +530,13 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 // CompileFuzzToGo compiles a .wsk file to fuzz test Go source.
 // Returns helper code and fuzz test code separately.
 func (c *Compiler) CompileFuzzToGo(source, filename string) (helpers, fuzzTests string, fuzzNames []string, err error) {
-	return c.compileFuzzToGo(source, filename, nil)
+	return c.compileFuzzToGo(sourceFile{filename, source, filename}, nil)
 }
 
 // compileFuzzToGo is CompileFuzzToGo, reading the names of the program's Go
 // packages from site when there is one (see goPackages).
-func (c *Compiler) compileFuzzToGo(source, filename string, site *buildSite) (helpers, fuzzTests string, fuzzNames []string, err error) {
-	prog, perr := c.parse(source, filename)
+func (c *Compiler) compileFuzzToGo(file sourceFile, site *buildSite) (helpers, fuzzTests string, fuzzNames []string, err error) {
+	prog, perr := c.program(file)
 	if perr != nil {
 		return "", "", nil, perr
 	}
@@ -529,7 +546,7 @@ func (c *Compiler) compileFuzzToGo(source, filename string, site *buildSite) (he
 		return "", "", nil, err
 	}
 
-	c.logger.Debug("generating fuzz Go code", "file", filename)
+	c.logger.Debug("generating fuzz Go code", "file", file.name)
 	gen := codegen.New()
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
@@ -562,7 +579,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	helpers, fuzzTests, fuzzNames, err := c.compileFuzzToGo(string(source), filepath.Base(srcPath), site)
+	helpers, fuzzTests, fuzzNames, err := c.compileFuzzToGo(fileAt(srcPath, source), site)
 	if err != nil {
 		return err
 	}
@@ -659,7 +676,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	}
 
 	// Parse test files and combine ASTs (source AST nodes are shared so mutant closures remain valid)
-	combinedProg := &ast.Program{Stmts: append([]ast.Stmt{}, prog.Stmts...)}
+	roots := []link.Root{{Path: sourcePath, Name: filepath.Base(sourcePath), Prog: prog}}
 	for _, tp := range testPaths {
 		data, readErr := os.ReadFile(tp)
 		if readErr != nil {
@@ -669,7 +686,11 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 		if parseErr != nil {
 			return parseErr
 		}
-		combinedProg.Stmts = append(combinedProg.Stmts, testProg.Stmts...)
+		roots = append(roots, link.Root{Path: tp, Name: filepath.Base(tp), Prog: testProg})
+	}
+	combinedProg, err := c.link(roots...)
+	if err != nil {
+		return err
 	}
 
 	// The program is checked before any code is made from it, as it is for every

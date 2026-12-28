@@ -12,6 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/interpreter"
+	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -23,6 +24,11 @@ func interpret(t *testing.T, source string) string {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
+	return interpretProgram(t, prog)
+}
+
+func interpretProgram(t *testing.T, prog *ast.Program) string {
+	t.Helper()
 	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("check: %v", checkErrs)
@@ -308,6 +314,39 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Fatal("no golden files in testdata/whisker")
+	}
+}
+
+// TestAProgramOfSeveralFilesRunsOnTheInterpreter holds the interpreter to the
+// compiled program for a program that imports other files too.
+func TestAProgramOfSeveralFilesRunsOnTheInterpreter(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join("..", "..", "testdata", "whisker", "files", "order.wsk")
+	read := func(path, name string) (*ast.Program, error) {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		prog, errs := whisker.Parse(string(src), name)
+		if len(errs) > 0 {
+			return nil, errs[0]
+		}
+		return prog, nil
+	}
+	root, err := read(file, "order.wsk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, errs, err := link.Program([]link.Root{{Path: file, Name: "order.wsk", Prog: root}}, read)
+	if err != nil || len(errs) > 0 {
+		t.Fatal(err, errs)
+	}
+	golden, err := os.ReadFile(strings.TrimSuffix(file, ".wsk") + ".golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := interpretProgram(t, prog); got != string(golden) {
+		t.Errorf("the interpreter printed\n%s\nthe compiled program printed\n%s", got, golden)
 	}
 }
 

@@ -1,3 +1,8 @@
+# [v0.148.0](https://github.com/135yshr/whisker/compare/v0.147.0...v0.148.0) (2026-12-28)
+
+## ✨ New Features
+- [`d4a16f9`](https://github.com/135yshr/whisker/commit/d4a16f9)  feat: write a program in several files with import &quot;money&quot; (#339) (Issues: [`#339`](https://github.com/135yshr/whisker/issues/339))
+
 # [v0.147.0](https://github.com/135yshr/whisker/compare/v0.146.2...v0.147.0) (2026-12-28)
 
 ## ✨ New Features

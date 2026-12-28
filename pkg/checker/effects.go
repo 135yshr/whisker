@@ -84,11 +84,12 @@ func (c *Checker) effectFn() string { return c.effectWord() + " fn" }
 
 // isEffectName reports whether a function's name marks it as an entry the
 // test runner calls: a test, a property, a fuzz target or an example. They
-// have effects without being marked.
+// have effects without being marked, in a file that is imported too: what is
+// said of a function does not depend on which file is run.
 func (c *Checker) isEffectName(name string) bool {
 	p := dialect.Whisker.Prefixes
 	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
-		if prefix != "" && dialect.HasPrefix(name, prefix) {
+		if prefix != "" && dialect.HasPrefix(dialect.Unqualified(name), prefix) {
 			return true
 		}
 	}
@@ -116,6 +117,8 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	case f != nil && f.pure:
 		c.doubt(f)
 		c.addError(pos, "%s %s is pure, so it cannot %s; declare it as %s to let it have side effects", f.kind, f.name, what, c.effectFn())
+	case f == nil && c.imported[c.topStmt]:
+		c.addError(pos, "%s is imported, so its top level cannot %s: put it in an %s that the file that is run calls", pos.File, what, c.effectFn())
 	case f == nil && c.topStmt != nil:
 		if _, noted := c.info.TopLevelEffects[c.topStmt]; !noted {
 			c.info.TopLevelEffects[c.topStmt] = what
