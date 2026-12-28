@@ -3,7 +3,7 @@ name: CI
 # Tests the Whisker compiler: the Go code under cmd, compiler, internal, pkg
 # and runtime. The site itself is checked by the Deploy workflow.
 #
-# Every job of a pull request and of a push ends within three minutes: its
+# Every job that checks a pull request or a push ends within three minutes: its
 # timeout-minutes fails it when it does not. What takes longer is shared out
 # among more jobs by scripts/testshard, or moved to a scheduled workflow.
 #
@@ -39,6 +39,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # There is no go.sum to key the build cache on. What it saves here is
+          # building the standard library, which go.mod's go version decides.
+          cache-dependency-path: go.mod
 
       # The generated files are committed, so the tests need no go generate:
       # lint runs it.
@@ -65,6 +68,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # There is no go.sum to key the build cache on. What it saves here is
+          # building the standard library, which go.mod's go version decides.
+          cache-dependency-path: go.mod
 
       - name: Install z3
         run: |

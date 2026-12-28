@@ -40,7 +40,7 @@ scripts/sync-docs.sh && scripts/build-wasm.sh && hugo server
 node scripts/check-examples.js    # examples/*.wsk against their .out files
 ```
 
-Every CI job of a pull request or a push ends within three minutes (`timeout-minutes: 3`). When one does not, share its tests out among more jobs (`scripts/testshard`, whose `weights.txt` says which tests are slow) or move it to a scheduled workflow; do not raise the limit.
+Every job that checks a pull request or a push ends within three minutes (`timeout-minutes: 3`; the release workflows and the jobs that only report a failure are not held to it). When one does not, share its tests out among more jobs (`scripts/testshard`, whose `weights.txt` says which tests are slow) or move it to a scheduled workflow; do not raise the limit.
 
 CI on Linux does not see what differs on another system: a pull request only tries whisker on macOS and Windows, and `.github/workflows/os.yml` compares the watched answers and runs all the tests there once a day, or when started by hand. Write what is held to on every system, as `goenv.Exe` for the name of a program built.
 

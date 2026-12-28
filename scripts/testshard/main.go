@@ -21,8 +21,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +51,9 @@ func main() {
 	shard := flag.Int("shard", 0, "the share to run, from 1")
 	of := flag.Int("of", 0, "how many shares there are")
 	short := flag.Bool("short", false, "pass -short to go test")
-	timeout := flag.String("timeout", "10m", "go test's -timeout")
+	// Under CI's three minutes a job, so that a test that hangs is named by go
+	// test rather than lost when the job is canceled.
+	timeout := flag.String("timeout", "2m", "go test's -timeout")
 	report := flag.String("weigh", "", "write weights.txt from this go test -json report")
 	flag.Parse()
 	var err error
@@ -88,15 +92,27 @@ func run(shard, of int, short bool, timeout string, patterns []string) error {
 	}
 	fmt.Printf("testshard: share %d of %d, %d of %d tests\n", shard, of, len(share), len(tests))
 
-	// The packages run side by side, as go test runs them. Each one's output
-	// is kept until it ends, so that two are not mixed.
+	// The packages run side by side, as many at once as go test would run,
+	// those with most to do first. Each one's output is kept until it ends,
+	// so that two are not mixed.
+	load := map[string]float64{}
+	for _, t := range share {
+		load[t.pkg] += max(weights[t], unnamed)
+	}
+	pkgs := slices.SortedFunc(maps.Keys(names), func(a, b string) int {
+		return cmp.Or(cmp.Compare(load[b], load[a]), cmp.Compare(a, b))
+	})
+	free := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
 		failed []string
 	)
-	for pkg, in := range names {
+	for _, pkg := range pkgs {
+		in := names[pkg]
+		free <- struct{}{}
 		wg.Go(func() {
+			defer func() { <-free }()
 			slices.Sort(in)
 			args := []string{"test", "-count=1", "-timeout", timeout, "-short=" + strconv.FormatBool(short),
 				"-run", "^(" + strings.Join(in, "|") + ")$", pkg}
@@ -105,6 +121,7 @@ func run(shard, of int, short bool, timeout string, patterns []string) error {
 			defer mu.Unlock()
 			_, _ = os.Stdout.Write(out)
 			if err != nil {
+				fmt.Printf("testshard: go test %s: %v\n", pkg, err)
 				failed = append(failed, pkg)
 			}
 		})
