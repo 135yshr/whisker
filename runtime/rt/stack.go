@@ -59,13 +59,22 @@ var noted struct {
 	lines map[callSite]string
 }
 
-// helpers is how many calls at the top of a full stack are not read: they can
-// be of a function the recursion calls on its way, which returns, and is no
-// part of it. sampled is how many below them are read.
-const (
-	helpers = 200
-	sampled = 4096
-)
+// helpers are how many calls at the top of a full stack are not read, tried in
+// turn: a call that far down is of the recursion, and not of a function it
+// calls on its way, which returns, however deep that one goes itself. A stack
+// of large calls holds fewer, so less is skipped when nothing is found.
+var helpers = [...]int{100_000, 10_000, 200}
+
+// sampled is how many calls below those are read.
+const sampled = 4096
+
+// forgetCalls drops the lines noted so far. Those noted while goroutines ran at
+// once may be of one another's calls (see Where).
+func forgetCalls() {
+	noted.Lock()
+	defer noted.Unlock()
+	noted.lines = nil
+}
 
 // filling notes the line of a call made near the end of the stack, and past the
 // end stops the program.
@@ -94,13 +103,18 @@ func filling(used uintptr) {
 		return
 	}
 
-	running := make([]uintptr, helpers+sampled)
-	running = running[:runtime.Callers(above, running)]
 	line := ""
-	for i := helpers; i+len(here) <= len(running); i++ {
-		at, ok := noted.lines[callSite(running[i:i+len(here)])]
-		if ok && (line == "" || earlier(at, line)) {
-			line = at
+	running := make([]uintptr, sampled)
+	for _, skipped := range helpers {
+		n := runtime.Callers(above+skipped, running)
+		for i := 0; i+len(here) <= n; i++ {
+			at, ok := noted.lines[callSite(running[i:i+len(here)])]
+			if ok && (line == "" || earlier(at, line)) {
+				line = at
+			}
+		}
+		if line != "" {
+			break
 		}
 	}
 	if line == "" {

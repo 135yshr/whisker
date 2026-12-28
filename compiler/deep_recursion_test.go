@@ -113,14 +113,15 @@ func TestTheLineOfADeepRecursionIsNotAHelpers(t *testing.T) {
 	}
 	got := runBinary(t, `fn twice(n Int) Int { id(n) * 2 }
 fn id(n Int) Int { n }
+fn sum(n Int) Int { if n == 0 { 0 } else { n + sum(n - 1) } }
 fn down(n Int) Int {
-  x := twice(n)
+  x := twice(n) + sum(1000)
   down(n + 1) + x
 }
 print(down(0))
 `)
 	want := defectOutcome{
-		stderr: "prog.wsk:5:15: error: recursion too deep: the calls have filled the stack",
+		stderr: "prog.wsk:6:15: error: recursion too deep: the calls have filled the stack",
 		status: 3,
 	}
 	if got != want {
