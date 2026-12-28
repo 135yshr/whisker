@@ -685,8 +685,10 @@ func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) t
 	}
 	// What is made of a value that may hold a function with effects, and of
 	// pure functions, holds either.
+	// What map and flatMap give is made by the function alone, so what they
+	// are given says nothing of it.
 	for _, arg := range args {
-		if hasEffectUnknown(c.typeOf(arg)) {
+		if name != "map" && name != "flatMap" && hasEffectUnknown(c.typeOf(arg)) {
 			result = markEffect(result, true)
 			break
 		}

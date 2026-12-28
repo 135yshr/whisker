@@ -119,5 +119,12 @@ func (c *Checker) inferCompose(e *ast.BinaryExpr) types.Type {
 		out.Return = fs[1].Return
 		out.Effect = out.Effect || fs[1].Effect
 	}
+	// An operand of no known type has effects where one with effects went
+	// into it, and strictly wherever it cannot be shown to have none.
+	for i, t := range []types.Type{firstType, secondType} {
+		if fs[i] == nil && (c.strict || c.carriesEffect(t)) {
+			out.Effect = true
+		}
+	}
 	return out
 }

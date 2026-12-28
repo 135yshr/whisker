@@ -1603,7 +1603,8 @@ fn greet() {
 
 Which of them it is is not followed: a pure function may not call a pure
 function either when it takes it out of a dict that also holds one with
-effects. A dict of pure functions is called as before.
+effects, and such a value does not fit where a pure function type is wanted, at
+the top level too. A dict of pure functions is used as before.
 
 A value the program itself gives no type (a parameter, field or result written
 `Dynamic`, or a lambda's parameter that nothing gives a type) is not checked,
