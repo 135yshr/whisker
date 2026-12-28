@@ -29,3 +29,17 @@ func TestAMemberAGoPackageDoesNotHaveIsNamedAsItsFileWritesIt(t *testing.T) {
 		t.Errorf("got: %v", err)
 	}
 }
+
+// So is one whose alias has a _ and another name in the program.
+func TestAnAliasWithAnUnderscoreIsNamedAsItsFileWritesIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const source = "import \"a\"\nimport go g_alias \"net/url\"\nprint(a.x, g_alias.nosuch(\"x\"))\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.wsk"), []byte("import go g_alias \"strings\"\nx := 1\neffect fn f() String { g_alias.toUpper(\"a\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := compiler.New(nil).CompileToGo(source, filepath.Join(dir, "main.wsk"))
+	if err == nil || !strings.HasSuffix(err.Error(), "has no member for g_alias.nosuch") {
+		t.Errorf("got: %v", err)
+	}
+}

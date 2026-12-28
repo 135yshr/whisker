@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -39,12 +41,12 @@ type verifyUnit struct {
 func pairTests(files []string) []verifyUnit {
 	listed := map[string]bool{}
 	for _, f := range files {
-		listed[filepath.Clean(f)] = true
+		listed[realPath(f)] = true
 	}
 	var units []verifyUnit
 	at := map[string]int{}
 	add := func(u verifyUnit) {
-		key := filepath.Clean(u.source)
+		key := realPath(u.source)
 		i, ok := at[key]
 		switch {
 		case !ok:
@@ -61,7 +63,7 @@ func pairTests(files []string) []verifyUnit {
 		if isTestFile(f) {
 			src := inferSourceFile(f)
 			if info, err := os.Stat(src); err == nil && !info.IsDir() {
-				add(verifyUnit{source: src, test: f, listed: listed[filepath.Clean(src)]})
+				add(verifyUnit{source: src, test: f, listed: listed[realPath(src)]})
 				continue
 			}
 		}
@@ -93,11 +95,65 @@ type verification struct {
 	refused, refusedProperties bool
 	// unreachable is set when -strict refuses a branch no input reaches.
 	unreachable bool
+	// files are those read, and said what was said to be wrong with them.
+	files reader
+	said  map[string]bool
+	// imports is set when a file verified imports another.
+	imports bool
 	// info is what the checker knows of the program being verified, prog.
 	info *checker.TypeInfo
 	prog *ast.Program
 	// inTestFile reports whether a statement of prog is one of a test file.
 	inTestFile func(ast.Stmt) bool
+}
+
+// withImports is units and, after them, one for each file they import that is
+// not one of them: what a file rests on is always verified with it, and whether
+// it is does not depend on what the command line names. A file that cannot be
+// read as a program is left for its own unit to report.
+func (v *verification) withImports(units []verifyUnit) []verifyUnit {
+	at := map[string]int{}
+	for i, u := range units {
+		at[realPath(u.source)] = i
+	}
+	for _, u := range units {
+		paths := []string{u.source}
+		if u.test != "" {
+			paths = append(paths, u.test)
+		}
+		read, err := v.files.program(paths...)
+		if err != nil {
+			continue
+		}
+		if len(read.imported) > 0 && !v.imports {
+			v.imports = true
+			// Each file asks again what those it imports ask.
+			v.limit = v.limit.Remembering()
+		}
+		for _, imported := range read.imported {
+			key := realPath(imported.source)
+			if i, ok := at[key]; ok {
+				units[i].listed = true
+				continue
+			}
+			at[key] = len(units)
+			units = append(units, imported)
+		}
+	}
+	return units
+}
+
+// withImported is files and, after them, those they import.
+func withImported(files []string) []string {
+	var units []verifyUnit
+	for _, f := range files {
+		units = append(units, verifyUnit{source: f})
+	}
+	var out []string
+	for _, u := range (&verification{}).withImports(units) {
+		out = append(out, u.source)
+	}
+	return out
 }
 
 // program is what verify reads at once: a file, or a file and its test file.
@@ -108,7 +164,7 @@ type program struct {
 	source []byte
 	// test is the test file read with source, nil when there is none.
 	test []byte
-	prog *ast.Program
+	*linked
 	// inTestFile reports whether a statement of prog is one of a test file.
 	inTestFile func(ast.Stmt) bool
 	// own reports whether a statement of prog is one this program is read to
@@ -125,30 +181,201 @@ type typeReport struct {
 	makers func(ast.Stmt) bool
 	// onlyUnproved prints nothing where all of those are proved.
 	onlyUnproved bool
+	// by is set to the file reported on where the type is one of a file it
+	// imports.
+	by string
+	// inTest is set where the makers are those of a test file.
+	inTest bool
+}
+
+// reader reads files as programs, each with the files it imports.
+type reader struct {
+	// read are the bytes of each file read, by where it is.
+	read map[string][]byte
+}
+
+// realPath is where the file at path is, with no symbolic link in it.
+func realPath(path string) string {
+	at := absPath(path)
+	if whole, err := filepath.EvalSymlinks(at); err == nil {
+		return whole
+	}
+	return at
+}
+
+// changed is a file that is not as it was read, "" for none. A run made to
+// confirm a counterexample reads the files that a program imports again.
+func (r *reader) changed() string {
+	for _, path := range slices.Sorted(maps.Keys(r.read)) {
+		if text, err := os.ReadFile(path); err != nil || !bytes.Equal(text, r.read[path]) {
+			return path
+		}
+	}
+	return ""
+}
+
+// file is the bytes of the file at path, as they were when it was first read.
+func (r *reader) file(path string) ([]byte, error) {
+	at := realPath(path)
+	if text, ok := r.read[at]; ok {
+		return text, nil
+	}
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if r.read == nil {
+		r.read = map[string][]byte{}
+	}
+	r.read[at] = text
+	return text, nil
+}
+
+// unreadable is a file that cannot be read.
+type unreadable struct {
+	path string
+	err  error
+}
+
+func (e *unreadable) Error() string { return e.err.Error() }
+
+// badSource are the errors of files that cannot be read as one program, said
+// with their lines.
+type badSource struct {
+	said string
+	// of is what is wrong, whatever the files are called by.
+	of string
+}
+
+// newBadSource is errs, said with the lines of source.
+func newBadSource[E error](errs []E, at func(E) token.Position, source func(string) (string, bool)) *badSource {
+	bad := &badSource{said: diag.Lines(errs, at, source)}
+	for _, e := range errs {
+		bad.of += atRealPath(at(e), e) + "\n"
+	}
+	return bad
+}
+
+// atRealPath is err, said of pos, whatever its file is called by.
+func atRealPath(pos token.Position, err error) string {
+	return realPath(pos.File) + ": " + strings.ReplaceAll(err.Error(), pos.File, "")
+}
+
+func (e *badSource) Error() string { return e.said }
+
+// linked is a program read, with the files it was read of.
+type linked struct {
+	prog *ast.Program
+	// roots are the statements of the files read without an import, one list a
+	// file, and imported the files the others import, as they are shown.
+	roots    [][]ast.Stmt
+	imported []verifyUnit
+	// source is the text of a file, by the name it is shown by.
+	source func(file string) (string, bool)
+}
+
+// program reads the files at paths, a file or a file and its test file, with
+// all they import, as one program. The error is an *unreadable or a *badSource.
+func (r *reader) program(paths ...string) (*linked, error) {
+	texts := map[string]string{}
+	out := &linked{source: func(file string) (string, bool) {
+		text, ok := texts[file]
+		return text, ok
+	}}
+	var perrs []*whisker.ParseError
+	parse := func(path, name string) (*ast.Program, error) {
+		text, err := r.file(path)
+		if err != nil {
+			return nil, &unreadable{name, err}
+		}
+		texts[name] = string(text)
+		prog, errs := whisker.Parse(string(text), name)
+		perrs = append(perrs, errs...)
+		return prog, nil
+	}
+	syntax := func() error {
+		at := func(e *whisker.ParseError) token.Position { return e.Pos }
+		return newBadSource(perrs, at, out.source)
+	}
+	var roots []link.Root
+	for _, path := range paths {
+		prog, err := parse(path, path)
+		if err != nil {
+			return nil, err
+		}
+		if len(perrs) == 0 && len(roots) > 0 {
+			under := roots[0].Prog.Stmts
+			prog.Stmts = compiler.JoinTest(under, prog.Stmts)[len(under):]
+		}
+		roots = append(roots, link.Root{Path: path, Name: path, Prog: prog})
+	}
+	if len(perrs) > 0 {
+		return nil, syntax()
+	}
+	prog, errs, err := link.Program(roots, func(path, name string) (*ast.Program, error) {
+		if realPath(name) != path {
+			out.imported = append(out.imported, verifyUnit{source: path, listed: true}) // reached by a link
+		} else {
+			out.imported = append(out.imported, verifyUnit{source: name, listed: true})
+		}
+		prog, err := parse(path, name)
+		if err == nil && len(perrs) > 0 {
+			err = syntax()
+		}
+		if err == nil && imports(path, prog, paths[0]) {
+			// Read already, and what is imported is verified all the same.
+			out.imported = append(out.imported, verifyUnit{source: paths[0], listed: true})
+		}
+		return prog, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		at := func(e *link.Error) token.Position { return e.Pos }
+		return nil, newBadSource(errs, at, out.source)
+	}
+	out.prog = prog
+	for _, root := range roots {
+		out.roots = append(out.roots, root.Prog.Stmts)
+	}
+	return out, nil
+}
+
+// imports reports whether prog, the file at path, imports the one at to.
+func imports(path string, prog *ast.Program, to string) bool {
+	return slices.ContainsFunc(prog.Stmts, func(s ast.Stmt) bool {
+		f, ok := s.(*ast.FetchStmt)
+		return ok && !f.Go && realPath(filepath.Join(filepath.Dir(path), filepath.FromSlash(f.Path)+dialect.Whisker.Ext)) == realPath(to)
+	})
 }
 
 // unit verifies one file and, after it, the properties of its test file. The
 // error is one that stops the whole run, which has been reported.
+//
+// What a file imports is part of the program it is read as, and a proof that
+// rests on it proves it again there; it is reported with its own file alone, a
+// unit of its own, so that nothing said of a file depends on what imports it.
 func (v *verification) unit(u verifyUnit) error {
-	source, err := os.ReadFile(u.source)
-	if err != nil {
-		cannotRead(v.stderr, u.source, err)
-		return err
-	}
-	prog, perrs := whisker.Parse(string(source), u.source)
-	if len(perrs) > 0 {
-		v.failParse(perrs, diag.File(u.source, string(source)))
-		return nil
-	}
 	if u.listed {
+		read, err := v.read(u.source)
+		if read == nil {
+			return err
+		}
 		var opts []checker.Option
 		if isTestFile(u.source) {
 			opts = append(opts, checker.WithTestFile())
 		}
-		every := func(*ast.StructStmt) typeReport { return typeReport{file: u.source} }
+		types := func(ks *ast.StructStmt) typeReport {
+			if read.prog.Imported[ks] {
+				return typeReport{file: ks.Token.Pos.File, makers: read.own, onlyUnproved: true, by: u.source}
+			}
+			return typeReport{file: u.source}
+		}
+		target := func(fn *ast.FuncStmt) bool { return read.own(fn) && v.target(fn) }
 		inTestFile := func(ast.Stmt) bool { return isTestFile(u.source) }
-		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile, own: func(ast.Stmt) bool { return true }}
-		ok, verr := v.verify(p, v.target, every, opts...)
+		p := program{path: u.source, source: read.text(u.source), linked: read, inTestFile: inTestFile, own: read.own}
+		ok, verr := v.verify(p, target, types, opts...)
 		if verr != nil || !ok {
 			return verr
 		}
@@ -156,36 +383,27 @@ func (v *verification) unit(u verifyUnit) error {
 	if u.test == "" {
 		return nil
 	}
-	test, err := os.ReadFile(u.test)
-	if err != nil {
-		cannotRead(v.stderr, u.test, err)
+	// The checker rewrites what it reads, so the file is parsed again.
+	read, err := v.read(u.source, u.test)
+	if read == nil {
 		return err
 	}
-	// The checker rewrites what it reads, so the file is parsed again.
-	prog, perrs = whisker.Parse(string(source), u.source)
-	tests, terrs := whisker.Parse(string(test), u.test)
-	if perrs = append(perrs, terrs...); len(perrs) > 0 {
-		v.failParse(perrs, func(file string) (string, bool) {
-			if file == u.test {
-				return string(test), true
-			}
-			return string(source), file == u.source
-		})
-		return nil
-	}
 	fromSource := map[ast.Stmt]bool{}
-	for _, s := range prog.Stmts {
+	for _, s := range read.roots[0] {
 		fromSource[s] = true
 	}
-	prog.Stmts = compiler.JoinTest(prog.Stmts, tests.Stmts)
 	// The properties of the file itself are reported with it, when it was
 	// asked for; otherwise they are part of what its test file runs.
 	target := func(fn *ast.FuncStmt) bool {
-		if fromSource[fn] {
+		switch {
+		case read.prog.Imported[fn]:
+			return false
+		case fromSource[fn]:
 			return !u.listed && verify.IsProperty(fn)
 		}
 		return v.target(fn)
 	}
+	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] && !read.prog.Imported[s] }
 	// What was proved of the file alone is proved again where a property rests
 	// on it: a name the test file declares, that of a builtin say, is what the
 	// functions of the file call too.
@@ -193,19 +411,50 @@ func (v *verification) unit(u verifyUnit) error {
 	// file, or a property proved here, makes of them: that is reported here,
 	// when it is not proved.
 	types := func(ks *ast.StructStmt) typeReport {
-		if !fromSource[ks] {
+		if inTestFile(ks) {
 			return typeReport{file: u.test}
 		}
 		here := func(s ast.Stmt) bool {
 			fn, isFunc := s.(*ast.FuncStmt)
-			return !fromSource[s] || isFunc && target(fn)
+			return inTestFile(s) || isFunc && target(fn)
 		}
-		return typeReport{file: u.source, makers: here, onlyUnproved: true}
+		how := typeReport{file: ks.Token.Pos.File, makers: here, onlyUnproved: true, inTest: true}
+		if read.prog.Imported[ks] {
+			how.by = u.test
+		}
+		return how
 	}
-	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] }
-	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile, own: inTestFile}
+	p := program{path: u.test, source: read.text(u.source), test: read.text(u.test), linked: read, inTestFile: inTestFile, own: inTestFile}
 	_, err = v.verify(p, target, types, checker.WithTestFile())
 	return err
+}
+
+// text is the text of a file, by the name it is shown by.
+func (l *linked) text(file string) []byte {
+	text, _ := l.source(file)
+	return []byte(text)
+}
+
+// own reports whether s is of a file read without an import.
+func (l *linked) own(s ast.Stmt) bool { return !l.prog.Imported[s] }
+
+// read is reader.program, which reports what is wrong with the files: it is nil
+// then, and the error is one that stops the whole run.
+func (v *verification) read(paths ...string) (*linked, error) {
+	read, err := v.files.program(paths...)
+	if bad, ok := errors.AsType[*unreadable](err); ok {
+		cannotRead(v.stderr, bad.path, bad.err)
+		return nil, err
+	}
+	if err != nil {
+		of := err.Error()
+		if bad, ok := errors.AsType[*badSource](err); ok {
+			of = bad.of
+		}
+		v.failSource(err.Error(), of)
+		return nil, nil
+	}
+	return read, nil
 }
 
 // target reports whether fn is one of what verify proves: a property, or a
@@ -222,11 +471,22 @@ func (v *verification) fail(err error) {
 	v.status = 1
 }
 
-// failParse reports the syntax errors of a file, with their lines.
-func (v *verification) failParse(errs []*whisker.ParseError, source func(string) (string, bool)) {
-	at := func(e *whisker.ParseError) token.Position { return e.Pos }
-	v.fail(errors.New(diag.Lines(errs, at, source)))
-	v.unread = true
+// failSource reports what is wrong with the text of a file. A file is read with
+// each that imports it, and what is wrong with it is said once: of is what is
+// wrong, whatever the file is called by.
+func (v *verification) failSource(said, of string) {
+	v.status, v.unread = 1, true
+	if !v.said[of] {
+		fmt.Fprintln(v.stderr, said)
+	}
+	v.saying(of)
+}
+
+func (v *verification) saying(said string) {
+	if v.said == nil {
+		v.said = map[string]bool{}
+	}
+	v.said[said] = true
 }
 
 // verify proves the functions of p that target answers, and reports them and
@@ -253,19 +513,22 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	if len(terrs) > 0 {
 		release()
 		at := func(e *checker.TypeError) token.Position { return e.Pos }
-		source := func(file string) (string, bool) {
-			if p.test != nil && file == p.path {
-				return string(p.test), true
-			}
-			// A test file is checked with the file it tests.
-			return string(p.source), p.test != nil || file == p.path
+		terrs = slices.DeleteFunc(terrs, func(e *checker.TypeError) bool {
+			of := atRealPath(e.Pos, e)
+			said := v.said[of]
+			v.saying(of)
+			return said
+		})
+		v.status, v.unread = 1, true
+		if len(terrs) > 0 {
+			fmt.Fprintln(v.stderr, diag.Lines(terrs, at, p.linked.source))
 		}
-		fmt.Fprintln(v.stderr, diag.Lines(terrs, at, source))
-		v.status = 1
-		v.unread = true
 		return false, nil
 	}
 	v.info, v.prog, v.inTestFile = info, p.prog, p.inTestFile
+	stdout, stderr := v.stdout, v.stderr
+	defer func() { v.stdout, v.stderr = stdout, stderr }()
+	v.stdout, v.stderr = &shownWriter{p, stdout}, &shownWriter{p, stderr}
 	var order, functions []*ast.FuncStmt
 	for _, stmt := range p.prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
@@ -279,10 +542,11 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	}
 	v.verified += len(order)
 	cmp := &goComparer{gp: gp, z3: v.z3, settings: v.settings, limit: v.limit}
-	// A run of a function of a test file is made of that file alone.
-	source := p.source
+	// A function is run in the program it was proved in: one of a test file
+	// with the file it tests.
+	source := readAs{text: p.source}
 	if p.test != nil {
-		source = p.test
+		source = readAs{text: p.test, tested: p.source}
 	}
 	var tryFirst func(*ast.FuncStmt, *outcome)
 	if v.try {
@@ -320,6 +584,20 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	}
 	v.reportUnproved(p)
 	return true, nil
+}
+
+// shownWriter writes what is said of p with the names of the files it imports
+// as p writes them (see ast.Program.Shown). Each write is a whole line.
+type shownWriter struct {
+	p  program
+	to io.Writer
+}
+
+func (w *shownWriter) Write(b []byte) (int, error) {
+	if _, err := io.WriteString(w.to, w.p.prog.Shown(w.p.path, string(b))); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // reportUnproved names the contracts of p that no proof is asked of, so that
@@ -459,13 +737,27 @@ func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, out
 		// The clauses themselves are reported with their own file.
 		// What an effect fn of the test file makes is checked only when it
 		// runs, though what the file itself makes is proved.
-		if len(effects) > 0 && v.countAtRun(how.file, ks.Name) {
+		reportedOn := how.file
+		if how.by != "" {
+			reportedOn += " by " + how.by
+		}
+		if !how.inTest && len(atRun) > 0 && v.countAtRun(reportedOn, ks.Name) {
+			fmt.Fprintf(stdout, "not proved: %s (made in %s: its clauses are checked only when it runs)\n", label, strings.Join(atRun, ", "))
+		}
+		if how.inTest && len(effects) > 0 && v.countAtRun(reportedOn, ks.Name) {
 			fmt.Fprintf(stdout, "not proved: %s (made in %s, an effect fn of the test file: its clauses are checked only when it runs)\n", label, strings.Join(effects, ", "))
 		}
-		if failed == "" && skipped == "" {
+		if len(ks.TypeParams) == 0 {
+			own = nil
+		}
+		// Those of a generic type are proved at the types it is used at, which
+		// are here.
+		own = slices.DeleteFunc(own, func(o *outcome) bool {
+			return o.err == nil && o.skipped == "" && o.rep.Status == verify.Proved
+		})
+		if failed == "" && skipped == "" && len(own) == 0 {
 			return
 		}
-		own = nil
 	}
 	v.verified++
 	first := func(match func(*outcome) bool) *outcome {

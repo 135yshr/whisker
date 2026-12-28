@@ -1,0 +1,24 @@
+// Watched for a program of several files: what is said of it, and of the files
+// it imports, is the same whichever is named.
+
+import "money"
+import more "lib/more"
+
+fn addTax(n Int) Int { n }
+
+fn total(price Int, count Int) Int
+  requires price >= 0 && price < 1000
+  requires count >= 0 && count < 1000
+  ensures result >= price * count
+{
+  money.addTax(price * count)
+}
+
+fn day(s money.State) Int
+  ensures result >= 0
+{
+  match s {
+    money.Paid(on) if on > 0 => on
+    _ => more.zero()
+  }
+}

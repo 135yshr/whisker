@@ -40,17 +40,9 @@ func (c *Compiler) RunPropertyArguments(srcPath string, source, test []byte, fn 
 // when empty is set.
 func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, empty bool, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 	name := filepath.Base(srcPath)
-	prog, err := c.parse(string(source), name)
+	prog, err := c.joined(srcPath, source, test)
 	if err != nil {
 		return "", err
-	}
-	if test != nil {
-		testName := strings.TrimSuffix(name, dialect.Whisker.Ext) + "_test" + dialect.Whisker.Ext
-		tests, terr := c.parse(string(test), testName)
-		if terr != nil {
-			return "", terr
-		}
-		prog.Stmts = JoinTest(prog.Stmts, tests.Stmts)
 	}
 	// The other functions the test runner calls are not part of this run.
 	prefixes := dialect.Whisker.Prefixes

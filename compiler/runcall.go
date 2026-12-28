@@ -23,6 +23,7 @@ import (
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/runtime/rt"
 	"github.com/135yshr/whisker/runtime/steps"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -144,7 +145,7 @@ func (c *Compiler) runParams(srcPath string, source []byte, name, fn string, req
 // when it is not nil, before the call is put after them.
 func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune, checking func([]ast.Stmt) ([]ast.Stmt, error)) (string, error) {
 	name := filepath.Base(srcPath)
-	prog, err := c.parse(string(source), name)
+	prog, err := c.program(fileAt(srcPath, source))
 	if err != nil {
 		return "", err
 	}
@@ -328,7 +329,7 @@ func runAlone(bin string, env []string, stdout, stderr *bytes.Buffer) error {
 	}
 	defer os.RemoveAll(home)
 	run := exec.CommandContext(ctx, bin)
-	run.Dir, run.Env = home, append(goreader.RunEnv(home), env...)
+	run.Dir, run.Env = home, append(append(goreader.RunEnv(home), rt.EnvLabels+"=1"), env...)
 	run.Stdout, run.Stderr = stdout, stderr
 	err = run.Run()
 	if ctx.Err() != nil {

@@ -214,6 +214,10 @@ func TestErrorsOfAProgramOfSeveralFiles(t *testing.T) {
 			"main.wsk": "import \"a\"\nprint(strings.toUpper(a.x))\n",
 			"a.wsk":    "import go \"strings\"\nx := \"a\"\neffect fn f() String { strings.toUpper(x) }\n",
 		}, []string{"main.wsk:2:7: error: undefined variable strings"}},
+		"a Go package with a builtin's name": {files{
+			"main.wsk": "import \"a\"\nimport go sort \"strings\"\nprint(a.f(), sort.toUpper(\"a\"))\n",
+			"a.wsk":    "effect fn f() String { sort.toUpper(\"a\") }\n",
+		}, []string{"a.wsk:1:24: error: undefined variable sort"}},
 		"what is quoted is left": {files{
 			"main.wsk": "import \"a\"\nprint(a.x)\n",
 			"a.wsk":    "x := 1\nfn f(n Int) Int\n  requires \"whisker:a·b\": n > 0\n{ n }\n",
@@ -398,6 +402,10 @@ func TestWhatTheLanguageDeclaresIsInEveryFile(t *testing.T) {
 		"the type error": {
 			"main.wsk": "import \"a\"\nerror := \"bad\"\nprint(a.x, error)\n",
 			"a.wsk":    modelFile,
+		},
+		"a Go package called as the type error": {
+			"main.wsk": "import \"a\"\nimport go error \"net/url\"\nfn f(x error.URL) Int { a.error(1) }\n",
+			"a.wsk":    "fn error(n Int) Int { n }\n",
 		},
 		"a value called as the type error": {
 			"main.wsk": "import \"a\"\nprint(a.x)\n",

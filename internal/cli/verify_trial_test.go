@@ -405,7 +405,7 @@ func TestATryBeforeTheProofIsMadeOnce(t *testing.T) {
 	needTrial(t)
 	made, saved := 0, tryContracts
 	t.Cleanup(func() { tryContracts = saved })
-	tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+	tryContracts = func(path string, source readAs, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
 		made++
 		return saved(path, source, fns, seed, count, limit)
 	}

@@ -16,7 +16,7 @@ These eleven words cannot be used as names.
 | `else` | Else branch | `} else { ... }` |
 | `match` | Branch on a value (pattern match) | `match v { 0 => "zero", _ => "other" }` |
 | `type` | Declare a type | `type Point struct { x Int, y Int }` |
-| `import` | Import a Go package | `import go "net/http"` |
+| `import` | Import a file of the program, or a Go package | `import "money"`, `import go "net/http"` |
 
 `for`, `break`, `continue` and `return` are reserved too, but only so that the compiler can refuse them: a loop is a compile error that names `map`, `filter`, `fold`, `each` and recursion instead, and `return` (removed) is one that says a function gives the value of its last expression and names `if`/`else`, `match` and `whisker fmt`.
 

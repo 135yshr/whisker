@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Status is what became of verifying one function.
@@ -767,7 +769,17 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	ctx, cancel := limit.within(parent)
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", limit.args(script)...)
+	var runErr error
+	args := limit.args(script)
+	question := asked(z3, script, args)
+	if wrote, ok := limit.known.of(question); ok {
+		out.WriteString(wrote)
+	} else {
+		runErr = runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", args...)
+		if ctx.Err() == nil && endedEarly(runErr) == nil {
+			limit.known.keep(question, out.String())
+		}
+	}
 	if err := parent.Err(); err != nil {
 		return "", "", err
 	}
@@ -835,6 +847,44 @@ func unixLines(out *bytes.Buffer) {
 	}
 }
 
+// asciiNames is script with each character that a name of a program can have,
+// and a symbol of z3 cannot, as its number: 税 is !u7a0e. . No other symbol has
+// a !u in it. A script holds such characters nowhere but in names.
+func asciiNames(script string) string {
+	if !strings.ContainsFunc(script, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return script
+	}
+	var b strings.Builder
+	for _, r := range script {
+		if r < utf8.RuneSelf {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "!u%x.", r)
+		}
+	}
+	return b.String()
+}
+
+var numbered = regexp.MustCompile(`"[^"]*"|!u[0-9a-f]+\.`)
+
+// programNames undoes asciiNames in what z3 wrote.
+func programNames(out *bytes.Buffer) {
+	if b := out.Bytes(); bytes.Contains(b, []byte("!u")) {
+		text := numbered.ReplaceAllStringFunc(string(b), func(m string) string {
+			if m[0] == '"' {
+				return m // a string of the program
+			}
+			r, err := strconv.ParseInt(m[2:len(m)-1], 16, 32)
+			if err != nil {
+				return m
+			}
+			return string(rune(r))
+		})
+		out.Reset()
+		out.WriteString(text)
+	}
+}
+
 // busyRetries is how many times the solver is started while its file is busy.
 const busyRetries = 10
 
@@ -847,10 +897,11 @@ func runSolver(ctx context.Context, z3 string, out *bytes.Buffer, script string,
 	for attempt := 1; ; attempt++ {
 		out.Reset()
 		cmd := exec.CommandContext(ctx, z3, args...)
-		cmd.Stdin = strings.NewReader(script)
+		cmd.Stdin = strings.NewReader(asciiNames(script))
 		cmd.Stdout, cmd.Stderr = out, out
 		err := cmd.Run()
 		unixLines(out)
+		programNames(out)
 		if !errors.Is(err, syscall.ETXTBSY) || attempt >= busyRetries || ctx.Err() != nil {
 			return err
 		}

@@ -3,10 +3,12 @@ package compiler
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/diag"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/token"
@@ -22,9 +24,11 @@ func (c *Compiler) lexer(source, filename string) *lexer.Lexer {
 // parse reads one Whisker file into the AST. Every syntax error is reported,
 // one to a line.
 func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
-	c.logger.Debug("lexing", "file", filename)
-	l := c.lexer(source, filename)
+	return c.parseTokens(c.lexer(source, filename), source, filename)
+}
 
+// parseTokens is parse of source as l reads it.
+func (c *Compiler) parseTokens(l *lexer.Lexer, source, filename string) (*ast.Program, error) {
 	c.logger.Debug("parsing", "file", filename)
 	prog, errs := whisker.New(l.Tokens()).Parse()
 	if c.sources == nil {
@@ -38,13 +42,61 @@ func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 	return prog, nil
 }
 
+// SetTested makes the source the compiler is given that of a test file, read
+// with source, the file it tests as it was read. It is for the runs of RunCall
+// and TryContracts.
+func (c *Compiler) SetTested(source []byte) { c.tested = source }
+
 // program reads file and the files it imports as one program.
 func (c *Compiler) program(file sourceFile) (*ast.Program, error) {
+	if c.tested != nil {
+		tested := fileAt(strings.TrimSuffix(file.path, "_test"+dialect.Whisker.Ext)+dialect.Whisker.Ext, c.tested)
+		roots, err := c.roots(&tested, file)
+		if err != nil {
+			return nil, err
+		}
+		return c.link(roots...)
+	}
 	prog, err := c.parse(file.text, file.name)
 	if err != nil {
 		return nil, err
 	}
 	return c.link(link.Root{Path: file.path, Name: file.name, Prog: prog})
+}
+
+// joined reads source, the file at srcPath as it was read, and test, its test
+// file (nil for none), with the files they import as one program.
+func (c *Compiler) joined(srcPath string, source, test []byte) (*ast.Program, error) {
+	file := fileAt(srcPath, source)
+	if test == nil {
+		return c.program(file)
+	}
+	path := strings.TrimSuffix(srcPath, dialect.Whisker.Ext) + "_test" + dialect.Whisker.Ext
+	roots, err := c.roots(&file, fileAt(path, test))
+	if err != nil {
+		return nil, err
+	}
+	return c.link(roots...)
+}
+
+// roots reads a test file and, before it, the file it tests (nil for none).
+func (c *Compiler) roots(companion *sourceFile, test sourceFile) ([]link.Root, error) {
+	files := []sourceFile{test}
+	if companion != nil {
+		files = []sourceFile{*companion, test}
+	}
+	var roots []link.Root
+	for _, f := range files {
+		part, err := c.parse(f.text, f.name)
+		if err != nil {
+			return nil, err
+		}
+		if len(roots) > 0 {
+			part.Stmts = dropRepeatedTypeDecls(roots[0].Prog.Stmts, part.Stmts)
+		}
+		roots = append(roots, link.Root{Path: f.path, Name: f.name, Prog: part})
+	}
+	return roots, nil
 }
 
 // link puts files together with those they import (see link.Program).
@@ -77,7 +129,10 @@ func (c *Compiler) source(file string) (string, bool) {
 // file of the program, whose own text is what an error there goes on showing.
 func (c *Compiler) parseSnippet(source, filename string) (*ast.Program, error) {
 	text, read := c.sources[filename]
-	prog, err := c.parse(source, filename)
+	// It names what an imported file declares as the program does.
+	l := c.lexer(source, filename)
+	l.ReadLabels()
+	prog, err := c.parseTokens(l, source, filename)
 	if read {
 		c.sources[filename] = text
 	} else {

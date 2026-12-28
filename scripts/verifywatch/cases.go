@@ -16,7 +16,7 @@ import (
 )
 
 // corpus is where the .wsk files that are watched are.
-var corpus = []string{"examples/*.wsk", "testdata/whisker/*.wsk", "testdata/verifywatch/*.wsk"}
+var corpus = []string{"examples/*.wsk", "testdata/whisker/*.wsk", "testdata/verifywatch/*.wsk", "testdata/verifywatch/files/*.wsk"}
 
 // caseLimit bounds one run of whisker, so that one that hangs is reported.
 const caseLimit = 10 * time.Minute
