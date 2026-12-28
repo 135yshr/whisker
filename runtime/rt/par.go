@@ -128,7 +128,7 @@ func parRun(n int, call func(i int) Value) []Value {
 }
 
 // Par2 to Par8 (par2 .. par8) run up to eight functions of no arguments at
-// once, each on a goroutine of its own, at most GOMAXPROCS at a time, and
+// once where there are goroutines free for them (see working), and
 // answer their results as a tuple, in the order the functions are given. Each
 // result keeps its own type; a Result a function answers is an element of the
 // tuple like any other. A defect in one is the leftmost one's, at its own

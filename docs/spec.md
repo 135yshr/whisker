@@ -822,6 +822,8 @@ does for a recursion inside a Go function a program calls, and in the trials
 `verify` makes of a contract. A recursion through `parMap` or `par2` to `par8`
 is stopped the same way: parallel calls one inside another share the program's
 goroutines, and one that finds fewer than two free runs on its caller's stack.
+A recursion that branches into parallel calls can fill a stack on each core
+before it stops, so on a machine of many cores it may run out of memory first.
 The playground, which runs
 programs without a Go toolchain, bounds the number of calls, 10,000, and a call
 nested deeper is a defect too. The playground counts the expressions being
