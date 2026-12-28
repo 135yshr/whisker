@@ -103,7 +103,7 @@ func run(shard, of int, short bool, timeout string, patterns []string) error {
 			out, err := exec.Command("go", args...).CombinedOutput()
 			mu.Lock()
 			defer mu.Unlock()
-			os.Stdout.Write(out)
+			_, _ = os.Stdout.Write(out)
 			if err != nil {
 				failed = append(failed, pkg)
 			}
