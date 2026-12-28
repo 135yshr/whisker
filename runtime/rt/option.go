@@ -21,6 +21,10 @@ const (
 	VariantErr     = internalPrefix + "Err"
 )
 
+// EnvLabels is set in the environment of a program that verify runs, which has
+// to know which file's function a contract that broke is of.
+const EnvLabels = "WHISKER_LABELS"
+
 var sharedWords = map[string]bool{"Option": true, "Result": true, "Some": true, "None": true, "Ok": true, "Err": true}
 
 // displayName is how a type or variant of the given name is written in a

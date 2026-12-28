@@ -1,0 +1,23 @@
+// Imported by order.wsk and lib/more.wsk.
+
+type Price struct { amount Int }
+  requires amount >= 0
+
+type State struct {
+  Paid(on Int)
+  Unpaid
+}
+
+fn addTax(n Int) Int
+  requires n >= 0
+  requires n < 1000000
+  ensures result >= n
+{
+  n + n / 10
+}
+
+fn price(n Int) Price
+  requires n >= 0
+{
+  Price(n)
+}

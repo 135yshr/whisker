@@ -45,7 +45,7 @@ type ContractTrials struct {
 // answered in NotTried, and when none can be, nothing is built.
 func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, seed uint64, count int) (*ContractTrials, error) {
 	name := filepath.Base(srcPath)
-	prog, err := c.parse(string(source), name)
+	prog, err := c.program(fileAt(srcPath, source))
 	if err != nil {
 		return nil, err
 	}

@@ -1415,7 +1415,7 @@ func (c *Checker) checkFetchStmt(s *ast.FetchStmt) {
 		c.addError(s.Token.Pos, "%q is not a %s package; use %s", s.Path, title(dialect.Whisker.Name), instead)
 		return
 	}
-	c.addError(s.Token.Pos, "import %q names another file, and this reads one file: only whisker run, build, test and transpile read a program of several files yet; a Go package is imported by its path, as import go \"net/url\"", s.Path)
+	c.addError(s.Token.Pos, "import %q names another file, and this reads one file: guard, prove, export and the playground do not read a program of several files yet; a Go package is imported by its path, as import go \"net/url\"", s.Path)
 	c.unread = append(c.unread, c.errors[len(c.errors)-1])
 }
 

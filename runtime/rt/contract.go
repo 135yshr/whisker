@@ -170,11 +170,18 @@ func (v *Violation) KindWord() string {
 
 // Msg is what was broken, without the position: a defect's own message, or
 // for a broken contract the clause, named with the function and its kind.
+//
+// A function of an imported file is called as that file writes it, or, where
+// EnvLabels is set, by the name it has in the whole program.
 func (v *Violation) Msg() string {
 	if v.Kind == KindDefect {
 		return v.Message
 	}
-	return fmt.Sprintf("contract violated: %s %s %s", displayName(v.Function), v.KindWord(), v.Clause)
+	fn := v.Function
+	if os.Getenv(EnvLabels) == "" {
+		fn = displayName(fn)
+	}
+	return fmt.Sprintf("contract violated: %s %s %s", fn, v.KindWord(), v.Clause)
 }
 
 // Report is the whole report as it is printed: the position and the message,

@@ -64,6 +64,20 @@ verify testdata/verifywatch/evenodd.wsk
   proved: point
   proved: stored
   proved: type Range
+verify testdata/verifywatch/files/money.wsk
+  exit 0
+  proved: addTax
+  proved: price
+  proved: type Price
+verify testdata/verifywatch/files/order.wsk
+  exit 0
+  proved: total
+  proved: day
+  proved: addTax
+  proved: price
+  proved: type Price
+  proved: zero
+  proved: cost
 verify testdata/verifywatch/recursion.wsk
   exit 1
   proved: gcd
