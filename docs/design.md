@@ -77,8 +77,9 @@ itself among them. Claims are shown together as above.
 
 What keeps this from proving what is not so:
 
-- **A claim is a guess, never an assumption.** The `ensures` is only where claims
-  come from. One that is wrong fails a case and is dropped.
+- **A claim is a guess, never an assumption.** Claims come from the
+  `ensures`, the calls and the assertions, and from bounds `verify` makes up. One
+  that is wrong fails a case and is dropped.
 - **What is shown is of the functions as the script defines them.** They wrap
   around on overflow, and so do the cases, so a claim does not rest on the run
   not having stopped. That it does not stop is an obligation of its own.
@@ -98,10 +99,14 @@ What keeps this from proving what is not so:
 
 Each case is given a fixed part of the question's steps, and no more are asked
 of one induction once eight were not decided in theirs, so the answer is the
-same on any machine. A function with several folds and arithmetic beyond the
-solver can still take some seconds longer than its question alone does. The tests make programs at random and run what was shown of
-them on some thousands of lists (`pkg/verify/induction_internal_test.go`), and
-hold contracts that are nearly right to a counterexample or `unknown`
+same on any machine. Only the time limit, the backstop above, can change it, and
+only to `undecided`: a case it stops shows nothing, and the question is still
+asked. A function with several folds and arithmetic beyond the solver can take
+some seconds longer than its question alone does.
+
+The tests make programs at random and run what was shown of them on some
+thousands of lists (`pkg/verify/induction_internal_test.go`), and hold that
+contracts that are nearly right are never `proved`
 (`pkg/verify/induction_test.go`).
 
 ## The implementation

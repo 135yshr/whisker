@@ -3604,8 +3604,11 @@ function that builds a list by calling itself can promise its length
 it of the list so far, and `append` carries it to the longer one. For that, the
 functions of the builtins in the two contracts must be written alike, up to the
 names of what they bind. A list of Floats or dicts is refused, as everywhere.
-`append` in a fold that builds a list (`fold(xs, [], fn(acc, x) { append(acc,
-x) })`) takes induction over the fold and is not proved.
+The length of a list built with `append` in a `fold` can be proved by [an
+induction over the list](#induction-over-a-list), where the fold starts from a
+list whose type is known and whose contract says what is needed of it
+(`fn nothing() List[Int] ensures len(result) == 0 { [] }`). Of a bare `[]` the
+type is not known there, and the function is `skipped`.
 
 ##### Induction over a list
 
@@ -4281,8 +4284,10 @@ counterexample: property propNeverSeven (x = 7)
   proof and is left out.
 - Constant `Float` arithmetic, such as `-1.0 * 0.0`, is not read: the property
   is `skipped`.
-- A property on a list or a recursive type that would need induction is not
-  proved.
+- What a property asserts of a `fold`, a `map` or a `filter` is shown by [the
+  same induction](#induction-over-a-list) as an `ensures` is, with the same
+  limits. One that would need another induction, over a recursive type say, is
+  not proved.
 - A proved property is still run by `whisker test`.
 
 `whisker export lean` writes a property as a theorem too, for what z3 does not
@@ -5924,8 +5929,6 @@ stands between the two. `verify` trusts, and does not prove:
   added to and then of the element added. Each follows from the definitions by
   induction on the list, and Whisker's tests compare what is proved of them
   with runs; z3 does not check them.
-- **z3.** A `proved` is z3's answer that no input breaks the contract.
-
 - **z3.** A `proved` is z3's answer that no input breaks the contract, or, of a
   `map`, a `filter` or a `fold`, its answers that no case of [an induction over
   the list](#induction-over-a-list) fails. That the cases make the induction is

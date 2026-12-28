@@ -362,7 +362,7 @@ func TestAnInterruptedCaseLosesNoCounterexample(t *testing.T) {
 	limit := Limit{Steps: 1_000_000}
 	steps := limit.Share(inductionShare).steps("")
 	z3 := filepath.Join(t.TempDir(), "z3")
-	stand := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rlimit=%d\\ *) kill -KILL $$;; esac\nexec %s \"$@\"\n", steps, solver)
+	stand := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rlimit=%d\\ *) kill -KILL $$;; esac\nexec '%s' \"$@\"\n", steps, strings.ReplaceAll(solver, "'", `'\''`))
 	if err := os.WriteFile(z3, []byte(stand), 0o755); err != nil {
 		t.Fatal(err)
 	}
