@@ -7,7 +7,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	names "github.com/135yshr/whisker/pkg/scope"
+	astscope "github.com/135yshr/whisker/pkg/scope"
 )
 
 // Tightens reports whether the contract of newFn is proved to be no looser than
@@ -83,7 +83,7 @@ func usesGo(prog *ast.Program, fn *ast.FuncStmt) bool {
 	}
 	uses := false
 	for _, e := range slices.Concat(fn.Requires, fn.Ensures) {
-		names.EachNode(reflect.ValueOf(e), func(id *ast.Ident) bool {
+		astscope.EachNode(reflect.ValueOf(e), func(id *ast.Ident) bool {
 			uses = uses || imports[id.Name]
 			return true
 		})
