@@ -103,6 +103,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() {
 		for _, g := range sinces {
+			g.letGo()
 			g.release()
 		}
 	}()
@@ -291,6 +292,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 		isTest := isTestFile(t.path)
 		several := among.several(t.rel)
+		readGo := among.gs.goSides(t.rel, t.path)
 		var lines, notes []string
 		if several {
 			prove := among.prover(t.rel, func(was, now *ast.Program) tightenProver {
@@ -298,7 +300,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				if noSolver != nil {
 					return nil
 				}
-				return programProver(z3, was, now, limit, stderr)
+				return programProver(z3, was, now, limit, readGo, stderr)
 			})
 			lines, notes, err = among.guardSeveral(t, ok && !otherTargeted, prove)
 			if err != nil {
@@ -307,7 +309,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 				continue
 			}
 		} else {
-			lines, notes = guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, stderr))
+			lines, notes = guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, readGo, stderr))
 		}
 		if !several && !isTest {
 			lines = append(lines, guardUses(t.name, oldProg, newProg, nil, nil)...)
@@ -543,12 +545,12 @@ func guardCompare(file string, oldProg, newProg *ast.Program) []string {
 type tightenProver func(name string, oldFn, newFn *ast.FuncStmt) bool
 
 // solverProver asks z3 (see verify.Tightens) about the functions of two
-// programs, given as source, that the checker accepts. It answers nil, so that
-// every change to a clause is reported as text, when z3 is missing or a program
-// does not check. It parses them itself: the checker rewrites what it reads,
+// programs, given as source. It answers nil, so that every change to a clause is
+// reported as text, when z3 is missing or a program does not parse. It parses
+// them itself: the checker rewrites what it reads,
 // and what guard compares has to stay as written. Each
 // question is given limit. That z3 was interrupted is said on stderr.
-func solverProver(oldSrc, newSrc string, limit verify.Limit, stderr io.Writer) tightenProver {
+func solverProver(oldSrc, newSrc string, limit verify.Limit, readGo goSides, stderr io.Writer) tightenProver {
 	z3, err := verify.FindSolver()
 	if err != nil {
 		return nil
@@ -558,24 +560,50 @@ func solverProver(oldSrc, newSrc string, limit verify.Limit, stderr io.Writer) t
 	if len(oldErrs)+len(newErrs) > 0 {
 		return nil
 	}
-	return programProver(z3, oldProg, newProg, limit, stderr)
+	return programProver(z3, oldProg, newProg, limit, readGo, stderr)
 }
 
 // programProver is solverProver of programs read already, which are the
-// checker's to rewrite.
-func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit, stderr io.Writer) tightenProver {
-	oldInfo, errs := checker.New().Check(oldProg)
-	if len(errs) > 0 {
-		return nil
+// checker's to rewrite. Each is checked, when the first question is asked, with
+// the Go it imports as readGo reads it for its side: the old one with the Go of
+// the revision, the new one with the Go as it is, as check reads it. When either
+// cannot be read or does not check, nothing is proved.
+func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit, readGo goSides, stderr io.Writer) tightenProver {
+	var oldInfo, newInfo *checker.TypeInfo
+	var oldFns, newFns map[string]*ast.FuncStmt
+	checked := false
+	check := func(prog *ast.Program, old bool) (*checker.TypeInfo, error) {
+		var opts []checker.Option
+		if len(guardGoImports(prog)) > 0 && readGo != nil {
+			gp, err := readGo(prog, old)
+			if err != nil {
+				return nil, err
+			}
+			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+		}
+		info, errs := checker.New(opts...).Check(prog)
+		if len(errs) > 0 {
+			return nil, nil
+		}
+		return info, nil
 	}
-	newInfo, errs := checker.New().Check(newProg)
-	if len(errs) > 0 {
-		return nil
-	}
-	oldFns, _ := guardFuncs(oldProg)
-	newFns, _ := guardFuncs(newProg)
 	return func(name string, oldFn, newFn *ast.FuncStmt) bool {
-		if strings.Contains(name, ".") {
+		unknown := func(why string) {
+			// The change is reported as one that was not proved, and why.
+			fmt.Fprintf(stderr, "note: whether the contract of %s was only tightened is not known: %s\n", name, strings.TrimPrefix(why, "error: "))
+		}
+		if !checked {
+			checked = true
+			var err error
+			if oldInfo, err = check(oldProg, true); err != nil {
+				unknown("the Go as it was cannot be read: " + err.Error())
+			} else if newInfo, err = check(newProg, false); err != nil {
+				unknown("the Go cannot be read: " + err.Error())
+			}
+			oldFns, _ = guardFuncs(oldProg)
+			newFns, _ = guardFuncs(newProg)
+		}
+		if oldInfo == nil || newInfo == nil || strings.Contains(name, ".") {
 			return false // a nested function is not translated alone
 		}
 		oldFn, newFn = oldFns[oldFn.Name], newFns[newFn.Name]
@@ -584,8 +612,7 @@ func programProver(z3 string, oldProg, newProg *ast.Program, limit verify.Limit,
 		}
 		tight, err := verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, limit)
 		if err != nil {
-			// The change is reported as one that was not proved, and why.
-			fmt.Fprintf(stderr, "note: whether the contract of %s was only tightened is not known: %s\n", name, strings.TrimPrefix(err.Error(), "error: "))
+			unknown(err.Error())
 		}
 		return tight
 	}

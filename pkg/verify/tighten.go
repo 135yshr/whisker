@@ -2,10 +2,12 @@ package verify
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	names "github.com/135yshr/whisker/pkg/scope"
 )
 
 // Tightens reports whether the contract of newFn is proved to be no looser than
@@ -22,7 +24,7 @@ import (
 // question cannot be put: a function that is effectful, generic or outside what
 // is translated; parameters or a result that differ in name or type; or a
 // clause that needs more than its parameters and the returned value, such as a
-// call, a value of a type with requires clauses, a division, an arithmetic
+// call, anything of Go (see usesGo), a value of a type with requires clauses, a division, an arithmetic
 // operation whose overflow would be an
 // obligation, or a local. Those are left to a person.
 //
@@ -62,6 +64,27 @@ func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncSt
 	return true, nil
 }
 
+// usesGo reports whether a clause of fn names a Go package that prog imports.
+// What it says of one is what the Go says, which may differ between the two
+// programs compared, so no implication is asked of it. A local of the same name
+// counts too.
+func usesGo(prog *ast.Program, fn *ast.FuncStmt) bool {
+	imports := map[string]bool{}
+	for _, s := range prog.Stmts {
+		if f, ok := s.(*ast.FetchStmt); ok && f.Go {
+			imports[f.Name()] = true
+		}
+	}
+	uses := false
+	for _, e := range slices.Concat(fn.Requires, fn.Ensures) {
+		names.EachNode(reflect.ValueOf(e), func(id *ast.Ident) bool {
+			uses = uses || imports[id.Name]
+			return true
+		})
+	}
+	return uses
+}
+
 // contractOf translates the clauses of fn alone: the conjunction of its
 // requires over its parameters, and of its ensures over its parameters and a
 // returned value that is any value of the result's sort. It refuses a clause
@@ -73,6 +96,9 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 	}
 	if len(fn.TypeParams) > 0 {
 		return nil, "", "", unsup("it is generic")
+	}
+	if usesGo(prog, fn) {
+		return nil, "", "", unsup("a clause names Go")
 	}
 	t = &translator{
 		measure:   -1,
@@ -139,6 +165,11 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 	}
 	if t.opened > 0 || len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.lemmas) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
 		return nil, "", "", unsup("a clause needs more than its parameters and the returned value")
+	}
+	// What a type of Go holds, and which values it has, is of the Go of one
+	// side, and one script speaks for both.
+	if t.sorts.metGo {
+		return nil, "", "", unsup("a value of it is of a Go type")
 	}
 	return t, and(reqs...), and(enss...), nil
 }

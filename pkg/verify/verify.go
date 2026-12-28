@@ -503,6 +503,8 @@ type sortReader struct {
 	building map[string]*dataSort
 	// goStructs counts the datatypes of Go structs built, to name each.
 	goStructs int
+	// metGo is set once a Go type is asked for (see contractOf).
+	metGo bool
 }
 
 func newSortReader(info *checker.TypeInfo) *sortReader {
@@ -558,6 +560,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	case types.StructType, types.SumType:
 		return r.data(t, path)
 	case types.GoType:
+		r.metGo = true
 		if t.Repr == nil {
 			return r.goType(t)
 		}

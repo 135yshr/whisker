@@ -48,7 +48,8 @@ it, not that it is what was wanted.
   contract or a property removed from the test file is not reported either. A
   person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a
-  program with `import go` fetch and compile Go, and `verify`, `check` and
+  program with `import go` fetch and compile Go (as does `guard`, where such a
+  program's Go or a clause of it changed), and `verify`, `check` and
   `prove` build and run its functions. The runs those three make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
