@@ -177,7 +177,15 @@ func Equal(a, b Value) Value {
 	return Defectf("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
+// nested is Deeper and Yield for the runtime's own recursions on a value, which
+// can be far deeper than any recursion of the program that reads it.
+func nested() {
+	Deeper()
+	Yield()
+}
+
 func listEqual(a, b *List) bool {
+	nested()
 	if len(a.Items) != len(b.Items) {
 		return false
 	}
@@ -192,9 +200,7 @@ func listEqual(a, b *List) bool {
 }
 
 func structEqual(a, b *Struct) bool {
-	// A value can be far deeper than any recursion that reads it could be.
-	Deeper()
-	Yield()
+	nested()
 	if a.TypeName != b.TypeName {
 		// Two variants of one sum type are simply unequal: telling them apart
 		// is the question being asked.

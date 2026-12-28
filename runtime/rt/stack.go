@@ -5,7 +5,18 @@ package rt
 // is the last size one has, and filling it ends the process with a dump that
 // nothing can catch. A call is refused a little before that, with room left for
 // what runs inside it.
-const maxStack = 500 << 20
+const maxStack uintptr = 500 << 20
+
+// stackLimit is what Deeper refuses past: maxStack, unless LeaveStackToGo has
+// lifted it.
+var stackLimit = maxStack
+
+// LeaveStackToGo has a recursion that goes too deep end the program as Go ends
+// it, and not as a defect. A trial of a contract asks for it: it takes a run
+// that fills the stack to say nothing of the contract, and a defect, which the
+// trial would recover, would be read as breaking it. It is called before the
+// program starts another goroutine.
+func LeaveStackToGo() { stackLimit = ^uintptr(0) }
 
 // Deeper stops the program, as a defect at the line the call is made from, when
 // the calls running have filled the stack. Generated code calls it on the way
@@ -15,7 +26,7 @@ const maxStack = 500 << 20
 // It reads how much stack is in use, not how many calls are running: a call of
 // a large function takes more than one of a small function.
 func Deeper() {
-	if stackUsed() > maxStack {
+	if stackUsed() > stackLimit {
 		tooDeep()
 	}
 }

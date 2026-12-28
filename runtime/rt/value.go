@@ -217,6 +217,7 @@ func NewList(items ...Value) *List {
 func (l *List) Type() string   { return "List" }
 func (l *List) IsTruthy() bool { return len(l.Items) > 0 }
 func (l *List) String() string {
+	nested()
 	parts := make([]string, len(l.Items))
 	for i, v := range l.Items {
 		parts[i] = v.String()
@@ -318,6 +319,9 @@ func Compose(first, second Value) Value {
 		}
 	}
 	return NewFuncWithArity("composed", 1, func(args ...Value) Value {
+		// A long chain of compositions is a recursion no function of the program
+		// is in until its bottom.
+		nested()
 		mid := Call(first, args...)
 		if f, failed := mid.(*Failure); failed {
 			return f
@@ -329,7 +333,7 @@ func Compose(first, second Value) Value {
 func (k *Struct) Type() string   { return displayName(k.TypeName) }
 func (k *Struct) IsTruthy() bool { return true }
 func (k *Struct) String() string {
-	Yield()
+	nested()
 	if k.Sum != "" {
 		// A variant reads the way it is written: Some(3), None. The predeclared
 		// ones are spelled in the program's dialect.
@@ -378,6 +382,7 @@ func (m *Map) IsTruthy() bool { return m.Len() > 0 }
 // String writes a Dict by its keys in order, so that it prints the same from
 // one run to the next. ToJSON does the same.
 func (m *Map) String() string {
+	nested()
 	parts := make([]string, 0, m.Len())
 	for k, v := range m.All() {
 		parts = append(parts, k+": "+v.String())
@@ -390,6 +395,7 @@ func (m *Map) String() string {
 // error message string, opening with "error:". Callers that need to
 // distinguish errors from valid JSON should use ToJSONValue.
 func ToJSON(v Value) string {
+	nested()
 	switch val := v.(type) {
 	case *String:
 		b, _ := json.Marshal(val.Val)

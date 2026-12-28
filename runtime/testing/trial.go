@@ -80,6 +80,7 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if only := os.Getenv(EnvTrialFunc); only != "" && only != fnName {
 		return rt.NewUnit()
 	}
+	rt.LeaveStackToGo()
 	trial := ContractTrial{Func: fnName, Outcome: TrialError}
 	seed, count, err := PropConfig()
 	if err != nil {

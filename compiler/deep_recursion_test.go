@@ -52,17 +52,22 @@ func TestComparingAValueTooDeepIsADefect(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("the stack is not read on " + runtime.GOARCH)
 	}
-	got := runBinary(t, `type Chain struct { Link(next Chain), Stop }
-fn build(n Int, acc Chain) Chain {
-  if n == 0 { acc } else { build(n - 1, Link(acc)) }
-}
-print(build(10000000, Stop) == build(10000000, Stop))
-`)
-	want := defectOutcome{
-		stderr: "prog.wsk:5:1: error: recursion too deep: the calls have filled the stack",
-		status: 3,
-	}
-	if got != want {
-		t.Errorf("got %+v, want %+v", got, want)
+	for name, c := range map[string]struct{ src, line string }{
+		"struct": {"type Chain struct { Link(next Chain), Stop }\n" +
+			"fn build(n Int, acc Chain) Chain {\n  if n == 0 { acc } else { build(n - 1, Link(acc)) }\n}\n" +
+			"print(build(10000000, Stop) == build(10000000, Stop))\n", "5:1"},
+		"tuple": {"x := fold(range(0, 10000000), (1, 2), fn(a, i) { (a, i) })\nprint(x == x)\n", "2:1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := runBinary(t, c.src)
+			want := defectOutcome{
+				stderr: "prog.wsk:" + c.line + ": error: recursion too deep: the calls have filled the stack",
+				status: 3,
+			}
+			if got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
 	}
 }

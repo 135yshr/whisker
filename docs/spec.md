@@ -816,9 +816,12 @@ binding hides a built-in.
 which is millions of calls of a small function and fewer of a large one. A call
 that goes deeper is a [defect](#defects): the program stops with `error:
 recursion too deep: the calls have filled the stack` at the line of the call,
-and exit status 3. So is comparing two values nested that deep. This is so on
-amd64 and arm64; on other processors Go itself ends the program, as it does for
-a recursion inside a Go function a program calls. The playground, which runs
+and exit status 3. So is comparing or writing out values nested that deep. This
+is so on amd64 and arm64; on other processors Go itself ends the program, as it
+does for a recursion inside a Go function a program calls, and in the trials
+`verify` makes of a contract. A recursion through `parMap` or `par2` to `par8`
+starts a stack of its own at each level, so it is not stopped by this, and runs
+out of memory. The playground, which runs
 programs without a Go toolchain, bounds the number of calls, 10,000, and a call
 nested deeper is a defect too. The playground counts the expressions being
 evaluated, one inside another, in the same budget as the calls (a call is worth
@@ -3287,8 +3290,9 @@ first one gave stands: the function is `unknown`, or, where none could be read o
 source, `skipped`. So it is for a function that ends by a measure that is
 not one of these (the size of `n` in `f(-n)`, the sum of two parameters).
 How deep the stack lets the calls go is outside the model: a proof says what the
-function returns, and a run on a large enough argument may still end with a
-stack overflow, where the call is not a tail call.
+function returns, and a run on a large enough argument may still stop because
+the calls [filled the stack](#call-expression), where the call is not a
+tail call.
 
 Functions that call each other (a strongly connected component of the call
 graph) are proved together, by induction on one measure the whole group shares:
