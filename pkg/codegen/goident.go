@@ -1,6 +1,10 @@
 package codegen
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/dialect"
+)
 
 const kwPrefix = "rt_kw_"
 
@@ -38,14 +42,20 @@ var goReserved = map[string]bool{
 
 // goIdent maps a Whisker identifier to the name written in the generated Go.
 // Only the emitted text changes; type information stays keyed by Whisker names.
+//
+// A name of an imported file, money·addTax, is written money__addTax, and one
+// that a program writes so, as names were spelled once, is escaped.
 func goIdent(name string) string {
+	if label, own, ok := strings.Cut(name, dialect.LabelSep); ok {
+		return label + "__" + own
+	}
 	// A name that already starts with the prefix is escaped too, so that no two
 	// Whisker names can come out the same (`main` and `rt_kw_main` would).
 	//
-	// So is a name that starts with two underscores. Every temporary the
-	// generator declares does — __subject, __caller, __tail_n — and a Whisker
+	// So is a name with two underscores. Every temporary the generator
+	// declares starts with them — __subject, __caller, __tail_n — and a Whisker
 	// binding of the same name would shadow it.
-	if goReserved[name] || strings.HasPrefix(name, kwPrefix) || strings.HasPrefix(name, "__") {
+	if goReserved[name] || strings.HasPrefix(name, kwPrefix) || strings.Contains(name, "__") {
 		return kwPrefix + name
 	}
 	return name

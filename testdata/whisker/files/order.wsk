@@ -1,0 +1,48 @@
+// A program of several files: what another file declares is reached through the
+// name the import gives it.
+
+import m "money"
+import codes "billing/order-codes"
+
+// The same names as in money.wsk.
+fn helper(x Int) Int { x * 2 }
+
+fn len(x Int) Int { x + 1 }
+
+type Money struct { amount Int }
+
+fn total(price Int, count Int) Int
+  requires price >= 0
+  requires count >= 0
+{
+  m.addTax(price * count)
+}
+
+fn told(s m.State) String {
+  match s {
+    m.Paid("mon") => "on Monday"
+    m.Paid(d) => "on " + d
+    m.Unpaid => "not yet"
+    _ => m.label(s)
+  }
+}
+
+fn twice(p m.Pair[Int]) Int { (p.a + p.b) * 2 }
+
+// A name spelled as the Go for m.Pair is.
+type money__Pair struct { a Int }
+
+// A parameter takes the name of the import in its function.
+fn amountOf(m Money) Int { m.amount }
+
+print(total(500, 3))
+print(helper(4), len(1), m.counted() + m.testRate(1), m.helper(50))
+print(told(m.Paid("mon")), told(m.Paid("tue")), told(m.Unpaid), told(m.Late(3)))
+print(m.make(5), Money(5), m.Paid("x"), m.High, m.Cents(4))
+print(m.addTax, map([10, 20], m.addTax), 100 |> m.addTax)
+print(codes.helper(m.make(1).kind), codes.yen == m.make(2).kind)
+print(m.make(3) == m.make(3), m.make(3).amount, amountOf(Money(7)))
+print(m.rate, m.low, m.high, m.sumTo(100000, 0))
+print(twice(m.Pair(1, 2)), m.levelCode(m.High), m.levelFrom(0))
+print({m.make(1) | amount: 9})
+print(money__Pair(1), m.Pair(1, 2))

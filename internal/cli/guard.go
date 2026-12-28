@@ -16,6 +16,8 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/link"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -234,6 +236,11 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
+		if link.ImportsFiles(oldProg) || link.ImportsFiles(newProg) {
+			fmt.Fprintf(stderr, "error: %s imports another file, and guard does not yet compare a program of several files\n", t.name)
+			status = 1
+			continue
+		}
 		lines, notes := guardDecls(t.name, oldProg, newProg, solverProver(oldSrc, newSrc, limit, stderr))
 		// A file and its test file are one program. What is compared of the
 		// two together is compared by the source file when both are.
@@ -393,6 +400,10 @@ func guardCompanion(t guardTarget, since string, stderr io.Writer) (oldProg, new
 	oldProg, oldErrs := whisker.Parse(oldSrc, name)
 	newProg, newErrs := whisker.Parse(string(data), name)
 	if len(oldErrs)+len(newErrs) == 0 {
+		if link.ImportsFiles(oldProg) || link.ImportsFiles(newProg) {
+			fmt.Fprintf(stderr, "error: %s imports another file, and guard does not yet compare a program of several files\n", name)
+			return nil, nil, false, nil
+		}
 		return oldProg, newProg, true, nil
 	}
 	if len(oldErrs) > 0 {
@@ -687,7 +698,7 @@ func guardFuncs(p *ast.Program) (byName map[string]*ast.FuncStmt, order []string
 
 func collectFuncs(stmts []ast.Stmt, prefix string, m map[string]*ast.FuncStmt, order *[]string) {
 	in := func(node any, prefix string) {
-		eachNode(reflect.ValueOf(node), func(fn *ast.FuncStmt) bool {
+		scope.EachNode(reflect.ValueOf(node), func(fn *ast.FuncStmt) bool {
 			name := prefix + fn.Name
 			for n := 2; m[name] != nil; n++ {
 				name = fmt.Sprintf("%s%s#%d", prefix, fn.Name, n)

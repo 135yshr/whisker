@@ -134,7 +134,7 @@ func NewFunc(name string, fn func(args ...Value) Value) *Func {
 	if fn == nil {
 		panic("rt: NewFunc called with nil fn (internal contract violation)")
 	}
-	return &Func{Name: name, Fn: fn, Arity: -1}
+	return &Func{Name: displayName(name), Fn: fn, Arity: -1}
 }
 
 // NewFuncWithArity creates a new Func value with a fixed arity.
@@ -145,7 +145,7 @@ func NewFuncWithArity(name string, arity int, fn func(args ...Value) Value) *Fun
 	if fn == nil {
 		panic("rt: NewFuncWithArity called with nil fn (internal contract violation)")
 	}
-	return &Func{Name: name, Fn: fn, Arity: arity}
+	return &Func{Name: displayName(name), Fn: fn, Arity: arity}
 }
 
 // PartialApply creates a new function that captures the given arguments and
@@ -291,7 +291,7 @@ func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	}
 	for i, name := range names {
 		if _, has := fields[name]; !has {
-			return Defectf("error: %s has no field %s", k.TypeName, name)
+			return Defectf("error: %s has no field %s", displayName(k.TypeName), name)
 		}
 		fields[name] = vals[i]
 	}
@@ -332,7 +332,7 @@ func (k *Struct) String() string { return written(k) }
 func (k *Struct) GetField(name string) Value {
 	v, ok := k.Fields[name]
 	if !ok {
-		return Defectf("error: %s has no field %s", k.TypeName, name)
+		return Defectf("error: %s has no field %s", displayName(k.TypeName), name)
 	}
 	return v
 }

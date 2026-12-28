@@ -136,14 +136,14 @@ func TailMatch(m *MatchExpr) *MatchExpr {
 	out.Tail = true
 	out.Arms = make([]MatchArm, len(m.Arms))
 	for i, arm := range m.Arms {
-		arm.Tail = armReturn(arm.Body)
+		arm.Tail = ArmReturn(arm.Body)
 		out.Arms[i] = arm
 	}
 	return &out
 }
 
-// armReturn is an arm's body as statements that return its value.
-func armReturn(body Expr) []Stmt {
+// ArmReturn is an arm's body as statements that return its value.
+func ArmReturn(body Expr) []Stmt {
 	if b, ok := body.(*BlockExpr); ok {
 		return returnTail(b.Stmts)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
@@ -40,7 +41,7 @@ type promise struct {
 	about []string
 	// was and now are what is bound around it, nil unless it is of a function
 	// declared inside another.
-	was, now *bound
+	was, now *scope.Bound
 }
 
 // promisesOf lists the promises of oldProg that newProg still makes: one that
@@ -136,7 +137,7 @@ func nameSet(names []string) map[string]bool {
 func paramKeys(typeParams []ast.TypeParam, params []ast.Param) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range typeParams {
-		out[typeName(p.Name)] = true
+		out[scope.TypeKey(p.Name)] = true
 	}
 	for _, p := range params {
 		out[p.Name] = true
@@ -496,7 +497,7 @@ func goNames(own, all *ast.Program) map[*ast.MemberExpr][]string {
 	inDef := map[string][]*ast.MemberExpr{}
 	members := func(node any) []*ast.MemberExpr {
 		var out []*ast.MemberExpr
-		eachNode(reflect.ValueOf(node), func(m *ast.MemberExpr) bool {
+		scope.EachNode(reflect.ValueOf(node), func(m *ast.MemberExpr) bool {
 			out = append(out, m)
 			return true
 		})

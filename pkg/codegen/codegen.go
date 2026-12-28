@@ -435,7 +435,7 @@ func (g *Generator) genTopLevelStmt(stmt ast.Stmt) (string, error) {
 // rt_kw_main, which the generator never emits, so it is hoisted and functions
 // read it as they read any binding.
 func isGeneratedName(name string) bool {
-	if goIdent(name) != name {
+	if goIdent(name) != name && !strings.Contains(name, dialect.LabelSep) {
 		return false
 	}
 	switch name {
@@ -496,7 +496,9 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 			if code != "" {
 				g.topLevel = append(g.topLevel, code)
 			}
-			g.noteTestBindings(stmt, g.globalVars[hoisted:])
+			if !prog.Imported[stmt] { // the tests of the file that is run
+				g.noteTestBindings(stmt, g.globalVars[hoisted:])
+			}
 		}
 	}
 	g.ensureImport("testing")
@@ -725,7 +727,7 @@ func (g *Generator) genGlobalDecls() string {
 		// name never gets this far — the checker refuses it (#161).
 		fmt.Fprintf(&b,
 			"var %s rt.Value = rt.NewUnbound(\"error: %s is used before it is bound\")\n",
-			goIdent(name), name)
+			goIdent(name), dialect.Unqualified(name))
 	}
 	b.WriteString("\n")
 	return b.String()

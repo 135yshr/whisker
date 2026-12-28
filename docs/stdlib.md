@@ -3,7 +3,8 @@
 This document describes Whisker's built-in functions, how its tests are
 written and run, and the Go packages a program reaches. Built-in functions
 need no `import`; Whisker has no packages of its own, and a Go package is
-imported by its path, as `import go "os"`.
+imported by its path, as `import go "os"`. An `import` without `go` is of
+[another file](spec.md#importing-another-file) of the program.
 
 `()` prints as `()`, and an error prints its message, such as
 `error: division by zero`.
@@ -642,8 +643,9 @@ print(show("{\"name\": "))                                              // unexp
 
 ### Imports Whisker refuses
 
-An `import` without `go` names no package: Whisker has none of its own. Such
-an import is an error, and the error says what to write instead:
+An `import` without `go` names [another file](spec.md#importing-another-file) of
+the program, and no package: Whisker has none of its own. Where there is no such
+file, these names say what to write instead:
 
 ```text
 error: "file" is not a Whisker package; use import go "os"

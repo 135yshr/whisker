@@ -57,6 +57,16 @@ func (c *Checker) checkInvariantStmt(s *ast.InvariantStmt) {
 	}
 	prev := c.inContractClause
 	c.inContractClause = true
+	// In a program of several files a name of the top level was given the one
+	// it has there before it was known what is in scope at the loop, which
+	// comes first.
+	for n := range ast.Preorder(s.Cond) {
+		if id, ok := n.(*ast.Ident); ok {
+			if _, inGo := scope[id.Token.Literal]; inGo {
+				id.Name = id.Token.Literal
+			}
+		}
+	}
 	defer func() { c.inContractClause = prev }()
 	t := types.Unwrap(c.inferExpr(s.Cond))
 	if !types.IsAny(t) {

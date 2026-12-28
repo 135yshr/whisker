@@ -102,7 +102,7 @@ func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.V
 		exitFn(2)
 		return rt.NewUnit()
 	}
-	name := "contract of " + fnName
+	name := "contract of " + rt.DisplayName(fnName)
 	switch trial := TrialContract(fnName, names, typeNames, fn, seed, count, hints...); trial.Outcome {
 	case TrialPassed:
 		return recordProp(name, true, trial.cases())
@@ -331,5 +331,5 @@ func recordProp(name string, passed bool, detail string) rt.Value {
 // generated inputs, a parameter of a type no value can be generated for, as
 // skipped, with why: the check is not left out without a word.
 func SkipContract(fnName, why string) rt.Value {
-	return recordSkip("contract of "+fnName, why)
+	return recordSkip("contract of "+rt.DisplayName(fnName), why)
 }

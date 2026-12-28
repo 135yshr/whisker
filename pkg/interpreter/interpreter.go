@@ -9,6 +9,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/runtime/rt"
@@ -1478,7 +1479,7 @@ func (interp *Interpreter) notYetBound(name string) (rt.Value, bool) {
 	if !interp.topLevelBindings[name] {
 		return nil, false
 	}
-	return rt.Defectf("error: %s is used before it is bound", name), true
+	return rt.Defectf("error: %s is used before it is bound", dialect.Unqualified(name)), true
 }
 
 // --- Try ---

@@ -2,9 +2,12 @@ package linter
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -42,8 +45,63 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	for _, stmt := range prog.Stmts {
 		v.checkStmt(stmt)
 	}
-	v.reportUnused()
+	// A file of declarations alone is for other files to import, and they use
+	// what this one does not. A file with a `_ := ...`, or a binding that has a
+	// side effect, is run for what that does, and a test file is never imported.
+	effects := map[string]bool{}
+	for _, s := range prog.Stmts {
+		switch s := s.(type) {
+		case *ast.FuncStmt:
+			effects[s.Name] = s.Effect
+		case *ast.VarStmt:
+			effects[s.Name] = false
+		}
+	}
+	if slices.ContainsFunc(prog.Stmts, func(s ast.Stmt) bool {
+		v, ok := s.(*ast.VarStmt)
+		return !ast.Declares(s) || ok && (v.Name == "_" || acts(v.Value, effects)) || strings.HasSuffix(s.Pos().File, "_test"+dialect.Whisker.Ext)
+	}) {
+		v.reportUnused()
+	}
 	v.popScope()
+}
+
+// acts reports whether e, evaluated, calls a function with side effects: one of
+// effects, which says it of what the file declares, or a builtin.
+func acts(e ast.Expr, effects map[string]bool) bool {
+	acting := func(fn ast.Expr) bool {
+		id, ok := fn.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		if effect, own := effects[id.Name]; own {
+			return effect
+		}
+		b, known := builtins.Lookup(id.Name)
+		return known && b.Purity == builtins.Impure
+	}
+	// What a lambda does, it does when it is called.
+	later := map[ast.Node]bool{}
+	for n := range ast.Preorder(e) {
+		if l, ok := n.(*ast.LambdaExpr); ok {
+			for in := range ast.Preorder(l) {
+				later[in] = true
+			}
+		}
+	}
+	for n := range ast.Preorder(e) {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if !later[n] && acting(n.Fn) {
+				return true
+			}
+		case *ast.PipeExpr:
+			if !later[n] && acting(n.Right) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type unusedChecker struct {

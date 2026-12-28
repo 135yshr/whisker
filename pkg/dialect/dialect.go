@@ -125,13 +125,17 @@ func (d *Dialect) RenamedPrefix(name string) (renamed string, ok bool) {
 
 // HasPrefix reports whether name carries the test prefix: the prefix must be
 // followed by a capital or a digit, so that testimony is not a test and
-// testParse is.
+// testParse is. A name of an imported file carries none: the test runner calls
+// what the file it is run on declares.
 func HasPrefix(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok || prefix == "" {
 		return ok
 	}
 	if rest == "" {
+		return false
+	}
+	if strings.Contains(name, LabelSep) {
 		return false
 	}
 	r := rune(rest[0])
@@ -228,9 +232,27 @@ const SumPrefix = "__"
 
 var sumWords = map[string]bool{"Option": true, "Result": true, "Some": true, "None": true, "Ok": true, "Err": true}
 
+// LabelSep stands between the label of an imported file and a name it declares,
+// in the names of a program put together of several files (see pkg/link). No
+// program can write it: it is not a letter.
+const LabelSep = "·"
+
+// Qualified is name as the file with that label declares it.
+func Qualified(label, name string) string { return label + LabelSep + name }
+
+// Unqualified is name as the file that declares it writes it.
+func Unqualified(name string) string {
+	if i := strings.LastIndex(name, LabelSep); i >= 0 {
+		return name[i+len(LabelSep):]
+	}
+	return name
+}
+
 // SharedWord is the shared word for the internal name of a built-in sum type
-// or constructor (__Some is Some), and name itself for any other.
+// or constructor (__Some is Some), a name of an imported file as that file
+// writes it, and name itself for any other.
 func SharedWord(name string) string {
+	name = Unqualified(name)
 	if word, ok := strings.CutPrefix(name, SumPrefix); ok && sumWords[word] {
 		return word
 	}

@@ -2,6 +2,7 @@ package ast
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
@@ -29,6 +30,15 @@ type Stmt interface {
 type Program struct {
 	// Stmts is the list of top-level statements.
 	Stmts []Stmt
+	// Imported holds the statements of files the program imports, when it was
+	// put together of several (see pkg/link), and Labels what the names of each
+	// file are qualified with, by the file's name.
+	Imported map[Stmt]bool
+	Labels   map[string]string
+	// Calls is, by the file's name, what a file writes before the names of
+	// another file ("money.") and of a Go package that has another name in the
+	// program, by what the program has there ("money·", "time2.").
+	Calls map[string]map[string]string
 }
 
 func (p *Program) Pos() token.Position {
@@ -666,11 +676,13 @@ func (n *ModelStmt) stmtTag()            {}
 // Target is the interface as the program writes it, as media.Store.
 func (n *ModelStmt) Target() string { return n.Pkg + "." + n.Name }
 
-// FetchStmt represents a package import (import go "os").
+// FetchStmt represents an import: of a Go package (import go "os") or of
+// another file of the program (import "money").
 type FetchStmt struct {
 	// Token is the import keyword token.
 	Token token.Token
-	// Path is the package name, or the Go import path when Go is set.
+	// Path is the file, from the one that imports it and without .wsk, or the
+	// Go import path when Go is set.
 	Path string
 	// Alias is the import alias (empty if no alias specified).
 	Alias string
@@ -697,7 +709,16 @@ func (n *FetchStmt) Name() string {
 		return n.Alias
 	}
 	if !n.Go {
-		return n.Path
+		name := n.Path[strings.LastIndex(n.Path, "/")+1:]
+		for i, r := range name {
+			if !unicode.IsLetter(r) && (i == 0 || r != '_' && !unicode.IsDigit(r)) {
+				return ""
+			}
+		}
+		if dialect.Whisker.Lookup(name) != token.IDENT {
+			return ""
+		}
+		return name
 	}
 	return GoPackageName(n.Path)
 }
@@ -1046,3 +1067,14 @@ type ExprStmt struct {
 func (n *ExprStmt) Pos() token.Position { return n.Token.Pos }
 func (n *ExprStmt) nodeTag()            {}
 func (n *ExprStmt) stmtTag()            {}
+
+// Declares reports whether s, a statement of the top level, is a declaration: a
+// file of nothing else is one that another file can import. That what a binding
+// is bound to has no side effects is for the checker to say.
+func Declares(s Stmt) bool {
+	switch s.(type) {
+	case *FuncStmt, *StructStmt, *AliasStmt, *NewTypeStmt, *VarStmt, *DestructStmt, *InvariantStmt, *ModelStmt, *FetchStmt:
+		return true
+	}
+	return false
+}

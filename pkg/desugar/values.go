@@ -1,10 +1,12 @@
 package desugar
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -53,9 +55,12 @@ func fromName(typeName string) string { return lowerFirst(typeName) + "From" }
 
 // lowerFirst is name with its first letter in lower case: the Level of the
 // type is the level of its functions.
+//
+// That of a type of an imported file is qualified as the type is.
 func lowerFirst(name string) string {
-	r, n := utf8.DecodeRuneInString(name)
-	return string(unicode.ToLower(r)) + name[n:]
+	own := dialect.Unqualified(name)
+	r, n := utf8.DecodeRuneInString(own)
+	return strings.TrimSuffix(name, own) + string(unicode.ToLower(r)) + own[n:]
 }
 
 func tok(typ token.TokenType, lit string, pos token.Position) token.Token {
