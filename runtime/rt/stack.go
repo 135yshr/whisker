@@ -68,14 +68,6 @@ var helpers = [...]int{100_000, 10_000, 200}
 // sampled is how many calls below those are read.
 const sampled = 4096
 
-// forgetCalls drops the lines noted so far. Those noted while goroutines ran at
-// once may be of one another's calls (see Where).
-func forgetCalls() {
-	noted.Lock()
-	defer noted.Unlock()
-	noted.lines = nil
-}
-
 // filling notes the line of a call made near the end of the stack, and past the
 // end stops the program.
 //
@@ -96,7 +88,10 @@ func filling(used uintptr) {
 	if noted.lines == nil {
 		noted.lines = map[callSite]string{}
 	}
-	if _, ok := noted.lines[here]; !ok {
+	// While the goroutines of a parallel call run, the position read may be one
+	// of another's calls (see Where), and nothing is noted: a defect in one is
+	// raised again once they have ended (see parRun), and that call is noted.
+	if _, ok := noted.lines[here]; !ok && working.Load() == 0 {
 		noted.lines[here] = Where()
 	}
 	if used <= stackLimit {

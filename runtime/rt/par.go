@@ -111,7 +111,6 @@ func parRun(n int, call func(i int) Value) []Value {
 		})
 	}
 	wg.Wait()
-	forgetCalls()
 
 	Here(from)
 	if failed < n {

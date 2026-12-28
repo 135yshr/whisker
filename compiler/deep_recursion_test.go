@@ -102,6 +102,38 @@ print(down(100000000))
 	}
 }
 
+// The calls of a recursion that makes a parallel call on its way are noted
+// across those calls. pad moves where the stack fills, as another processor's
+// sizes would.
+func TestTheLineOfADeepRecursionThatCallsInParallelIsTheSame(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the stack is not read on " + runtime.GOARCH)
+	}
+	for _, pad := range []string{"1", "5"} {
+		t.Run(pad, func(t *testing.T) {
+			t.Parallel()
+			got := runBinary(t, `fn b(n Int) Int { 1 + c(n) }
+fn c(n Int) Int { 1 + a(n + 1) }
+fn a(n Int) Int {
+  (x, y) := par2(fn() { 1 }, fn() { 2 })
+  b(n) + x + y
+}
+fn pad(k Int) Int { if k == 0 { a(0) } else { 1 + pad(k - 1) } }
+print(pad(`+pad+`))
+`)
+			want := defectOutcome{
+				stderr: "prog.wsk:1:21: error: recursion too deep: the calls have filled the stack",
+				status: 3,
+			}
+			if got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 // The line is one of the recursion's, on every system: a function it calls on
 // its way, written above it and returning, is not named, however near the top
 // of the stack it was when the stack filled.
