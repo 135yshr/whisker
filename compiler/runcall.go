@@ -127,7 +127,7 @@ func (c *Compiler) runParams(srcPath string, source []byte, name, fn string, req
 		if i < 0 {
 			return nil, fmt.Errorf("error: %s is not a function of the program", fn)
 		}
-		only, err := c.parse("fn "+name+"() Bool { true }\n", filepath.Base(srcPath))
+		only, err := c.parseSnippet("fn "+name+"() Bool { true }\n", filepath.Base(srcPath))
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +165,7 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 		return "", err
 	}
 	mark := "whisker-confirm-" + hex.EncodeToString(nonce[:])
-	call, err := c.parse(fmt.Sprintf("_ := %q\n_ := %s(%s)\n", mark, fn, strings.Join(args, ", ")), name)
+	call, err := c.parseSnippet(fmt.Sprintf("_ := %q\n_ := %s(%s)\n", mark, fn, strings.Join(args, ", ")), name)
 	if err != nil {
 		return "", err
 	}

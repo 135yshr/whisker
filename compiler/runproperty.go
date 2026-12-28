@@ -70,7 +70,7 @@ func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, e
 	}
 	// The arguments are checked as those of a call, which gives them their
 	// types; the call itself is taken out again before the program is made.
-	call, err := c.parse(fmt.Sprintf("_ := %s(%s)\n", fn, strings.Join(args, ", ")), name)
+	call, err := c.parseSnippet(fmt.Sprintf("_ := %s(%s)\n", fn, strings.Join(args, ", ")), name)
 	if err != nil {
 		return "", err
 	}

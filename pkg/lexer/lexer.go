@@ -124,7 +124,8 @@ func (l *Lexer) readString() token.Token {
 		}
 		l.advance()
 	}
-	return l.makeToken(token.ILLEGAL, l.input[start:l.pos], pos)
+	// With its quote, so that it is known for a string that is not closed.
+	return l.makeToken(token.ILLEGAL, l.input[start-1:l.pos], pos)
 }
 
 // readRune reads a rune literal: the text between single quotes, kept as
@@ -245,7 +246,7 @@ func (l *Lexer) readBlockComment() token.Token {
 		}
 		l.advance()
 	}
-	return l.makeToken(token.ILLEGAL, l.input[start:l.pos], pos)
+	return l.makeToken(token.ILLEGAL, l.input[start-len(l.dialect.BlockOpen):l.pos], pos)
 }
 
 // Tokens returns an iterator over all tokens in the source.

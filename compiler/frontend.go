@@ -2,11 +2,12 @@ package compiler
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/diag"
 	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -24,14 +25,28 @@ func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 
 	c.logger.Debug("parsing", "file", filename)
 	prog, errs := whisker.New(l.Tokens()).Parse()
+	if c.sources == nil {
+		c.sources = map[string]string{}
+	}
+	c.sources[filename] = source
 	if len(errs) > 0 {
-		var msgs []string
-		for _, e := range errs {
-			msgs = append(msgs, e.Error())
-		}
-		return nil, fmt.Errorf("%s", strings.Join(msgs, "\n"))
+		at := func(e *whisker.ParseError) token.Position { return e.Pos }
+		return nil, fmt.Errorf("%s", diag.Lines(errs, at, diag.File(filename, source)))
 	}
 	return prog, nil
+}
+
+// parseSnippet is parse of text the compiler writes itself and names after a
+// file of the program, whose own text is what an error there goes on showing.
+func (c *Compiler) parseSnippet(source, filename string) (*ast.Program, error) {
+	text, read := c.sources[filename]
+	prog, err := c.parse(source, filename)
+	if read {
+		c.sources[filename] = text
+	} else {
+		delete(c.sources, filename)
+	}
+	return prog, err
 }
 
 // newChecker makes a checker, reading the Go packages the program imports
@@ -62,11 +77,12 @@ func (c *Compiler) check(prog *ast.Program, site *buildSite, opts ...checker.Opt
 	c.logger.Debug("type checking")
 	typeInfo, typeErrs := c.newChecker(env.pkgs, opts...).Check(prog)
 	if len(typeErrs) > 0 {
-		var msgs []string
-		for _, e := range typeErrs {
-			msgs = append(msgs, e.Error())
+		at := func(e *checker.TypeError) token.Position { return e.Pos }
+		source := func(file string) (string, bool) {
+			text, ok := c.sources[file]
+			return text, ok
 		}
-		return nil, goEnv{}, fmt.Errorf("%s", strings.Join(msgs, "\n"))
+		return nil, goEnv{}, fmt.Errorf("%s", diag.Lines(typeErrs, at, source))
 	}
 	return typeInfo, env, nil
 }

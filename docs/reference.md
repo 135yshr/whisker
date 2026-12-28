@@ -868,6 +868,20 @@ fn exampleHello() {
 }
 ```
 
+## Compile Errors
+
+A program that does not parse or type check is reported with where, why and the line itself:
+
+```
+main.wsk:1:11: error: and is written &&
+    1 | x := true and false
+      |           ^
+```
+
+The first line of each error is `file:line:column: error: message`, and the lines below it that show the source are indented. Only the first 20 errors are written; the rest are counted.
+
+After a mistake the parser cannot read past, it gives up that statement, so one mistake is one error; mistakes in other statements are still said. Where the mistake is a way of writing something in another language (`func`, `=>` outside a `match`, `and`, `->`, `x += 1`, a `type` with fields and no `struct`), or a name the program never defined (`length`, `toStr`, a misspelling), the message says what to write.
+
 ## Command Line
 
 | Command | Meaning |
