@@ -1,3 +1,8 @@
+# [v0.147.0](https://github.com/135yshr/whisker/compare/v0.146.2...v0.147.0) (2026-12-28)
+
+## ✨ New Features
+- [`d2a611f`](https://github.com/135yshr/whisker/commit/d2a611f)  feat: say where a counterexample is, and report one with small integers (#338) (Issues: [`#338`](https://github.com/135yshr/whisker/issues/338))
+
 # [v0.146.2](https://github.com/135yshr/whisker/compare/v0.146.1...v0.146.2) (2026-12-28)
 
 ## 🐛 Bug Fixes
