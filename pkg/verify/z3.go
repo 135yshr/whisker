@@ -258,9 +258,9 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			// Go reads bytes of a string (see bytemodel.go).
 			verdict, model, agree, err = v.byteVerdict(z3, o, limit)
 		} else {
-			a, _ := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) asked {
+			a, _ := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) solution {
 				got, m, same, askErr := solveIn(ctx, z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, limit)
-				return asked{got, m, same, askErr}
+				return solution{got, m, same, askErr}
 			})
 			verdict, model, agree, err = a.verdict, a.model, a.agree, a.err
 			if err == nil && !a.settled() && v.takesCandidates(o) && (len(v.regexpSamples) == 0 || !limit.askedAgain()) {

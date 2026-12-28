@@ -805,8 +805,7 @@ func (m *goModelOf) evalTogether(z3 string, qs []evalQuestion) map[int]GoOutcome
 	if runErr != nil || ctx.Err() != nil {
 		return nil
 	}
-	// z3 ends its lines as the system does.
-	text := strings.ReplaceAll(out.String(), "\r\n", "\n")
+	text := out.String()
 	answers := strings.Split(text, "\n"+evalMark+"\n")
 	if len(answers) != len(qs)+1 || strings.Contains(text, "(error ") {
 		return nil

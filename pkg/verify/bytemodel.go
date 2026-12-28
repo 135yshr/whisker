@@ -202,7 +202,7 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 // solver on either script is the answer, unless the other one settles it.
 func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdict string, model map[string]sexp, agree bool, err error) {
 	undecided := false
-	a, ok := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) asked {
+	a, ok := v.besideInputs(z3, o, limit, func(ctx context.Context, limit Limit) solution {
 		got, open := v.byteScripts(ctx, z3, o, limit)
 		undecided = open
 		return got
@@ -236,7 +236,7 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, limit Limit) (verdic
 
 // byteScripts is byteVerdict without the short strings: undecided says that
 // they are to be tried, and the verdict is then the solver's on the whole script.
-func (v *Verification) byteScripts(parent context.Context, z3 string, o Obligation, limit Limit) (a asked, undecided bool) {
+func (v *Verification) byteScripts(parent context.Context, z3 string, o Obligation, limit Limit) (a solution, undecided bool) {
 	type tried struct {
 		verdict string // of the script
 		// again is the verdict of the input put again, "" when none was.
@@ -279,7 +279,7 @@ func (v *Verification) byteScripts(parent context.Context, z3 string, o Obligati
 		}
 		switch {
 		case a.verdict == "unsat" && a.err == nil:
-			return asked{verdict: "unsat"}, false
+			return solution{verdict: "unsat"}, false
 		case a.err != nil:
 			failed = cmp.Or(failed, a.err)
 			stopped = cmp.Or(stopped, interrupted(a.err))
@@ -290,22 +290,22 @@ func (v *Verification) byteScripts(parent context.Context, z3 string, o Obligati
 			if !a.agree {
 				all.ranOut()
 			}
-			return asked{verdict: a.again, model: a.model, agree: a.agree}, false
+			return solution{verdict: a.again, model: a.model, agree: a.agree}, false
 		case a.again == "sat":
 			found = &a
 		}
 	}
 	ranOut()
 	if stopped != nil {
-		return asked{err: stopped}, false
+		return solution{err: stopped}, false
 	}
 	if found != nil {
-		return asked{verdict: found.again, model: found.model, agree: found.agree}, false
+		return solution{verdict: found.again, model: found.model, agree: found.agree}, false
 	}
 	if failed != nil {
-		return asked{err: failed}, false
+		return solution{err: failed}, false
 	}
-	return asked{verdict: whole}, true
+	return solution{verdict: whole}, true
 }
 
 // The solver seldom builds a string that breaks an obligation through the
@@ -414,8 +414,8 @@ var (
 	smallNumbers = regexp.MustCompile(`\(_ bv(\d+) 64\)|[ (](\d+)\)`)
 )
 
-// asked is what putting an obligation to z3 came to: see solve.
-type asked struct {
+// solution is what putting an obligation to z3 came to: see solve.
+type solution struct {
 	verdict string
 	model   map[string]sexp
 	agree   bool
@@ -424,7 +424,7 @@ type asked struct {
 
 // settled reports whether a decides an obligation, with an input that is one
 // where it is broken.
-func (a asked) settled() bool {
+func (a solution) settled() bool {
 	return a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && a.agree)
 }
 
@@ -440,7 +440,7 @@ func (a asked) settled() bool {
 //
 // The inputs wait until o was not decided in a few steps, or in a first try of
 // v that is over, so that what is proved soon is not put with each of them.
-func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put func(context.Context, Limit) asked) (a asked, ok bool) {
+func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put func(context.Context, Limit) solution) (a solution, ok bool) {
 	ctx := context.Background()
 	if v.withoutInputs {
 		return put(ctx, limit), false
@@ -466,12 +466,12 @@ func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put fu
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	whole, inputs := make(chan asked, 1), make(chan asked, 1)
+	whole, inputs := make(chan solution, 1), make(chan solution, 1)
 	go func() { whole <- put(ctx, limit) }()
 	go func() {
 		own, _ := limit.apart()
 		cv, cm, ca, cerr := v.tryCandidatesOnce(ctx, z3, o, own)
-		inputs <- asked{cv, cm, ca, cerr}
+		inputs <- solution{cv, cm, ca, cerr}
 	}()
 	select {
 	case a = <-whole:
@@ -639,10 +639,10 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 		return !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Sym == root })
 	})
 	inputs, own := v.candidates(o)
-	var fallback *asked
+	var fallback *solution
 	for start := 0; start < len(inputs); start += candidateWorkers {
 		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
-		answers := make([]asked, len(batch))
+		answers := make([]solution, len(batch))
 		var wg sync.WaitGroup
 		for i, candidate := range batch {
 			// Only a model counts here, which the run with the lemmas does
@@ -667,12 +667,12 @@ func (v *Verification) tryCandidates(ctx context.Context, z3 string, o Obligatio
 				}) {
 					cv, cm, ca, cerr := ask(o.head, statedShare)
 					if cv == "unsat" || cv == "sat" && ca || interrupted(cerr) != nil {
-						answers[i] = asked{cv, cm, ca, cerr}
+						answers[i] = solution{cv, cm, ca, cerr}
 						return
 					}
 				}
 				cv, cm, ca, cerr := ask(head, share)
-				answers[i] = asked{cv, cm, ca, cerr}
+				answers[i] = solution{cv, cm, ca, cerr}
 			})
 		}
 		wg.Wait()

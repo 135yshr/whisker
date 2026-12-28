@@ -82,7 +82,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		limit := verify.Limit{Steps: searchSteps}
 		cmp := &goComparer{gp: s.ex.gp, z3: z3, settings: s.settings, limit: limit}
 		confirm := func(fn *ast.FuncStmt, o *outcome) {
-			confirmByRun(s.path, s.ex.source, []*ast.FuncStmt{fn}, map[string]*outcome{fn.Name: o}, true)
+			confirmByRun(s.path, readAs{text: s.ex.source}, []*ast.FuncStmt{fn}, map[string]*outcome{fn.Name: o}, true)
 		}
 		outcomes, err = verifyAll(s.ex.prog, s.ex.info, order, z3, limit, cmp, confirm, nil)
 		if err != nil {
