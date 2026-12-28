@@ -27,6 +27,7 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     env:
       HUGO_VERSION: "0.155.3"
     steps:
