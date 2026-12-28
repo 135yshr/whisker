@@ -1,0 +1,87 @@
+// Verified by the scheduled watch (scripts/verifywatch): lists built with
+// append. internal/cli runs the ones proved on many inputs, where a broken
+// contract stops the program.
+fn added(xs List[Int], x Int) List[Int]
+  ensures len(result) == len(xs) + 1
+  ensures result[len(xs)] == x
+{
+  append(xs, x)
+}
+
+fn two(a Int, b Int) List[Int]
+  ensures len(result) == 2 && result[0] == a && result[1] == b
+{
+  append(append([], a), b)
+}
+
+fn positive(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures len(result) == n
+  ensures len(filter(result, fn(x) { x <= 0 })) == 0
+{
+  if n == 0 { [] } else { append(positive(n - 1), n) }
+}
+
+fn evens(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures len(filter(result, fn(x) { x % 2 != 0 })) == 0
+{
+  if n == 0 { [] } else { append(evens(n - 1), n * 2) }
+}
+
+fn mapped(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures len(map(result, fn(x) { x * 1 })) == n
+{
+  if n == 0 { [] } else { append(mapped(n - 1), n) }
+}
+
+fn largest(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures fold(result, 0, fn(a, x) { if x > a { x } else { a } }) == n
+{
+  if n == 0 { [] } else { append(largest(n - 1), n) }
+}
+
+fn kept(xs List[Int]) List[Int]
+  ensures len(filter(result, fn(x) { x < 10 })) == 0
+{
+  match xs {
+    [] => [],
+    [x, ..rest] => if x >= 10 { append(kept(rest), x) } else { kept(rest) },
+  }
+}
+
+fn filled(i Int, n Int, acc List[Int]) List[Int]
+  requires 0 <= i && i <= n && n <= 50 && len(acc) == i
+  ensures len(result) == n
+{
+  if i == n { acc } else { filled(i + 1, n, append(acc, i)) }
+}
+
+fn lost(xs List[Int], x Int) List[Int]
+  ensures len(result) == len(xs)
+{
+  append(xs, x)
+}
+
+fn first(xs List[Int], x Int) List[Int]
+  requires len(xs) > 0
+  ensures result[0] == x
+{
+  append(xs, x)
+}
+
+fn odds(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures len(filter(result, fn(x) { x % 2 == 0 })) == 0
+{
+  if n == 0 { [] } else { append(odds(n - 1), n * 2) }
+}
+
+fn zero(n Int) List[Int]
+  requires n >= 0 && n <= 50
+  ensures fold(result, 0, fn(a, x) { if x > a { x } else { a } }) == 0
+{
+  if n == 0 { [] } else { append(zero(n - 1), n) }
+}
