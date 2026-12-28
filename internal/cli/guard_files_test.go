@@ -414,11 +414,20 @@ func TestGuardFollowsAnImportThatIsAnotherFile(t *testing.T) {
 // What moved out of a file that is gone is written after the file it is in.
 func TestGuardWritesWhatMovedAsItIsCalled(t *testing.T) {
 	t.Parallel()
-	out, errs, code := guardFilesIn(t,
-		map[string]string{"a.wsk": "fn size(n Int) Int\n  requires n > 0\n  ensures size(n) == n\n{ n }\n"},
-		map[string]string{"a.wsk": "", "b.v2.wsk": "fn size(n Int) Int\n  ensures size(n) == n\n{ n }\n"}, "-since", "HEAD")
-	if code != 1 || !strings.Contains(out, "requires removed or changed: n > 0") || strings.ContainsAny(out, "\x00"+dialect.LabelSep) {
-		t.Errorf("code %d\nstdout:\n%q\nstderr:\n%s", code, out, errs)
+	const size = "fn size(n Int) Int\n  requires n > 0\n  ensures size(n) == n\n{ n }\n"
+	for want, now := range map[string]map[string]string{
+		"requires removed or changed: n > 0": {"b.v2.wsk": strings.Replace(size, "  requires n > 0\n", "", 1)},
+		// A clause that is new can use a file that is new.
+		"a.wsk: b.size: requires added: -c.d.val(n) < 0": {
+			"b.wsk":       "import c \"lib/c.d\"\n" + strings.Replace(size, "n > 0", "n > 0\n  requires -c.val(n) < 0", 1),
+			"lib/c.d.wsk": "fn val(n Int) Int { n }\n",
+		},
+	} {
+		now["a.wsk"] = ""
+		out, errs, code := guardFilesIn(t, map[string]string{"a.wsk": size}, now, "-since", "HEAD")
+		if code != 1 || !strings.Contains(out, want) || strings.ContainsAny(out, "\x00"+dialect.LabelSep) {
+			t.Errorf("missing %q; code %d\nstdout:\n%q\nstderr:\n%s", want, code, out, errs)
+		}
 	}
 }
 

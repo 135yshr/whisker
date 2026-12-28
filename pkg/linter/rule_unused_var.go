@@ -95,7 +95,9 @@ func acts(e ast.Expr, effects map[string]int) bool {
 			within(n, inCall)
 		case *ast.PipeExpr:
 			within(n, inCall)
-			piped[n.Right] = true
+			if call, ok := n.Right.(*ast.CallExpr); ok {
+				piped[call] = true
+			}
 		}
 	}
 	for n := range ast.Preorder(e) {

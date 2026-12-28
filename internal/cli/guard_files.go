@@ -521,14 +521,22 @@ func (g *guardFiles) guardSeveral(t guardTarget, companion bool, prove tightenPr
 	if !isTest || companion {
 		lines = append(lines, guardModelsAmong(t.name, joinTest(was.own, was.other), joinTest(now.own, now.other), was.all(), now.all())...)
 	}
+	var shows []func(string) string
 	for _, s := range []*guardState{now, was} {
 		if f := s.file(t.rel); f != nil {
-			for i := range lines {
-				lines[i] = f.Show(lines[i])
-			}
-			for i := range notes {
-				notes[i] = f.Show(notes[i])
-			}
+			shows = append(shows, f.Show)
+		}
+	}
+	if now.file(t.rel) == nil && len(now.files) > 0 {
+		// What moved out of a file that is gone can use a file that is new.
+		shows = append(shows, now.files[0].ShowApart)
+	}
+	for _, show := range shows {
+		for i := range lines {
+			lines[i] = show(lines[i])
+		}
+		for i := range notes {
+			notes[i] = show(notes[i])
 		}
 	}
 	return lines, notes, nil

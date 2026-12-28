@@ -139,8 +139,9 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		s.at[top] = gs
 	}
 	// A test file's theorems read the file it tests too. Git writes its paths
-	// with slashes on every system.
-	imported := importsChanged(path, top, gs.changed)
+	// with slashes on every system. What a program imports can be another file
+	// with none changed, through a symbolic link.
+	imported := importsFiles(path)
 	under := isTestFile(path) && slices.Contains(gs.changed, filepath.ToSlash(inferSourceFile(rel)))
 	if !imported && !under && !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
 		return true
@@ -183,10 +184,10 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 	return true
 }
 
-// importsChanged says whether a file that the program at path imports, itself,
-// through others or, for a test file, through the one it tests, is among changed, the paths of files from top. What a program
-// that cannot be read imports is not known, and prove -check reports why.
-func importsChanged(path, top string, changed []string) bool {
+// importsFiles says whether the program at path imports files, itself or, for a
+// test file, through the one it tests. What a program that cannot be read
+// imports is not known, and prove -check reports why.
+func importsFiles(path string) bool {
 	files := []string{path}
 	if isTestFile(path) {
 		src := inferSourceFile(path)
@@ -194,10 +195,7 @@ func importsChanged(path, top string, changed []string) bool {
 			files = append(files, src)
 		}
 	}
-	return slices.ContainsFunc(withImported(files), func(f string) bool {
-		rel, err := filepath.Rel(realPath(top), realPath(f))
-		return f != path && err == nil && slices.Contains(changed, filepath.ToSlash(rel))
-	})
+	return len(withImported(files)) > len(files)
 }
 
 // defChanged says whether the text of d is not what it was: its own, or that
