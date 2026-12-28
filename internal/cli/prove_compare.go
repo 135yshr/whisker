@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -133,21 +134,29 @@ func compareModel(m model, stderr io.Writer) bool {
 	return true
 }
 
+// leanText is a string literal, or what is between two.
+var leanText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^"]+`)
+
 // shown is said, a line about the program, with its names as the file of the
 // model writes them.
 func (m model) shown(said string) string {
 	if m.prog == nil {
 		return said
 	}
-	for _, d := range m.res.Defs {
-		if d.Func != nil && strings.HasPrefix(d.Name, "«") && strings.Contains(d.Func.Name, dialect.LabelSep) {
-			said = strings.ReplaceAll(said, d.Name, d.Func.Name)
+	return m.prog.Shown(m.path, leanText.ReplaceAllStringFunc(said, func(part string) string {
+		if strings.HasPrefix(part, `"`) {
+			return part // a value
 		}
-	}
-	for _, label := range m.prog.Labels {
-		said = strings.ReplaceAll(said, label+"'", label+dialect.LabelSep) // as leanexport writes it
-	}
-	return m.prog.Shown(m.path, said)
+		for _, d := range m.res.Defs {
+			if d.Func != nil && strings.HasPrefix(d.Name, "«") && strings.Contains(d.Func.Name, dialect.LabelSep) {
+				part = strings.ReplaceAll(part, d.Name, d.Func.Name)
+			}
+		}
+		for _, label := range m.prog.Labels {
+			part = strings.ReplaceAll(part, label+"'", label+dialect.LabelSep) // as leanexport writes it
+		}
+		return part
+	}))
 }
 
 // modelRun runs the definitions of a model as the program: a Go function by

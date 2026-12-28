@@ -62,8 +62,8 @@ func (c *Compiler) BuildCalls(srcPath string, source []byte, fns []string) (*Cal
 
 // BuildTestCalls is BuildCalls of source and test, its test file (nil when
 // there is none), joined: of the functions the test runner calls, only those
-// in fns are part of the program, and of those of the files imported the ones
-// that the others reach.
+// in fns are part of the program, and of the functions and bindings of the
+// files imported the ones that the others reach.
 func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []string) (*Calls, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.joined(srcPath, source, test)
@@ -71,10 +71,7 @@ func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []str
 		return nil, err
 	}
 	reached := scope.Reached(prog)
-	prog.Stmts = slices.DeleteFunc(declarationsOf(prog), func(s ast.Stmt) bool {
-		f, ok := s.(*ast.FuncStmt)
-		return ok && !reached(f)
-	})
+	prog.Stmts = slices.DeleteFunc(declarationsOf(prog), func(s ast.Stmt) bool { return !reached(s) })
 	if test != nil {
 		p := dialect.Whisker.Prefixes
 		prog.Stmts = slices.DeleteFunc(prog.Stmts, func(s ast.Stmt) bool {

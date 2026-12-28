@@ -4444,7 +4444,9 @@ whisker prove money.wsk does`. `check order.wsk` checks `money.lean` as well as
 `order.wsk`, and holds those of the files imported unexported. A type of an
 imported file that an exported function takes or gives has the path of the file
 before its own: `Price` of `import "money"` is `MoneyPrice`, and of `import
-"billing/money"` it is `BillingMoneyPrice`, whatever else is imported.
+"billing/money"` it is `BillingMoneyPrice`, whatever name it is imported by. Of
+two files that would give the same name, as `subMoney` and `sub/money`, one has
+a number after it: `SubMoney2Price`.
 
 **What is guarded.** `guard` compares, with each file it is given, those it
 imports or imported. What a contract uses of another file is followed there:

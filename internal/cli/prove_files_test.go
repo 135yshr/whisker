@@ -9,8 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/leantest"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // shopFiles is a program of three files. Two declare a max and a type of one
@@ -384,5 +388,64 @@ func TestProveBesideAFunctionThatCannotBeRun(t *testing.T) {
 	path := filepath.Join(dir, "two.wsk")
 	if code := runProve(envOf(t), []string{path, "-o", proofFile(path)}, &out, &errOut); code != 0 || !strings.Contains(errOut.String(), "proved: f_ensures_1") {
 		t.Errorf("code %d:\n%s", code, errOut.String())
+	}
+}
+
+// A binding of an imported file that nothing here uses does not stop the
+// program from being built, whatever it is bound to.
+func TestProveBesideABindingToAFunctionNotUsed(t *testing.T) {
+	t.Parallel()
+	dir := writeFiles(t, map[string]string{
+		"lib.wsk": "fn id(a Int) Int { a }\nalias := id\n(one, two) := (id, 2)\nstep := 1\nfn next(a Int) Int { a + step }\n",
+		"use.wsk": "import \"lib\"\nfn f(a Int) Int { lib.next(a) }\n",
+	})
+	path := filepath.Join(dir, "use.wsk")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := compiler.New(nil).BuildCalls(path, src, []string{"f"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	if got, err := calls.Run("f", [][]string{{"4"}}); err != nil || len(got) != 1 || got[0].Status != rttesting.CallOK {
+		t.Errorf("%v, %v", got, err)
+	}
+}
+
+// What a report says of a definition is said of the function, and a value that
+// reads as the name of one is left.
+func TestAReportNamesTheFunctionsNotTheValues(t *testing.T) {
+	t.Parallel()
+	m := model{path: "a.wsk", res: &leanexport.Result{}, prog: &ast.Program{Labels: map[string]string{"a.wsk": "", "money.wsk": "money"}}}
+	if got, want := m.shown(`money'echo returns "money'echo"`), `money.echo returns "money'echo"`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+// A path that leads to another file is a file that changed.
+func TestAReaderSeesALinkThatLeadsToAnotherFile(t *testing.T) {
+	t.Parallel()
+	dir := writeFiles(t, map[string]string{"x.wsk": "n := 1\n", "y.wsk": "n := 2\n", "use.wsk": "import \"lib\"\nm := lib.n\n"})
+	link := filepath.Join(dir, "lib.wsk")
+	if err := os.Symlink("x.wsk", link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	var r reader
+	if _, err := r.file(filepath.Join(dir, "use.wsk")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.changed(); got != "" {
+		t.Errorf("%s changed before it did", got)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("y.wsk", link); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.changed(); filepath.Base(got) != "lib.wsk" {
+		t.Errorf("changed: %q, want lib.wsk", got)
 	}
 }
