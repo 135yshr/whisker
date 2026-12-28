@@ -1,3 +1,8 @@
+# [v0.152.0](https://github.com/135yshr/whisker/compare/v0.151.0...v0.152.0) (2026-12-28)
+
+## ✨ New Features
+- [`5d41d05`](https://github.com/135yshr/whisker/commit/5d41d05)  feat: verify append, try unknown properties, and fix effect, export and report gaps (#350) (Issues: [`#350`](https://github.com/135yshr/whisker/issues/350) [`#344`](https://github.com/135yshr/whisker/issues/344) [`#346`](https://github.com/135yshr/whisker/issues/346) [`#347`](https://github.com/135yshr/whisker/issues/347) [`#348`](https://github.com/135yshr/whisker/issues/348))
+
 # [v0.151.0](https://github.com/135yshr/whisker/compare/v0.150.1...v0.151.0) (2026-12-28)
 
 ## ✨ New Features
