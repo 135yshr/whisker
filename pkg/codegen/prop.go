@@ -106,7 +106,9 @@ func (g *Generator) emitPropertyRun(pf propFunc) string {
 	for i, a := range g.onlyArgs {
 		args[i] = g.genExprBoxed(a)
 	}
-	return fmt.Sprintf("\trt.ExitAfterSteps(%d)\n\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t}))\n",
+	// A run that fills the stack says nothing of the property: see
+	// rt.LeaveStackToGo.
+	return fmt.Sprintf("\trt.LeaveStackToGo()\n\trt.ExitAfterSteps(%d)\n\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t}))\n",
 		rttesting.RunSteps, pf.name, pf.name, pf.name, strings.Join(args, ", "))
 }
 

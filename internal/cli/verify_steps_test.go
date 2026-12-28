@@ -184,3 +184,15 @@ func TestATrialThatFillsTheStackIsNotTried(t *testing.T) {
 		t.Errorf("code %d\n%s", code, out)
 	}
 }
+
+// Nor does a run of a property that fills the stack confirm a counterexample of
+// it.
+func TestAPropertyRunThatFillsTheStackConfirmsNothing(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	out, code := verifyFile(t, dialect.Whisker, "fn depth(n Int) Int {\n  if n <= 0 { 0 } else { 1 + depth(n - 1) }\n}\n\n"+
+		"fn propDepth(n Int) {\n  if n > 100000000 { assert(depth(n) >= 0) }\n}\n")
+	if code != 1 || !strings.Contains(out, "unknown: property propDepth") || strings.Contains(out, "counterexample: ") {
+		t.Errorf("code %d\n%s", code, out)
+	}
+}
