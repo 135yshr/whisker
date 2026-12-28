@@ -25,12 +25,16 @@ func TestWhiskerHasNoPackagesOfItsOwn(t *testing.T) {
 		"random":  `use import go "math/rand/v2"`,
 		"json":    `use import go "encoding/json"`,
 		"testing": "use assert, assertEq and assertNot",
-		"nope":    `a Go package is imported by its path`,
 	} {
 		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{fetch(path, false)}})
 		if len(errs) != 1 || !strings.Contains(errs[0].Error(), `"`+path+`" is not a Whisker package`) || !strings.Contains(errs[0].Error(), want) {
 			t.Errorf("import %q: errors %v, want one saying %q", path, errs, want)
 		}
+	}
+	// Any other name is that of a file, which pkg/link reads.
+	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{fetch("nope", false)}})
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), `import "nope" names another file`) || !strings.Contains(errs[0].Error(), "a Go package is imported by its path") {
+		t.Errorf(`import "nope": errors %v, want one that says it names a file`, errs)
 	}
 	// A Go package is fine.
 	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{fetch("os", true)}}); len(errs) > 0 {

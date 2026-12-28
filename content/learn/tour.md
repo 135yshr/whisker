@@ -429,7 +429,7 @@ A function named `propXxx` in a test file is a property: `whisker test` runs it 
 
 ## Imports
 
-A program can be written in several files: `import "money"` brings in `money.wsk` beside the file, and what it declares is written `money.addTax(5)`. The [specification](/doc/spec/#importing-another-file) has the rules. The Playground has one file, so this needs the `whisker` command.
+A program can be written in several files: `import "money"` reads `money.wsk` beside the file, and what it declares is written `money.addTax(5)`. The [specification](/doc/spec/#importing-another-file) has the rules. The Playground has one file, so this needs the `whisker` command.
 
 `import go` reaches any Go package, by its import path. Whisker has no packages of its own: reading a file, making an HTTP request or telling the time is done with the Go package for it (`os`, `net/http`, `time`). Go's members are written with a lowercase first letter, so `strings.ToUpper` is `strings.toUpper`. The Playground can call the Go packages built into it, `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time`; a program that imports any other package, as the example below does with `net/url`, needs the `whisker` command.
 

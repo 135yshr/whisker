@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/link"
+	"github.com/135yshr/whisker/pkg/scope"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -147,6 +149,20 @@ func TestAProgramOfSeveralFiles(t *testing.T) {
 			"a.wsk":    "import \"b\"\nx := b.x\n",
 			"b.wsk":    "x := 3\n",
 		}, "3\n"},
+		"the last match of a function": {files{
+			"main.wsk": "import \"a\"\nfn f(c Int) a.L {\n  match c {\n    1 => a.Low\n    2 => { a.High }\n    3 => match a.x { 7 => a.High, _ => a.Low }\n    _ => if c > 9 { a.High } else { a.Low }\n  }\n}\nprint(f(1), f(2), f(3), f(4), f(10))\n",
+			"a.wsk":    "type L struct {\n  Low\n  High\n}\nx := 7\n",
+		}, "Low High High Low High\n"},
+		"a file named as a test function": {files{
+			"main.wsk":      "import d \"prop-data\"\nimport \"test\"\nimport other \"a/test\"\nfn f(n Int) Int { d.load(n) + test.x(1) + other.x(1) }\nprint(f(1))\n",
+			"prop-data.wsk": "fn load(n Int) Int { n + 1 }\n",
+			"test.wsk":      "fn x(n Int) Int { n + 10 }\n",
+			"a/test.wsk":    "fn x(n Int) Int { n + 100 }\n",
+		}, "114\n"},
+		"a requirement ID of two files": {files{
+			"main.wsk": "import \"a\"\nfn f(n Int) Int\n  requires \"R-1\": n > 0\n{ a.f(n) }\nprint(f(1))\n",
+			"a.wsk":    "fn f(n Int) Int\n  requires \"R-1\": n > 0\n{ n }\n",
+		}, "1\n"},
 		"bindings are bound in the order of the imports": {files{
 			"main.wsk": "import \"b\"\nx := b.y + 1\nprint(x)\n",
 			"b.wsk":    "import \"a\"\ny := a.f(2)\n",
@@ -173,7 +189,7 @@ func TestErrorsOfAProgramOfSeveralFiles(t *testing.T) {
 		want  []string // each the whole of an error, or what it starts with before …
 	}{
 		"no such file": {files{"main.wsk": "import \"money\"\nprint(money.x)\n"},
-			[]string{`main.wsk:1:1: error: cannot find money.wsk, looked for from main.wsk; a Go package is imported with go, as import go "net/url"`}},
+			[]string{`main.wsk:1:1: error: cannot find money.wsk, looked for from main.wsk; a Go package is imported by its path, as import go "net/url"`}},
 		"a Go package by a bare name": {files{"main.wsk": "import \"json\"\n"},
 			[]string{`main.wsk:1:1: error: "json" is not a Whisker package; use …`}},
 		"itself": {files{"main.wsk": "import \"main\"\n"},
@@ -226,15 +242,31 @@ func TestErrorsOfAProgramOfSeveralFiles(t *testing.T) {
 			[]string{"a.wsk:1:…: error: a.wsk is imported, so its top level cannot …"}},
 		"a binding that calls what prints": {files{"main.wsk": "import \"a\"\n", "a.wsk": "effect fn f() Int {\n  print(1)\n  2\n}\nx := f()\n"},
 			[]string{"a.wsk:5:…: error: a.wsk is imported, so its top level cannot …"}},
-		// An error says a name of the file it is in as the file writes it, and
-		// one of another by the file.
+		// An error says each name as the file it is in writes it.
 		"the names of an error": {files{
 			"main.wsk":  "import m \"money\"\nfn f(x m.Price) Int { m.add(x, 1) }\n",
 			"money.wsk": "type Price struct { n Int }\nfn add(a Price, b Price) Int { a.n }\nfn g(p Price) String { p }\n",
 		}, []string{
 			"money.wsk:3:24: error: Return type mismatch: expected String but got Price",
-			"main.wsk:2:28: error: Argument 2: expected money.Price but got Int",
+			"main.wsk:2:28: error: Argument 2: expected m.Price but got Int",
 		}},
+		"a builtin's name in an error": {files{
+			"main.wsk": "import \"a\"\nfn len(x Int) Int { x }\nx := len(1, 2, 3)\n", "a.wsk": "x := 1\n",
+		}, []string{"main.wsk:3:…: error: Function len expects at most 1 arguments…"}},
+		"the names the imports give": {files{
+			"main.wsk":  "import a \"t/lib\"\nimport b \"lib\"\nx a.Money := b.mk(1)\n",
+			"t/lib.wsk": "type Money struct { n Int }\n",
+			"lib.wsk":   "type Money struct { n Int }\nfn mk(n Int) Money { Money(n) }\n",
+		}, []string{"main.wsk:3:…: error: …a.Money but assigned b.Money"}},
+		"a function named as a test": {files{
+			"main.wsk": "import \"a\"\nfn f() Int { a.testRate(1) }\n", "a.wsk": "fn testRate(n Int) Int { n }\n",
+		}, []string{"main.wsk:2:…: error: function f is pure, so it cannot call a.testRate, which has side effects…"}},
+		"what is not bound yet": {files{
+			"main.wsk": "import \"a\"\nprint(a.a)\n", "a.wsk": "a := f(1)\nfn f(x Int) Int { x + b }\nb := 2\n",
+		}, []string{"…error: b is used before it is bound…"}},
+		"a requirement ID twice in a file imported": {files{
+			"main.wsk": "import \"a\"\n", "a.wsk": "fn f(n Int) Int\n  requires \"R-1\": n > 0\n  requires \"R-1\": n > 1\n{ n }\n",
+		}, []string{"a.wsk:3:…: error: requirement ID \"R-1\" is given to two clauses…"}},
 		"an effect of another file": {files{
 			"main.wsk": "import \"a\"\nfn f() Int { a.f() }\n", "a.wsk": "effect fn f() Int {\n  print(1)\n  2\n}\n",
 		}, []string{"main.wsk:2:…: error: function f is pure, so it cannot call a.f, which has side effects…"}},
@@ -349,6 +381,60 @@ func TestGoPackagesOfSeveralFiles(t *testing.T) {
 	want := map[string]string{"template": "html/template", "s2": "strings", "strings": "strings", "template2": "text/template"}
 	if !maps.Equal(got, want) {
 		t.Errorf("the packages are %v, want %v", got, want)
+	}
+}
+
+// A test file calls a Go package that the file it tests imports by the name it
+// has there, whatever the program calls it.
+func TestATestCallsTheGoPackagesOfTheFileItTests(t *testing.T) {
+	t.Parallel()
+	dir := write(t, files{
+		"util.wsk":     "fn strings(n Int) Int { n }\n",
+		"app.wsk":      "import \"util\"\nimport go \"strings\"\nfn f(s String) String { strings.toUpper(s) }\n",
+		"app_test.wsk": "x := strings.toUpper(\"a\")\n",
+	})
+	var roots []link.Root
+	for _, name := range []string{"app.wsk", "app_test.wsk"} {
+		prog, err := parse(filepath.Join(dir, name), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, link.Root{Path: filepath.Join(dir, name), Name: name, Prog: prog})
+	}
+	prog, errs, err := link.Program(roots, parse)
+	if err != nil || len(errs) > 0 {
+		t.Fatal(err, errs)
+	}
+	last := prog.Stmts[len(prog.Stmts)-1].(*ast.VarStmt)
+	if of := last.Value.(*ast.CallExpr).Fn.(*ast.MemberExpr).Object.(*ast.Ident).Name; of != "strings2" {
+		t.Errorf("the test calls %s, want strings2", of)
+	}
+}
+
+// A {name} in the name of a test is the binding in sight there.
+func TestTheNameOfATest(t *testing.T) {
+	t.Parallel()
+	dir := write(t, files{
+		"cases.wsk":  "rate := 3\nfn mk(n Int) Test { test(\"{rate} {n} {{rate}}\", fn() { assertEq(rate, 3) }) }\n",
+		"b_test.wsk": "import \"cases\"\nlen := 5\nfn mk(len Int) Test { test(\"{len}\", fn() { assertEq(len, 9) }) }\ntestA := mk(9)\ntestB := test(\"{len}\", fn() { assertEq(len, 5) })\ntestC := cases.mk(1)\n",
+	})
+	prog, err := parse(filepath.Join(dir, "b_test.wsk"), "b_test.wsk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, errs, err := link.Program([]link.Root{{Path: filepath.Join(dir, "b_test.wsk"), Name: "b_test.wsk", Prog: prog}}, parse)
+	if err != nil || len(errs) > 0 {
+		t.Fatal(err, errs)
+	}
+	var got []string
+	scope.EachNode(reflect.ValueOf(all), func(c *ast.CallExpr) bool {
+		if fn, ok := c.Fn.(*ast.Ident); ok && fn.Name == "test" {
+			got = append(got, c.Args[0].(*ast.StringLit).Value)
+		}
+		return true
+	})
+	if want := []string{"{cases·rate} {n} {{rate}}", "{len}", "{bTest·len}"}; !slices.Equal(got, want) {
+		t.Errorf("the names are %q, want %q", got, want)
 	}
 }
 

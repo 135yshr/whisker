@@ -395,8 +395,8 @@ func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {
 	if !strings.Contains(said, `"aws"`) {
 		t.Errorf("says %q, want it to name what was asked for", said)
 	}
-	if !strings.Contains(said, "not a Whisker package") || !strings.Contains(said, "import go") {
-		t.Errorf("says %q, want it to point at import go", said)
+	if !strings.Contains(said, "cannot find aws.wsk") || !strings.Contains(said, "import go") {
+		t.Errorf("says %q, want it to say there is no such file and point at import go", said)
 	}
 }
 

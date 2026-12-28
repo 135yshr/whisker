@@ -125,13 +125,17 @@ func (d *Dialect) RenamedPrefix(name string) (renamed string, ok bool) {
 
 // HasPrefix reports whether name carries the test prefix: the prefix must be
 // followed by a capital or a digit, so that testimony is not a test and
-// testParse is.
+// testParse is. A name of an imported file carries none: the test runner calls
+// what the file it is run on declares.
 func HasPrefix(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok || prefix == "" {
 		return ok
 	}
 	if rest == "" {
+		return false
+	}
+	if strings.Contains(name, LabelSep) {
 		return false
 	}
 	r := rune(rest[0])

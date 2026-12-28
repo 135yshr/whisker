@@ -114,13 +114,14 @@ func (b *Bound) pattern(p ast.Pattern, by ast.Stmt) *Bound {
 // changed. It calls fn, when not nil, with each function declared inside a
 // block, and what is bound around it.
 func Walk(node any, in *Bound, use func(key string, name *string, in *Bound), fn func(*ast.FuncStmt, *Bound)) {
-	Rewrite(node, in, use, fn, nil)
+	Rewrite(node, in, use, fn, nil, nil)
 }
 
 // Rewrite is Walk that also calls member, when not nil, with each member of a
-// name (`m.x`) and what is bound there. What it answers, when not nil, takes the
-// member's place and is not gone into.
-func Rewrite(node any, in *Bound, use func(key string, name *string, in *Bound), fn func(*ast.FuncStmt, *Bound), member func(*ast.MemberExpr, *Bound) ast.Expr) {
+// name (`m.x`) and what is bound there, and call with each call, before what is
+// inside it. What member answers, when not nil, takes the member's place and is
+// not gone into.
+func Rewrite(node any, in *Bound, use func(key string, name *string, in *Bound), fn func(*ast.FuncStmt, *Bound), member func(*ast.MemberExpr, *Bound) ast.Expr, call func(*ast.CallExpr, *Bound)) {
 	var walk func(v reflect.Value, in *Bound)
 	of := func(node any, in *Bound) { walk(reflect.ValueOf(node), in) }
 	block := func(stmts []ast.Stmt, in *Bound) {
@@ -228,6 +229,10 @@ func Rewrite(node any, in *Bound, use func(key string, name *string, in *Bound),
 				arm := in.pattern(a.Pattern, &ast.ExprStmt{Expr: &ast.MatchExpr{Subject: n.Subject, Arms: []ast.MatchArm{{Pattern: a.Pattern}}}})
 				of(&a.Guard, arm)
 				of(&a.Body, arm)
+				if a.Tail != nil && member != nil {
+					// It holds what Body does, in statements of its own.
+					a.Tail = ast.ArmReturn(a.Body)
+				}
 			}
 		case *ast.IfStmt:
 			of(&n.Condition, in)
@@ -235,6 +240,11 @@ func Rewrite(node any, in *Bound, use func(key string, name *string, in *Bound),
 			block(n.ElseBody, in)
 		case *ast.BlockExpr:
 			block(n.Stmts, in)
+		case *ast.CallExpr:
+			if call != nil {
+				call(n, in)
+			}
+			walk(v.Elem(), in)
 		default:
 			walk(v.Elem(), in)
 		}

@@ -27,23 +27,30 @@ func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		errs = c.unread
 	}
 	for _, e := range errs {
-		e.Message = shownNames(e.Message, prog.Labels[e.Pos.File])
+		e.Message = shownNames(prog, e.Pos.File, e.Message)
 	}
 	return info, errs
 }
 
-var qualifiedName = regexp.MustCompile(`([\p{L}\p{Nd}]+)` + dialect.LabelSep)
+var qualifiedName = regexp.MustCompile(`[\p{L}\p{Nd}]+(?:` + dialect.LabelSep + `|\.)`)
 
-// shownNames is msg, said of the file with that label, with each name of an
-// imported file as a program writes it: one of the same file as it is, and one
-// of another as money.addTax.
-func shownNames(msg, label string) string {
-	if !strings.Contains(msg, dialect.LabelSep) {
+// shownNames is msg, said of file, with each name of another file or of a Go
+// package as file writes it: one of its own as it is, and one of a file it
+// imports as money.addTax.
+func shownNames(prog *ast.Program, file, msg string) string {
+	if prog.Labels == nil {
 		return msg
 	}
+	calls := prog.Calls[file]
 	return qualifiedName.ReplaceAllStringFunc(msg, func(m string) string {
-		of := strings.TrimSuffix(m, dialect.LabelSep)
-		if of == label {
+		if own, ok := calls[m]; ok {
+			return own
+		}
+		of, isLabel := strings.CutSuffix(m, dialect.LabelSep)
+		switch {
+		case !isLabel:
+			return m
+		case of == prog.Labels[file]:
 			return ""
 		}
 		return of + "."

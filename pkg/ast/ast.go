@@ -31,9 +31,13 @@ type Program struct {
 	Stmts []Stmt
 	// Imported holds the statements of files the program imports, when it was
 	// put together of several (see pkg/link), and Labels what the names of each
-	// such file are qualified with, by the file's name.
+	// file are qualified with, by the file's name.
 	Imported map[Stmt]bool
 	Labels   map[string]string
+	// Calls is, by the file's name, what a file writes before the names of
+	// another file ("money.") and of a Go package that has another name in the
+	// program, by what the program has there ("money·", "time2.").
+	Calls map[string]map[string]string
 }
 
 func (p *Program) Pos() token.Position {

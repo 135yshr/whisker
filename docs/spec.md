@@ -4398,8 +4398,8 @@ of the path; where that is no name a program can write (`"order-rules"`), a name
 before the path gives it one: `import rules "order-rules"`.
 
 **The top level** of an imported file only declares. A statement there, such as
-a `print`, and a binding whose value has a side effect are errors, so that an
-import does nothing by itself. What is bound at the top level of a file is bound
+a `print`, and a binding whose value has a side effect are errors, found as they
+are in a pure function: to import a file only declares. What is bound at the top level of a file is bound
 before the files that import it run.
 
 **What is read** is decided by the imports alone, and never by the other files

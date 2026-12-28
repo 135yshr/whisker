@@ -41,9 +41,9 @@ fn addTax(n Int) Int
 // A builtin's name, taken in this file alone.
 fn len(x Int) Int { x + 1000 }
 
-fn counted() Int { len(1) + testRate(1) }
+fn counted() Int { len(1) }
 
-// In a file that is imported this is a function like any other.
+// The test runner calls no function of a file that is imported.
 fn testRate(n Int) Int { n + 1 }
 
 fn label(s State) String {

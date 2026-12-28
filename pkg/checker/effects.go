@@ -84,11 +84,12 @@ func (c *Checker) effectFn() string { return c.effectWord() + " fn" }
 
 // isEffectName reports whether a function's name marks it as an entry the
 // test runner calls: a test, a property, a fuzz target or an example. They
-// have effects without being marked.
+// have effects without being marked, in a file that is imported too: what is
+// said of a function does not depend on which file is run.
 func (c *Checker) isEffectName(name string) bool {
 	p := dialect.Whisker.Prefixes
 	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
-		if prefix != "" && dialect.HasPrefix(name, prefix) {
+		if prefix != "" && dialect.HasPrefix(dialect.Unqualified(name), prefix) {
 			return true
 		}
 	}

@@ -33,7 +33,7 @@ fn twice(p m.Pair[Int]) Int { (p.a + p.b) * 2 }
 fn amountOf(m Money) Int { m.amount }
 
 print(total(500, 3))
-print(helper(4), len(1), m.counted(), m.helper(50))
+print(helper(4), len(1), m.counted() + m.testRate(1), m.helper(50))
 print(told(m.Paid("mon")), told(m.Paid("tue")), told(m.Unpaid), told(m.Late(3)))
 print(m.make(5), Money(5), m.Paid("x"), m.High, m.Cents(4))
 print(m.addTax, map([10, 20], m.addTax), 100 |> m.addTax)

@@ -61,6 +61,10 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 			t.Errorf("%s: %v, want %d findings", file, found, want)
 		}
 	}
+	// Nor is one that does something.
+	if found := findByRule(lint(t, "rate := 1\nspare := 2\n_ := print(rate)\n"), "unused-var"); len(found) != 1 {
+		t.Errorf("%v, want one finding", found)
+	}
 }
 
 func TestUnusedVarRule_Used(t *testing.T) {

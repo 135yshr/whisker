@@ -12,6 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/link"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -137,6 +138,10 @@ func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte,
 	prog, perrs := whisker.Parse(string(under), src)
 	if len(perrs) > 0 {
 		writeParseErrors(stderr, perrs, src, under)
+		return nil, nil, false
+	}
+	if link.ImportsFiles(prog) {
+		fmt.Fprintf(stderr, "error: %s, which %s tests, imports another file, and export lean and prove do not read a program of several files yet\n", src, path)
 		return nil, nil, false
 	}
 	imports := func(s ast.Stmt) bool {

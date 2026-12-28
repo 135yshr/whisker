@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -267,7 +268,7 @@ func (l *linker) find(m *module, f *ast.FetchStmt) (string, bool) {
 			l.errorf(pos, "%q is not a Whisker package; use %s", f.Path, instead)
 			return "", false
 		}
-		l.errorf(pos, "cannot find %s%s, looked for from %s; a Go package is imported with go, as import go \"net/url\"", f.Path, ext, m.name)
+		l.errorf(pos, "cannot find %s%s, looked for from %s; a Go package is imported by its path, as import go \"net/url\"", f.Path, ext, m.name)
 		return "", false
 	}
 	if is, ok := spelledAs(filepath.Dir(m.path), f.Path+ext); !ok {
@@ -355,6 +356,7 @@ func (l *linker) label() {
 				if rootLabel == "" {
 					rootLabel = fresh(m)
 				}
+				m.label = rootLabel
 				m.tops[name] = dialect.Qualified(rootLabel, name)
 			default:
 				m.tops[name] = name
@@ -533,6 +535,22 @@ func (l *linker) nameGoPackages() {
 			m.goNames[own.name] = named[own]
 		}
 	}
+	// A test file calls the packages of the file it tests by their names there.
+	for _, m := range l.done {
+		if !m.root {
+			continue
+		}
+		own := topNames(m.prog)
+		for _, other := range l.done {
+			if other.root {
+				for name, to := range other.goNames {
+					if m.goNames[name] == "" && m.imports[name] == nil && !slices.Contains(own, name) {
+						m.goNames[name] = to
+					}
+				}
+			}
+		}
+	}
 }
 
 // rewrite gives the names m uses, of its own top level and of the files it
@@ -560,10 +578,6 @@ func (l *linker) rewrite(m *module) {
 		}
 		return true
 	})
-	scope.EachNode(v, func(c *ast.CallExpr) bool {
-		l.testName(m, c)
-		return true
-	})
 	use := func(key string, name *string, in *scope.Bound) {
 		if in.Find(key) != nil {
 			return
@@ -584,8 +598,9 @@ func (l *linker) rewrite(m *module) {
 		tok.Literal = file.Name + "." + e.Member
 		return &ast.Ident{Token: tok, Name: of(file.Token.Pos, from, e.Member)}
 	}
+	testName := func(c *ast.CallExpr, in *scope.Bound) { m.nameTest(c, in) }
 	for _, s := range m.prog.Stmts {
-		scope.Rewrite(s, nil, use, nil, member)
+		scope.Rewrite(s, nil, use, nil, member, testName)
 		eachDeclared(s, func(name *string) {
 			if to := m.tops[*name]; to != "" {
 				*name = to
@@ -601,33 +616,54 @@ func (l *linker) rewrite(m *module) {
 	}
 }
 
-// testName gives a name written in the name of a test, `test("{len} pins",
-// ...)`, the one it has in the program, where it has another.
-func (l *linker) testName(m *module, c *ast.CallExpr) {
+// nameTest gives a name written in the name of a test, `test("{len} pins",
+// ...)`, the one it has in the program, where it has another. in is what is
+// bound where the test is made.
+func (m *module) nameTest(c *ast.CallExpr, in *scope.Bound) {
 	fn, ok := c.Fn.(*ast.Ident)
-	if !ok || !m.root || len(c.Args) == 0 || fn.Name != "test" && fn.Name != "describe" {
+	if !ok || len(c.Args) == 0 || fn.Name != "test" && fn.Name != "describe" || m.tops[fn.Name] != "" || in.Find(fn.Name) != nil {
 		return
 	}
 	lit, ok := c.Args[0].(*ast.StringLit)
 	if !ok {
 		return
 	}
-	for name, to := range m.tops {
-		if to != name {
-			lit.Value = strings.ReplaceAll(lit.Value, "{"+name+"}", "{"+to+"}")
+	lit.Value = testNamePart.ReplaceAllStringFunc(lit.Value, func(part string) string {
+		name := strings.Trim(part, "{}")
+		if to := m.tops[name]; to != "" && part == "{"+name+"}" && in.Find(name) == nil {
+			return "{" + to + "}"
 		}
-	}
+		return part
+	})
 }
+
+// testNamePart is a {name} of the name of a test, or a brace written double.
+var testNamePart = regexp.MustCompile(`\{\{|\}\}|\{[^{}]*\}`)
 
 // join is the program of all the files: what a file imports comes before it, so
 // that its bindings are bound by then.
 func (l *linker) join() *ast.Program {
-	prog := &ast.Program{Imported: map[ast.Stmt]bool{}, Labels: map[string]string{}}
+	prog := &ast.Program{Imported: map[ast.Stmt]bool{}, Labels: map[string]string{}, Calls: map[string]map[string]string{}}
 	goImports := map[string]*ast.FetchStmt{}
 	for _, m := range l.done {
 		if m.label != "" {
 			prog.Labels[m.name] = m.label
 		}
+		calls := map[string]string{}
+		for name, from := range m.imports {
+			calls[from.label+dialect.LabelSep] = name + "."
+		}
+		for name, to := range m.goNames {
+			if to != name {
+				calls[to+"."] = name + "."
+			}
+		}
+		for _, other := range l.done {
+			if m.root && other.root {
+				calls[other.label+dialect.LabelSep] = "" // they share their names
+			}
+		}
+		prog.Calls[m.name] = calls
 		for _, s := range m.prog.Stmts {
 			if f, ok := s.(*ast.FetchStmt); ok {
 				if !f.Go {
