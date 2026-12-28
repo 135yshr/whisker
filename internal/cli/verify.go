@@ -471,7 +471,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
-			outs[i] = &outcome{v: v, goRun: goRun(v.Func)}
+			outs[i] = &outcome{v: v, goRun: goRun(v.Func), effect: mentions[v.Func].Effect}
 			outs[i].restOn(v)
 			done[v.Func] = outs[i]
 			visiting[v.Func] = true
@@ -583,7 +583,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 		visiting[fn.Name] = true
 		defer func() { visiting[fn.Name] = false }()
-		o := &outcome{goRun: goRun(fn.Name), effect: info.Effects[fn.Name] != ""}
+		o := &outcome{goRun: goRun(fn.Name), effect: mentions[fn.Name].Effect}
 		done[fn.Name] = o
 		translate := verify.Translate
 		if verify.IsProperty(fn) {

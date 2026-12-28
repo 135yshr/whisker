@@ -4098,8 +4098,8 @@ a struct of a Go package, which may be a nil pointer from Go. Its contract is
 tried as one that is not proved is, with these differences:
 
 - it is given 10,000 inputs, or as many as `WHISKER_PROP_COUNT` sets when that is
-  more. A trial with at least 100 that its `requires` takes counts, however many
-  were dropped;
+  more. The trial counts when at least 100 of them met its `requires` and ended,
+  however many were dropped, and says so when they were fewer;
 - part of the inputs are made of the strings, characters and numbers written in
   the Go it reaches and in the Whisker functions and clauses it reads, and of
   characters that code reading text often treats apart, since those are what its
@@ -4397,7 +4397,7 @@ too), the clauses of a type, an invariant of a Go loop, or a property.
 | a function, a top-level binding or a type that a clause uses, directly or through others | `main.wsk: small changed, which is used by the contract of clamp` |
 | a name of the language that a clause uses (a builtin, `true`), when the program declares it now | `main.wsk: len changed, which is used by the contract of f` |
 | a name a clause uses that was a parameter or a field and is not now, or the other way round | `main.wsk: f: limit is no longer a parameter, which its contract is about` |
-| a pure Go function of the module that a clause calls, or one it calls or a constant it reads; a Go constant or sentinel error that a clause names | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
+| a pure Go function of the module that a clause calls, or one it calls or a constant it reads; a Go constant or sentinel error that a clause names; a Go function of any module that is [only run](#go-that-is-only-run) and that a clause calls, or a function, a package variable, a constant or a type of a module that it reaches | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
 | the order or the type of the parameters, the type parameters, or the type of the result, of a function with a contract | `main.wsk: f: parameters reordered: x, y, now y, x, which its contract is about` |
 | the type of a parameter, of the result, or of a field a clause names, or a type inside one: a variant or a field removed (`==` no longer compares it), a field of another type | `main.wsk: Kind changed, which is used by the contract of width` |
 | a `requires` added to the type of a parameter, or to a type inside it | `main.wsk: Range: requires added: lo <= hi, which may leave fewer inputs to the contract of width` |
@@ -5627,7 +5627,8 @@ where it, or one of those:
 
 - writes to a package variable, or to memory that a package variable or an
   argument holds, or keeps an argument there;
-- reads a package variable that a function writes after the program has started;
+- reads a package variable that a function of its package, or the code that reads
+  it, may write after the program has started, or what that variable leads to;
 - starts a goroutine, or uses a channel, `select`, `recover`, `unsafe`, a
   `//go:linkname`, cgo or assembly;
 - ranges over a map, whose order differs from run to run;

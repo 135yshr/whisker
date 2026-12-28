@@ -132,12 +132,39 @@ func TestEffect(t *testing.T) {
 		"a function given back":                         {"func F() func() int { n := 0; return func() int { n++; return n } }", "it gives a function"},
 		"a variable computed from the environment":      {"import \"os\"\nvar home = os.Getenv(\"HOME\")\nfunc F() string { return home }", "os.Getenv"},
 		"a variable an init reads from the environment": {"import \"os\"\nvar home string\nfunc init() { home = os.Getenv(\"HOME\") }\nfunc F() string { return home }", "os.Getenv"},
-		"a lock":              {"import \"sync\"\nvar mu sync.Mutex\nfunc F() int { mu.Lock(); return 1 }", "sync.Mutex.Lock"},
-		"no body":             {"func F() int", "not written in Go"},
-		"a link":              {"import _ \"unsafe\"\n//go:linkname g runtime.nanotime\nfunc g() int64\nfunc F() int64 { return g() }", "linkname"},
-		"type parameters":     {"func F[T any](x T) T { return x }", "type parameters"},
-		"the local time zone": {"import \"time\"\nfunc F() string { return time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local).Format(\"x\") }", "time.Local"},
-		"no such function":    {"func G() {}", "no function F"},
+		"a lock":                                             {"import \"sync\"\nvar mu sync.Mutex\nfunc F() int { mu.Lock(); return 1 }", "sync.Mutex.Lock"},
+		"no body":                                            {"func F() int", "not written in Go"},
+		"a link":                                             {"import _ \"unsafe\"\n//go:linkname g runtime.nanotime\nfunc g() int64\nfunc F() int64 { return g() }", "linkname"},
+		"type parameters":                                    {"func F[T any](x T) T { return x }", "type parameters"},
+		"the local time zone":                                {"import \"time\"\nfunc F() string { return time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local).Format(\"x\") }", "time.Local"},
+		"no such function":                                   {"func G() {}", "no function F"},
+		"a map ranged over in a generic helper":              {"func keys[M ~map[K]E, K comparable, E any](m M) []K { var r []K; for k := range m { r = append(r, k) }; return r }\nfunc F() int { return keys(map[int]int{1: 1, 2: 2})[0] }", "whose type is not told"},
+		"the order maps.EqualFunc calls in":                  {"import \"maps\"\nfunc F() int { m, l := map[int]int{1: 1, 2: 2}, 0; maps.EqualFunc(m, m, func(a, b int) bool { l = a; return false }); return l }", "maps.EqualFunc"},
+		"a named map changed as a plain one":                 {"type M map[string]int\nvar m = M{}\nfunc put(m map[string]int) { m[\"a\"]++ }\nfunc F() int { put(m); return m[\"a\"] }", "m"},
+		"a generic type in a variable":                       {"type S[T any] struct{ xs []T }\nfunc (s *S[T]) Push(x T) int { s.xs = append(s.xs, x); return len(s.xs) }\nvar st = &S[int]{}\nfunc F() int { return st.Push(1) }", "st"},
+		"a generic function that writes":                     {"type V struct{ N int; Xs []int }\nfunc (v *V) Bump() int { v.N++; return v.N }\nvar pv = &V{}\nvar sw = []int{1, 2}\nfunc set[T any](p *T, v T) { *p = v }\nfunc h(v *V) { set(&v.N, v.N+1) }\nfunc F() int { h(pv); return pv.N }", "pv"},
+		"a method value in a variable":                       {"type V struct{ N int; Xs []int }\nfunc (v *V) Bump() int { v.N++; return v.N }\nvar pv = &V{}\nvar sw = []int{1, 2}\nvar next = (&V{}).Bump\nfunc F() int { return next() }", "may keep something"},
+		"a method value in a struct":                         {"type V struct{ N int; Xs []int }\nfunc (v *V) Bump() int { v.N++; return v.N }\nvar pv = &V{}\nvar sw = []int{1, 2}\ntype H struct{ f func() int }\nvar h = H{(&V{}).Bump}\nfunc F() int { return h.f() }", "may keep something"},
+		"a function another variable keeps":                  {"func mk() func() int { n := 0; return func() int { n++; return n } }\nvar a = mk()\nvar b = a\nfunc F() int { return b() }", "may keep something"},
+		"a pointer converted":                                {"type A struct{ n int }\ntype B A\nvar a = &A{}\nfunc g(a *A) { b := (*B)(a); b.n++ }\nfunc F() int { g(a); return a.n }", "a"},
+		"an error that counts":                               {"type E struct{ n int }\nfunc (e *E) Error() string { e.n++; return string(rune(e.n)) }\ntype H struct{ err error }\nvar h = H{&E{}}\nfunc F() string { return h.err.Error() }", "h"},
+		"a field of a URL":                                   {"import \"net/url\"\nvar u = &url.URL{}\nfunc F() string { v := u; v.Path += \"x\"; return u.Path }", "u"},
+		"a field of a URL given":                             {"import \"net/url\"\nfunc F(u *url.URL) string { u.Path = \"x\"; return u.Path }", "it changes a"},
+		"url.Values.Add":                                     {"import \"net/url\"\nvar q = url.Values{}\nfunc F() string { v := q; v.Add(\"k\", \"v\"); return q.Encode() }", "q"},
+		"the bytes of a buffer":                              {"import \"bytes\"\nvar b = bytes.NewBufferString(\"abc\")\nfunc F() string { c := b; c.Bytes()[0]++; return b.String() }", "b"},
+		"a slice that Read fills":                            {"import \"strings\"\nvar b = []byte(\"abc\")\nfunc F() string { c := b; strings.NewReader(\"x\").Read(c); return string(b) }", "b"},
+		"a slice that a Reader fills":                        {"import (\"io\"; \"strings\")\nvar b = []byte(\"abc\")\nfunc F() string { c := b; var r io.Reader = strings.NewReader(\"x\"); r.Read(c); return string(b) }", "b"},
+		"a slice sorted as an interface":                     {"import \"sort\"\nvar xs = sort.IntSlice{2, 1}\nfunc g(v sort.Interface) { sort.Sort(v) }\nfunc F() int { r := xs[0]; g(xs); return r }", "xs"},
+		"a slice sorted by its method":                       {"import \"sort\"\nfunc F(xs []int) int { sort.IntSlice(xs).Sort(); return xs[0] }", "it changes a"},
+		"a table of the standard library":                    {"import \"unicode\"\nfunc F() int { unicode.Letter.R16[0].Lo++; return int(unicode.Letter.R16[0].Lo) }", "changes it"},
+		"a table of the standard library under another name": {"import \"unicode\"\nfunc F() int { t := unicode.Letter; t.R16[0].Lo++; return int(t.R16[0].Lo) }", "it changes a"},
+		"a scanner that prints":                              {"import \"text/scanner\"\nfunc F() int { var s scanner.Scanner; return int(s.Scan()) }", "scanner"},
+		"what a method of another function changes":          {"type C struct{ n int }\nfunc (c *C) set(n int) { c.n = n }\nvar std = &C{}\nfunc Set(n int) { std.set(n) }\nfunc F() int { return std.n }", "may be changed"},
+		"what another function changes through a getter":     {"type V struct{ N int; Xs []int }\nfunc (v *V) Bump() int { v.N++; return v.N }\nvar pv = &V{}\nvar sw = []int{1, 2}\nfunc get() *V { return pv }\nfunc Inc() { get().N++ }\nfunc F() int { return pv.N }", "may be changed"},
+		"a regular expression made longest":                  {"import \"regexp\"\nvar re = regexp.MustCompile(\"a|ab\")\nfunc F() string { r := re; r.Longest(); return re.FindString(\"ab\") }", "Longest"},
+		"errors.As into a variable":                          {"import \"errors\"\ntype E struct{}\nfunc (*E) Error() string { return \"\" }\nvar to = new(*E)\nfunc F() bool { t := to; errors.As(&E{}, t); return *to == nil }", "to"},
+		"a hash that appends to an argument":                 {"import \"crypto/sha256\"\nfunc F(b []byte) int { sha256.New().Sum(b[:0]); return int(b[0]) }", "it changes a"},
+		"recover":                                            {"func F() (n int) { defer func() { if recover() != nil { n = 1 } }(); panic(1) }", "recover"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, eff := analyzer(t, map[string]string{"lib": c.src}).Func("m/lib", "F")
@@ -178,6 +205,62 @@ func Show(n Namer) string { return n.Name(Box{}) }`,
 	}
 	if _, eff := a.Func("m/lib", "H"); eff == nil || !strings.Contains(eff.Error(), "shown") {
 		t.Errorf("H: got %v", eff)
+	}
+}
+
+// A variable of another package that is called on, or whose address is taken,
+// may be changed there.
+func TestAVariableOfAnotherPackageThatIsChanged(t *testing.T) {
+	a := analyzer(t, map[string]string{
+		"lib": "import \"m/dep\"\nfunc F() int { return dep.C.Inc() }\nfunc G() int { p := &dep.N; *p++; return dep.N }\nfunc H() int { return dep.Still }",
+		"dep": "type T struct{ n int }\nfunc (t *T) Inc() int { t.n++; return t.n }\nvar C T\nvar N, Still int",
+	})
+	for name, free := range map[string]bool{"F": false, "G": false, "H": true} {
+		if _, eff := a.Func("m/lib", name); (eff == nil) != free {
+			t.Errorf("%s: %v", name, eff)
+		}
+	}
+}
+
+// The digest of what a function runs follows each part of it, and nothing else.
+func TestSource(t *testing.T) {
+	const lib = `type T struct{ N int }
+const c = 2
+var a = []int{1}
+var b = []int{2}
+var tab [3]int
+func init() { tab[0] = 1 }
+func init() { tab[0] = tab[0] * 2 }
+// F gives a number.
+func F(t T) int { return g(t) + a[0] - b[0] + tab[0] }
+func g(t T) int { return t.N * c }
+func other() int { return 1 }`
+	digest := func(src string) string {
+		j, eff := analyzer(t, map[string]string{"lib": src}).Func("m/lib", "F")
+		if eff != nil {
+			t.Fatalf("%v in\n%s", eff, src)
+		}
+		return j.Source
+	}
+	was := digest(lib)
+	for _, tt := range []struct {
+		old, new string
+		same     bool
+	}{
+		{"// F gives a number.", "// F gives\n// another.", true},
+		{"other() int { return 1 }", "other() int { return 2 }", true},
+		{"T struct{ N int }", "T struct{ M, N int }", false},
+		{"c = 2", "c = 3", false},
+		{"t.N * c", "t.N + c", false},
+		{"var a = []int{1}\nvar b = []int{2}", "var b = []int{1}\nvar a = []int{2}", false},
+		{"func init() { tab[0] = 1 }\nfunc init() { tab[0] = tab[0] * 2 }", "func init() { tab[0] = tab[0] * 2 }\nfunc init() { tab[0] = 1 }", false},
+	} {
+		if strings.Count(lib, tt.old) != 1 {
+			t.Fatalf("%q", tt.old)
+		}
+		if now := digest(strings.Replace(lib, tt.old, tt.new, 1)); (now == was) != tt.same {
+			t.Errorf("%q to %q: same %v", tt.old, tt.new, now == was)
+		}
 	}
 }
 

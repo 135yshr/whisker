@@ -105,19 +105,19 @@ func First(s string) string {
 }
 `
 
-// verify -strict refuses a proof that reads a pattern made at run time, or
-// FindString, and says which (#120).
-func TestStrictRefusesWhatIsNotModeledOfRegexp(t *testing.T) {
+// verify proves nothing that reads a pattern made at run time, or FindString,
+// and says which (#120): the contracts are tried.
+func TestStrictProvesNothingOfWhatIsNotModeledOfRegexp(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
-		"fn has(p String, s String) Bool\n  ensures result == result\n{\n  lib.has(p, s)\n}\n\n"+
+		"fn has(p String, s String) Bool\n  requires p == \"a\" || p == \"[0-9]\"\n  ensures result == result\n{\n  lib.has(p, s)\n}\n\n"+
 		"fn first(s String) String\n  ensures len(result) <= len(s)\n{\n  lib.first(s)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", refusedRegexpGo)
 	out, errs, code := verifyIn(t, "-strict", path)
-	if code == 0 {
-		t.Errorf("verify -strict passed:\n%s%s", out, errs)
+	if code != 0 || strings.Contains("\n"+out, "\nproved: ") || strings.Count(out, "not proved: ") != 2 {
+		t.Errorf("verify -strict proved it:\n%s%s", out, errs)
 	}
 	for _, want := range []string{
 		"the pattern given to regexp.MustCompile is read only as a constant: a pattern made as the program runs is not modeled",

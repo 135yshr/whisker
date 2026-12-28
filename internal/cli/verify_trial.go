@@ -100,14 +100,16 @@ func withoutPosition(line string) string {
 // error is a setting that is not valid, which stops the whole run.
 func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings, limit verify.Limit) error {
 	var fns []string
+	alone := map[string]bool{}
 	for _, fn := range order {
+		alone[fn.Name] = len(fn.Params) == 0
 		o := outcomes[fn.Name]
 		// Where there is no input, a trial has none to try.
-		if o == nil || o.err != nil || len(fn.Ensures) == 0 && (!o.goRun || !hasContract(fn)) || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
+		if o == nil || o.err != nil || o.goRun && o.effect || len(fn.Ensures) == 0 && (!o.goRun || !hasContract(fn)) || (o.skipped == "" && (o.rep.Status != verify.Unknown || o.rep.NoInput)) {
 			continue
 		}
 		if o.early != nil {
-			o.triedAs(fn.Name, o.early)
+			o.triedAs(fn.Name, o.early, len(fn.Params) == 0)
 			continue
 		}
 		fns = append(fns, fn.Name)
@@ -119,7 +121,7 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, source, fns, seed, count, settings.goRunCases(), limit)
+	trials, err := tryContracts(path, source, fns, seed, count, goRunCases, limit)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -127,7 +129,7 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 		return nil
 	}
 	for _, name := range fns {
-		outcomes[name].triedAs(name, trials)
+		outcomes[name].triedAs(name, trials, alone[name])
 	}
 	return nil
 }
@@ -139,7 +141,9 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 // nothing it does has side effects.
 func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
 	var fns []string
+	alone := map[string]bool{}
 	for _, fn := range order {
+		alone[fn.Name] = len(fn.Params) == 0
 		o := outcomes[fn.Name]
 		if o == nil || o.err != nil || !verify.IsProperty(fn) {
 			continue
@@ -156,7 +160,7 @@ func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcom
 	if err != nil {
 		return err
 	}
-	trials, err := tryPropertyTrials(p, fns, seed, count, settings.goRunCases())
+	trials, err := tryPropertyTrials(p, fns, seed, count, goRunCases)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -164,26 +168,26 @@ func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcom
 		return nil
 	}
 	for _, name := range fns {
-		outcomes[name].triedAs(name, trials)
+		outcomes[name].triedAs(name, trials, alone[name])
 	}
 	return nil
 }
 
 // tryPropertyTrials tries the properties fns of p (see
 // compiler.TryProperties). A test stands in a trial.
-var tryPropertyTrials = func(p program, fns []string, seed uint64, count, goRunCases int) (*compiler.ContractTrials, error) {
+var tryPropertyTrials = func(p program, fns []string, seed uint64, count, least int) (*compiler.ContractTrials, error) {
 	path := p.path
 	if p.test != nil {
 		path = inferSourceFile(path)
 	}
 	c := compiler.New(nil)
-	c.SetGoRunCases(goRunCases)
+	c.SetGoRunCases(least)
 	return c.TryProperties(path, p.source, p.test, fns, seed, count)
 }
 
 // triedAs says in o, the outcome of the function name, what became of its
-// trial among trials.
-func (o *outcome) triedAs(name string, trials *compiler.ContractTrials) {
+// trial among trials. alone says that it has no parameters.
+func (o *outcome) triedAs(name string, trials *compiler.ContractTrials, alone bool) {
 	if stopped := trials.Interrupted[name]; stopped != nil {
 		o.rep.Func = name
 		o.interruptedBy(stopped)
@@ -201,15 +205,20 @@ func (o *outcome) triedAs(name string, trials *compiler.ContractTrials) {
 	case rttesting.TrialFailed:
 		o.brokeOn(t)
 	case rttesting.TrialPassed:
-		// Where more inputs did not end than did, what the function does is
-		// not known on most of those its requires takes.
-		o.held = o.goRun && t.Cases > t.Slow
+		// Where few inputs were run, or more did not end than did, what the
+		// function does is not known on most of those its requires takes.
+		// One with no parameters has a single input.
+		few := t.Cases < rttesting.DefaultPropCount && !alone
+		o.held = o.goRun && !few && t.Cases > t.Slow
 		o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 		if t.Solved > 0 {
 			o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
 		}
 		if t.Slow > 0 {
 			o.trial += fmt.Sprintf("; %d more did not end within the steps a run has", t.Slow)
+		}
+		if o.goRun && few {
+			o.trial += fmt.Sprintf("; fewer than the %d that a contract over Go that is not read passes on", rttesting.DefaultPropCount)
 		}
 		if why := trials.Stopped[name]; why != "" {
 			o.trial += "; fewer inputs than z3 can find (" + why + ")"
@@ -241,7 +250,7 @@ func tryBeforeProving(path string, source readAs, fn *ast.FuncStmt, o *outcome, 
 	if err != nil {
 		return
 	}
-	trials, err := tryContracts(path, source, []string{fn.Name}, seed, count, settings.goRunCases(), limit)
+	trials, err := tryContracts(path, source, []string{fn.Name}, seed, count, goRunCases, limit)
 	if err != nil {
 		return
 	}

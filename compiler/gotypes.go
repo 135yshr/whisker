@@ -90,6 +90,16 @@ func (g *goPackages) NoEffect(path, name string) (free bool, why string) {
 	return true, ""
 }
 
+// GoRunSource answers a digest of the source that a call of the function name of
+// the package path runs, as goeffect.Judgment.Source, or "" when it is not one
+// that is known to have no side effects.
+func (g *goPackages) GoRunSource(path, name string) string {
+	if j, effect, looked := g.judge(path, name); looked && effect == nil {
+		return j.Source
+	}
+	return ""
+}
+
 // judge is what effects says of a function, where it is asked about it.
 func (g *goPackages) judge(path, name string) (j *goeffect.Judgment, effect *goeffect.Effect, looked bool) {
 	if g.effects == nil || g.effects.IsStd(path) {

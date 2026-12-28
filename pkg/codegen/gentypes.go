@@ -6,6 +6,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/types"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -170,9 +171,13 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 	case *ast.NamedType:
 		if t.Pkg != "" {
 			if goPkg, isGo := n.g.resolveGoImport(t.Pkg); isGo && n.g.goStructs && len(t.Args) == 0 {
+				goName := n.g.goTypeName(goPkg, t.Name)
+				if goName == "" {
+					break
+				}
 				name := "go:" + typeWord(t)
 				if n.pending[name] == nil {
-					n.pending[name] = &genDecl{name: name, goRef: fmt.Sprintf("go_%s.%s", goPkg, t.Name), goPkg: goPkg}
+					n.pending[name] = &genDecl{name: name, goRef: fmt.Sprintf("go_%s.%s", goPkg, goName), goPkg: goPkg}
 					n.order = append(n.order, n.pending[name])
 				}
 				return name, ""
@@ -190,6 +195,22 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 		}
 	}
 	return "", typeWord(texpr)
+}
+
+// goTypeName is the name Go gives the type written of the package imported as
+// pkg, or "" for one that a value alone cannot be made of: a generic type.
+func (g *Generator) goTypeName(pkg, written string) string {
+	if g.typeInfo == nil || g.typeInfo.GoPackages == nil {
+		return ""
+	}
+	m, err := g.typeInfo.GoPackages.Member(g.goImports[pkg], written)
+	if err != nil || m.Kind != types.GoTypeMember {
+		return ""
+	}
+	if gt, ok := m.Type.(types.GoType); !ok || gt.Pkg == "" {
+		return ""
+	}
+	return m.Name
 }
 
 func (n *typeNamer) names(texprs []ast.TypeExpr, env map[string]string) (names []string, culprit string) {

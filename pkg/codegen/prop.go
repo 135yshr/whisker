@@ -103,10 +103,14 @@ func (g *Generator) GenerateProperty(prog *ast.Program, name string, args []ast.
 // GeneratePropertyTrial is GenerateTest for a program that tries each property
 // of prog on generated inputs, as GenerateTrial tries a contract: each prints
 // its trial, and EnvTrialFunc keeps a run to one of them.
-func (g *Generator) GeneratePropertyTrial(prog *ast.Program) (string, error) {
-	g.tryProps = true
+//
+// notTried says, of each property that cannot be tried, why.
+func (g *Generator) GeneratePropertyTrial(prog *ast.Program) (code string, notTried map[string]string, err error) {
+	g.tryProps, g.goStructs = true, true
+	g.notTried = map[string]string{}
 	g.CountSteps()
-	return g.GenerateTest(prog)
+	code, err = g.GenerateTest(prog)
+	return code, g.notTried, err
 }
 
 // emitPropTrial writes the call that tries one property. Its seed(...) inputs

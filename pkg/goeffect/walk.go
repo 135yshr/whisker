@@ -1,13 +1,17 @@
 package goeffect
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/printer"
 	"go/token"
 	"go/types"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // walk judges one function: it follows what the function calls, and keeps what
@@ -25,17 +29,25 @@ type walk struct {
 	// starting says that what runs when a program starts is judged, which may
 	// change package variables.
 	starting bool
-	effect   *Effect
-	work     []*item
-	funcs    map[*types.Func]bool
-	vars     map[*types.Var]bool
-	inits    map[*pkg]bool
-	dynamics []dynamic
-	writes   []write
-	roots    memory
+	// writesOnly says that only the writes are asked for, so that no other
+	// effect ends the walk.
+	writesOnly bool
+	effect     *Effect
+	work       []*item
+	funcs      map[*types.Func]bool
+	vars       map[*types.Var]bool
+	inits      map[*pkg]bool
+	dynamics   []dynamic
+	writes     []write
+	roots      memory
 	// opaque is where a method of an unknown type of the standard library is
 	// called that may change what it is called on.
 	opaque *Effect
+	// opaqueAny says that such a method may change what a slice or a map holds.
+	opaqueAny bool
+
+	// visited are the nodes walked, for their source.
+	visited []*item
 
 	strings map[string]bool
 	runes   map[rune]bool
@@ -85,8 +97,81 @@ func (w *walk) fail(at, format string, args ...any) {
 	}
 }
 
+// odd is fail for an effect that is no write of memory.
+func (w *walk) odd(at, format string, args ...any) {
+	if !w.writesOnly {
+		w.fail(at, format, args...)
+	}
+}
+
 func (w *walk) judgment() *Judgment {
-	return &Judgment{Strings: sortedKeys(w.strings), Runes: sortedKeys(w.runes), Ints: sortedKeys(w.ints)}
+	return &Judgment{Strings: sortedKeys(w.strings), Runes: sortedKeys(w.runes), Ints: sortedKeys(w.ints), Source: w.source()}
+}
+
+// source is Judgment.Source.
+func (w *walk) source() string {
+	parts := map[string]bool{}
+	qualified := func(p *types.Package) string { return p.Path() }
+	written := func(p *pkg, nodes ...ast.Node) {
+		var b strings.Builder
+		b.WriteString(p.path + "\n")
+		for _, n := range nodes {
+			switch d := n.(type) {
+			case *ast.FuncDecl:
+				bare := *d
+				bare.Doc = nil
+				n = &bare
+			case *ast.ValueSpec:
+				bare := *d
+				bare.Doc, bare.Comment = nil, nil
+				n = &bare
+			}
+			if err := printer.Fprint(&b, p.fset, n); err != nil {
+				fmt.Fprintf(&b, "not printed: %v", err)
+			}
+			b.WriteString("\n")
+		}
+		parts[b.String()] = true
+	}
+	for p := range w.inits {
+		inits := make([]ast.Node, len(p.inits))
+		for i, d := range p.inits {
+			inits[i] = d
+		}
+		written(p, inits...) // in the order they run
+	}
+	for _, it := range w.visited {
+		written(it.p, it.node)
+		ast.Inspect(it.node, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			switch o := it.p.info.ObjectOf(id).(type) {
+			case *types.Const:
+				if o.Pkg() != nil {
+					parts[fmt.Sprintf("const %s.%s %s = %s", o.Pkg().Path(), o.Name(), types.TypeString(o.Type(), qualified), o.Val().ExactString())] = true
+				}
+			case *types.Var:
+				// Which variable has which value.
+				if isPackageVar(o) {
+					if p := w.a.pkgs[o.Pkg().Path()]; p != nil && p.values[o] != nil {
+						written(p, p.values[o])
+					}
+				}
+			case *types.TypeName:
+				if o.Pkg() != nil {
+					parts[fmt.Sprintf("type %s.%s %s", o.Pkg().Path(), o.Name(), types.TypeString(o.Type().Underlying(), qualified))] = true
+				}
+			}
+			return true
+		})
+	}
+	h := sha256.New()
+	for _, part := range sortedKeys(parts) {
+		fmt.Fprintf(h, "%d\n%s\n", len(part), part)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // taken notes a parameter of type t: what it leads to is the caller's.
@@ -131,6 +216,15 @@ func (w *walk) reach(fn *types.Func) {
 // finish walks what is left, follows the interfaces to a fixed point, and
 // compares the writes with what outlives the call.
 func (w *walk) finish() {
+	w.follow()
+	if w.effect == nil && !w.starting {
+		w.effect = w.changesOf(&w.roots)
+	}
+}
+
+// follow walks what is left, and the methods that a value of an interface may
+// have, to a fixed point.
+func (w *walk) follow() {
 	named := w.namedTypes()
 	for done := 0; ; {
 		for len(w.work) > 0 && w.effect == nil {
@@ -153,18 +247,34 @@ func (w *walk) finish() {
 			}
 		}
 	}
-	if w.starting {
-		return
-	}
-	for _, wr := range w.writes {
-		if t := w.roots.meets(wr); t != nil {
-			w.fail(wr.at, "it changes a %s, which may be one that outlives the call", types.TypeString(t, (*types.Package).Name))
-			return
+}
+
+// changesOf answers a write noted that may be of m, or nil.
+func (w *walk) changesOf(m *memory) *Effect {
+	if m.anError {
+		// An error is a value of any type that has the method.
+		for _, t := range w.namedTypes() {
+			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
+				m.add(types.NewPointer(t))
+			}
 		}
 	}
-	if t := w.roots.changeable(); w.opaque != nil && t != nil {
-		w.fail(w.opaque.At, "%s, which may change a %s that outlives the call", w.opaque.What, types.TypeString(t, (*types.Package).Name))
+	name := func(t types.Type) string { return types.TypeString(t, (*types.Package).Name) }
+	for _, wr := range w.writes {
+		if t := m.meets(wr); t != nil {
+			return &Effect{At: wr.at, What: fmt.Sprintf("it changes a %s, which may be one that outlives the call", name(t))}
+		}
 	}
+	if w.opaque != nil {
+		t := m.changeable()
+		if t == nil && w.opaqueAny {
+			t = m.any()
+		}
+		if t != nil {
+			return &Effect{At: w.opaque.At, What: fmt.Sprintf("%s, which may change a %s that outlives the call", w.opaque.What, name(t))}
+		}
+	}
+	return nil
 }
 
 // namedTypes are the types declared in the package judged and in those of the
@@ -202,6 +312,16 @@ func (w *walk) namedTypes() []*types.Named {
 	return out
 }
 
+// mayCall notes, once, that the methods named of a value of iface may be called,
+// or all of them when names is nil.
+func (w *walk) mayCall(iface *types.Interface, names []string) {
+	if !slices.ContainsFunc(w.dynamics, func(d dynamic) bool {
+		return types.Identical(d.iface, iface) && (names == nil) == (d.names == nil) && slices.Equal(names, d.names)
+	}) {
+		w.dynamics = append(w.dynamics, dynamic{iface, names})
+	}
+}
+
 // maybe reports whether a value of d may be of the type t, or a pointer to it.
 func (d dynamic) maybe(t *types.Named) bool {
 	if t.TypeParams().Len() > 0 {
@@ -224,7 +344,7 @@ func (w *walk) reachMethods(t *types.Named, names []string) {
 			continue
 		}
 		if recv := fn.Type().(*types.Signature).Recv(); recv != nil && types.IsInterface(recv.Type()) {
-			w.dynamics = append(w.dynamics, dynamic{recv.Type().Underlying().(*types.Interface), []string{fn.Name()}})
+			w.mayCall(recv.Type().Underlying().(*types.Interface), []string{fn.Name()})
 			continue
 		}
 		w.reach(fn)
@@ -234,6 +354,7 @@ func (w *walk) reachMethods(t *types.Named, names []string) {
 // visit walks one item.
 func (w *walk) visit(it *item) {
 	it.prepare()
+	w.visited = append(w.visited, it)
 	p := it.p
 	var parents []ast.Node
 	ints := map[int64]bool{}
@@ -258,12 +379,12 @@ func (w *walk) visit(it *item) {
 		}
 		switch n := n.(type) {
 		case *ast.GoStmt:
-			w.fail(p.at(n.Pos()), "it starts a goroutine")
+			w.odd(p.at(n.Pos()), "it starts a goroutine")
 		case *ast.SelectStmt, *ast.SendStmt:
-			w.fail(p.at(n.Pos()), "it uses a channel")
+			w.odd(p.at(n.Pos()), "it uses a channel")
 		case *ast.UnaryExpr:
 			if n.Op == token.ARROW {
-				w.fail(p.at(n.Pos()), "it uses a channel")
+				w.odd(p.at(n.Pos()), "it uses a channel")
 			}
 		case *ast.RangeStmt:
 			switch underlying(p, n.X).(type) {
@@ -271,9 +392,13 @@ func (w *walk) visit(it *item) {
 				if w.starting {
 					break // only what is read later may differ, and is judged then
 				}
-				w.fail(p.at(n.Pos()), "it ranges over a map, whose order differs from run to run")
+				w.odd(p.at(n.Pos()), "it ranges over a map, whose order differs from run to run")
 			case *types.Chan:
-				w.fail(p.at(n.Pos()), "it uses a channel")
+				w.odd(p.at(n.Pos()), "it uses a channel")
+			case *types.Interface:
+				if !w.starting && !rangesInOrder(typeOf(p, n.X)) {
+					w.odd(p.at(n.Pos()), "it ranges over a value whose type is not told, which may be a map")
+				}
 			}
 			if n.Tok == token.ASSIGN {
 				for _, e := range []ast.Expr{n.Key, n.Value} {
@@ -311,6 +436,38 @@ func (w *walk) visit(it *item) {
 			w.ints[i] = true
 		}
 	}
+}
+
+// rangesInOrder reports whether each type that t, a type parameter, stands for
+// is a slice, an array, a text or a number.
+func rangesInOrder(t types.Type) bool {
+	tp, ok := types.Unalias(t).(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	iface, ok := tp.Constraint().Underlying().(*types.Interface)
+	if !ok || iface.NumEmbeddeds() != 1 {
+		return false
+	}
+	ordered := func(t types.Type) bool {
+		switch t.Underlying().(type) {
+		case *types.Slice, *types.Array, *types.Basic:
+			return true
+		}
+		return false
+	}
+	for e := range iface.EmbeddedTypes() {
+		u, ok := e.(*types.Union)
+		if !ok {
+			return ordered(e)
+		}
+		for t := range u.Terms() {
+			if !ordered(t.Type()) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // maxInts is how many numbers one function or variable may name for them to be
@@ -371,9 +528,11 @@ func (w *walk) ident(it *item, id *ast.Ident, parents []ast.Node) {
 		case obj.Pkg() == types.Unsafe:
 			w.fail(p.at(id.Pos()), "it uses unsafe")
 		case obj.Name() == "print" || obj.Name() == "println":
-			w.fail(p.at(id.Pos()), "it prints")
+			w.odd(p.at(id.Pos()), "it prints")
+		case obj.Name() == "recover":
+			w.odd(p.at(id.Pos()), "it uses recover")
 		case obj.Name() == "close":
-			w.fail(p.at(id.Pos()), "it uses a channel")
+			w.odd(p.at(id.Pos()), "it uses a channel")
 		}
 	case *types.TypeName:
 		if obj.Pkg() == types.Unsafe {
@@ -404,7 +563,7 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 			w.fail(at, "it calls %s of a type that is not known", fn.Name())
 			return
 		}
-		w.dynamics = append(w.dynamics, dynamic{iface, []string{fn.Name()}})
+		w.mayCall(iface, []string{fn.Name()})
 		if !slices.Contains(stillMethods, fn.Name()) && w.opaque == nil {
 			w.opaque = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
 		}
@@ -417,8 +576,18 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 	if !it.called[x.Sel] {
 		w.stdValue(fn, at)
 	}
-	if takesPointer(s) && s.Kind() == types.MethodVal && !stdKeeps(fn) {
-		w.through(it, x, s, []types.Type{deref(fn.Type().(*types.Signature).Recv().Type())})
+	switch {
+	case s.Kind() != types.MethodVal:
+		if !it.called[x.Sel] && !stdKeeps(fn) {
+			w.fail(at, "it uses %s.%s as a value, and what it is given is not known", fn.Pkg().Name(), fn.Name())
+		}
+	case takesPointer(s):
+		if !stdKeeps(fn) {
+			w.through(it, x, s, []types.Type{deref(fn.Type().(*types.Signature).Recv().Type())})
+		}
+	case !slices.Contains(readingMethods, fn.Name()):
+		// url.Values.Set changes the map it is called on.
+		w.changes(it, x.X)
 	}
 }
 
@@ -434,17 +603,33 @@ func deref(t types.Type) types.Type {
 func (w *walk) packageVar(it *item, id *ast.Ident, v *types.Var, parents []ast.Node) {
 	at := it.p.at(id.Pos())
 	if w.isStd(v.Pkg()) {
-		if !stdVarKnown(v) {
-			w.fail(at, "it uses %s.%s, which is not known to stay as it is", v.Pkg().Name(), v.Name())
+		if by := it.p.written[v]; by != nil {
+			w.odd(at, "it uses %s.%s, and %s %s", v.Pkg().Name(), v.Name(), by.At, by.What)
+		} else if !stdVarKnown(v) {
+			w.odd(at, "it uses %s.%s, which is not known to stay as it is", v.Pkg().Name(), v.Name())
 		}
+		w.roots.add(v.Type())
 		return
 	}
 	p := w.a.pkgs[v.Pkg().Path()]
-	if by := p.written[v]; by != nil && !w.starting && !it.init {
-		w.fail(at, "it uses the package variable %s, and %s %s", v.Name(), by.At, by.What)
+	if w.writesOnly {
 		return
 	}
 	if !w.starting && !it.init {
+		by := p.written[v]
+		if by == nil {
+			by = it.p.written[v]
+		}
+		if by != nil {
+			w.fail(at, "it uses the package variable %s, and %s %s", v.Name(), by.At, by.What)
+			return
+		}
+	}
+	if !w.starting && !it.init {
+		if by := w.a.changedBy(p, v); by != nil {
+			w.fail(at, "it uses the package variable %s, and what that leads to may be changed (%s)", v.Name(), by.Error())
+			return
+		}
 		w.leadsTo(it, at, id, v, p, parents)
 	}
 	if w.vars[v] || w.effect != nil {
@@ -523,15 +708,9 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 	}
 	if whole && types.IsInterface(t) {
 		// What an interface leads to is told by what it was given.
-		vs := p.values[v]
-		if p.byInit[v] || vs == nil || len(vs.Values) != len(vs.Names) {
+		if t = p.given(v); t == nil {
 			w.fail(at, "it uses the package variable %s, and what it holds is not told by its type", v.Name())
 			return
-		}
-		for j, name := range vs.Names {
-			if p.info.Defs[name] == v {
-				t = typeOf(p, vs.Values[j])
-			}
 		}
 	}
 	if holds(t, isOpenInterface) {
@@ -541,10 +720,39 @@ func (w *walk) leadsTo(it *item, at string, id *ast.Ident, v *types.Var, p *pkg,
 	w.roots.add(t)
 }
 
-// makesFunc reports whether the value of v is made by a call that gives a
-// function, which may hold variables of its own.
+// given is the type of the one value that the package variable v, an interface,
+// is ever given, or nil. An error that the standard library makes is of a type
+// of its own, and so leads to nothing: it is given as a string.
+func (p *pkg) given(v *types.Var) types.Type {
+	vs := p.values[v]
+	if p.byInit[v] || vs == nil || len(vs.Values) != len(vs.Names) {
+		return nil
+	}
+	for i, name := range vs.Names {
+		if p.info.Defs[name] != v {
+			continue
+		}
+		e := ast.Unparen(vs.Values[i])
+		t := typeOf(p, e)
+		if call, ok := e.(*ast.CallExpr); ok && isError(t) {
+			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+				fn, ok := p.info.Uses[sel.Sel].(*types.Func)
+				if ok && fn.Pkg() != nil && (fn.Pkg().Path() == "errors" && fn.Name() == "New" || fn.Pkg().Path() == "fmt") {
+					return types.Typ[types.String]
+				}
+			}
+		}
+		return t
+	}
+	return nil
+}
+
+// makesFunc reports whether the value of v holds a function that may hold
+// variables of its own: one that a call gives, that another variable has, or a
+// method of a value.
 func makesFunc(p *pkg, v *types.Var) bool {
 	made := false
+	called := map[*ast.SelectorExpr]bool{}
 	if vs := p.values[v]; vs != nil {
 		for _, e := range vs.Values {
 			ast.Inspect(e, func(n ast.Node) bool {
@@ -552,7 +760,18 @@ func makesFunc(p *pkg, v *types.Var) bool {
 				case *ast.FuncLit:
 					return false
 				case *ast.CallExpr:
+					if x, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
+						called[x] = true
+					}
 					if !p.info.Types[n.Fun].IsType() && holds(typeOf(p, n), isFuncOrChan) {
+						made = true
+					}
+				case *ast.Ident:
+					if u, ok := p.info.Uses[n].(*types.Var); ok && holds(u.Type(), isFuncOrChan) {
+						made = true
+					}
+				case *ast.SelectorExpr:
+					if s := p.info.Selections[n]; s != nil && s.Kind() == types.MethodVal && !called[n] {
 						made = true
 					}
 				}
@@ -601,10 +820,20 @@ func (w *walk) call(it *item, n *ast.CallExpr) {
 		return
 	}
 	fn, ok := p.info.Uses[id].(*types.Func)
-	if !ok || !w.isStd(fn.Pkg()) {
+	if !ok {
 		return
 	}
 	if recv := fn.Type().(*types.Signature).Recv(); recv != nil && types.IsInterface(recv.Type()) {
+		if fillsArgument(fn.Name()) {
+			for _, arg := range n.Args {
+				if t := typeOf(p, arg); isReference(t) && !isFuncOrChan(t) && !types.IsInterface(t) {
+					w.changes(it, arg)
+				}
+			}
+		}
+		return
+	}
+	if !w.isStd(fn.Pkg()) {
 		return
 	}
 	it.called[id] = true
@@ -621,7 +850,12 @@ func (w *walk) changes(it *item, e ast.Expr) {
 		w.byReference(it, e, []types.Type{t}, false)
 	case *types.Pointer:
 		w.byReference(it, e, []types.Type{u.Elem()}, false)
-	case *types.TypeParam, *types.Interface:
+	case *types.Interface:
+		// Of a type parameter this stands for what is not told, and meets any.
+		if _, isParam := types.Unalias(t).(*types.TypeParam); isParam {
+			w.byReference(it, e, []types.Type{t}, false)
+			return
+		}
 		w.fail(it.p.at(e.Pos()), "it changes a value whose type is not told")
 	}
 }
@@ -675,10 +909,10 @@ func (w *walk) writeVar(it *item, id *ast.Ident) {
 		return
 	}
 	if w.isStd(v.Pkg()) {
-		w.fail(it.p.at(id.Pos()), "it changes the variable %s.%s", v.Pkg().Name(), v.Name())
+		w.odd(it.p.at(id.Pos()), "it changes the variable %s.%s", v.Pkg().Name(), v.Name())
 		return
 	}
-	w.fail(it.p.at(id.Pos()), "it changes the package variable %s", v.Name())
+	w.odd(it.p.at(id.Pos()), "it changes the package variable %s", v.Name())
 }
 
 // through notes a write of path, which is in the field x names or in what the

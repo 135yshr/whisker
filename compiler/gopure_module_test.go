@@ -182,4 +182,12 @@ func TestPureCallsModule(t *testing.T) {
 	if _, err := compilerIn(env).CompileToGo("import go \"example.com/none/lib\"\n\neffect fn a(n Int) Int { lib.a(n) }\nprint(a(1))\n", path); err != nil {
 		t.Errorf("a program that is only shown: %v", err)
 	}
+	for name, src := range map[string]string{
+		"the contract of an effect fn": "effect fn a(n Int) Int\n  ensures lib.a(result) == 1\n{ n }\nprint(a(1))\n",
+		"a clause of a type":           "type A struct { n Int } requires lib.a(n) == 1\nprint(1)\n",
+	} {
+		if _, err := compilerIn(env).CompileToGo("import go \"example.com/none/lib\"\n\n"+src, path); err == nil {
+			t.Errorf("%s: a module that is not there was not looked for", name)
+		}
+	}
 }

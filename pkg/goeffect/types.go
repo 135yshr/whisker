@@ -2,10 +2,12 @@ package goeffect
 
 import (
 	"go/types"
+	"slices"
 )
 
 // holds reports whether a value of type t has, in itself or in what it leads
-// to, a part that is. It does not look into the types of the standard library.
+// to, a part that is. It does not look into what the types of the standard
+// library keep to themselves.
 func holds(t types.Type, is func(types.Type) bool) bool {
 	seen := map[types.Type]bool{}
 	var look func(t types.Type) bool
@@ -17,10 +19,8 @@ func holds(t types.Type, is func(types.Type) bool) bool {
 			return false
 		}
 		seen[t] = true
-		if n, ok := types.Unalias(t).(*types.Named); ok && stdPackages[pkgPath(n)] != nil {
-			if _, isStruct := n.Underlying().(*types.Struct); isStruct {
-				return false
-			}
+		if isClosed(t) {
+			return false
 		}
 		switch u := t.Underlying().(type) {
 		case *types.Slice:
@@ -41,6 +41,13 @@ func holds(t types.Type, is func(types.Type) bool) bool {
 		return false
 	}
 	return look(t)
+}
+
+// isClosed reports whether t is a struct of a known package of the standard
+// library that has no field for others to reach.
+func isClosed(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && stdPackages[pkgPath(n)] != nil && !hasExportedField(n)
 }
 
 func pkgPath(n *types.Named) string {
@@ -113,30 +120,74 @@ func elem(t types.Type) types.Type {
 type memory struct {
 	direct, within, inArray []types.Type
 	seen                    []types.Type
+	// anError says that an error is among them, which may be any.
+	anError bool
 }
 
+// has reports whether t is in list, by what it is made of: a value may be seen
+// as one of another type by a conversion, which keeps that.
 func has(list []types.Type, t types.Type) bool {
-	for _, x := range list {
-		if types.Identical(x, t) {
-			return true
+	return slices.ContainsFunc(list, func(x types.Type) bool {
+		return types.IdenticalIgnoreTags(x.Underlying(), t.Underlying())
+	})
+}
+
+func seenBefore(list []types.Type, t types.Type) bool {
+	return slices.ContainsFunc(list, func(x types.Type) bool { return types.Identical(x, t) })
+}
+
+// isGeneric reports whether t is written with a type parameter, so that it
+// stands for types that are not told.
+func isGeneric(t types.Type) bool {
+	seen := map[types.Type]bool{}
+	var look func(t types.Type) bool
+	look = func(t types.Type) bool {
+		if seen[t] {
+			return false
 		}
+		seen[t] = true
+		switch t := types.Unalias(t).(type) {
+		case *types.TypeParam:
+			return true
+		case *types.Named:
+			for arg := range t.TypeArgs().Types() {
+				if look(arg) {
+					return true
+				}
+			}
+			return t.TypeArgs().Len() == 0 && t.TypeParams().Len() > 0
+		case *types.Slice:
+			return look(t.Elem())
+		case *types.Array:
+			return look(t.Elem())
+		case *types.Pointer:
+			return look(t.Elem())
+		case *types.Map:
+			return look(t.Key()) || look(t.Elem())
+		case *types.Struct:
+			for f := range t.Fields() {
+				if look(f.Type()) {
+					return true
+				}
+			}
+		}
+		return false
 	}
-	return false
+	return look(t)
 }
 
 // add adds what a value of type t leads to.
 func (m *memory) add(t types.Type) {
-	if has(m.seen, t) {
+	if seenBefore(m.seen, t) {
 		return
 	}
 	m.seen = append(m.seen, t)
-	n, isNamed := types.Unalias(t).(*types.Named)
-	if isNamed && stdPackages[pkgPath(n)] != nil {
-		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
-			return
-		}
+	if isClosed(t) {
+		return
 	}
 	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		m.anError = m.anError || isError(t)
 	case *types.Slice:
 		m.lead(u.Elem())
 	case *types.Pointer:
@@ -162,7 +213,7 @@ func (m *memory) lead(t types.Type) {
 }
 
 func (m *memory) parts(t types.Type) {
-	if has(m.within, t) {
+	if seenBefore(m.within, t) {
 		return
 	}
 	m.within = append(m.within, t)
@@ -195,6 +246,11 @@ func hasExportedField(n *types.Named) bool {
 
 // meets answers the type of memory that wr may write and m has, or nil.
 func (m *memory) meets(wr write) types.Type {
+	if slices.ContainsFunc(wr.path, isGeneric) {
+		if t := m.any(); t != nil {
+			return t
+		}
+	}
 	for _, t := range wr.path {
 		if has(m.direct, t) && !stdStays(t) {
 			return t
@@ -206,6 +262,16 @@ func (m *memory) meets(wr write) types.Type {
 	}
 	if last := wr.path[len(wr.path)-1]; has(held, last) && !stdStays(last) {
 		return last
+	}
+	return nil
+}
+
+// any is a type of memory in m that something may change, or nil.
+func (m *memory) any() types.Type {
+	for _, t := range m.direct {
+		if !stdStays(t) {
+			return t
+		}
 	}
 	return nil
 }

@@ -49,8 +49,9 @@ it, not that it is what was wanted.
 - **Go that is wrongly taken to have no side effects.** Go that is only run is gone
   over in source for effects, and the standard library by a list. What the list says
   of a function is trusted. A package variable is taken to hold what it was given
-  at the start when its own package never changes it: another package that
-  assigns an exported one is not seen. A mistake
+  at the start when no function of its own package may change it or what it leads
+  to: a package that the function does not reach, and that assigns an exported one
+  or writes to what one leads to, is not seen. A mistake
   here lets a pure `fn` have an effect. It gets no contract proved.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a

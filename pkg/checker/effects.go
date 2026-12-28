@@ -252,6 +252,7 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string, t types.Type)
 		if c.carriesEffect(t) {
 			c.noteEffect(pos, fmt.Sprintf("call %s, which may have side effects: its type is not known, and a function with side effects goes into it", name))
 		}
+		c.noteUnshown("call " + name + ", whose type is not known")
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", name))
@@ -261,6 +262,7 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string, t types.Type)
 // the checker cannot see what Go code does.
 func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
 	if !c.strict {
+		c.noteUnshown("call " + name + ", a method of a Go value")
 		return
 	}
 	if why != "" {
@@ -268,6 +270,14 @@ func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which cannot be shown to have no side effects", name))
+}
+
+// noteUnshown says in TypeInfo.Unshown that the top-level function being checked
+// does what.
+func (c *Checker) noteUnshown(what string) {
+	if c.topFunc != "" && c.info.Unshown[c.topFunc] == "" {
+		c.info.Unshown[c.topFunc] = what
+	}
 }
 
 // isUnknownValue reports whether arg is a value whose type is not known.

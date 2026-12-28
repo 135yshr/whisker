@@ -363,7 +363,8 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		_, isFunc := info.GoReadFuncs[m]
 		_, isMethod := info.GoReadMethods[m]
 		pkg, ok := m.Object.(*ast.Ident)
-		return isFunc || isMethod || ok && imports[pkg.Name] != ""
+		_, isRun := info.GoRun[m]
+		return isFunc || isMethod || isRun || ok && imports[pkg.Name] != ""
 	}
 	maps.DeleteFunc(named, func(m *ast.MemberExpr, _ []string) bool { return !isGo(m) })
 	if len(reads) == 0 && len(named) == 0 {
@@ -416,6 +417,8 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 			} else {
 				changed = changedGo(was, now)
 			}
+		} else if run, ok := info.GoRun[m]; ok {
+			changed = changedGoRun(oldGP, newGP, run)
 		} else if pkg, ok := m.Object.(*ast.Ident); ok && imports[pkg.Name] != "" {
 			changed = changedGoValue(oldGP, newGP, imports[pkg.Name], m.Member)
 		}
@@ -433,6 +436,20 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		lines = append(lines, fmt.Sprintf("%s: Go %s changed since %s, which is used by %s", f.name, name, g.since, shortList(by)))
 	}
 	return lines, nil
+}
+
+// changedGoRun names the Go function member, which is run and not read, when the
+// source a call of it runs is not now what it was, and answers "" otherwise.
+func changedGoRun(oldGP, newGP types.GoPackages, member types.GoMember) string {
+	type sources interface {
+		GoRunSource(path, name string) string
+	}
+	was, ok1 := oldGP.(sources)
+	now, ok2 := newGP.(sources)
+	if ok1 && ok2 && was.GoRunSource(member.Path, member.Name) == now.GoRunSource(member.Path, member.Name) {
+		return ""
+	}
+	return member.Path[strings.LastIndex(member.Path, "/")+1:] + "." + member.Name
 }
 
 // changedGoValue names the constant or the sentinel error that the program

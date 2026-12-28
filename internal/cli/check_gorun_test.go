@@ -10,7 +10,10 @@ import (
 // one that is read.
 const runGo = `package lib
 
-import "strconv"
+import (
+	"fmt"
+	"strconv"
+)
 
 type Version struct {
 	Major, Minor int
@@ -49,6 +52,17 @@ func Fee(n int) int {
 func Double(n int) int { return n * 2 }
 
 func One() int { return Sum(1) }
+
+type Loud struct{ N int }
+
+func MakeLoud(n int) Loud { return Loud{N: n} }
+
+func (l Loud) Say() int {
+	fmt.Println("said", l.N)
+	return l.N
+}
+
+type Box[T any] struct{ V T }
 `
 
 func runGoApp(t *testing.T, funcs string) string {
@@ -133,6 +147,7 @@ func TestCheckRefusesWhatItCouldNotTry(t *testing.T) {
 	for name, args := range map[string][]string{
 		"-no-try":         {"-no-try", runGoApp(t, sumIsClosed)},
 		"no valid inputs": {runGoApp(t, never)},
+		"few end":         {runGoApp(t, strings.Replace(sumIsClosed, "requires n >= 0 && n <= 1000", "requires n >= 0", 1))},
 		"most do not end": {runGoApp(t, strings.Replace(sumIsClosed, " && n <= 1000", " && n <= 1000000000000", 1))},
 	} {
 		out, errs, code := checkIn(t, args...)
@@ -162,5 +177,129 @@ func TestCheckTriesAPropertyOverGoThatIsOnlyRun(t *testing.T) {
 		if code != tt.code || !strings.Contains(out, tt.want) {
 			t.Errorf("%s: code %d\nstdout:\n%s\nstderr:\n%s", name, code, out, errs)
 		}
+	}
+}
+
+// A contract that passes for having been tried has been tried on many inputs,
+// whatever number of cases is asked for.
+// Not parallel: it sets an environment variable.
+func TestCheckTriesNoFewerInputsThanItSays(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed)
+	t.Setenv("WHISKER_PROP_COUNT", "1")
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "tried: 10000 ") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A local that has the name of a function over such Go is not that function.
+func TestALocalNamedAsAFunctionOverGoIsNotIt(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed+"\nfn odd(total Int) Int\n  requires total > 0\n  ensures result * result * result != 1000000007 * total\n{\n  total * total + 1\n}\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 && !strings.Contains(out, "proved: odd\n") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// verify runs no property that calls a method of a Go value with side effects,
+// in itself, in a lambda or in a function it calls: without -strict nothing
+// else refuses it.
+func TestVerifyDoesNotRunAPropertyWithSideEffects(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed+"\nfn quiet(n Int) Int {\n  lib.makeLoud(n).say()\n}\n")
+	test := strings.TrimSuffix(path, ".wsk") + "_test.wsk"
+	for name, body := range map[string]string{
+		"itself":     "assert(lib.makeLoud(n).say() == n)",
+		"a lambda":   "assert(len(map([n], fn(x Int) { lib.makeLoud(x).say() })) == 1)",
+		"a function": "assert(quiet(n) == n)",
+	} {
+		writeGuardFile(t, filepath.Dir(path), filepath.Base(test), "fn propLoud(n Int) {\n  assert(lib.sum(1) == 1)\n  "+body+"\n}\n")
+		out, errs, _ := verifyIn(t, path, test)
+		_, said, ok := strings.Cut(out, "property propLoud")
+		if !ok || strings.Contains(said, "tried: ") || !strings.HasPrefix(out, "skipped: property propLoud") && !strings.Contains(out, "\nskipped: property propLoud") {
+			t.Errorf("%s:\nstdout:\n%s\nstderr:\n%s", name, out, errs)
+		}
+	}
+}
+
+// A property whose input cannot be made is not tried by itself: the others are.
+func TestAPropertyThatCannotBeTriedLeavesTheOthers(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed)
+	test := strings.TrimSuffix(path, ".wsk") + "_test.wsk"
+	writeGuardFile(t, filepath.Dir(path), filepath.Base(test), "fn propBox(b lib.Box) {\n  assert(lib.sum(1) == 1)\n}\n"+
+		"\nfn propAny(d Dict) {\n  assert(lib.sum(1) == 1)\n}\n"+
+		"\nfn propLess(a lib.Version, b lib.Version) {\n  assert(!(a.less(b) && b.less(a)))\n}\n"+
+		"\nfn propSum(n Int) {\n  if n >= 0 && n <= 1000 { assert(lib.sum(n) >= n) }\n}\n")
+	out, errs, code := checkIn(t, path, test)
+	for _, want := range []string{"not tried: property function propBox: parameter b ", "not tried: property function propAny: parameter d ",
+		"counterexample: property propLess (", "not proved: property propSum ("} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if code != 1 || t.Failed() {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A contract with a parameter of a generic Go type is not tried by itself, and
+// the clauses of a type may call Go that is only run.
+func TestCheckTriesBesideAGenericGoType(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed+"\nfn boxed(b lib.Box) Int\n  ensures result == 1\n{\n  lib.sum(1)\n}\n"+
+		"\ntype Small struct {\n  n Int\n} requires lib.sum(1) == 1 && n >= 0\n"+
+		"\nfn keep(s Small) Int\n  ensures result == 1\n{\n  lib.sum(1)\n}\n")
+	out, errs, _ := checkIn(t, path)
+	if !strings.Contains(out, "not proved: total (") || !strings.Contains(out, "not proved: keep (") || strings.Contains(out+errs, "undefined: ") {
+		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// guard follows the Go that is only run, through the functions, the variables
+// and the constants of the modules it reaches, and not its comments.
+func TestGuardFollowsTheGoThatIsOnlyRun(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	const lib = "package lib\n\nimport \"strconv\"\n\nconst step = 1\n\nvar names = []string{\"a\"}\n\n// Sum adds.\nfunc Sum(n int) int {\n\tt := len(names) - 1\n\tfor i := n; i > 0; i -= step {\n\t\tt += add(i)\n\t}\n\treturn t + len(strconv.Itoa(0)) - 1\n}\n\nfunc add(i int) int { return i }\n\nfunc Other() int { return 1 }\n"
+	for name, tt := range map[string]struct {
+		old, new string
+		changed  bool
+	}{
+		"itself":              {"t += add(i)", "t += add(i) * 1", true},
+		"a function it calls": {"return i }", "return i + 1 }", true},
+		"a constant":          {"step = 1", "step = 2", true},
+		"a variable":          {`"a"}`, `"a", "b"}`, true},
+		"a comment":           {"// Sum adds.", "// Sum adds the numbers.", false},
+		"another function":    {"Other() int { return 1 }", "Other() int { return 2 }", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := guardRepo(t, map[string]string{
+				"go.mod":     "module example.com/app\n\ngo 1.24\n",
+				"lib/lib.go": lib,
+				"main.wsk":   "import go \"example.com/app/lib\"\n\nfn total(n Int) Int\n  requires n == lib.sum(n)\n  ensures result == lib.sum(n)\n{\n  n\n}\n",
+			})
+			if !strings.Contains(lib, tt.old) {
+				t.Fatalf("no %q", tt.old)
+			}
+			writeGuardFile(t, dir, "lib/lib.go", strings.Replace(lib, tt.old, tt.new, 1))
+			out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+			want := "main.wsk: Go lib.Sum changed since HEAD, which is used by the contract of total"
+			if strings.Contains(out, want) != tt.changed || (code == 1) != tt.changed {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+		})
 	}
 }

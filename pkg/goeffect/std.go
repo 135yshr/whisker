@@ -51,7 +51,7 @@ var stdPackages = map[string]*stdPackage{
 	"encoding/base64":  {changes: all},
 	"encoding/binary":  {only: []string{"BigEndian", "LittleEndian", "PutUvarint", "PutVarint", "Uvarint", "Varint", "AppendUvarint", "AppendVarint", "littleEndian.*", "bigEndian.*"}, changes: all},
 	"encoding/hex":     {changes: all},
-	"errors":           {changes: none},
+	"errors":           {changes: starting("As")},
 	"fmt":              {only: []string{"Append", "Appendf", "Appendln", "Errorf", "Fprint", "Fprintf", "Fprintln", "Sprint", "Sprintf", "Sprintln"}, changes: starting("Append", "Fprint")},
 	"hash":             {changes: all},
 	"hash/adler32":     {changes: none},
@@ -61,20 +61,19 @@ var stdPackages = map[string]*stdPackage{
 	"html":             {changes: none},
 	"io":               {not: []string{"Pipe"}, changes: all},
 	"io/fs":            {only: []string{"SkipDir", "SkipAll", "ErrInvalid", "ErrPermission", "ErrExist", "ErrNotExist", "ErrClosed", "ValidPath"}, changes: none},
-	"maps":             {only: []string{"Clone", "Copy", "Equal", "EqualFunc"}, changes: starting("Copy")},
+	"maps":             {only: []string{"Clone", "Copy", "Equal"}, changes: starting("Copy")},
 	"math":             {changes: none},
 	"math/big":         {not: []string{"Int.Rand", "Int.ProbablyPrime"}, changes: all},
 	"math/bits":        {changes: none},
 	"math/cmplx":       {changes: none},
 	"net/url":          {not: []string{"URL.UnmarshalBinary"}, changes: none},
 	"path":             {changes: none},
-	"regexp":           {changes: starting("Append", "Expand")},
+	"regexp":           {not: []string{"Regexp.Longest", "Regexp.UnmarshalText"}, changes: starting("Append", "Expand")},
 	"regexp/syntax":    {changes: none},
 	"slices":           {changes: starting("Sort", "Reverse", "Insert", "Delete", "Compact", "Grow", "Clip", "Replace", "Append")},
 	"sort":             {changes: starting("Sort", "Stable", "Slice", "Ints", "Strings", "Float64s", "Reverse")},
 	"strconv":          {changes: starting("Append")},
 	"strings":          {changes: none},
-	"text/scanner":     {not: []string{"TokenString"}, changes: all},
 	// Local, and a time made in it, are what the machine is set to.
 	"time": {only: []string{"Date", "ParseDuration", "UTC", "FixedZone",
 		"Duration.*", "Month.*", "Weekday.*", "Time.Add", "Time.AddDate", "Time.After", "Time.Before", "Time.Clock", "Time.Compare",
@@ -91,12 +90,35 @@ var stdPackages = map[string]*stdPackage{
 var stillMethods = []string{"Error", "String", "GoString", "Is", "As", "Unwrap", "Len", "Less"}
 
 // staying are the types of the standard library whose methods with a pointer
-// receiver do not change what it points at.
-var staying = []string{"regexp.Regexp", "strings.Replacer", "time.Location", "unicode.RangeTable", "encoding/base64.Encoding",
-	"encoding/base32.Encoding", "net/url.URL", "net/url.Userinfo", "net/url.Error", "strconv.NumError", "hash/crc32.Table", "hash/crc64.Table"}
+// receiver do not change what it points at. None has a field that others reach.
+var staying = []string{"regexp.Regexp", "strings.Replacer", "time.Location", "encoding/base64.Encoding",
+	"encoding/base32.Encoding", "net/url.Userinfo", "hash/crc32.Table", "hash/crc64.Table"}
 
-// looking are methods with a pointer receiver that only look at it.
-var looking = []string{"String", "Len", "Cap", "Available", "Size", "Bytes", "Cmp", "CmpAbs", "Sign", "IsInt64", "IsUint64", "Int64", "Uint64", "BitLen", "Text"}
+// looking are methods with a pointer receiver that only look at it, and do not
+// give what it holds.
+var looking = []string{"String", "Len", "Cap", "Available", "Size", "Cmp", "CmpAbs", "Sign", "IsInt64", "IsUint64", "Int64", "Uint64", "BitLen", "Text"}
+
+// lookingAll are the types of the standard library whose methods with a pointer
+// receiver only look at it, though its fields can be reached.
+var lookingAll = []string{"net/url.URL", "net/url.Error", "strconv.NumError"}
+
+// changesArgument reports whether the function or method name of p may change
+// what an argument leads to.
+func (p *stdPackage) changesArgument(name string) bool {
+	_, method, isMethod := strings.Cut(name, ".")
+	if !isMethod {
+		return p.changes(name)
+	}
+	return p.changes(method) || fillsArgument(method)
+}
+
+// fillsArgument reports whether a method so named, of any type of the standard
+// library that has it, may write to a slice it is given.
+var fillsArgument = starting("Read", "Sum", "Append", "Put", "Encode", "Decode", "Fill", "Expand")
+
+// readingMethods are methods of a type of the standard library that is a slice
+// or a map, and that do not change it.
+var readingMethods = []string{"Get", "Has", "Encode", "Len", "Less", "Search", "String"}
 
 // IsStdPath reports whether path is one of the standard library: a module whose
 // path starts as one is taken for it, and then refused.
@@ -128,7 +150,9 @@ func stdVarKnown(v *types.Var) bool {
 // stdKeeps reports whether fn, a method with a pointer receiver, leaves what
 // that points at as it is.
 func stdKeeps(fn *types.Func) bool {
-	return stdStays(deref(fn.Type().(*types.Signature).Recv().Type())) || slices.Contains(looking, fn.Name())
+	recv := deref(fn.Type().(*types.Signature).Recv().Type())
+	n, ok := types.Unalias(recv).(*types.Named)
+	return stdStays(recv) || slices.Contains(looking, fn.Name()) || ok && slices.Contains(lookingAll, pkgPath(n)+"."+n.Obj().Name())
 }
 
 // stdName is how fn is written in stdPackages, and how it is shown.
@@ -158,14 +182,14 @@ func stdKnown(fn *types.Func) bool {
 func (w *walk) stdValue(fn *types.Func, at string) {
 	_, shown := stdName(fn)
 	if !stdKnown(fn) {
-		w.fail(at, "it uses %s, which is not known to have no side effects", shown)
+		w.odd(at, "it uses %s, which is not known to have no side effects", shown)
 		return
 	}
 	sig := fn.Type().(*types.Signature)
 	name, _ := stdName(fn)
 	for v := range sig.Params().Variables() {
-		if foreignType(v.Type()) != "" || stdPackages[fn.Pkg().Path()].changes(name) && holds(v.Type(), isReference) {
-			w.fail(at, "it uses %s as a value, and what it is given is not known", shown)
+		if foreignType(v.Type()) != "" || stdPackages[fn.Pkg().Path()].changesArgument(name) && holds(v.Type(), isReference) {
+			w.odd(at, "it uses %s as a value, and what it is given is not known", shown)
 			return
 		}
 	}
@@ -176,13 +200,16 @@ func (w *walk) stdValue(fn *types.Func, at string) {
 func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 	at := it.p.at(call.Pos())
 	name, shown := stdName(fn)
-	if !stdKnown(fn) {
-		w.fail(at, "it calls %s, which is not known to have no side effects", shown)
-		return
+	known := stdKnown(fn)
+	if !known {
+		w.odd(at, "it calls %s, which is not known to have no side effects", shown)
+		if !w.writesOnly {
+			return
+		}
 	}
 	path := fn.Pkg().Path()
 	sig := fn.Type().(*types.Signature)
-	changes := stdPackages[path].changes(name)
+	changes := !known || stdPackages[path].changesArgument(name)
 	if path == "fmt" {
 		w.formatted(it, fn, call)
 	}
@@ -211,6 +238,7 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 				w.changes(it, arg)
 			} else if w.opaque == nil {
 				w.opaque = &Effect{At: at, What: "it calls " + shown}
+				w.opaqueAny = w.opaqueAny || path == "sort" || path == "container/heap" || !known
 			}
 		}
 	}
@@ -244,21 +272,21 @@ func (w *walk) handed(at, to string, t types.Type, names []string) {
 		seen[t] = true
 		if tp, ok := types.Unalias(t).(*types.TypeParam); ok {
 			if !basicOnly(tp) {
-				w.fail(at, "it gives %s a value whose type is not told", to)
+				w.odd(at, "it gives %s a value whose type is not told", to)
 			}
 			return
 		}
 		if n, ok := types.Unalias(t).(*types.Named); ok {
 			if iface, isIface := n.Underlying().(*types.Interface); isIface {
-				w.dynamics = append(w.dynamics, dynamic{iface, names})
+				w.mayCall(iface, names)
 				if iface.NumMethods() == 0 {
-					w.fail(at, "it gives %s a value whose type is not told", to)
+					w.odd(at, "it gives %s a value whose type is not told", to)
 				}
 				return
 			}
 			if n.Obj().Pkg() != nil && w.isStd(n.Obj().Pkg()) {
 				if stdPackages[pkgPath(n)] == nil {
-					w.fail(at, "it gives %s a %s, which is not known to have no side effects", to, types.TypeString(t, (*types.Package).Name))
+					w.odd(at, "it gives %s a %s, which is not known to have no side effects", to, types.TypeString(t, (*types.Package).Name))
 				}
 				return
 			}
@@ -267,10 +295,10 @@ func (w *walk) handed(at, to string, t types.Type, names []string) {
 		switch u := t.Underlying().(type) {
 		case *types.Interface:
 			if u.NumMethods() == 0 {
-				w.fail(at, "it gives %s a value whose type is not told", to)
+				w.odd(at, "it gives %s a value whose type is not told", to)
 				return
 			}
-			w.dynamics = append(w.dynamics, dynamic{u, names})
+			w.mayCall(u, names)
 		case *types.Pointer:
 			hand(u.Elem())
 		case *types.Slice:
@@ -341,7 +369,7 @@ func (w *walk) formatted(it *item, fn *types.Func, call *ast.CallExpr) {
 			verb = verbs[i]
 		}
 		if verb == '?' || verb == 'p' || verb == '#' || !tellsItself(t, verb) {
-			w.fail(at, "it writes a %s with fmt.%s, which may write an address", types.TypeString(t, (*types.Package).Name), fn.Name())
+			w.odd(at, "it writes a %s with fmt.%s, which may write an address", types.TypeString(t, (*types.Package).Name), fn.Name())
 			return
 		}
 	}

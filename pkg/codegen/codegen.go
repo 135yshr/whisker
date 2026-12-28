@@ -38,7 +38,9 @@ type Generator struct {
 	onlyArgs []ast.Expr
 	// tryProps is set on a program built by GeneratePropertyTrial, which
 	// tries each of its properties as verify tries a contract.
-	tryProps  bool
+	tryProps bool
+	// notTried is what GeneratePropertyTrial answers.
+	notTried  map[string]string
 	propFuncs []propFunc // property test functions, with their examples
 	// contractTargets are the functions whose contracts are tried on generated
 	// inputs, and contractProps those of them that can be.
@@ -379,6 +381,15 @@ func (g *Generator) prepare(prog *ast.Program) error {
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	// The clauses of a type may call Go, and are written before the imports
+	// are met.
+	for _, stmt := range prog.Stmts {
+		if s, ok := stmt.(*ast.FetchStmt); ok && s.Go {
+			if err := g.fetchGoPackage(s); err != nil {
+				return err
+			}
+		}
+	}
 	g.genTypeChecks(prog)
 	return nil
 }
@@ -475,7 +486,9 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 				return "", err
 			}
 			if dialect.HasPrefix(fn.Name, prefixes.Prop) {
-				if err := g.addPropFunc(fn); err != nil {
+				if err := g.addPropFunc(fn); err != nil && g.tryProps {
+					g.notTried[fn.Name] = strings.TrimPrefix(err.Error(), "error: ")
+				} else if err != nil {
 					return "", err
 				}
 				continue

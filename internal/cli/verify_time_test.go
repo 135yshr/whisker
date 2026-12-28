@@ -139,15 +139,27 @@ func TestStrictRefusesWhatIsNotTheCalendarOfTime(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
+	const tokyo = "fn tokyo(t String) String\n  ensures result == result\n{\n  lib.tokyo(t)\n}\n\n"
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
-		"fn day(t String) String\n  ensures result == result\n{\n  lib.day(t)\n}\n\n"+
-		"fn tokyo(t String) String\n  ensures result == result\n{\n  lib.tokyo(t)\n}\n\n"+
+		"fn day(t String) String\n  ensures result == result\n{\n  lib.day(t)\n}\n\n"+tokyo+
 		"fn same(a String, b String) Bool\n  ensures result == result\n{\n  lib.same(a, b)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", clockGo)
 	out, errs, code := verifyIn(t, "-strict", path)
 	if code == 0 || strings.Contains(out, "proved:") {
 		t.Errorf("verify -strict passed:\n%s%s", out, errs)
 	}
+	// LoadLocation reads the files of the system; without it, why
+	// the others are not proved is said.
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGuardFile(t, filepath.Dir(path), filepath.Base(path), strings.Replace(string(src), tokyo, "", 1))
+	tried, triedErrs, _ := verifyIn(t, "-strict", "-no-try", path)
+	if strings.Contains("\n"+tried, "\nproved: ") {
+		t.Errorf("proved:\n%s", tried)
+	}
+	errs += tried + triedErrs
 	for _, want := range []string{"lib/lib.go:12", "Format", "lib/lib.go:17", "LoadLocation", "lib/lib.go:23", "=="} {
 		if !strings.Contains(out+errs, want) {
 			t.Errorf("missing %q in:\n%s%s", want, out, errs)

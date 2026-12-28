@@ -539,17 +539,29 @@ func pureCallsModule(prog *ast.Program) bool {
 	if len(outside) == 0 {
 		return false
 	}
+	names := func(n ast.Node) bool {
+		for m := range ast.Preorder(n) {
+			if sel, ok := m.(*ast.MemberExpr); ok {
+				if pkg, ok := sel.Object.(*ast.Ident); ok && outside[pkg.Name] {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// The clauses are not part of what declares them, and are pure where the
+	// function is not.
+	clause := func(e ast.Expr) bool { return names(e) }
 	for _, stmt := range prog.Stmts {
 		for n := range ast.Preorder(stmt) {
-			fn, ok := n.(*ast.FuncStmt)
-			if !ok || fn.Effect {
-				continue
-			}
-			for m := range ast.Preorder(fn) {
-				if sel, ok := m.(*ast.MemberExpr); ok {
-					if pkg, ok := sel.Object.(*ast.Ident); ok && outside[pkg.Name] {
-						return true
-					}
+			switch n := n.(type) {
+			case *ast.FuncStmt:
+				if !n.Effect && names(n) || slices.ContainsFunc(n.Requires, clause) || slices.ContainsFunc(n.Ensures, clause) {
+					return true
+				}
+			case *ast.StructStmt:
+				if slices.ContainsFunc(n.Requires, clause) {
+					return true
 				}
 			}
 		}

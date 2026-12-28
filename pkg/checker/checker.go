@@ -116,6 +116,11 @@ type TypeInfo struct {
 	// one a test runner runs, what it was first found to do that has some.
 	// An assertion is not said: it does nothing but stop a run.
 	Effects map[string]string
+	// Unshown says, of each top-level function, what it was first found to do
+	// that cannot be shown to have no side effects and that is let through
+	// without strict mode: a call of a method of a Go value, or of a value
+	// whose type is not known.
+	Unshown map[string]string
 	// GoSentinels holds the members that name a sentinel error of the user's
 	// module, with what the member is: the String of its Message, which a backend
 	// reads with its Error method.
@@ -174,6 +179,7 @@ func NewTypeInfo() *TypeInfo {
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoRun:          make(map[*ast.MemberExpr]types.GoMember),
 		Effects:        make(map[string]string),
+		Unshown:        make(map[string]string),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
 
@@ -275,6 +281,8 @@ type Checker struct {
 	// imported are the statements of files the program imports, whose top level
 	// has no side effects.
 	imported map[ast.Stmt]bool
+	// topFunc is the top-level function being checked, "" outside one.
+	topFunc string
 	// unread are the errors of imports of files that are not in the program.
 	unread []*TypeError
 	// topTypes are the struct declarations written at the top level.
@@ -1087,9 +1095,9 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 	}
 	for _, stmt := range prog.Stmts {
-		c.topStmt = stmt
-		if _, isFunc := stmt.(*ast.FuncStmt); isFunc {
-			c.topStmt = nil
+		c.topStmt, c.topFunc = stmt, ""
+		if fn, isFunc := stmt.(*ast.FuncStmt); isFunc {
+			c.topStmt, c.topFunc = nil, fn.Name
 		}
 		c.checkStmt(stmt)
 		c.topStmt = nil

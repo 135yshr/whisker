@@ -15,8 +15,8 @@
 // and unsafe are refused, as is a range over a map, whose order differs from run
 // to run. A call through an interface or a function value is followed into every
 // function it could reach. What it does not see is a package variable changed
-// through another name for what it holds by a function that is not reached; a
-// program that calls such a function calls one with effects.
+// by another package that is not reached, one that assigns it or writes to what it
+// leads to; a program that calls such a function calls one with effects.
 package goeffect
 
 import (
@@ -76,6 +76,10 @@ type Judgment struct {
 	Strings []string
 	Runes   []rune
 	Ints    []int64
+	// Source is a digest of the source of the functions and the variables
+	// reached, comments left out, and of the types and the constants they
+	// name: two builds that answer one digest run the same code of modules.
+	Source string
 }
 
 // Analyzer judges the functions of one build. It is not safe for use by more
@@ -111,11 +115,15 @@ type pkg struct {
 	decls  map[*types.Func]*ast.FuncDecl
 	values map[*types.Var]*ast.ValueSpec
 	inits  []*ast.FuncDecl
-	// written says where the package changes each of its variables, or takes
-	// its address, outside a func init; byInit are those an init changes.
+	// written says where the package changes a package variable, its own or
+	// another's, or takes its address, outside a func init; byInit are those of
+	// its own an init changes.
 	written map[*types.Var]*Effect
 	byInit  map[*types.Var]bool
-	err     error
+	// writes are those the functions of the package may make, and what they
+	// call, of memory not made there: see changedBy.
+	writes *walk
+	err    error
 }
 
 func (p *pkg) at(pos token.Pos) string {
@@ -248,6 +256,41 @@ func (a *Analyzer) read(p *pkg) error {
 	return nil
 }
 
+// changedBy answers a write, by any function of the package p, of memory that
+// its variable v may lead to, or nil: v then stays as it was when the program
+// started, unless another package changes it.
+func (a *Analyzer) changedBy(p *pkg, v *types.Var) *Effect {
+	if p.writes == nil {
+		w := newWalk(a, p)
+		w.writesOnly = true
+		p.writes = w
+		fns := make([]*types.Func, 0, len(p.decls))
+		for fn := range p.decls {
+			fns = append(fns, fn)
+		}
+		slices.SortFunc(fns, func(a, b *types.Func) int { return int(a.Pos() - b.Pos()) })
+		for _, fn := range fns {
+			w.reach(fn)
+		}
+		w.follow()
+	}
+	if !holds(v.Type(), isReference) {
+		return nil
+	}
+	if p.writes.effect != nil {
+		return p.writes.effect
+	}
+	t := v.Type()
+	if types.IsInterface(t) {
+		if t = p.given(v); t == nil {
+			t = v.Type()
+		}
+	}
+	var m memory
+	m.add(t)
+	return p.writes.changesOf(&m)
+}
+
 // linked finds a //go:linkname directive in f.
 func linked(f *ast.File) (token.Pos, bool) {
 	for _, g := range f.Comments {
@@ -264,10 +307,10 @@ func linked(f *ast.File) (token.Pos, bool) {
 func (p *pkg) noteWrites(n ast.Node, inInit bool) {
 	note := func(e ast.Expr, how string) {
 		v := p.rootVar(e)
-		if !isPackageVar(v) || v.Pkg() != p.types {
+		if !isPackageVar(v) {
 			return
 		}
-		if inInit {
+		if inInit && v.Pkg() == p.types {
 			p.byInit[v] = true
 			return
 		}
