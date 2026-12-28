@@ -1,3 +1,8 @@
+# [v0.146.2](https://github.com/135yshr/whisker/compare/v0.146.1...v0.146.2) (2026-12-28)
+
+## 🐛 Bug Fixes
+- [`b1dc92c`](https://github.com/135yshr/whisker/commit/b1dc92c)  fix: report the same line of a deep recursion on every system (#337) (Issues: [`#337`](https://github.com/135yshr/whisker/issues/337) [`#335`](https://github.com/135yshr/whisker/issues/335))
+
 # [v0.146.1](https://github.com/135yshr/whisker/compare/v0.146.0...v0.146.1) (2026-12-28)
 
 ## 🐛 Bug Fixes
