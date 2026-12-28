@@ -36,7 +36,7 @@ print(isEven(100000000))
 `)
 	want := defectOutcome{
 		stdout: "true\n100000\n100000000\n",
-		stderr: "prog.wsk:5:30: error: recursion too deep: the calls have filled the stack",
+		stderr: "prog.wsk:2:29: error: recursion too deep: the calls have filled the stack",
 		status: 3,
 	}
 	if got != want {
@@ -94,7 +94,7 @@ print(down(100000000))
 `)
 	want := defectOutcome{
 		stdout: "1000 0\n",
-		stderr: "prog.wsk:2:55: error: recursion too deep: the calls have filled the stack",
+		stderr: "prog.wsk:2:26: error: recursion too deep: the calls have filled the stack",
 		status: 3,
 	}
 	if got != want {

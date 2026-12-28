@@ -816,7 +816,8 @@ binding hides a built-in.
 which is millions of calls of a small function and fewer of a large one. A call
 that goes deeper is a [defect](#defects): the program stops with `error:
 recursion too deep: the calls have filled the stack` at the line of the call,
-and exit status 3. So is comparing or writing out values nested that deep. This
+and exit status 3. Where a recursion goes round through several calls, the line
+is that of the first of them in the source, on every system. So is comparing or writing out values nested that deep. This
 is so on amd64 and arm64; on other processors Go itself ends the program, as it
 does for a recursion inside a Go function a program calls, and in the trials
 `verify` makes of a contract. A recursion through `parMap` or `par2` to `par8`
