@@ -2,7 +2,6 @@ package checker
 
 import (
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -58,13 +57,13 @@ func (c *Checker) checkInvariantStmt(s *ast.InvariantStmt) {
 	}
 	prev := c.inContractClause
 	c.inContractClause = true
-	// In an imported file a name of its top level was qualified before it was
-	// known what is in scope at the loop, which comes first.
+	// In a program of several files a name of the top level was given the one
+	// it has there before it was known what is in scope at the loop, which
+	// comes first.
 	for n := range ast.Preorder(s.Cond) {
 		if id, ok := n.(*ast.Ident); ok {
-			bare := dialect.Unqualified(id.Name)
-			if _, inGo := scope[bare]; inGo && id.Token.Literal == bare {
-				id.Name = bare
+			if _, inGo := scope[id.Token.Literal]; inGo {
+				id.Name = id.Token.Literal
 			}
 		}
 	}

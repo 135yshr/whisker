@@ -62,8 +62,24 @@ func TestUnusedVarLeavesAFileToImportAlone(t *testing.T) {
 		}
 	}
 	// Nor is one that does something.
-	if found := findByRule(lint(t, "rate := 1\nspare := 2\n_ := print(rate)\n"), "unused-var"); len(found) != 1 {
-		t.Errorf("%v, want one finding", found)
+	for _, src := range []string{
+		"rate := 1\nspare := 2\n_ := print(rate)\n",
+		"spare := print(1)\n",
+		"effect fn f() Int { print(1)\n 1 }\nspare := 1 + f()\n",
+	} {
+		if found := findByRule(lint(t, src), "unused-var"); len(found) != 1 {
+			t.Errorf("%q: %v, want one finding", src, found)
+		}
+	}
+	// A function that is only named does nothing.
+	for _, src := range []string{
+		"seed := 42\nrate := seed * 2\n",
+		"show := fn(s String) { print(s) }\nrate := 2\n",
+		"effect fn show(s String) { print(s) }\nhandlers := [show]\n",
+	} {
+		if found := findByRule(lint(t, src), "unused-var"); len(found) != 0 {
+			t.Errorf("%q: %v, want none", src, found)
+		}
 	}
 }
 

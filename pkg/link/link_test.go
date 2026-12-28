@@ -50,33 +50,41 @@ func parse(path, name string) (*ast.Program, error) {
 	return prog, nil
 }
 
-// run links the roots in dir, checks the program and runs it on the
-// interpreter. It answers what it prints, or the errors found.
-func run(t *testing.T, dir string, roots ...string) (out string, errs []string) {
+// checked links the roots in dir and checks the program. It answers the errors
+// found.
+func checked(t *testing.T, dir string, roots ...string) (prog *ast.Program, info *checker.TypeInfo, errs []string) {
 	t.Helper()
 	var rs []link.Root
 	for _, r := range roots {
 		at := filepath.Join(dir, filepath.FromSlash(r))
-		prog, err := parse(at, filepath.Base(at))
+		root, err := parse(at, filepath.Base(at))
 		if err != nil {
 			t.Fatal(err)
 		}
-		rs = append(rs, link.Root{Path: at, Name: filepath.Base(at), Prog: prog})
+		rs = append(rs, link.Root{Path: at, Name: filepath.Base(at), Prog: root})
 	}
 	prog, lerrs, err := link.Program(rs, parse)
 	if err != nil {
-		return "", []string{err.Error()}
+		return nil, nil, []string{err.Error()}
 	}
 	for _, e := range lerrs {
 		errs = append(errs, e.Error())
 	}
 	if len(errs) > 0 {
-		return "", errs
+		return nil, nil, errs
 	}
 	info, terrs := checker.New().Check(prog)
 	for _, e := range terrs {
 		errs = append(errs, e.Error())
 	}
+	return prog, info, errs
+}
+
+// run runs the program of the roots in dir on the interpreter. It answers what
+// it prints, or the errors found.
+func run(t *testing.T, dir string, roots ...string) (out string, errs []string) {
+	t.Helper()
+	prog, info, errs := checked(t, dir, roots...)
 	if len(errs) > 0 {
 		return "", errs
 	}
@@ -194,6 +202,22 @@ func TestErrorsOfAProgramOfSeveralFiles(t *testing.T) {
 			[]string{`main.wsk:1:1: error: "json" is not a Whisker package; use …`}},
 		"itself": {files{"main.wsk": "import \"main\"\n"},
 			[]string{"main.wsk:1:1: error: files cannot import each other in a circle: main.wsk -> main.wsk"}},
+		"a name of the importing file": {files{
+			"main.wsk": "import \"a\"\nfn secret() Int { 42 }\nprint(a.f())\n",
+			"a.wsk":    "fn f() Int { secret() }\n",
+		}, []string{"a.wsk:1:14: error: undefined variable secret"}},
+		"a type of the importing file": {files{
+			"main.wsk": "import \"a\"\ntype Secret struct { n Int }\nprint(a.f(1))\n",
+			"a.wsk":    "fn f(n Int) Int { Secret(n).n }\n",
+		}, []string{"a.wsk:1:19: error: undefined variable Secret"}},
+		"a Go package another file imports": {files{
+			"main.wsk": "import \"a\"\nprint(strings.toUpper(a.x))\n",
+			"a.wsk":    "import go \"strings\"\nx := \"a\"\neffect fn f() String { strings.toUpper(x) }\n",
+		}, []string{"main.wsk:2:7: error: undefined variable strings"}},
+		"what is quoted is left": {files{
+			"main.wsk": "import \"a\"\nprint(a.x)\n",
+			"a.wsk":    "x := 1\nfn f(n Int) Int\n  requires \"whisker:a·b\": n > 0\n{ n }\n",
+		}, []string{"a.wsk:3:29: error: requirement ID \"whisker:a·b\" …"}},
 		"a circle": {files{
 			"main.wsk":  "import \"a\"\n",
 			"a.wsk":     "import \"sub/b\"\n",
@@ -349,6 +373,66 @@ func TestATestAndTheFileItTests(t *testing.T) {
 	_, errs = run(t, write(t, fs), "money.wsk", "money_test.wsk")
 	if want := "money_test.wsk:1:1: error: money_test.wsk is read together with money.wsk, whose names it uses as they are, without an import"; !slices.Equal(errs, []string{want}) {
 		t.Errorf("errors %q, want %q", errs, want)
+	}
+}
+
+// What the language declares is there for every file, whatever another file or a
+// Go package it imports has the name of.
+func TestWhatTheLanguageDeclaresIsInEveryFile(t *testing.T) {
+	t.Parallel()
+	const modelFile = "import go \"ex.com/c\"\ntype Tally struct { n Int }\nmodel c.Adder for Tally\n  add = tallyAdd\n" +
+		"fn tallyAdd(t Tally, n Int) (Tally, Result[Unit, error]) { (t, Ok(())) }\nx := 1\n"
+	for name, fs := range map[string]files{
+		"a Go package called as a builtin": {
+			"main.wsk": "import \"a\"\nimport go sort \"strings\"\nx := sort.toUpper(\"a\")\n",
+			"a.wsk":    "fn f(xs List[Int]) List[Int] { sort(xs) }\n",
+		},
+		"and in the other file": {
+			"main.wsk": "import \"a\"\nprint(sort([2, 1]), a.x)\n",
+			"a.wsk":    "import go sort \"strings\"\nx := 1\neffect fn f() String { sort.toUpper(\"a\") }\n",
+		},
+		"a type": {
+			"main.wsk": "import \"a\"\ntype Decoder struct { n Int }\ntype Dynamic struct { n Int }\nprint(Decoder(1).n, Dynamic(2).n, a.f(1))\n",
+			"a.wsk":    "fn f(n Dynamic) Dynamic { n }\nfn d(x Decoder[Int]) Int { 1 }\n",
+		},
+		"the type error": {
+			"main.wsk": "import \"a\"\nerror := \"bad\"\nprint(a.x, error)\n",
+			"a.wsk":    modelFile,
+		},
+		"a value called as the type error": {
+			"main.wsk": "import \"a\"\nprint(a.x)\n",
+			"a.wsk":    modelFile + "fn error(n Int) Int { n }\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, _, errs := checked(t, write(t, fs), "main.wsk"); len(errs) > 0 {
+				t.Errorf("errors %q", errs)
+			}
+		})
+	}
+}
+
+// One root can import another: it is read once, and in either order.
+func TestARootThatImportsAnother(t *testing.T) {
+	t.Parallel()
+	dir := write(t, files{
+		"a.wsk": "import \"b\"\nprint(b.x + 1)\n",
+		"b.wsk": "x := 1\n",
+	})
+	for _, roots := range [][]string{{"a.wsk", "b.wsk"}, {"b.wsk", "a.wsk"}} {
+		if out, errs := run(t, dir, roots...); len(errs) > 0 || out != "2\n" {
+			t.Errorf("%v printed %q with errors %q", roots, out, errs)
+		}
+	}
+}
+
+// A file can have a name in any letters, as what it declares can.
+func TestAFileNamedInOtherLetters(t *testing.T) {
+	t.Parallel()
+	dir := write(t, files{"main.wsk": "import \"税\"\nprint(税.x)\n", "税.wsk": "x := 1\n"})
+	if out, errs := run(t, dir, "main.wsk"); len(errs) > 0 || out != "1\n" {
+		t.Errorf("printed %q with errors %q", out, errs)
 	}
 }
 

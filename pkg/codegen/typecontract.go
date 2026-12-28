@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A struct with requires clauses has one function that checks them on a value
@@ -16,9 +15,9 @@ import (
 // this.
 
 // checkName is the Go function that checks the clauses of the type called name.
-// No name a program writes has an underscore, so it can take nothing's.
+// Nothing else the generator writes begins so.
 func checkName(name string) string {
-	return "__check_" + strings.ReplaceAll(name, dialect.LabelSep, "__")
+	return "__check_" + goIdent(name)
 }
 
 // updateCheck is the Go function a record update passes its value through, in a

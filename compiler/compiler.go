@@ -38,7 +38,9 @@ type Compiler struct {
 	logger *slog.Logger
 	// sources is the text of each file read, by the name its positions carry,
 	// for an error to show the line it is about.
-	sources      map[string]string
+	sources map[string]string
+	// calls is ast.Program.Calls of the program linked last.
+	calls        map[string]map[string]string
 	coverEnabled bool
 	coverProfile string
 	// propSeed and propCount, when set, are handed to the test binary for its
@@ -318,6 +320,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
+	c.sources = nil // of what was built before
 	goCode, err := c.compileToGo(fileAt(srcPath, source), site)
 	if err != nil {
 		return err
@@ -339,7 +342,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
 	if buildOut.Len() > 0 {
-		fmt.Fprint(c.errStream(), explainBuildErrors(buildOut.String(), goCode, c.sources, filepath.Base(srcPath)))
+		fmt.Fprint(c.errStream(), explainBuildErrors(buildOut.String(), goCode, c.sources, c.calls, filepath.Base(srcPath)))
 	}
 	if err != nil {
 		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))

@@ -32,11 +32,11 @@ func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	return info, errs
 }
 
-var qualifiedName = regexp.MustCompile(`[\p{L}\p{Nd}]+(?:` + dialect.LabelSep + `|\.)`)
+var qualifiedName = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[\p{L}\p{Nd}]+(?:` + dialect.LabelSep + `|\.)`)
 
 // shownNames is msg, said of file, with each name of another file or of a Go
 // package as file writes it: one of its own as it is, and one of a file it
-// imports as money.addTax.
+// imports as money.addTax. What is quoted is a value of the program, and left.
 func shownNames(prog *ast.Program, file, msg string) string {
 	if prog.Labels == nil {
 		return msg

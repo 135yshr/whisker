@@ -63,6 +63,7 @@ func (c *Compiler) link(roots ...link.Root) (*ast.Program, error) {
 		at := func(e *link.Error) token.Position { return e.Pos }
 		return nil, fmt.Errorf("%s", diag.Lines(errs, at, c.source))
 	}
+	c.calls = prog.Calls
 	return prog, nil
 }
 

@@ -17,9 +17,10 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 	type clause struct {
 		id, where string
 	}
-	byID := map[string]clause{}
-	byName := map[string]clause{}
-	file := "" // the file imported that is being read, with a colon
+	type key struct{ file, name string }
+	byID := map[key]clause{}
+	byName := map[key]clause{}
+	file := "" // the file imported that is being read
 	note := func(owner, kind string, e ast.Expr, id string) {
 		if id == "" {
 			return
@@ -30,12 +31,12 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 			c.addError(e.Pos(), `requirement ID %q starts with "whisker:", as the markers of a Lean proof file do: change it`, id)
 		}
 		here := clause{id, fmt.Sprintf("the %s clause of %s at line %d", kind, owner, e.Pos().Line)}
-		if first, ok := byID[file+id]; ok {
+		if first, ok := byID[key{file, id}]; ok {
 			c.addError(e.Pos(), "requirement ID %q is given to two clauses, %s and %s: an ID names one clause", id, first.where, here.where)
 			return
 		}
-		byID[file+id] = here
-		n := file + ast.TheoremName(id)
+		byID[key{file, id}] = here
+		n := key{file, ast.TheoremName(id)}
 		if first, ok := byName[n]; ok {
 			c.addError(e.Pos(), "requirement IDs %q (%s) and %q (%s) both become the theorem name %s in Lean: change one of them",
 				first.id, first.where, id, here.where, ast.TheoremName(id))

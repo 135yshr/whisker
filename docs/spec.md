@@ -4414,7 +4414,8 @@ are one type. These are errors:
 - a file under another `go.mod` than the file that imports it
 
 `run`, `build`, `transpile`, `test`, `fmt` and `lint` take a file that imports
-others. `verify`, `check`, `guard`, `prove` and `export` do not read a program of
+others; `fmt` and `lint` read the files they are given, and not those imported.
+`verify`, `check`, `guard`, `prove` and `export` do not read a program of
 several files yet: they refuse a file that imports another, and prove nothing of
 it. Nor does the playground, which has one file.
 

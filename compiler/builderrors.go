@@ -25,8 +25,9 @@ var (
 
 // explainBuildErrors rewrites the lines of a failed build that it understands.
 // sources is the text of the files of the program, by name, and first the one
-// that is looked in before the others.
-func explainBuildErrors(output, goCode string, sources map[string]string, first string) string {
+// that is looked in before the others. calls is what each file writes for a
+// name of the program (see ast.Program.Calls).
+func explainBuildErrors(output, goCode string, sources map[string]string, calls map[string]map[string]string, first string) string {
 	names := slices.Sorted(maps.Keys(sources))
 	slices.SortStableFunc(names, func(a, b string) int {
 		return cmp.Compare(strconv.FormatBool(b == first), strconv.FormatBool(a == first))
@@ -74,13 +75,27 @@ func explainBuildErrors(output, goCode string, sources map[string]string, first 
 			continue
 		}
 		for _, name := range names {
-			if line, col, ok := findMember(sources[name], pkg, member); ok {
-				lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", name, line, col, pkg, wrote(sources[name], line, col, pkg), text)
+			own, ok := packageIn(calls[name], pkg)
+			if !ok {
+				continue
+			}
+			if line, col, ok := findMember(sources[name], own, member); ok {
+				lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", name, line, col, own, wrote(sources[name], line, col, own), text)
 				break
 			}
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// packageIn is what a file writes for the Go package that the program calls pkg:
+// another name where another file has that one. It is false for a file that has
+// the name for something else.
+func packageIn(calls map[string]string, pkg string) (string, bool) {
+	if own, ok := calls[pkg+"."]; ok {
+		return strings.TrimSuffix(own, "."), true
+	}
+	return pkg, !slices.Contains(slices.Collect(maps.Values(calls)), pkg+".")
 }
 
 // squash makes a Whisker member and a Go one comparable: toUpper and ToUpper.

@@ -540,6 +540,11 @@ func (c *Checker) bound(name string) bool {
 // builtin such as string(v), or a snake_case one such as to_string, which is
 // toString now. Empty for any other name.
 func (c *Checker) spelledHint(name string) string {
+	if _, written, ok := strings.Cut(name, dialect.LabelSep); ok {
+		// Declared by another file of the program, and not by the one it is
+		// written in, whose own names alone are near.
+		return c.removedHint(written)
+	}
 	if hint := c.removedHint(name); hint != "" {
 		return hint
 	}
@@ -585,6 +590,9 @@ func (c *Checker) nearHint(name string) string {
 			return
 		}
 		seen[other] = true
+		if strings.Contains(other, dialect.LabelSep) {
+			return
+		}
 		switch d := editDistance(name, other); {
 		case d < bestAt:
 			best, bestAt = []string{other}, d

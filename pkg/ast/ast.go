@@ -2,6 +2,7 @@ package ast
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
@@ -709,7 +710,12 @@ func (n *FetchStmt) Name() string {
 	}
 	if !n.Go {
 		name := n.Path[strings.LastIndex(n.Path, "/")+1:]
-		if !isWritableName(name) {
+		for i, r := range name {
+			if !unicode.IsLetter(r) && (i == 0 || r != '_' && !unicode.IsDigit(r)) {
+				return ""
+			}
+		}
+		if dialect.Whisker.Lookup(name) != token.IDENT {
 			return ""
 		}
 		return name

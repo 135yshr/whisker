@@ -16,9 +16,9 @@ func TestRulesReadContractClauses(t *testing.T) {
 		want string
 	}{
 		{"a name used in requires",
-			"limit := 10\nfn small(n Int) Int\n  requires n < limit\n{\n  n\n}\n", "unused-var", ""},
+			"limit := 10\nfn small(n Int) Int\n  requires n < limit\n{\n  n\n}\nprint(small(1))\n", "unused-var", ""},
 		{"a name used in ensures",
-			"limit := 10\nfn small(n Int) Int\n  ensures result < limit\n{\n  n\n}\n", "unused-var", ""},
+			"limit := 10\nfn small(n Int) Int\n  ensures result < limit\n{\n  n\n}\nprint(small(1))\n", "unused-var", ""},
 		{"a name used in a clause of a nested function",
 			"fn outer() Int {\n  limit := 10\n  fn small(n Int) Int\n    requires n < limit\n    ensures result < limit\n  {\n    n\n  }\n  small(1)\n}\n",
 			"unused-var", ""},

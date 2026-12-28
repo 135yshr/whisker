@@ -19,6 +19,7 @@ package link
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -78,6 +79,8 @@ type module struct {
 	// goNames are the Go packages it imports under another name than the one
 	// they have in the program, by its own.
 	goNames map[string]string
+	// types are the names of the types it declares.
+	types map[string]bool
 }
 
 type linker struct {
@@ -90,6 +93,7 @@ type linker struct {
 	done    []*module
 	byPath  map[string]*module
 	reading []*module
+	labels  map[string]bool
 }
 
 // ImportsFiles reports whether prog imports another file.
@@ -111,14 +115,22 @@ func Program(roots []Root, parse Parse) (prog *ast.Program, errs []*Error, err e
 		}
 		return prog, nil, nil
 	}
-	l := &linker{parse: parse, byPath: map[string]*module{}}
+	l := &linker{parse: parse, byPath: map[string]*module{}, labels: map[string]bool{}}
+	var files []*module
 	for i, r := range roots {
 		at := realPath(r.Path)
 		if i == 0 {
 			l.dir, l.as = filepath.Dir(at), path.Dir(filepath.ToSlash(r.Name))
 		}
+		// Each is known before one is read: a root can import another.
 		m := &module{path: at, name: r.Name, root: true, prog: r.Prog}
 		l.byPath[at] = m
+		files = append(files, m)
+	}
+	for _, m := range files {
+		if m.imports != nil {
+			continue // another imports it
+		}
 		if err := l.read(m); err != nil {
 			return nil, nil, err
 		}
@@ -198,6 +210,10 @@ func (l *linker) read(m *module) error {
 				return err
 			}
 			to.prog = prog
+			if err := l.read(to); err != nil {
+				return err
+			}
+		case to.imports == nil:
 			if err := l.read(to); err != nil {
 				return err
 			}
@@ -324,37 +340,39 @@ func goModule(file string) string {
 	}
 }
 
+// fresh is a label for m that no file has.
+func (l *linker) fresh(m *module) string {
+	base := labelOf(m.path)
+	label := base
+	for n := 2; l.labels[label]; n++ {
+		label = fmt.Sprint(base, n)
+	}
+	l.labels[label] = true
+	return label
+}
+
 // label gives each imported file its label, and each name a file declares the
 // one it has in the program.
 func (l *linker) label() {
-	taken := map[string]bool{}
-	fresh := func(m *module) string {
-		base := labelOf(m.path)
-		label := base
-		for n := 2; taken[label]; n++ {
-			label = fmt.Sprint(base, n)
-		}
-		taken[label] = true
-		return label
-	}
-	for _, m := range l.done {
-		if m.imported {
-			m.label = fresh(m)
-		}
-	}
 	rootLabel := ""
 	for _, m := range l.done {
-		m.tops, m.binds = map[string]string{}, boundIn(m.prog)
+		if m.imported {
+			m.label = l.fresh(m)
+		}
+	}
+	for _, m := range l.done {
+		m.tops, m.binds, m.types = map[string]string{}, boundIn(m.prog), typeNames(m.prog)
 		for _, name := range topNames(m.prog) {
 			switch {
 			case m.root && isTestEntry(name):
 				m.tops[name] = name // the test runner calls it by its name
 			case m.imported:
 				m.tops[name] = dialect.Qualified(m.label, name)
-			case builtins.Known(name):
-				// It takes the place of a builtin in this file alone.
+			case builtins.Known(name) || predeclared[name]:
+				// It takes the place of what the language declares in this
+				// file alone.
 				if rootLabel == "" {
-					rootLabel = fresh(m)
+					rootLabel = l.fresh(m)
 				}
 				m.label = rootLabel
 				m.tops[name] = dialect.Qualified(rootLabel, name)
@@ -385,6 +403,9 @@ func (l *linker) label() {
 				if other.root {
 					for name, to := range other.tops {
 						m.tops[name] = cmp.Or(m.tops[name], to)
+					}
+					for name := range other.types {
+						m.types[name] = true
 					}
 				}
 			}
@@ -472,6 +493,26 @@ func eachDeclared(s ast.Stmt, name func(*string)) {
 			name(&s.Variants[i].Name)
 		}
 	}
+}
+
+// predeclared are the types that a program names without declaring them, and can
+// declare itself.
+var predeclared = map[string]bool{"Dynamic": true, "Decoder": true, "Test": true, "error": true}
+
+// typeNames are the names of the types prog declares.
+func typeNames(prog *ast.Program) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range prog.Stmts {
+		switch s := s.(type) {
+		case *ast.AliasStmt:
+			out[s.Name] = true
+		case *ast.NewTypeStmt:
+			out[s.Name] = true
+		case *ast.StructStmt:
+			out[s.Name] = true
+		}
+	}
+	return out
 }
 
 // boundIn are the names of values bound anywhere in prog.
@@ -582,11 +623,10 @@ func (l *linker) rewrite(m *module) {
 		if in.Find(key) != nil {
 			return
 		}
-		if to := m.goNames[*name]; to != "" {
-			*name = to
-		} else if to := m.tops[*name]; to != "" {
-			*name = to
+		if key == scope.TypeKey(*name) && predeclared[*name] && !m.types[*name] {
+			return // a value of the name is another thing
 		}
+		*name = cmp.Or(m.goNames[*name], m.tops[*name], l.undeclared(m, *name), *name)
 	}
 	member := func(e *ast.MemberExpr, in *scope.Bound) ast.Expr {
 		file := e.Object.(*ast.Ident)
@@ -607,13 +647,32 @@ func (l *linker) rewrite(m *module) {
 			}
 		})
 		if s, ok := s.(*ast.ModelStmt); ok {
-			s.Pkg = cmp.Or(m.goNames[s.Pkg], s.Pkg)
+			s.Pkg = cmp.Or(m.goNames[s.Pkg], l.undeclared(m, s.Pkg), s.Pkg)
 			for i := range s.Methods {
 				f := &s.Methods[i].Func
-				*f = cmp.Or(m.tops[*f], *f)
+				*f = cmp.Or(m.tops[*f], l.undeclared(m, *f), *f)
 			}
 		}
 	}
+}
+
+// undeclared is a name of its own for one that m uses and nothing declares
+// there, where the program has it from another file: a file reads no name of one
+// that imports it, nor a Go package it does not import, and the checker says that
+// it is not declared. It is "" for any other name.
+func (l *linker) undeclared(m *module, name string) string {
+	if builtins.Known(name) {
+		return ""
+	}
+	for _, other := range l.done {
+		if slices.Contains(slices.Collect(maps.Values(other.goNames)), name) || other.root && other.tops[name] == name {
+			if m.label == "" {
+				m.label = l.fresh(m)
+			}
+			return dialect.Qualified(m.label, name)
+		}
+	}
+	return ""
 }
 
 // nameTest gives a name written in the name of a test, `test("{len} pins",

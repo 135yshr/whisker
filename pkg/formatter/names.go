@@ -61,6 +61,19 @@ func migrateNames(toks []token.Token) []token.Token {
 	files := whisker.ImportedFiles(toks)
 	out := make([]token.Token, len(toks))
 	copy(out, toks)
+	// before is the token n places before the one at i, comments aside.
+	before := func(i, n int) token.Token {
+		for i--; i >= 0; i-- {
+			if toks[i].Type == token.COMMENT {
+				continue
+			}
+			n--
+			if n == 0 {
+				return toks[i]
+			}
+		}
+		return token.Token{Type: token.NEWLINE}
+	}
 	for i, t := range toks {
 		if t.Type != token.IDENT && t.Type != token.TYPE_UNIT {
 			continue
@@ -77,7 +90,7 @@ func migrateNames(toks []token.Token) []token.Token {
 			// The interface of a model keeps the spelling of the type.
 		case modelLines[i]:
 			// So does the method a line of a model names.
-		case member && i >= 2 && files[toks[i-2].Literal] && (i < 3 || toks[i-3].Type != token.DOT):
+		case member && files[before(i, 2).Literal] && before(i, 3).Type != token.DOT:
 			// A name another file declares, of a type or a constructor too.
 			renamed = camelName(lit)
 		case member:

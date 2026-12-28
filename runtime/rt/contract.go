@@ -92,7 +92,10 @@ func Violated(kind, fn, clause, pos string, kv ...any) {
 		if val == nil {
 			val = NewUnit()
 		}
-		v.Names = append(v.Names, displayName(name))
+		if strings.Contains(name, labelSep) {
+			name = displayName(name) // of a file that is imported
+		}
+		v.Names = append(v.Names, name)
 		v.Values = append(v.Values, val)
 	}
 	if v.Position == "" {
