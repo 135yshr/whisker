@@ -20,6 +20,12 @@ import (
 // guardModels reports how the models of the old program differ from those of
 // the new one.
 func guardModels(file string, oldProg, newProg *ast.Program) []string {
+	return guardModelsAmong(file, oldProg, newProg, oldProg, newProg)
+}
+
+// guardModelsAmong is guardModels where oldAll and newAll hold what the models
+// rest on, of the files the programs import too.
+func guardModelsAmong(file string, oldProg, newProg, oldAll, newAll *ast.Program) []string {
 	before, after := modelStmts(oldProg), modelStmts(newProg)
 	var out []string
 	for _, target := range slices.Sorted(maps.Keys(before)) {
@@ -40,7 +46,7 @@ func guardModels(file string, oldProg, newProg *ast.Program) []string {
 		if b, a := modelBinding(was), modelBinding(now); b != a {
 			out = append(out, fmt.Sprintf("%s: model %s: bound otherwise: %s, now %s", file, target, b, a))
 		}
-		out = append(out, changedModelDefs(file, target, was, oldProg, newProg)...)
+		out = append(out, changedModelDefs(file, target, was, oldAll, newAll)...)
 	}
 	return out
 }

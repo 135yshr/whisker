@@ -93,6 +93,9 @@ type linker struct {
 	byPath  map[string]*module
 	reading []*module
 	labels  map[string]bool
+	// apart is set for Apart, with the names that moved.
+	apart bool
+	moves Moves
 }
 
 // ImportsFiles reports whether prog imports another file.
@@ -355,7 +358,10 @@ func (l *linker) fresh(m *module) string {
 func (l *linker) label() {
 	rootLabel := ""
 	for _, m := range l.done {
-		if m.imported {
+		switch {
+		case l.apart:
+			m.label = apartLabel(m.name)
+		case m.imported:
 			m.label = l.fresh(m)
 		}
 	}
@@ -363,8 +369,14 @@ func (l *linker) label() {
 		m.tops, m.binds, m.types = map[string]string{}, boundIn(m.prog), typeNames(m.prog)
 		for _, name := range topNames(m.prog) {
 			switch {
-			case m.root && isTestEntry(name):
+			case m.root && !l.apart && IsTestEntry(name):
 				m.tops[name] = name // the test runner calls it by its name
+			case l.apart:
+				label := m.label
+				if to := l.moves[m.name][name]; to != "" {
+					label = apartLabel(to)
+				}
+				m.tops[name] = dialect.Qualified(label, name)
 			case m.imported:
 				m.tops[name] = dialect.Qualified(m.label, name)
 			case builtins.Known(name) || predeclared[name]:
@@ -382,7 +394,7 @@ func (l *linker) label() {
 		for _, s := range m.prog.Stmts {
 			f, ok := s.(*ast.FetchStmt)
 			if !ok {
-				if !m.root && !ast.Declares(s) {
+				if !m.root && !l.apart && !ast.Declares(s) {
 					l.errorf(s.Pos(), "%s is imported, so its top level only declares: put this in a function, or in the file that is run", m.name)
 				}
 				continue
@@ -399,7 +411,7 @@ func (l *linker) label() {
 	for _, m := range l.done {
 		if m.root {
 			for _, other := range l.done {
-				if other.root {
+				if l.shares(m, other) {
 					for name, to := range other.tops {
 						m.tops[name] = cmp.Or(m.tops[name], to)
 					}
@@ -410,6 +422,14 @@ func (l *linker) label() {
 			}
 		}
 	}
+}
+
+// shares reports whether m, a root, uses the names of other as they are.
+func (l *linker) shares(m, other *module) bool {
+	if l.apart {
+		return testedBy(other, m)
+	}
+	return other.root
 }
 
 func goWord(f *ast.FetchStmt) string {
@@ -446,10 +466,10 @@ func labelOf(file string) string {
 	return b.String()
 }
 
-// isTestEntry reports whether the test runner calls a function of that name in
+// IsTestEntry reports whether the test runner calls a function of that name in
 // the file it is run on. In a file that is imported it is a function like any
 // other, since its qualified name does not begin so.
-func isTestEntry(name string) bool {
+func IsTestEntry(name string) bool {
 	p := dialect.Whisker.Prefixes
 	return slices.ContainsFunc([]string{p.Test, p.Prop, p.Fuzz, p.Output}, func(prefix string) bool {
 		return dialect.HasPrefix(name, prefix)
@@ -559,6 +579,9 @@ func (l *linker) nameGoPackages() {
 				continue
 			}
 			own := pkg{f.Path, f.Name()}
+			if l.apart {
+				named[own] = strings.ReplaceAll(f.Path, ".", "\x00") + goPackage
+			}
 			if named[own] == "" {
 				name := own.name
 				if used[name] || bound(name) {
@@ -582,7 +605,7 @@ func (l *linker) nameGoPackages() {
 		}
 		own := topNames(m.prog)
 		for _, other := range l.done {
-			if other.root {
+			if l.shares(m, other) {
 				for name, to := range other.goNames {
 					if m.goNames[name] == "" && m.imports[name] == nil && !slices.Contains(own, name) {
 						m.goNames[name] = to

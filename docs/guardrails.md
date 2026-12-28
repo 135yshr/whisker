@@ -592,6 +592,13 @@ with their reason, as other unread Go is.
   `renamed to clampLow, and its contract was loosened`. When several new
   functions match, or none does, or a function inside another is renamed, the
   report is `removed, it had a contract`.
+- **`guard` follows a move to another file only when it is unambiguous.** A
+  function with a contract that is gone from one file and new in exactly one
+  other, under the same name, is printed as `order.wsk: total: moved to
+  billing.wsk`, which does not fail the check, and what its contract uses is
+  compared there. The other file has to be one it is compared with: named, or
+  imported. When the function was renamed too, or two files have it now, the
+  report is `removed, it had a contract`.
 - **`verify` skips what it cannot translate:** recursion other than on a part a
   pattern took off a parameter (the rest of a list, a field of a tree) or by
   a measure `verify` finds, such as an integer that
