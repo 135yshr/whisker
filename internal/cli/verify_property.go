@@ -79,6 +79,8 @@ func isTestFile(path string) bool {
 
 // verification is one run of verify.
 type verification struct {
+	// units is how many files the run reports on.
+	units          int
 	z3             string
 	strict, try    bool
 	limit          verify.Limit
@@ -543,7 +545,11 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	v.info, v.prog, v.inTestFile = info, p.prog, p.inTestFile
 	stdout, stderr := v.stdout, v.stderr
 	defer func() { v.stdout, v.stderr = stdout, stderr }()
-	v.stdout, v.stderr = &shownWriter{p, stdout}, &shownWriter{p, stderr}
+	out := &shownWriter{p: p, to: stdout}
+	if v.units > 1 {
+		out.header = "in " + p.path + ":\n"
+	}
+	v.stdout, v.stderr = out, &shownWriter{p: p, to: stderr}
 	var order, functions []*ast.FuncStmt
 	for _, stmt := range p.prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
@@ -584,6 +590,10 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 			report(v.stderr, err)
 			return false, err
 		}
+		if err := tryProperties(p, order, outcomes, v.settings); err != nil {
+			report(v.stderr, err)
+			return false, err
+		}
 	}
 	// A requirement ID may be that of a clause of a type.
 	named := slices.Clone(order)
@@ -605,13 +615,23 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 }
 
 // shownWriter writes what is said of p with the names of the files it imports
-// as p writes them (see ast.Program.Shown). Each write is a whole line.
+// as p writes them (see ast.Program.Shown). Each write is a whole line. header,
+// when set, is written before the first: where more than one file is reported,
+// it says which the lines after it are of, since two files can declare the
+// same names.
 type shownWriter struct {
-	p  program
-	to io.Writer
+	p      program
+	to     io.Writer
+	header string
 }
 
 func (w *shownWriter) Write(b []byte) (int, error) {
+	if w.header != "" {
+		if _, err := io.WriteString(w.to, w.header); err != nil {
+			return 0, err
+		}
+		w.header = ""
+	}
 	if _, err := io.WriteString(w.to, w.p.prog.Shown(w.p.path, string(b))); err != nil {
 		return 0, err
 	}
@@ -968,7 +988,7 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 		said, err := runProperty(p.path, p.source, p.test, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
 		unconfirmed := func(why string) {
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
-				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but %s", o.rep.Detail, o.rep.Violates, why)}
+				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but %s", verify.Found(o.rep.Detail), o.rep.Violates, why)}
 		}
 		switch {
 		case o.interruptedBy(err):

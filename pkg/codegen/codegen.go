@@ -34,8 +34,11 @@ type Generator struct {
 	testFuncs []string // names of the assertion test functions
 	// only is the property a program built by GenerateProperty runs, once,
 	// on onlyArgs.
-	only      string
-	onlyArgs  []ast.Expr
+	only     string
+	onlyArgs []ast.Expr
+	// tryProps is set on a program built by GeneratePropertyTrial, which
+	// tries each of its properties as verify tries a contract.
+	tryProps  bool
 	propFuncs []propFunc // property test functions, with their examples
 	// contractTargets are the functions whose contracts are tried on generated
 	// inputs, and contractProps those of them that can be.
@@ -601,6 +604,10 @@ func (g *Generator) emitTest() string {
 	for _, pf := range g.propFuncs {
 		if pf.name == g.only {
 			b.WriteString(g.emitPropertyRun(pf))
+			continue
+		}
+		if g.tryProps {
+			b.WriteString(g.emitPropTrial(pf))
 			continue
 		}
 		b.WriteString(g.emitPropCall(pf))

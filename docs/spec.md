@@ -3584,6 +3584,11 @@ count of the rest might be the largest `Int`, and the `+ 1` could overflow. No
 other assumption about overflow is made. A function of the program named `len` is that function, not the
 builtin.
 
+When a run reports on more than one file, the files a program imports among
+them, the lines of each file follow a line that names it, `in money.wsk:`, since
+two files can declare the same names. A file with nothing to report has no such
+line.
+
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
@@ -4163,8 +4168,11 @@ counterexample: property propNeverSeven (x = 7)
 
 - A counterexample is reported only when a run of the property on that input
   fails, as `whisker test` runs it, `-no-try` or not; otherwise the property is
-  `unknown`. An unproved property is not tried on generated inputs: `whisker
-  test` does that.
+  `unknown`. An `unknown` property is then run on generated inputs, as the
+  contract of an unproved function is (see [Verification](#verification)),
+  unless `-no-try` is given: one that fails is a counterexample, `found by a run
+  on generated inputs`. Its `seed(...)` inputs are not part of that run, and a
+  `skipped` property is not run.
 - `assertEq` compares what its two values print. So it is proved when the two
   are the same value: `assertEq(x, x)` holds for a `Float` that is NaN, though
   `x == x` does not, and `-0.0` is not `0.0`. The two must be of one type.

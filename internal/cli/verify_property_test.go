@@ -809,3 +809,69 @@ func TestCheckRefusesAPropertyNotProved(t *testing.T) {
 		}
 	}
 }
+
+// A property the solver does not decide, since it relies on what a callee
+// promises, is run on generated inputs, and one that fails there is a
+// counterexample, as `whisker test` says it is. -no-try runs nothing, and a
+// property no input breaks stays unknown.
+func TestVerifyTriesAnUnknownProperty(t *testing.T) {
+	t.Parallel()
+	source := `fn dbl(n Int) Int
+  requires n >= 0 && n < 100
+  ensures result >= n
+{ n * 2 }
+`
+	broken := "fn propSame(n Int) { if n >= 0 && n < 100 { assertEq(dbl(n), n) } }\n"
+	out, code := verifyPair(t, source, broken)
+	if got := lineOf(out, "propSame"); code != 1 || !strings.HasPrefix(got, "counterexample: property propSame (n = ") ||
+		!strings.Contains(out, "found by a run on generated inputs, seed 1") {
+		t.Errorf("status %d:\n%s", code, out)
+	}
+	out, code = verifyPair(t, source, broken, "-no-try")
+	if got := lineOf(out, "propSame"); code != 1 || !strings.HasPrefix(got, "unknown: property propSame (") {
+		t.Errorf("-no-try: status %d:\n%s", code, out)
+	}
+	out, code = verifyPair(t, source, "fn propFive(n Int) { assert(dbl(5) == 10, \"ten\") }\n")
+	if got := lineOf(out, "propFive"); code != 1 || !strings.HasPrefix(got, "unknown: property propFive (") ||
+		!strings.Contains(out, "tried: 100 generated inputs did not break it, seed 1") {
+		t.Errorf("status %d:\n%s", code, out)
+	}
+}
+
+// Where the solver has no input to name, as of a function with no parameters,
+// the reason says it found a violation.
+func TestVerifyNamesNoInputOfAFunctionWithNone(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	dir := writeFiles(t, map[string]string{"f.wsk": `fn g() Int
+  ensures result >= 0
+{ 0 }
+
+fn f() Int
+  ensures result == 0
+{ g() }
+`})
+	out, code := verifyPaths(t, dir)
+	if code != 1 || !strings.Contains(out, "unknown: f (the solver found a violation, but it relies on the contract of g ") {
+		t.Errorf("status %d:\n%s", code, out)
+	}
+}
+
+// Two files can declare the same names, so where more than one file is
+// reported on, the lines of each follow one that names it.
+func TestVerifyNamesTheFileOfEachResult(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	util := "fn zero() Int\n  ensures result == 0\n{ 0 }\n"
+	dir := inFiles(t, map[string]string{
+		"main.wsk": "import \"x/util\"\nimport other \"y/util\"\n", "x/util.wsk": util, "y/util.wsk": util,
+	})
+	out, code := verifyFiles(t, dir, "main.wsk")
+	if want := "in x/util.wsk:\nproved: zero\nin y/util.wsk:\nproved: zero\n"; out != want || code != 0 {
+		t.Errorf("status %d, said\n%s\nwant\n%s", code, out, want)
+	}
+	out, code = verifyFiles(t, dir, "x/util.wsk")
+	if want := "proved: zero\n"; out != want || code != 0 {
+		t.Errorf("one file: status %d, said\n%s\nwant\n%s", code, out, want)
+	}
+}

@@ -81,8 +81,14 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 	if err != nil {
 		return nil, err
 	}
-	// Each function is tried in a run of its own, so that one whose run ends
-	// the process, as a stack that overflows does, leaves the others alone.
+	runTrials(bin, tried, seed, count, out)
+	return out, nil
+}
+
+// runTrials runs bin for each function of tried and puts what became of it in
+// out. Each is tried in a run of its own, so that one whose run ends the
+// process, as a stack that overflows does, leaves the others alone.
+func runTrials(bin string, tried []string, seed uint64, count int, out *ContractTrials) {
 	for i, fn := range tried {
 		trial, why, err := runTrial(bin, fn, seed, count)
 		if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
@@ -95,18 +101,15 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 			for _, rest := range tried[i:] {
 				out.NotTried[rest] = "the run could not be made: " + firstLineOf(err.Error())
 			}
-			return out, nil
+			return
 		case why != "":
 			out.NotTried[fn] = why
 		default:
 			out.Trials[fn] = *trial
 		}
 	}
-	return out, nil
 }
 
-// runTrial runs bin, a program of TryContracts, to try the contract of fn
-// alone, and answers the trial, or why the run did not give one. The error is
 // a run that could not be made at all, or a *verify.Interrupted.
 func runTrial(bin, fn string, seed uint64, count int) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer

@@ -34,7 +34,7 @@ var tryContracts = func(path string, source readAs, fns []string, seed uint64, c
 func runCandidates(path string, source readAs, order []*ast.FuncStmt, outcomes map[string]*outcome) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Unknown || len(o.rep.Args) != len(fn.Params) || len(fn.Params) == 0 {
+		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Unknown || len(o.rep.Args) != len(fn.Params) || o.rep.NoInput {
 			continue
 		}
 		said, err := runCall(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
@@ -129,6 +129,50 @@ func tryUnproved(path string, source readAs, order []*ast.FuncStmt, outcomes map
 		outcomes[name].triedAs(name, trials)
 	}
 	return nil
+}
+
+// tryProperties tries, on generated inputs, each property of order that is
+// unknown, as tryUnproved tries a contract: one an input falsifies is a
+// counterexample. A skipped one is not run: it may be skipped for what it does
+// when run, such as printing.
+func tryProperties(p program, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
+	var fns []string
+	for _, fn := range order {
+		o := outcomes[fn.Name]
+		if o == nil || o.err != nil || o.skipped != "" || !verify.IsProperty(fn) ||
+			o.rep.Status != verify.Unknown || o.rep.NoInput {
+			continue
+		}
+		fns = append(fns, fn.Name)
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	seed, count, err := settings.get()
+	if err != nil {
+		return err
+	}
+	trials, err := tryPropertyTrials(p, fns, seed, count)
+	if err != nil {
+		for _, name := range fns {
+			outcomes[name].trial = "not tried: " + firstLine(err.Error())
+		}
+		return nil
+	}
+	for _, name := range fns {
+		outcomes[name].triedAs(name, trials)
+	}
+	return nil
+}
+
+// tryPropertyTrials tries the properties fns of p (see
+// compiler.TryProperties). A test stands in a trial.
+var tryPropertyTrials = func(p program, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+	path := p.path
+	if p.test != nil {
+		path = inferSourceFile(path)
+	}
+	return compiler.New(nil).TryProperties(path, p.source, p.test, fns, seed, count)
 }
 
 // triedAs says in o, the outcome of the function name, what became of its

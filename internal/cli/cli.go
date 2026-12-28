@@ -1110,11 +1110,15 @@ if around the assertions. Properties of foo_test.wsk are read with foo.wsk when
 the test file is among the files (./... and directories include it; "verify
 foo.wsk" reads foo.wsk alone). A property is reported by name, "proved:
 property propX"; one with no assertion an input reaches is unknown. With
--strict, a property that is not proved, skipped ones too, exits 1. whisker test
-still runs a proved property.
+-strict, a property that is not proved, skipped ones too, exits 1. An unknown
+property is run on generated inputs, as a function that is not proved is below,
+unless -no-try is given. whisker test still runs a proved property.
 
 With no files, every .wsk file of the current directory and its subdirectories
 is verified, as with ./... ; "." reads only the current directory.
+
+Where more than one file is reported on, imported ones among them, the lines of
+each file follow "in <file>:".
 
 Each function is reported as one of:
   proved: f                           no input breaks its contract

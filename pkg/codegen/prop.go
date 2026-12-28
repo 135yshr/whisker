@@ -100,6 +100,26 @@ func (g *Generator) GenerateProperty(prog *ast.Program, name string, args []ast.
 	return g.GenerateTest(prog)
 }
 
+// GeneratePropertyTrial is GenerateTest for a program that tries each property
+// of prog on generated inputs, as GenerateTrial tries a contract: each prints
+// its trial, and EnvTrialFunc keeps a run to one of them.
+func (g *Generator) GeneratePropertyTrial(prog *ast.Program) (string, error) {
+	g.tryProps = true
+	g.CountSteps()
+	return g.GenerateTest(prog)
+}
+
+// emitPropTrial writes the call that tries one property. Its seed(...) inputs
+// are left to `whisker test`.
+func (g *Generator) emitPropTrial(pf propFunc) string {
+	args := make([]string, len(pf.params))
+	for i := range args {
+		args[i] = fmt.Sprintf("args[%d]", i)
+	}
+	return fmt.Sprintf("\trt_testing.TryContract(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t})\n",
+		pf.name, quoteStrings(pf.params), quoteStrings(pf.typeNames), pf.name, strings.Join(args, ", "))
+}
+
 // emitPropertyRun writes the one run of the property GenerateProperty names.
 func (g *Generator) emitPropertyRun(pf propFunc) string {
 	args := make([]string, len(g.onlyArgs))

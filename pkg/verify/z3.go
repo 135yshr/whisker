@@ -355,12 +355,12 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			if v.bytesLoose {
 				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 					Detail: fmt.Sprintf("the solver found %s, but it takes the bytes of a string in a function given to map, filter or fold, which are not checked against the string, so this may not be a real counterexample",
-						formatModel(v.Params, model))}, nil
+						Found(formatModel(v.Params, model)))}, nil
 			}
 			if !agree {
 				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 					Detail: fmt.Sprintf("the solver found %s, but its bytes of a string did not match the string, so this may not be a real counterexample",
-						formatModel(v.Params, model))}, nil
+						Found(formatModel(v.Params, model)))}, nil
 			}
 			// A limit of the model is not a panic of Go (see goModelLimit):
 			// Go may make the slice, or slice it within its capacity. Another
@@ -369,7 +369,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 				if rep.Status == Proved {
 					rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 						Detail: fmt.Sprintf("the solver found %s, which passes a limit of the model where Go may not panic, so this may not be a real counterexample",
-							formatModel(v.Params, model))}
+							Found(formatModel(v.Params, model)))}
 				}
 				continue
 			}
@@ -410,7 +410,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 						args, raw, runes := modelArgs(v.Params, model)
 						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 							Detail: fmt.Sprintf("the solver found %s, but it could not be shown that a program can make this input and breaks on it, so this may not be a real counterexample",
-								formatModel(v.Params, model)),
+								Found(formatModel(v.Params, model))),
 							Args: args, Raw: raw, Runes: runes}
 					}
 					continue
@@ -453,7 +453,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 						args, raw, runes := modelArgs(v.Params, model)
 						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 							Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-								formatModel(v.Params, model), strings.Join(reliesOn, ", ")),
+								Found(formatModel(v.Params, model)), strings.Join(reliesOn, ", ")),
 							Args: args, Raw: raw, Runes: runes}
 					}
 					continue
@@ -980,4 +980,14 @@ func traced(traces []goTrace, model map[string]sexp) []string {
 		}
 	}
 	return out
+}
+
+// Found is how a message says which input the solver found: the input, or,
+// where there is nothing to name, as with a function with no parameters, that
+// it found a violation.
+func Found(input string) string {
+	if input == "" {
+		return "a violation"
+	}
+	return input
 }
