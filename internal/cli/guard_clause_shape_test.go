@@ -23,8 +23,8 @@ func TestGuardSeesARewrittenClauseItCannotSpell(t *testing.T) {
 		},
 		{
 			"lambda",
-			list("all(result, fn(x) { x > 0 })"),
-			list("all(result, fn(x) { true })"),
+			list("len(filter(result, fn(x) { x > 0 })) == len(result)"),
+			list("len(filter(result, fn(x) { true })) == len(result)"),
 		},
 		{
 			"if",
