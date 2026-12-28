@@ -1,10 +1,12 @@
 name: macOS and Windows
 
 # Does whisker answer on macOS and Windows as it does on Linux? CI runs on
-# Linux alone. A pull request asks verify and prove about the files of the
-# verification watch, holds them to the answers recorded on Linux
-# (testdata/verifywatch/results.txt), and runs go test -short. Every day, all
-# the tests are run. See docs/verification-watch.md.
+# Linux alone. A pull request and a push try whisker there, within three
+# minutes. Every day, the files of the verification watch are asked about, held
+# to the answers recorded on Linux (testdata/verifywatch/results.txt), and all
+# the tests are run: that takes most of an hour. After a change that may differ
+# between systems, start the workflow by hand on its branch. See
+# docs/verification-watch.md.
 
 on:
   push:
@@ -39,7 +41,7 @@ jobs:
             lean: windows
             sha256: 9d68c16e1b2c98cc7ffd6540ffaa1c4bc58cb0690263a7d7c892fe9d329df463
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 120 || 3 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +64,7 @@ jobs:
           dirname "$exe" >> "$GITHUB_PATH"
 
       - name: Install Lean
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           LEAN_PLATFORM: ${{ matrix.lean }}
           LEAN_SHA256: ${{ matrix.sha256 }}
@@ -88,15 +91,14 @@ jobs:
           ./whisker check examples/contracts.wsk
 
       - name: Compare the answers with Linux
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: go run ./scripts/verifywatch verdicts -whisker ./whisker -reps 2 -load-reps 1
 
       - name: Test
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         env:
           WHISKER_REQUIRE_LEAN: "1"
-          SHORT: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'false' || 'true' }}
-        run: go test -count=1 -short="$SHORT" -timeout 60m ./...
+        run: go test -count=1 -timeout 60m ./...
 
   # A failed scheduled or manual run is said in an issue, so that it is seen.
   notify:
