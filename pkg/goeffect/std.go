@@ -118,7 +118,7 @@ var fillsArgument = starting("Read", "Sum", "Append", "Put", "Encode", "Decode",
 
 // readingMethods are methods of a type of the standard library that is a slice
 // or a map, and that do not change it.
-var readingMethods = []string{"Get", "Has", "Encode", "Len", "Less", "Search", "String"}
+var readingMethods = []string{"Get", "Has", "Encode", "Len", "Less", "Search", "String", "ToLower", "ToTitle", "ToUpper"}
 
 // IsStdPath reports whether path is one of the standard library: a module whose
 // path starts as one is taken for it, and then refused.
