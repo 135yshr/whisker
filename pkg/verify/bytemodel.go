@@ -445,10 +445,14 @@ func (v *Verification) besideInputs(z3 string, o Obligation, limit Limit, put fu
 	if v.withoutInputs {
 		return put(ctx, limit), false
 	}
-	if limit.early > 1 && (!v.readsJSON || len(v.regexpSamples) > 0) {
+	if limit.early > 1 && !v.readsJSON {
 		// A first try is soon over where it is not of JSON, and the inputs are
-		// tried then; those of a pattern, which are dear and seldom settle a
-		// question, wait for the try with all the steps.
+		// tried then.
+		return put(ctx, limit), false
+	}
+	if len(v.regexpSamples) > 0 && (limit.early > 1 || v.triedFirst) {
+		// Those of a pattern are dear, and after a first try v was run on
+		// inputs and mostly holds: they would only slow its proof down.
 		return put(ctx, limit), false
 	}
 	if !v.takesCandidates(o) || !v.standsAlone(o) || v.triedFirst && !v.undecided[o.key()] {
