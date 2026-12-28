@@ -111,7 +111,7 @@ func TestTheLineOfADeepRecursionThatCallsInParallelIsTheSame(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("the stack is not read on " + runtime.GOARCH)
 	}
-	for _, pad := range []string{"1", "5"} {
+	for _, pad := range []string{"6", "10"} {
 		t.Run(pad, func(t *testing.T) {
 			t.Parallel()
 			got := runBinary(t, `fn b(n Int) Int { 1 + c(n) }
