@@ -57,9 +57,10 @@ func TestCheckProvesTheJSONTheoremsAgainstTheGoCode(t *testing.T) {
 	unchanged(t, filepath.Dir(path), before)
 }
 
-// Each bug planted in the Go packages makes one of the theorems not proved.
-// The solver seldom builds JSON text that breaks a theorem, so the answer is
-// mostly unknown, not a counterexample; what matters is that it is not proved.
+// Each bug planted in the Go packages is a counterexample to one of the
+// theorems, and running it shows the same. The solver seldom builds JSON text
+// that breaks a theorem: what finds each is an input tried (see
+// verify.candidates), as the trial is on one input alone, which breaks none.
 func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
@@ -81,7 +82,7 @@ func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
 			path := jsonApp(t, c.file, c.edit)
 			out, errs, code := verifyIn(t, "-steps", "25M", path)
 			if code != 1 || strings.Contains(out, "proved: "+c.want+"\n") ||
-				!strings.Contains(out, "unknown: "+c.want+" ") && !strings.Contains(out, "counterexample: "+c.want) {
+				!strings.Contains(out, "counterexample: "+c.want+" ") || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
 		})

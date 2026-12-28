@@ -40,7 +40,14 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 		if err != nil {
 			return nil, "", err
 		}
-		verdict, model, _, err := solve(z3, dropJSONLemmas(x.Obligations[0].Script, failed), x.Params, x.bytesArgs, limit)
+		o := x.Obligations[0]
+		o.Script, o.head = dropJSONLemmas(o.Script, failed), dropJSONLemmas(o.head, failed)
+		if !v.takesClauses() {
+			if there, shortErr := x.shortInput(z3, o, limit); there || shortErr != nil {
+				return nil, "", shortErr
+			}
+		}
+		verdict, model, _, err := solve(z3, o.Script, x.Params, x.bytesArgs, limit)
 		if err != nil {
 			return nil, "", err
 		}
@@ -53,6 +60,49 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 		}
 	}
 	return nil, "", nil
+}
+
+// inputShare is the part of the steps z3 has to find an input of its own, before
+// it is asked of the short strings.
+const inputShare = 10
+
+// shortInput reports whether z3 shows that o, the requires of v, is met by an
+// input whose strings are one of a few short ones (see candidateStrings), which
+// it works out at once where it may make all its steps to find a string that
+// meets them, and no more is asked than whether there is one. It is asked only
+// where a part of the steps decides nothing: false says nothing.
+func (v *Verification) shortInput(z3 string, o Obligation, limit Limit) (bool, error) {
+	if !slices.ContainsFunc(v.Params, func(p Param) bool { return p.Sort == "String" && p.Path == nil }) {
+		return false, nil
+	}
+	limit, _ = limit.apart()
+	verdict, _, _, err := solve(z3, o.Script, nil, nil, limit.Share(inputShare))
+	if err != nil || verdict == "sat" || verdict == "unsat" {
+		return verdict == "sat", err
+	}
+	var strs []Param
+	for _, p := range v.Params {
+		if p.Sort == "String" && p.Path == nil {
+			strs = append(strs, p)
+		}
+	}
+	for _, c := range candidateStrings(o.head, o.goal, v.regexpSamples) {
+		candidate := map[string]sexp{}
+		for _, p := range strs {
+			candidate[p.Sym] = sexp{atom: stringLit(c)}
+		}
+		fixed := fixParams(strs, candidate) + groundStrings(strs, candidate, o.head, v.byteRoots)
+		// An assertion more only leaves out inputs, so one that meets this
+		// meets the requires.
+		verdict, _, _, err := solve(z3, o.head+fixed+finish("", o.goal), nil, nil, limit.Share(candidateShare*maxCandidates))
+		if err != nil {
+			return false, err
+		}
+		if verdict == "sat" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // unmet says which clauses no input meets, where t translated the

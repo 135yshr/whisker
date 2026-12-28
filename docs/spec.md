@@ -3892,12 +3892,12 @@ left to that callee.
 A run often breaks a wrong contract at once, where z3 makes all its steps and
 finds nothing. So z3 is given a fifth of its [steps](#how-much-z3-is-given)
 first, or a third where it is given lemmas of strings or lists. Where the bytes
-of a string are read and no regular expression is matched, it is also asked then
-whether a few short strings, those the program names among them, break the
-contract. A function that a question ran out of them on is tried on inputs, and
-only when none breaks it does z3 start again, with all of its steps, as it does
-when it was interrupted. `-no-try` gives it all of them at once, and proves the
-same functions.
+of a string or JSON are read and no regular expression is matched, it is also
+asked then whether [a few inputs](#strings-unicode-and-unicodeutf8), short strings
+that the program names among them, break the contract. A function that a question
+ran out of them on is tried on inputs, and only when none breaks it does z3 start
+again, with all of its steps, as it does when it was interrupted. `-no-try` gives
+it all of them at once, and proves the same functions.
 
 The contract of a function that is tried is put to the test as `whisker test`
 does it (see [Contracts](#contracts)): on 100 generated inputs, edges first
@@ -5035,6 +5035,17 @@ breaks the contract is a counterexample. When the function reads Go, it is run
 in Go before it is reported, as any other counterexample of such a function; a
 function that reads no Go, string builtins alone, has nothing to run. If no
 input breaks the contract, the answer stays `unknown`.
+
+Where the Go it reads uses `encoding/json`, parameters of other kinds are given
+values too: every one empty or zero, and then one of them another value, `"a"`,
+`1` or `true`, or, for a string, JSON of the types the Go decodes, with one field
+(`{"amount":-1}`). Not where a parameter is a struct, a sum type, a tuple or a
+`Dict`.
+
+Once z3 has not decided the contract in a few steps, these inputs are tried
+beside it rather than after it, unless what is proved rests on the contract of
+another function or on a call of itself. One that breaks the contract is the
+answer whatever z3 comes to, so which of the two ends first changes nothing.
 
 ###### `regexp`
 

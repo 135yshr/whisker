@@ -172,6 +172,14 @@ type Verification struct {
 	// candidatesTried are the obligations no candidate input broke, and whether
 	// a question on one had run out of steps (see tryCandidatesOnce).
 	candidatesTried map[string]bool
+	// triedFirst says that v had a first try (see Limit.Early), and undecided
+	// which obligations it did not prove, by their keys.
+	triedFirst bool
+	undecided  map[string]bool
+	// readsJSON says that Go reads or writes JSON, and jsonSamples are texts of
+	// the types it reads, tried as inputs (see candidates).
+	readsJSON   bool
+	jsonSamples []string
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -882,6 +890,8 @@ type translator struct {
 	alone        map[string]bool
 	byteRoots    []string
 	byteLoopRead bool
+	// jsonSamples are texts of the types JSON is read as (see jsonSamplesOf).
+	jsonSamples []string
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
@@ -1426,6 +1436,7 @@ func (t *translator) finishVerification(v *Verification) {
 	v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 	v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 	v.regexpSamples = t.regexpSamples
+	v.readsJSON, v.jsonSamples = t.json != nil, t.jsonSamples
 	if set := t.jsonLemmas(); set != nil {
 		v.jsonSide = set.proofs
 	}

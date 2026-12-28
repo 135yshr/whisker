@@ -481,17 +481,18 @@ func (t *translator) failsInside(chain []goLoop, goal string) (string, error) {
 	return goal, nil
 }
 
-// eval evaluates the model at each input with z3, a script for each, run a
-// few at once.
+// eval evaluates the model at each input with z3, a few at once.
 //
 // An input fixes every parameter, so each check is a matter of evaluating
 // terms: a parameter is defined as its value, not asserted equal to it, and
 // byte_at as the byte the string has there, so that what the model computes
 // of the input is worked out by the solver's simplifier, unfolding a recursive
-// function on values, not searched for. One script of every input, each in a
-// push and a pop, is far slower: the solver works incrementally there, and
-// unfolds a recursive function one level for each search, as many as a
-// string of the input is long for each element of it read.
+// function on values, not searched for. Where nothing is asserted either, there
+// is nothing to search for, and most of the time goes to reading the model: such
+// inputs are put many to a z3, each in a push and a pop (see evalTogether). With
+// an assertion that is far slower than a script for each: the solver works
+// incrementally there, and unfolds a recursive function one level for each
+// search, as many as a string of the input is long for each element of it read.
 //
 // What a loop is, is said with quantifiers over its index (see goFor), so each
 // input also has them instantiated at every index up to the longest string it
@@ -536,11 +537,27 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	errs := make([]error, len(cases))
 	sem := make(chan struct{}, max(runtime.NumCPU(), 2))
 	var wg sync.WaitGroup
-	for ci, c := range cases {
+	for start := 0; start < len(cases); start += casesTogether {
 		wg.Go(func() {
 			sem <- struct{}{}
-			defer func() { <-sem }()
-			outcomes[ci], errs[ci] = m.evalOne(z3, head, c, asked, sorts, inLoop)
+			batch := make([]evalQuestion, min(casesTogether, len(cases)-start))
+			for i := range batch {
+				batch[i] = m.question(head, cases[start+i], asked, sorts, inLoop)
+			}
+			done := m.evalTogether(z3, batch)
+			<-sem
+			for i, q := range batch {
+				ci := start + i
+				if o, ok := done[i]; ok {
+					outcomes[ci] = o
+					continue
+				}
+				wg.Go(func() {
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					outcomes[ci], errs[ci] = m.evalOne(z3, q)
+				})
+			}
 		})
 	}
 	wg.Wait()
@@ -582,9 +599,30 @@ const (
 	byteAtDef  = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
 )
 
-// evalOne evaluates the model at the input c, which head, the model, is given
-// as definitions of its parameters; sorts are the sorts of the terms asked.
-func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string, inLoop []goFail) (GoOutcome, error) {
+// evalQuestion is what z3 is asked to evaluate the model at the input c.
+type evalQuestion struct {
+	c      []rt.Value
+	script string
+	// asked are the terms whose values say the outcome, and terms those and
+	// then ats, terms that say an obligation is broken at an index.
+	asked, terms []string
+	ats          []evalAt
+	// checks are the obligations asked of the solver, each under what it is
+	// asked under.
+	checks []evalCheck
+	// tupled says that the terms are asked as one value.
+	tupled bool
+}
+
+type (
+	evalAt    struct{ sym, term string }
+	evalCheck struct{ sym, assuming string }
+)
+
+// question is what evaluates the model at the input c, which head, the model,
+// is given as definitions of its parameters; sorts are the sorts of the terms
+// asked.
+func (m *goModelOf) question(head string, c []rt.Value, asked, sorts []string, inLoop []goFail) evalQuestion {
 	var b strings.Builder
 	longest, upto, listLen := 0, 0, 0
 	var asserted []string
@@ -627,16 +665,12 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	// to the longest string or slice of the input, evaluated in the model,
 	// since everything it rests on is fixed there; and the obligations in a
 	// loop, asked of the solver, each under what it is asked under.
-	type atIndex struct {
-		sym, term string
-	}
-	type check struct{ sym, assuming string }
-	var ats []atIndex
-	var checks []check
+	var ats []evalAt
+	var checks []evalCheck
 	terms, termSorts := slices.Clone(asked), slices.Clone(sorts)
 	for _, fl := range inLoop {
 		if fl.at == "" {
-			checks = append(checks, check{fl.sym, fl.sym})
+			checks = append(checks, evalCheck{fl.sym, fl.sym})
 			continue
 		}
 		// A fold is worked out at an index given far more readily than at
@@ -650,7 +684,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 		for k := 0; k <= max(longest, upto); k++ {
 			if K, ok := fl.loop.index(k); ok {
 				term := fmt.Sprintf("(%s %s)", fl.at, K)
-				ats = append(ats, atIndex{fl.sym, term})
+				ats = append(ats, evalAt{fl.sym, term})
 				terms, termSorts = append(terms, term), append(termSorts, "Bool")
 				last = K
 			}
@@ -664,7 +698,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 			zero, _ := fl.loop.index(0)
 			outside = not(fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, zero, fl.loop.at, le, fl.loop.at, last))
 		}
-		checks = append(checks, check{fl.sym, fl.sym + " " + outside})
+		checks = append(checks, evalCheck{fl.sym, fl.sym + " " + outside})
 	}
 	// Every term is asked as one value, a tuple of them, which z3 evaluates
 	// sharing what they have in common: asked one by one, each is evaluated
@@ -686,12 +720,16 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
-	script := withoutUnused(b.String())
+	return evalQuestion{c: c, script: withoutUnused(b.String()), asked: asked, terms: terms, ats: ats, checks: checks, tupled: tupled}
+}
+
+// evalOne evaluates the model at the input of q, in a z3 of its own.
+func (m *goModelOf) evalOne(z3 string, q evalQuestion) (GoOutcome, error) {
 	limit := m.evalLimit.atLeast(evalSteps)
 	ctx, cancel := limit.within(context.Background())
 	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, script, limit.args(script)...)
+	runErr := runSolver(ctx, z3, &out, q.script, limit.args(q.script)...)
 	if ctx.Err() != nil {
 		return GoOutcome{}, limit.stillRunning()
 	}
@@ -699,65 +737,142 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string
 		return GoOutcome{}, err
 	}
 	answers := readSexps(out.String())
-	fail := func() (GoOutcome, error) {
-		if len(answers) > 0 && answers[0].isAtom() && answers[0].atom == "unknown" {
-			return GoOutcome{}, fmt.Errorf("error: z3 did not evaluate the model of %s in %d steps on %s", m.f.Qualified, limit.steps(script), goArgs(m.f, c))
-		}
-		if runErr == nil {
-			runErr = fmt.Errorf("it answered %d of the %d questions of the input %s", len(answers), 2+len(checks), goArgs(m.f, c))
-		}
-		return GoOutcome{}, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, firstLines(strings.TrimSpace(out.String()), 5))
+	if o, ok := m.answered(q, answers); ok {
+		return o, nil
 	}
-	if len(answers) < 2+len(checks) || !answers[0].isAtom() || answers[0].atom != "sat" {
-		return fail()
+	if len(answers) > 0 && answers[0].isAtom() && answers[0].atom == "unknown" {
+		return GoOutcome{}, fmt.Errorf("error: z3 did not evaluate the model of %s in %d steps on %s", m.f.Qualified, limit.steps(q.script), goArgs(m.f, q.c))
+	}
+	if runErr == nil {
+		runErr = fmt.Errorf("it answered %d of the %d questions of the input %s", len(answers), 2+len(q.checks), goArgs(m.f, q.c))
+	}
+	return GoOutcome{}, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, firstLines(strings.TrimSpace(out.String()), 5))
+}
+
+// casesTogether is how many inputs one z3 is given. It is the same on every
+// machine, so that each z3 is asked the same whatever runs beside it.
+const casesTogether = 25
+
+// evalMark is the line z3 writes between the answers of two inputs.
+const evalMark = "whisker_next_input"
+
+// evalTogether evaluates the model at the inputs of qs in one z3, which reads
+// what their scripts start with alike, most of the model, once. It answers the
+// outcomes by their place in qs. One that is missing says nothing: that input
+// is to be evaluated on its own, as is every one when a script asserts
+// something, or asks the solver something (see eval).
+func (m *goModelOf) evalTogether(z3 string, qs []evalQuestion) map[int]GoOutcome {
+	if len(qs) < 2 {
+		return nil
+	}
+	forms := make([][]string, len(qs))
+	for i, q := range qs {
+		if len(q.checks) > 0 {
+			return nil
+		}
+		forms[i] = topForms(q.script)
+	}
+	shared := 0
+	for ; shared < len(forms[0]); shared++ {
+		if slices.ContainsFunc(forms, func(f []string) bool { return shared >= len(f) || f[shared] != forms[0][shared] }) {
+			break
+		}
+	}
+	var b strings.Builder
+	for _, f := range forms[0][:shared] {
+		if strings.HasPrefix(f, "(assert ") {
+			return nil
+		}
+		b.WriteString(f)
+	}
+	for _, own := range forms {
+		b.WriteString("\n(push 1)\n")
+		for _, f := range own[shared:] {
+			// An option or a logic is set before anything is pushed, and z3
+			// need not forget the body of a recursive function at a pop.
+			if strings.HasPrefix(f, "(assert ") || strings.HasPrefix(f, "(set-") || strings.HasPrefix(f, "(define-fun-rec ") || strings.HasPrefix(f, "(define-funs-rec ") {
+				return nil
+			}
+			b.WriteString(f)
+		}
+		b.WriteString("\n(echo \"" + evalMark + "\")\n(pop 1)\n")
+	}
+	limit := m.evalLimit.atLeast(evalSteps)
+	ctx, cancel := limit.within(context.Background())
+	defer cancel()
+	var out bytes.Buffer
+	runErr := runSolver(ctx, z3, &out, b.String(), limit.args(b.String())...)
+	if runErr != nil || ctx.Err() != nil {
+		return nil
+	}
+	// z3 ends its lines as the system does.
+	text := strings.ReplaceAll(out.String(), "\r\n", "\n")
+	answers := strings.Split(text, "\n"+evalMark+"\n")
+	if len(answers) != len(qs)+1 || strings.Contains(text, "(error ") {
+		return nil
+	}
+	done := map[int]GoOutcome{}
+	for i, q := range qs {
+		if o, ok := m.answered(q, readSexps(answers[i])); ok {
+			done[i] = o
+		}
+	}
+	return done
+}
+
+// answered reads the outcome of the input of q from what z3 answered. ok is
+// false when it did not answer all it was asked.
+func (m *goModelOf) answered(q evalQuestion, answers []sexp) (o GoOutcome, ok bool) {
+	if len(answers) < 2+len(q.checks) || !answers[0].isAtom() || answers[0].atom != "sat" {
+		return GoOutcome{}, false
 	}
 	// The values of the terms asked by name, then those at an index, in
 	// order.
 	var got []sexp
-	if tupled {
+	if q.tupled {
 		if len(answers[1].list) != 1 || len(answers[1].list[0].list) != 2 {
-			return fail()
+			return GoOutcome{}, false
 		}
 		tuple := expandLets(answers[1].list[0].list[1])
-		if len(tuple.list) != len(terms)+1 || !tuple.list[0].isAtom() || tuple.list[0].atom != askedTuple {
-			return fail()
+		if len(tuple.list) != len(q.terms)+1 || !tuple.list[0].isAtom() || tuple.list[0].atom != askedTuple {
+			return GoOutcome{}, false
 		}
 		got = tuple.list[1:]
 	} else {
 		for _, pair := range answers[1].list {
 			if len(pair.list) != 2 {
-				return fail()
+				return GoOutcome{}, false
 			}
 			got = append(got, pair.list[1])
 		}
 	}
-	if len(got) != len(terms) {
-		return fail()
+	if len(got) != len(q.terms) {
+		return GoOutcome{}, false
 	}
 	values := map[string]sexp{}
-	for i, term := range asked {
+	for i, term := range q.asked {
 		values[term] = got[i]
 	}
 	broken := map[string]bool{}
-	for j, a := range ats {
-		switch v := got[len(asked)+j]; {
+	for j, a := range q.ats {
+		switch v := got[len(q.asked)+j]; {
 		case v.isAtom() && v.atom == "true":
 			broken[a.sym] = true
 		case v.isAtom() && v.atom == "false":
 		default:
-			return fail()
+			return GoOutcome{}, false
 		}
 	}
-	for j, ch := range checks {
+	for j, ch := range q.checks {
 		switch a := answers[2+j]; {
 		case a.isAtom() && a.atom == "sat":
 			broken[ch.sym] = true
 		case a.isAtom() && a.atom == "unsat":
 		default:
-			return fail()
+			return GoOutcome{}, false
 		}
 	}
-	return m.outcome(values, broken), nil
+	return m.outcome(values, broken), true
 }
 
 // askedTuple is the datatype, and its constructor, of the tuple of the terms
