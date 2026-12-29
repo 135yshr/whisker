@@ -345,6 +345,31 @@ func TestGuardReportsAGoFunctionAContractUses(t *testing.T) {
 	}
 }
 
+// A package variable that is read as what is written for it is part of what
+// the function that reads it does: a contract that calls the function says
+// something else when an element of it, or a number it holds, is another.
+func TestGuardReportsAGoTableAContractReads(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	const lib = "package calc\n\nvar limits = [3]int{10, 20, 30}\n\nvar least = 1\n\n" +
+		"func Fits(n int) bool { return within(n) }\n\n" +
+		"func within(n int) bool {\n\tfor _, m := range limits {\n\t\tif n >= least && n < m {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
+	const prog = "import go \"example.com/app/calc\"\n\nfn five(n Int) Int\n  ensures calc.fits(result)\n{\n  5\n}\n"
+	const want = "main.wsk: Go calc.within changed since HEAD, which is used by the contract of five"
+	for _, c := range []struct{ name, from, to, want string }{
+		{"laid out otherwise", "var limits = [3]int{10, 20, 30}", "// limits says so.\nvar limits = [...]int{\n\t10,\n\t20,\n\t30,\n}", ""},
+		{"an element", "20, 30", "20, 40", want},
+		{"a number", "least = 1", "least = 2", want},
+	} {
+		dir := guardRepo(t, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n", "calc/calc.go": lib, "main.wsk": prog})
+		writeGuardFile(t, dir, "calc/calc.go", strings.Replace(lib, c.from, c.to, 1))
+		out, errs, code := guardIn(t, dir, "-since", "HEAD")
+		if c.want == "" && code != 0 || c.want != "" && (code != 1 || !strings.Contains(out, c.want)) {
+			t.Errorf("%s: code %d, want %q\nstdout:\n%s\nstderr:\n%s", c.name, code, c.want, out, errs)
+		}
+	}
+}
+
 // A type that a test file says again is one type: a field added to both is no
 // change that a contract is about.
 func TestGuardReadsATypeATestFileRepeatsOnce(t *testing.T) {
