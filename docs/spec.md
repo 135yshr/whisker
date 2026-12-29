@@ -4701,7 +4701,7 @@ program runs. A Go type maps to a Whisker type like this:
 | `map[string]T` | `Dict[T]` |
 | `any`, `interface{}` | `Dynamic` |
 | a trailing `error` | `Result[…, error]`, the Go error read as its message (see [Errors held from Go](#errors-held-from-go)) |
-| a sentinel error of your module (`var ErrX = errors.New("…")`) | `error`, the sentinel, read as its message |
+| a sentinel error of your module (`var ErrX = errors.New("…")`, or another name of one of the standard library) | `error`, the sentinel, read as its message |
 | several results | a tuple |
 | a struct, a pointer to one, an interface with methods | the Go type, written `pkg.Type` |
 
@@ -5662,6 +5662,14 @@ error it names, read as its message (see [Errors held from
 Go](#errors-held-from-go)). So a pure `fn` may read it, since it never
 changes, and compares the error of a `Result` with it by identity, as the
 example there does.
+
+A package variable may also be another name of an error of the standard
+library, `var ErrBadPattern = path.ErrBadPattern`, where the standard library
+declares that one as `errors.New` of a constant string. It is that error, not
+one of its own: two names of it are one error, and `path.ErrBadPattern`
+written in the Go is the same. Nothing in the module may assign either name or
+take its address. What a package outside the module does to it is not looked
+at.
 
 In `verify` a Go error is a number and a message: nil is 0, each sentinel has a
 number of its own, and an error a modeled function of the standard library

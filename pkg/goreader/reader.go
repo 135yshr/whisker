@@ -61,6 +61,10 @@ type Config struct {
 	// module's packages import, the standard library included. Nothing in
 	// such a package is read; it is only what type checking needs.
 	Import func(importPath string) (*types.Package, error)
+	// Std finds the files of a package of the standard library that the build
+	// compiles, to read where a sentinel error of it is declared (see
+	// stdsentinel.go). With none given, none is taken for a sentinel.
+	Std func(importPath string) (Files, error)
 	// Packages lists the import paths of every package of the module, for
 	// what has to hold of all of them: that none assigns an exported
 	// sentinel error (see Sentinel). With none given, an exported variable
@@ -97,6 +101,9 @@ type Reader struct {
 	// and ids how many have been numbered.
 	sentinels map[*types.Var]sentinelResult
 	ids       int
+	// stdSentinels are the variables of the standard library asked about as
+	// sentinel errors, by package and name.
+	stdSentinels map[string]sentinelResult
 	// tables are the package variables asked about as tables (see table.go).
 	tables map[*types.Var]tableResult
 	// parsed are the files of other packages of the module, parsed but not
@@ -150,9 +157,10 @@ func New(cfg Config) *Reader {
 		active: make(map[string]*Func),
 		shown:  make(map[string]string),
 
-		sentinels: make(map[*types.Var]sentinelResult),
-		tables:    make(map[*types.Var]tableResult),
-		parsed:    make(map[string][]*ast.File),
+		sentinels:    make(map[*types.Var]sentinelResult),
+		stdSentinels: make(map[string]sentinelResult),
+		tables:       make(map[*types.Var]tableResult),
+		parsed:       make(map[string][]*ast.File),
 	}
 }
 

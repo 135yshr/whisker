@@ -66,7 +66,9 @@ it, not that it is what was wanted.
   read only where its type holds nothing to write through (no slice, map,
   pointer, interface, func or channel, and no type with a pointer method), since
   the program that imports it names it too: what the program has of it is a
-  copy.
+  copy. The same holds of an error of the standard library that the module
+  gives another name (`var ErrX = path.ErrBadPattern`): the standard library
+  declares it, and writes to it from outside the module are not looked at.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a
   property uses and that its test file does not declare, a field added to a type

@@ -70,7 +70,9 @@
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. Each has an ID of its own, so two with the
-//     same message are told apart.
+//     same message are told apart. A package variable that is another name of
+//     such an error of the standard library (var ErrX = path.ErrBadPattern) is
+//     that error, with its ID (see stdsentinel.go).
 //   - tables: a package variable, of a type that is read but string, declared
 //     with a value written out of constants alone, of at most 1024 of them, that
 //     nothing in the module writes or shares with what could; an exported one

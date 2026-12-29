@@ -38,7 +38,12 @@ type GoMember struct {
 	// declared `var ErrX = errors.New("message")` that nothing assigns: its
 	// Type is String, and its value is Message, what its Error method says.
 	Sentinel bool
-	Message  string
+	// SentinelPkg, SentinelPkgName and SentinelName are the import path and
+	// the name of the package, and the name, of the sentinel a Sentinel is
+	// where it is another name of one of the standard library's
+	// (var ErrX = io.EOF), and "" otherwise.
+	SentinelPkg, SentinelPkgName, SentinelName string
+	Message                                    string
 	// Value is the value of a constant, written exactly.
 	Value string
 }

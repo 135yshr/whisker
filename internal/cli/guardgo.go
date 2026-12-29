@@ -496,7 +496,8 @@ func changedGoValue(oldGP, newGP types.GoPackages, path, written string) string 
 	}
 	now, err := newGP.Member(path, written)
 	if err == nil && was.Kind == now.Kind && was.Value == now.Value && was.Type.String() == now.Type.String() &&
-		was.Sentinel == now.Sentinel && was.Message == now.Message {
+		was.Sentinel == now.Sentinel && was.Message == now.Message &&
+		was.SentinelPkg == now.SentinelPkg && was.SentinelName == now.SentinelName {
 		return ""
 	}
 	return path[strings.LastIndex(path, "/")+1:] + "." + was.Name

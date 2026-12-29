@@ -201,7 +201,10 @@ func (t *fn) field(e *ast.SelectorExpr, sel *types.Selection) Expr {
 // Sentinel), and any other as a table (see Table).
 func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if v.Pkg() == nil || !t.r.InModule(v.Pkg().Path()) {
-		t.reject(pos, "a package variable is not read")
+		if v.Pkg() == nil || !isPackageVar(v) || !isErrorType(v.Type()) {
+			t.reject(pos, "a package variable is not read")
+		}
+		return t.sentinelRef(pos, t.r.stdSentinel(v))
 	}
 	p := t.p
 	if v.Pkg() != t.p.types {
@@ -213,9 +216,16 @@ func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
 		return t.tableRef(pos, p, v)
 	}
-	res := t.r.sentinel(p, v)
+	return t.sentinelRef(pos, t.r.sentinel(p, v))
+}
+
+// sentinelRef reads a package variable that is the sentinel error res.
+func (t *fn) sentinelRef(pos token.Pos, res sentinelResult) Expr {
 	if res.s == nil {
 		t.reject(pos, "%s", res.why)
+	}
+	if !t.r.InModule(res.s.Pkg) {
+		t.f.Hard = true
 	}
 	s := res.s
 	if !t.sentinels[s] {

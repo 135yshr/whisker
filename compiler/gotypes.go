@@ -199,6 +199,10 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 		if g.reader != nil && g.reader.InModule(path) && implementsError(obj.Type()) {
 			if s, rej := g.reader.Sentinel(path, pick); rej == nil {
 				m.Type, m.Sentinel, m.Message = types.HeldError, true, s.Message
+				if s.Pkg != path || s.Name != pick {
+					m.SentinelPkg, m.SentinelName = s.Pkg, s.Name
+					m.SentinelPkgName, _, _ = strings.Cut(s.Qualified, ".")
+				}
 			}
 		}
 	}

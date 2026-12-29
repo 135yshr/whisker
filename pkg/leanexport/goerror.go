@@ -120,6 +120,11 @@ func (t *fnTranslator) goErrorOf(x ast.Expr) (string, *unsupported) {
 func (e *exporter) programSentinel(m types.GoMember) (string, *unsupported) {
 	for pkg, path := range e.goPkgNames {
 		if path == m.Path {
+			// Another name of an error of the standard library's is that
+			// error, as the Go functions written name it.
+			if m.SentinelPkg != "" {
+				return e.sentinelTerm(m.SentinelPkgName, m.SentinelPkg, m.SentinelName, m.Message)
+			}
 			return e.sentinelTerm(pkg, path, m.Name, m.Message)
 		}
 	}

@@ -330,7 +330,7 @@ func (t *fn) regexpVar(pos token.Pos, v *types.Var) string {
 		t.reject(pos, "%s is used at %s other than to match with, and a Regexp of a package variable is read only when nothing but MatchString or Match is called on it", v.Name(), t.r.display(where))
 	}
 	if v.Exported() {
-		where, err := t.r.foundElsewhere(p, v, findNonMatch)
+		where, err := t.r.foundElsewhere(p.types.Path(), p.types.Name(), v.Name(), p.types.Path(), findNonMatch)
 		if err != nil {
 			t.reject(pos, "%s", err.Error())
 		}
