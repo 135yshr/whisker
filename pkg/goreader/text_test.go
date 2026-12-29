@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const textImports = "import (\n\t\"errors\"\n\t\"fmt\"\n\t\"strconv\"\n)\n\nvar _ = errors.New\nvar _ = fmt.Sprint\nvar _ = strconv.Itoa\nvar ErrA = errors.New(\"a\")\n\n"
+const textImports = "import (\n\t\"errors\"\n\t\"fmt\"\n\t\"strconv\"\n\t\"strings\"\n)\n\nvar _ = strings.Repeat\nvar _ = errors.Is\n\nvar _ = errors.New\nvar _ = fmt.Sprint\nvar _ = strconv.Itoa\nvar ErrA = errors.New(\"a\")\n\n"
 
 // readsText reads each source as a function F, and says it is hard to prove.
 func readsText(t *testing.T, imports string, sources map[string]string) {
@@ -59,8 +59,7 @@ func TestMadeErrorsAreNotComparedOrWrapped(t *testing.T) {
 		{"one twice", "func F() bool {\n\te := errors.New(\"a\")\n\treturn e == e\n}", compared},
 		{"in a variable", "func F() bool {\n\te, s := errors.New(\"a\"), ErrA\n\treturn e != s\n}", compared},
 		{"switched on", "func F() int {\n\ta, b := errors.New(\"a\"), errors.New(\"a\")\n\tswitch a {\n\tcase b:\n\t\treturn 1\n\t}\n\treturn 0\n}", compared},
-		{"wrapped", "func F() error {\n\treturn fmt.Errorf(\"x: %w\", ErrA)\n}", "with a constant format that has no verb"},
-		{"a verb", "func F() error {\n\treturn fmt.Errorf(\"x %d\", 1)\n}", "no verb"},
+		{"wrapped", "func F() error {\n\treturn fmt.Errorf(\"x: %w\", ErrA)\n}", "has %w"},
 		{"a format not constant", "func F(s string) error {\n\treturn fmt.Errorf(s)\n}", "with a constant format"},
 		{"errors.Is", "func F() bool {\n\treturn errors.Is(errors.New(\"a\"), ErrA)\n}", "a call of errors.Is, which is outside the module"},
 		{"errors.Join", "func F() error {\n\treturn errors.Join(ErrA, ErrA)\n}", "a call of errors.Join, which is outside the module"},
@@ -107,5 +106,67 @@ func TestNumbersParsedOtherwiseAreNotRead(t *testing.T) {
 		{"the error read", "func F(s string) string {\n\t_, err := strconv.Atoi(s)\n\treturn err.Error()\n}", "is not read"},
 		{"a NumError", "func F(s string) bool {\n\t_, err := strconv.Atoi(s)\n\t_, ok := err.(*strconv.NumError)\n\treturn ok\n}", "is not read"},
 		{"two errors", "func F(s string) bool {\n\t_, a := strconv.Atoi(s)\n\t_, b := strconv.Atoi(s)\n\treturn a == b\n}", "comparing two errors"},
+	})
+}
+
+// A format of simple verbs is read, and Fprintf into a buffer of the
+// function.
+func TestFormatsAreRead(t *testing.T) {
+	t.Parallel()
+	readsText(t, textImports, map[string]string{
+		"Sprintf":       "func F(s string, n int) string {\n\treturn fmt.Sprintf(\"%s=%d 100%%\", s, n)\n}",
+		"no verb":       "func F() string {\n\treturn fmt.Sprintf(\"x\")\n}",
+		"every kind":    "type Name string\n\ntype Age uint8\n\nfunc F(a Name, b Age, r rune, u uint64, ok bool) string {\n\treturn fmt.Sprintf(\"%v %s %d %v %d %v\", a, a, b, r, u, ok)\n}",
+		"an error":      "func F(s string) string {\n\t_, err := strconv.Atoi(s)\n\treturn fmt.Sprintf(\"%s %v\", err, ErrA)\n}",
+		"Errorf":        "func F(s string, n int) error {\n\t_, err := strconv.Atoi(s)\n\treturn fmt.Errorf(\"%q at %d: %v\", s, n, err)\n}",
+		"Fprintf":       "func F(xs []int) string {\n\tvar b strings.Builder\n\tfor i, x := range xs {\n\t\tfmt.Fprintf(&b, \"%d:%d,\", i, x)\n\t}\n\treturn b.String()\n}",
+		"to a pointer":  "func F(n int) (int, error) {\n\tb := &strings.Builder{}\n\tk, err := fmt.Fprintf(b, \"%d\", n)\n\treturn k + b.Len(), err\n}",
+		"of itself":     "func F() string {\n\tvar b strings.Builder\n\tb.WriteString(\"a\")\n\tfmt.Fprintf((&b), \"%s%d\", b.String(), b.Len())\n\treturn b.String()\n}",
+		"Fprintf alone": "func F() int {\n\tvar b strings.Builder\n\t_, _ = fmt.Fprintf(&b, \"ab\")\n\treturn b.Len()\n}",
+	})
+}
+
+func TestOtherFormatsAreNotRead(t *testing.T) {
+	t.Parallel()
+	const verbs, count = "without flags or width", "with an operand for each verb"
+	sprintf := func(format, operands string) string {
+		return "func F(s string, n int, b bool, bs []byte) string {\n\terr := errors.New(s)\n\t_ = err\n\treturn fmt.Sprintf(" + format + operands + ")\n}"
+	}
+	refuses(t, textImports, []struct{ name, src, reason string }{
+		{"a width", sprintf(`"%5d"`, ", n"), verbs},
+		{"a flag", sprintf(`"%+d"`, ", n"), verbs},
+		{"a precision", sprintf(`"%.2s"`, ", s"), verbs},
+		{"an index", sprintf(`"%[1]d"`, ", n"), verbs},
+		{"x", sprintf(`"%x"`, ", n"), verbs},
+		{"T", sprintf(`"%T"`, ", n"), verbs},
+		{"t", sprintf(`"%t"`, ", b"), verbs},
+		{"q outside Errorf", sprintf(`"%q"`, ", s"), verbs},
+		{"a % at the end", sprintf(`"a%"`, ""), verbs},
+		{"too few", sprintf(`"%s %s"`, ", s"), count},
+		{"too many", sprintf(`"%s"`, ", s, n"), count},
+		{"none taken", sprintf(`"%%"`, ", n"), count},
+		{"a string with d", sprintf(`"%d"`, ", s"), "with %d is not read"},
+		{"an int with s", sprintf(`"%s"`, ", n"), "with %s is not read"},
+		{"a bool with d", sprintf(`"%d"`, ", b"), "with %d is not read"},
+		{"an error with d", sprintf(`"%d"`, ", err"), "only with %s and %v"},
+		{"bytes", sprintf(`"%s"`, ", bs"), "of the type []byte with %s is not read"},
+		{"a slice", sprintf(`"%v"`, ", []int{n}"), "is not read"},
+		{"a float", sprintf(`"%v"`, ", 1.5"), "is not read"},
+		{"nil", sprintf(`"%v"`, ", nil"), "that is nil"},
+		{"a pointer", sprintf(`"%v"`, ", &n"), "is not read"},
+		{"spread", "func F() string {\n\treturn fmt.Sprintf(\"%v\", []any{1}...)\n}", "with ... is not read"},
+		{"a String method", "type N int\n\nfunc (N) String() string { return \"n\" }\n\nfunc F(n N) string {\n\treturn fmt.Sprintf(\"%d\", n)\n}", "has a method String"},
+		{"an Error method", "type N string\n\nfunc (N) Error() string { return \"n\" }\n\nfunc F(n N) string {\n\treturn fmt.Sprintf(\"%v\", n)\n}", "has a method Error"},
+		{"a Format method", "type N int\n\nfunc (N) Format(fmt.State, rune) {}\n\nfunc F(n N) string {\n\treturn fmt.Sprintf(\"%v\", n)\n}", "has a method Format"},
+		{"a GoString method", "type N int\n\nfunc (N) GoString() string { return \"n\" }\n\nfunc F(n N) string {\n\treturn fmt.Sprintf(\"%v\", n)\n}", "has a method GoString"},
+		{"a format not constant", "func F(s string) string {\n\treturn fmt.Sprintf(s)\n}", "with a constant format"},
+		{"Sprint", "func F(n int) string {\n\treturn fmt.Sprint(n)\n}", "a call of fmt.Sprint, which is outside the module"},
+		{"Sprintln", "func F(n int) string {\n\treturn fmt.Sprintln(n)\n}", "a call of fmt.Sprintln, which is outside the module"},
+		{"Fprint", "func F() int {\n\tvar b strings.Builder\n\tfmt.Fprint(&b, \"a\")\n\treturn b.Len()\n}", "is a buffer"},
+		{"Fprintf elsewhere", "func F(b *strings.Builder) {\n\tfmt.Fprintf(b, \"a\")\n}", "is not read"},
+		{"Fprintf as a value", "func F() (int, error) {\n\tvar b strings.Builder\n\treturn fmt.Fprintf(&b, \"a\")\n}", "is read only"},
+		{"a buffer as an operand", "func F() string {\n\tvar b strings.Builder\n\treturn fmt.Sprintf(\"%v\", &b)\n}", "is a buffer"},
+		{"a buffer formatted into itself", "func F() int {\n\tvar b strings.Builder\n\tfmt.Fprintf(&b, \"%v\", &b)\n\treturn b.Len()\n}", "is a buffer"},
+		{"a format too", "func F() int {\n\tvar b strings.Builder\n\tfmt.Fprintf(&b, b.String()+\"a\")\n\treturn b.Len()\n}", "with a constant format"},
 	})
 }

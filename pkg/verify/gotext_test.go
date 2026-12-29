@@ -234,3 +234,75 @@ func TestTheBuiltinsThatConvertAreProvedOf(t *testing.T) {
 	// What the runtime writes of other values is not modeled.
 	refused(t, "fn f(n UInt) String\n  ensures true\n{\n  toString(n)\n}\n", "toString is given something it is not supported for")
 }
+
+// formatGo holds Go functions that format text.
+const formatGo = `import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+var ErrOwn = errors.New("own")
+
+type Name string
+
+func Pair(k string, n int) string     { return fmt.Sprintf("%s=%d 100%%", k, n) }
+func Plain() string                   { return fmt.Sprintf("plain") }
+func Percent() string                 { return fmt.Sprintf("%%%%") }
+func Kinds(a Name, u uint64, ok bool) string {
+	return fmt.Sprintf("%v|%s|%v|%d|%v", a, a, u, u, ok)
+}
+func Small(a int8, b uint8, r rune) string { return fmt.Sprintf("%d %v %v", a, b, r) }
+
+func Errs(n int) string {
+	var err error
+	if n > 0 {
+		err = errors.New("made " + strconv.Itoa(n))
+	}
+	if n > 5 {
+		err = ErrOwn
+	}
+	return fmt.Sprintf("[%v][%s]", err, err)
+}
+
+func Wrap(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("read %q: %v", s, err)
+	}
+	return n, nil
+}
+
+func Join(xs []string) string {
+	var b strings.Builder
+	total := 0
+	for i, x := range xs {
+		n, _ := fmt.Fprintf(&b, "%d:%s;", i, x)
+		total += n
+	}
+	fmt.Fprintf(&b, "%d/%d", total, b.Len())
+	return b.String()
+}
+`
+
+func TestTheModelOfFormatsAgreesWithGo(t *testing.T) {
+	t.Parallel()
+	sameModel(t, formatGo, "lib.Pair", "lib.Plain", "lib.Percent", "lib.Kinds", "lib.Small", "lib.Errs", "lib.Wrap", "lib.Join")
+}
+
+func TestAFormatIsProvedOf(t *testing.T) {
+	t.Parallel()
+	provesAndBreaks(t, formatGo, map[string]contractCase{
+		"a pair":     {"n Int", `lib.pair("k", n)`, "String", "n == -5", `result == "k=-5 100%"`, `result == "k=5 100%"`},
+		"percents":   {"", `lib.percent()`, "String", "true", `result == "%%"`, `result == "%%%%"`},
+		"any text":   {"k String", `lib.pair(k, 0)`, "String", "true", `contains(result, k)`, `result == k`},
+		"nil error":  {"", `lib.errs(0)`, "String", "true", `result == "[<nil>][%!s(<nil>)]"`, `result == "[<nil>][<nil>]"`},
+		"a made one": {"", `lib.errs(2)`, "String", "true", `result == "[made 2][made 2]"`, `result == "[own][own]"`},
+		"a sentinel": {"", `lib.errs(7)`, "String", "true", `result == "[own][own]"`, `result == "[made 7][made 7]"`},
+		"written":    {"", `lib.join(["a", "b"])`, "String", "true", `result == "0:a;1:b;8/8"`, `result == "0:a;1:b;"`},
+		"quoted": {"", `lib.wrap("x")`, "Result[Int, String]", "true",
+			`result == Err("read \"x\": strconv.Atoi: parsing \"x\": invalid syntax")`, `result == Ok(0)`},
+		"quoted not plain": {"", `lib.wrap("\n")`, "Result[Int, String]", "true", "", `result == Ok(0)`},
+	})
+}

@@ -24,6 +24,9 @@ import (
 // (Read, Next, Truncate, Bytes, AvailableBuffer and the like), so what it
 // holds is all that was written since the last Reset.
 //
+// fmt.Fprintf(&v, ...) writes too: it is v = v + what Sprintf gives of the
+// format and its operands.
+//
 // A buffer may be made with bytes.NewBuffer of a []byte of length 0, made
 // there or a variable of its own used nowhere else: what room it has tells
 // nothing that is read.
@@ -58,7 +61,7 @@ func bufferTypeOf(ty types.Type) (bufferType, bool) {
 // bytes.Buffer.
 var bufferMethods = []string{"WriteString", "WriteByte", "WriteRune", "Write", "Reset", "Len", "String", "Grow", "WriteTo"}
 
-const bufferIs = "a strings.Builder or a bytes.Buffer is read only as a variable of the function, made empty (var b strings.Builder, &strings.Builder{}, new(bytes.Buffer), bytes.NewBuffer(nil)) or with bytes.NewBufferString, and only written to with WriteString, WriteByte, WriteRune and Write, asked its Len and String, Reset, given to Grow, or, of bytes.Buffers, moved with a.WriteTo(b): it is not copied, passed on, captured, stored, or had its address taken"
+const bufferIs = "a strings.Builder or a bytes.Buffer is read only as a variable of the function, made empty (var b strings.Builder, &strings.Builder{}, new(bytes.Buffer), bytes.NewBuffer(nil)) or with bytes.NewBufferString, and only written to with WriteString, WriteByte, WriteRune, Write and fmt.Fprintf, asked its Len and String, Reset, given to Grow, or, of bytes.Buffers, moved with a.WriteTo(b): it is not copied, passed on, captured, stored, or had its address taken"
 
 // findBuffers finds the buffer variables the function declares in its body,
 // and refuses a use of one that is not one of those read.
@@ -307,6 +310,10 @@ func (t *fn) bufferUse(id *ast.Ident, v *types.Var, b bufferType, stack []ast.No
 				arg, at = u, up[1]
 			}
 		}
+		// The buffer that fmt.Fprintf writes to.
+		if c, ok := at.(*ast.CallExpr); ok && t.stdName(c.Fun) == "fmt.Fprintf" && len(c.Args) >= 2 && ast.Unparen(c.Args[0]) == arg {
+			return
+		}
 		if c, ok := at.(*ast.CallExpr); ok && b.bytes && len(c.Args) == 1 && ast.Unparen(c.Args[0]) == arg {
 			if from, method, ok := t.bufferCall(c); ok && method == "WriteTo" && from != v {
 				return
@@ -317,11 +324,22 @@ func (t *fn) bufferUse(id *ast.Ident, v *types.Var, b bufferType, stack []ast.No
 }
 
 // bufferCall answers the buffer and the method of call, when it is a call of a
-// method on a buffer variable.
+// method on a buffer variable, or of fmt.Fprintf into one, whose method is
+// Fprintf.
 func (t *fn) bufferCall(call *ast.CallExpr) (v *types.Var, method string, ok bool) {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || t.buffers == nil {
 		return nil, "", false
+	}
+	if t.stdName(call.Fun) == "fmt.Fprintf" {
+		if len(call.Args) < 2 {
+			return nil, "", false
+		}
+		v = t.writtenTo(call.Args[0])
+		if _, isBuffer := t.buffers[v]; !isBuffer {
+			return nil, "", false
+		}
+		return v, "Fprintf", true
 	}
 	v = t.usedVar(sel.X)
 	if _, isBuffer := t.buffers[v]; !isBuffer {
@@ -453,6 +471,18 @@ func (t *fn) bufferEffect(call *ast.CallExpr, v *types.Var, method string, taken
 		return out, []Expr{none()}
 	case "WriteString", "WriteRune", "Write":
 		x := t.written(call, method)
+		if takes(0) {
+			x = held(x)
+		}
+		add(v, x)
+		results = []Expr{nil, none()}
+		if takes(0) {
+			results[0] = length(0, x)
+		}
+		return out, results
+	case "Fprintf":
+		// What is written is what Sprintf gives, all at once.
+		x := t.sprintf(call, "fmt.Fprintf", 1)
 		if takes(0) {
 			x = held(x)
 		}

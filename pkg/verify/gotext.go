@@ -30,6 +30,63 @@ func (t *translator) stdErrors(e *goreader.Std, args []val) ([]string, error) {
 	return []string{t.madeError(args[0].term)}, nil
 }
 
+// stdFmt translates fmt.Sprintf of a format in its parts: what is written of
+// each part, one after another. A string is written as it is (with %q, as
+// strconv.Quote gives it), an integer in decimal, a bool as true or false, and
+// an error as its message, nil as fmt writes a nil interface.
+func (t *translator) stdFmt(e *goreader.Std, args []val) ([]string, error) {
+	if e.Name != "Sprintf" {
+		return nil, unsup("%s: fmt.%s is not modeled", e.At, e.Name)
+	}
+	t.usesStrings = true
+	var out []string
+	for _, p := range e.Format {
+		if p.Verb == 0 {
+			out = append(out, stringLit(p.Text))
+			continue
+		}
+		if len(args) == 0 {
+			return nil, unsup("%s: fmt.Sprintf is given too few operands", e.At)
+		}
+		a := args[0]
+		args = args[1:]
+		switch {
+		case a.sort.equal(errorSort):
+			out = append(out, t.errorText(a.term, p.Verb))
+		case a.sort.isStr && p.Verb == 'q':
+			out = append(out, t.quoted(a.term))
+		case a.sort.isStr && (p.Verb == 's' || p.Verb == 'v'):
+			out = append(out, a.term)
+		case a.sort.isInt() && (p.Verb == 'd' || p.Verb == 'v'):
+			out = append(out, intText(a.term, a.sort))
+		case a.sort.isBool && p.Verb == 'v':
+			out = append(out, boolAsText(a.term))
+		default:
+			return nil, unsup("%s: fmt.Sprintf is given an operand that is not modeled with %%%c", e.At, p.Verb)
+		}
+	}
+	switch len(out) {
+	case 0:
+		return []string{stringLit("")}, nil
+	case 1:
+		return out, nil
+	}
+	return []string{"(str.++ " + strings.Join(out, " ") + ")"}, nil
+}
+
+// errorText is what fmt writes of the error err with %s or %v: its message,
+// and of nil what fmt writes of a nil interface. Every error that is read is
+// nil, a sentinel error or one a modeled function made (a parameter or a field
+// of type error is not read), none of which has a Format method.
+func (t *translator) errorText(err string, verb byte) string {
+	null := "<nil>"
+	if verb == 's' {
+		null = "%!s(<nil>)"
+	}
+	t.need(errorSort)
+	return fmt.Sprintf("(ite %s %s %s)", isNilError(err), stringLit(null), errorMessage(err))
+}
+
 // stdStrconv translates a function of strconv, each result exactly what Go's
 // gives, on failure too: a parse out of range gives the nearest limit, one of
 // what is not a number 0, and an error with strconv's text.

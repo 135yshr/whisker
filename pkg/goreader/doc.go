@@ -71,9 +71,10 @@
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being
 //     the one byte WriteByte writes (see buffer.go, which lists the uses)
-//   - errors made in the body: errors.New(e) and fmt.Errorf of a constant
-//     format with no verb (see text.go). A comparison of two errors is read
-//     only where one is nil or a sentinel
+//   - errors made in the body: errors.New(e) and fmt.Errorf (see text.go).
+//     A comparison of two errors is read only where one is nil or a sentinel
+//   - formats: fmt.Sprintf, and fmt.Fprintf into a buffer of the function, of
+//     a constant format with %s, %v, %d and %% alone, and %q in fmt.Errorf
 //   - strconv: Itoa, FormatInt and FormatUint in base 10, FormatBool,
 //     ParseBool, Atoi, and ParseInt and ParseUint in base 10 with a constant
 //     bit size

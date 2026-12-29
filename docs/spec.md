@@ -5233,7 +5233,8 @@ What is read:
   (an invalid rune writes U+FFFD), `Write` of a `[]byte` the function reads,
   `Reset`, `Len`, `String`, `Grow(n)` (which changes nothing; `n < 0` panics
   and a count past what `make` may make is not proved past) and `a.WriteTo(b)`
-  of one `bytes.Buffer` into another, which leaves `a` empty. A write gives the
+  of one `bytes.Buffer` into another, which leaves `a` empty, and
+  [`fmt.Fprintf`](#formats) into it. A write gives the
   length written and a `nil` error. The variable may only be the receiver of one
   of these, or the buffer `WriteTo` writes to: it is not copied, passed to a
   call, returned, captured, held in a struct or a slice, assigned again, and
@@ -5258,7 +5259,7 @@ than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
 xs[i]`), a slice that sets its capacity (`xs[i:j:k]`), `cap`, any other use
 of a buffer (`Bytes`, `Truncate`, `Cap`, `AvailableBuffer`, the `Read` methods,
-`fmt.Fprintf` into it), a string made of a `[]byte` (`string(b)`), an element of a
+`fmt.Fprint` into it), a string made of a `[]byte` (`string(b)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
@@ -5755,8 +5756,8 @@ constants; none of its functions is read.
 
 ###### Errors made and text
 
-`errors.New(e)` of a string, and `fmt.Errorf` of a constant format with no verb,
-make a new error in the body of a function. It is not `nil`, it is no sentinel,
+`errors.New(e)` of a string, and `fmt.Errorf` of a [format that is
+read](#formats), make a new error in the body of a function. It is not `nil`, it is no sentinel,
 and its message is the string. Two errors made so are never equal in Go, though
 their messages are, and `verify` does not tell one from another: a comparison of
 two errors, with `==`, `!=` or in a `switch`, is read only where one side is
@@ -5777,6 +5778,19 @@ known, so what is proved of the message holds whatever it is, and a
 counterexample that rests on it is reported only when a run breaks too. Another
 base (0, which reads prefixes and underscores, among them), a base or a bit
 size that is not a constant, and the other functions of `strconv` are not read.
+
+<a id="formats"></a>`fmt.Sprintf`, and `fmt.Fprintf` into a buffer of the
+function (a statement, or the value of an assignment: it writes what `Sprintf`
+gives), are read with a constant format of the verbs `%s`, `%v`, `%d` and `%%`,
+without flags, width, precision or argument index, with one operand for each
+verb. An operand is a string (`%s`, `%v`), an integer (`%d`, `%v`: a `byte` and
+a `rune` are their numbers), a `bool` (`%v`) or an `error` (`%s`, `%v`: its
+message, and of `nil` what `fmt` writes, `<nil>` or `%!s(<nil>)`). A value of a
+type that has a `String`, `Error`, `Format` or `GoString` method would be
+written by it, and is refused unless its type is `error`. `%q` of a string is
+read in `fmt.Errorf` alone, quoted as `strconv.Quote` does, as above. Any other
+verb or operand, `%w`, a slice passed with `...`, and `Sprint`, `Sprintln`,
+`Fprint` and a `Fprintf` elsewhere are not read.
 
 A call of these from Whisker is not changed: it is Go that is not read. A Go
 function that calls one is [hard to

@@ -168,8 +168,19 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		return out, nil
 	}
 	switch e := e.(type) {
+	case *goreader.Std:
+		v, err := sub(e.Args...)
+		if err != nil {
+			return nil, err
+		}
+		return std(e, v), nil
 	case *goreader.Lit:
 		switch e.T.Kind {
+		case goreader.Error:
+			if e.Sentinel != nil {
+				return errorValue{id: e.Int.Int64(), msg: e.Sentinel.Message}, nil
+			}
+			return errorValue{}, nil
 		case goreader.Bool:
 			return e.Bool, nil
 		case goreader.String:
@@ -207,6 +218,9 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		}
 		if b, ok := v[0].(bool); ok {
 			return (b == v[1].(bool)) == (e.Op == "=="), nil
+		}
+		if x, ok := v[0].(errorValue); ok {
+			return (x.id == v[1].(errorValue).id) == (e.Op == "=="), nil
 		}
 		if x, ok := v[0].(string); ok {
 			switch y := v[1].(string); e.Op {
@@ -351,6 +365,45 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		return xs, nil
 	}
 	panic(stopped{fmt.Sprintf("an expression %T", e)})
+}
+
+// errorValue is a Go error: nil where it is the zero value, a sentinel by its
+// ID, and one made by errors.New by -1.
+type errorValue struct {
+	id  int64
+	msg string
+}
+
+// std is what a function of errors or fmt that is modeled gives of args.
+func std(e *goreader.Std, args []any) any {
+	switch e.Pkg + "." + e.Name {
+	case "errors.New":
+		return errorValue{id: -1, msg: args[0].(string)}
+	case "fmt.Sprintf":
+		var out strings.Builder
+		for _, p := range e.Format {
+			if p.Verb == 0 {
+				out.WriteString(p.Text)
+				continue
+			}
+			arg := args[0]
+			args = args[1:]
+			if err, ok := arg.(errorValue); ok {
+				switch {
+				case err.id != 0:
+					out.WriteString(err.msg)
+				case p.Verb == 's':
+					out.WriteString("%!s(<nil>)")
+				default:
+					out.WriteString("<nil>")
+				}
+				continue
+			}
+			fmt.Fprintf(&out, "%"+string(p.Verb), arg)
+		}
+		return out.String()
+	}
+	panic(stopped{"a call of " + e.Pkg + "." + e.Name})
 }
 
 func ints(vs []any) []int64 {
@@ -795,7 +848,14 @@ func (g *generator) text() string {
 // write writes a statement that writes to, empties or moves a buffer.
 func (g *generator) write(depth int) {
 	to := g.buffer()
-	switch g.r.IntN(11) {
+	switch g.r.IntN(12) {
+	case 11:
+		// Only while w is short, as below.
+		g.line(depth, "if w.Len() < 40 && p.Len() < 200 && q.Len() < 200 {")
+		g.vars++
+		g.line(depth+1, `n%d, _ := fmt.Fprintf(%s, "%%s|%%v;%%d%%%%", %s.String(), len(xs) > %s, %s.Len()-%s)`, g.vars, []string{"&w", "p", "q"}[g.r.IntN(3)], g.buffer(), g.operand(), g.buffer(), g.operand())
+		g.line(depth+1, "s = (s*7 + n%d) %% 97", g.vars)
+		g.line(depth, "}")
 	case 0:
 		g.line(depth, "%s.WriteString(%s)", to, g.text())
 	case 1:
@@ -836,7 +896,7 @@ func (g *generator) write(depth int) {
 	}
 }
 
-const bufferImport = "import (\n\t\"bytes\"\n\t\"strings\"\n)\n\n"
+const bufferImport = "import (\n\t\"bytes\"\n\t\"errors\"\n\t\"fmt\"\n\t\"strings\"\n)\n\nvar (\n\t_     = fmt.Sprint\n\tErrOwn = errors.New(\"own\")\n)\n\n"
 
 // bufferForms are uses of buffers, each a body of func(a, b int, xs []int)
 // int that ends with bufferEnd.
@@ -854,6 +914,10 @@ var bufferForms = map[string]string{
 	"Grow":       "s := 0\n\tw.Grow(a)\n\tp.Grow(b - 1)\n",
 	"Room":       "s := 0\n\troom := make([]byte, 0, a+b)\n\tr := bytes.NewBuffer(room)\n\tr.WriteString(\"z\")\n\tr.WriteTo(p)\n",
 	"MakeCap":    "ys := make([]int, a, b)\n\tys = append(ys, 7)\n\ts := len(ys)*10 + ys[0]\n",
+	"Sprintf":    "s := 0\n\tfor _, x := range []string{\"\", \"é\", \"\\xff%d\", \"<nil>\"} {\n\t\tw.WriteString(fmt.Sprintf(\"%s=%v,%d;%v %%\", x, a-b*3, -a, a == b))\n\t}\n",
+	"Widths":     "s := 0\n\tfor _, x := range xs {\n\t\tfmt.Fprintf(&w, \"%d %v %d %v %v;\", int8(x*100), uint8(x-3), 'é'+rune(x), byte(x), uint32(x-2))\n\t}\n",
+	"Errors":     "var err error\n\tif a > 0 {\n\t\terr = errors.New(fmt.Sprintf(\"bad %d\", a))\n\t}\n\tif a > 2 {\n\t\terr = ErrOwn\n\t}\n\tfmt.Fprintf(p, \"%v|%s\", err, err)\n\ts := 0\n",
+	"Printed":    "s := 0\n\tfor i := range b {\n\t\tn, _ := fmt.Fprintf(&w, \"%d\", w.Len()*1000+i)\n\t\ts += n\n\t\tfmt.Fprintf(q, \"\")\n\t}\n",
 	"InPost":     "s := 0\n\tfor i := 0; i < b; w.WriteByte('p') {\n\t\ti++\n\t\tif i == a {\n\t\t\tcontinue\n\t\t}\n\t\ts++\n\t}\n",
 }
 

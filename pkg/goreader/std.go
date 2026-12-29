@@ -98,6 +98,9 @@ type Std struct {
 	// Bits is the bit size of strconv's ParseInt, ParseUint and Atoi, the
 	// size of int where 0 is written.
 	Bits int
+	// Format is, of fmt.Sprintf, the format in its parts: the arguments are
+	// the operands of those that have a verb, in order.
+	Format []FormatPart
 	// JSON is, of encoding/json's Marshal, MarshalIndent and Unmarshal, how
 	// the type of the value is encoded and decoded (see json.go).
 	JSON   *JSONType
@@ -106,6 +109,13 @@ type Std struct {
 	Funcs  []StdFunc
 	T      []Type
 	At     Pos
+}
+
+// FormatPart is a run of a format that is written as it is, Text, or a verb
+// with no flags: s, v, d or q.
+type FormatPart struct {
+	Text string
+	Verb byte
 }
 
 // StdFunc is a function given to a function of strings: one of the unicode
