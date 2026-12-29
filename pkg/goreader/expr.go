@@ -326,7 +326,7 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
 	}
-	under := t.p.info.TypeOf(e).Underlying()
+	under := pointee(t.p.info.TypeOf(e)).Underlying()
 	st, ok := under.(*types.Struct)
 	if !ok {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
@@ -374,12 +374,7 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	}
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
-		if _, nested := el.(*ast.CompositeLit); nested {
-			// []S{{...}} leaves the element's type out, which typeOf finds.
-			elems[i] = t.composite(el.(*ast.CompositeLit), *ty.Elem)
-			continue
-		}
-		elems[i] = t.valueFor(el, *ty.Elem)
+		elems[i] = t.element(el, *ty.Elem)
 	}
 	for len(elems) < ty.Len {
 		elems = append(elems, zeroOf(*ty.Elem, at))
@@ -413,11 +408,7 @@ func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
 		for int64(len(elems)) <= next {
 			elems = append(elems, nil)
 		}
-		if lit, nested := val.(*ast.CompositeLit); nested {
-			elems[next] = t.composite(lit, *ty.Elem)
-		} else {
-			elems[next] = t.valueFor(val, *ty.Elem)
-		}
+		elems[next] = t.element(val, *ty.Elem)
 		next++
 	}
 	for len(elems) < ty.Len {
@@ -452,14 +443,23 @@ func (t *fn) mapLit(e *ast.CompositeLit, ty Type) Expr {
 			dynamic = true
 		}
 		out.Keys = append(out.Keys, t.valueFor(kv.Key, keyType))
-		if c, nested := kv.Value.(*ast.CompositeLit); nested && c.Type == nil {
-			// map[string]S{"a": {...}} leaves the value's type out.
-			out.Fields = append(out.Fields, t.composite(c, *ty.Elem))
-			continue
-		}
-		out.Fields = append(out.Fields, t.valueFor(kv.Value, *ty.Elem))
+		out.Fields = append(out.Fields, t.element(kv.Value, *ty.Elem))
 	}
 	return out
+}
+
+// element reads an element of a slice, an array or a map written out, put where
+// a value of the type want goes. A literal whose type is left out is of that
+// type, and of a pointer it is &T{...}, a pointer of its own.
+func (t *fn) element(e ast.Expr, want Type) Expr {
+	lit, ok := e.(*ast.CompositeLit)
+	switch {
+	case !ok:
+		return t.valueFor(e, want)
+	case lit.Type == nil && want.Kind == PointerKind && want.Elem.Kind == Struct:
+		return &Ref{X: t.composite(lit, *want.Elem), T: want, At: t.pos(lit.Pos())}
+	}
+	return t.composite(lit, want)
 }
 
 // isMap reports whether go/types says e is a map.

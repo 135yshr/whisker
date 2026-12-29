@@ -302,3 +302,21 @@ func TestAKeyedLiteralIsCountedBeforeItIsBuilt(t *testing.T) {
 		t.Errorf("got %v", rej)
 	}
 }
+
+// A literal whose &T is left out is a pointer of its own to what is written.
+func TestAPointerLiteralWithItsTypeLeftOut(t *testing.T) {
+	t.Parallel()
+	const decls = "type Q struct{ v, w int }\n\n"
+	for _, c := range []struct{ name, src string }{
+		{"a slice", "var t = []*Q{{1, 2}, {w: 3}, {}}\n\nfunc F(n int) int { return n + t[0].v }"},
+		{"with its index", "var t = []*Q{2: {v: 1}}\n\nfunc F(n int) int { return n + t[2].v }"},
+		{"an array", "var t = [2]*Q{{v: 1}}\n\nfunc F(n int) int { return n + t[0].v }"},
+		{"a map", "var t = map[string]*Q{\"a\": {v: 3}, \"b\": {1, 2}}\n\nfunc F(n int) int { return n + t[\"a\"].v }"},
+		{"in a function", "func F(n int) int { return []*Q{{v: n}, {1, n}}[1].w + map[string]*Q{\"a\": {v: n}}[\"a\"].v }"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			mustRead(t, lib(t, decls+c.src), "F")
+		})
+	}
+}

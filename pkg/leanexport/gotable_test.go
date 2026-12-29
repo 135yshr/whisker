@@ -59,3 +59,24 @@ func TestAGoTableIsADefinition(t *testing.T) {
 		[2]string{"lib.Size [110]", "-1"},
 	)
 }
+
+// A literal whose &T is left out, in a slice, an array or a map of pointers, is
+// written as &T{...} is.
+func TestAGoTableOfPointersWithTheTypeLeftOut(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t, "type unit struct {\n\tby int\n}\n\n"+
+		"var refs = []*unit{{1}, {by: 7}}\n\n"+
+		"var named = map[string]*unit{\"a\": {3}}\n\n"+
+		"var pair = [2]*unit{1: {4}}\n\n"+
+		"func At(i int) int { return refs[i].by + named[\"a\"].by }\n\n"+
+		"func Pair(i int) int {\n\tif pair[i] == nil {\n\t\treturn -1\n\t}\n\treturn pair[i].by\n}\n\n"+
+		"func Made(n int) int { return []*unit{{n}, {2}}[0].by + []*unit{{n}, {2}}[1].by }\n",
+		"fn at(i Int) Int { lib.at(i) }\n\nfn pair(i Int) Int { lib.pair(i) }\n\nfn made(n Int) Int { lib.made(n) }\n")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.At 1", "Except.ok 10"},
+		[2]string{"lib.Pair 0", "Except.ok (-1)"},
+		[2]string{"lib.Pair 1", "Except.ok 4"},
+		[2]string{"lib.Made 5", "Except.ok 7"},
+	)
+}
