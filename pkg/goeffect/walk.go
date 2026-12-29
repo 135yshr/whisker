@@ -49,6 +49,12 @@ type walk struct {
 	assigns bool
 	// unwraps says that the errors an error joins are asked of it.
 	unwraps bool
+	// swaps is where sort orders a slice it is handed in an interface, whose
+	// elements it gives other values whatever their methods leave as they are.
+	swaps *Effect
+	// recompiles is where an interface is called by the name of a method that
+	// changes a regexp.Regexp, which the other methods leave as it is.
+	recompiles *Effect
 
 	// visited are the nodes walked, for their source.
 	visited []*item
@@ -328,6 +334,16 @@ func (w *walk) changesOf(m *memory) *Effect {
 	for _, wr := range w.writes {
 		if t := m.meets(wr); t != nil {
 			return &Effect{At: wr.at, What: fmt.Sprintf("it changes a %s, which may be one that outlives the call", name(t))}
+		}
+	}
+	if w.swaps != nil {
+		if t := m.any(true, true); t != nil {
+			return &Effect{At: w.swaps.At, What: fmt.Sprintf("%s, which may change a %s that outlives the call", w.swaps.What, name(t))}
+		}
+	}
+	if w.recompiles != nil {
+		if t := m.regexp(); t != nil {
+			return &Effect{At: w.recompiles.At, What: fmt.Sprintf("%s, which may change a %s that outlives the call", w.recompiles.What, name(t))}
 		}
 	}
 	if w.opaque != nil {
@@ -681,6 +697,9 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 				w.opaque = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
 			}
 			w.opaqueAny = w.opaqueAny || slices.Contains(sliceMethods, fn.Name())
+		}
+		if (fn.Name() == "UnmarshalText" || fn.Name() == "Longest") && w.recompiles == nil {
+			w.recompiles = &Effect{At: at, What: "it calls " + fn.Name() + " of an interface"}
 		}
 		return
 	}

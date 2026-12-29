@@ -321,6 +321,18 @@ var r = &b.v
 func set[T any](p *box[T], v T) { *p = box[T]{v} }
 func Set(s string) int { set(b, *regexp.MustCompile(s)); return 1 }
 func F(s string) bool { return r.MatchString(s) }`},
+		{"a regexp that UnmarshalText of an interface changes", `import ("encoding"; "regexp")
+var r = regexp.MustCompile("a")
+func set(u encoding.TextUnmarshaler, s string) { u.UnmarshalText([]byte(s)) }
+func F(s string) bool { old := r.MatchString(s); set(r, "b"); return old }`},
+		{"a regexp that Longest of an interface changes", `import "regexp"
+var r = regexp.MustCompile("a|ab")
+type longer interface{ Longest() }
+func F() string { old := r.FindString("ab"); var l longer = r; l.Longest(); return old }`},
+		{"regexps sorted through any", `import ("regexp"; "sort")
+var rs = []regexp.Regexp{*regexp.MustCompile("b"), *regexp.MustCompile("a")}
+func order(x any, less func(i, j int) bool) { sort.Slice(x, less) }
+func F() string { old := rs[0].String(); order(rs, func(i, j int) bool { return rs[i].String() < rs[j].String() }); return old }`},
 		{"a regexp that is decoded into", `import ("encoding/json"; "regexp")
 var r = regexp.MustCompile("a")
 func load(b []byte, v any) { json.Unmarshal(b, v) }

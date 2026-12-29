@@ -101,6 +101,14 @@ func F(s string) bool { return re.MatchString(s) }`,
 var re = regexp.MustCompile("a+")
 func cut(s *string) { *s = (*s)[1:] }
 func F(s string) bool { cut(&s); return re.MatchString(s) }`,
+		"a regular expression beside texts that are decoded": `import ("encoding"; "regexp")
+var re = regexp.MustCompile("a+")
+type n struct{ s string }
+func (x *n) UnmarshalText(b []byte) error { x.s = string(b); return nil }
+func F(s string) bool { var x n; var u encoding.TextMarshaler; _ = u; return x.UnmarshalText([]byte(s)) == nil && re.MatchString(x.s) }`,
+		"a sort of what is made here, beside a table of regular expressions": `import ("regexp"; "sort")
+var res = []*regexp.Regexp{regexp.MustCompile("a+")}
+func F(s string) string { b := []rune(s); sort.Slice(b, func(i, j int) bool { return b[i] < b[j] }); if res[0].MatchString(s) { return "" }; return string(b) }`,
 		"a regular expression beside generic code and a sort": `import ("regexp"; "sort")
 var re = regexp.MustCompile("a+")
 type by []rune

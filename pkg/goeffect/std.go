@@ -262,6 +262,9 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 					w.opaque = &Effect{At: at, What: "it calls " + shown}
 				}
 				w.opaqueAny = w.opaqueAny || path == "sort" || path == "container/heap" || !known
+				if path == "sort" && strings.HasPrefix(fn.Name(), "Slice") && w.swaps == nil {
+					w.swaps = &Effect{At: at, What: "it calls " + shown}
+				}
 				w.assigns = w.assigns || !known && decodes(path, name)
 			}
 		}
