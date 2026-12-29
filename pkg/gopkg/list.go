@@ -54,6 +54,7 @@ type listed struct {
 	GoFiles    []string
 	CgoFiles   []string
 	Export     string
+	ImportMap  map[string]string
 	Module     *struct{ Path string }
 	Error      *struct{ Err string }
 }
@@ -82,6 +83,7 @@ func Load(lister Lister, paths ...string) (map[string]Info, error) {
 			GoFiles:    append(append([]string(nil), l.GoFiles...), l.CgoFiles...),
 			Cgo:        len(l.CgoFiles) > 0,
 			Export:     l.Export,
+			ImportMap:  l.ImportMap,
 		}
 		if l.Module != nil {
 			info.Module = l.Module.Path
