@@ -76,6 +76,10 @@ type fn struct {
 	// localPtrs are the local pointers that are read as which variable they
 	// point at (see localptr.go).
 	localPtrs map[*types.Var]*localPtr
+	// funcVars are the local variables that hold functions (see funcvar.go),
+	// and chosen what each call of one that has been read gave.
+	funcVars map[*types.Var]*funcVar
+	chosen   map[*ast.CallExpr]Expr
 	// ctx is the parameter that is a context (see Func.Context), nil when the
 	// function has none.
 	ctx *types.Var
@@ -148,6 +152,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	t.findBuffers(decl)
 	t.findThrough(decl)
 	t.findLocalPointers(decl)
+	t.findFuncVars(decl)
 	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	if p.info.Defs[decl.Name].(*types.Func).Signature().Results().Len() == 0 && runsOn(f.Body) {
@@ -472,6 +477,9 @@ func (t *fn) ret(s *ast.ReturnStmt) []Stmt {
 		results = results[1:]
 	}
 	var before []Stmt
+	if len(s.Results) == 1 {
+		before = t.chooseIn(s.Results[0])
+	}
 	// lowered are the values of the calls that write through a pointer, by
 	// their place among what is returned.
 	lowered := map[int]Expr{}
@@ -739,8 +747,20 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 			if out, ok := t.pointerGiven(id, s.Rhs[0], at); ok {
 				return out
 			}
+			if out, ok := t.funcGiven(id, s.Rhs[0], at); ok {
+				return out
+			}
+			if before := t.chooseIn(s.Rhs[0]); before != nil {
+				return append(before, t.assign1(s, at)...)
+			}
 		}
 	}
+	return t.assign1(s, at)
+}
+
+// assign1 is assign for an assignment that is no operator's, and gives no
+// local pointer or function variable.
+func (t *fn) assign1(s *ast.AssignStmt, at Pos) []Stmt {
 	if len(s.Rhs) == 1 {
 		if call, wrap, converted, ok := t.convertedOutCall(s.Rhs[0]); ok {
 			return t.outAssign(s.Lhs, call, wrap, converted, at)
@@ -831,6 +851,13 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				if stmts, ok := t.pointerGiven(vs.Names[0], value, at); ok {
 					out = append(out, stmts...)
 					continue
+				}
+				if stmts, ok := t.funcGiven(vs.Names[0], value, at); ok {
+					out = append(out, stmts...)
+					continue
+				}
+				if value != nil {
+					out = append(out, t.chooseIn(value)...)
 				}
 			}
 			if len(vs.Values) == 1 {

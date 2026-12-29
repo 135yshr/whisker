@@ -348,3 +348,75 @@ func TestANilLocalPointerReadIsNotProved(t *testing.T) {
 		t.Errorf("%s (%s)", r.Status, r.Detail)
 	}
 }
+
+// funcVarGo holds functions that call a function held by a variable.
+const funcVarGo = `import "unicode"
+
+func twice(n int) int { return n * 2 }
+
+func next(n int) int { return n + 1 }
+
+func quo(n int) int { return 60 / n }
+
+func Chosen(a, b int) int {
+	f := twice
+	if a > 1 {
+		f = next
+	}
+	n := f(b)
+	return n*10 + a
+}
+
+func Zero(a, b int) int {
+	f := next
+	if a > 0 {
+		f = quo
+	}
+	return f(b)
+}
+
+func Cased(s string, up bool) string {
+	adjust := unicode.ToLower
+	if up {
+		adjust = unicode.ToUpper
+	}
+	out := []rune{}
+	for _, c := range s {
+		out = append(out, adjust(c))
+	}
+	return string(out)
+}
+
+func Changing(a int) int {
+	a %= 20
+	f := twice
+	s := 1
+	for i := 0; i < a; i++ {
+		s = f(s)
+		if i%2 == 1 {
+			f = next
+		}
+	}
+	return s
+}
+`
+
+func TestAGoVariableThatHoldsAFunctionIsModeledAsGoRunsIt(t *testing.T) {
+	t.Parallel()
+	theModelAgreesWithGo(t, funcVarGo, "lib.Chosen", "lib.Zero", "lib.Cased", "lib.Changing")
+	isProvedAndNot(t, funcVarGo, map[string]provedAndNot{
+		"the first":  {"b Int", "lib.chosen(0, b)", "Int", "b > 0 && b < 9", "result == b * 20", "result == b * 10 + 10"},
+		"the second": {"b Int", "lib.chosen(2, b)", "Int", "b > 0 && b < 9", "result == b * 10 + 12", "result == b * 20 + 2"},
+		"changing":   {"", "lib.changing(3)", "Int", "true", "result == 5", "result == 8"},
+		"runes":      {"", `lib.cased("a", true)`, "String", "true", `result == "A"`, `result == "a"`},
+	})
+}
+
+// What the chosen function panics on is not proved past.
+func TestAPanicOfAChosenGoFunctionIsNotProved(t *testing.T) {
+	t.Parallel()
+	r := goRun(t, funcVarGo, "fn f(b Int) Int\n  requires b > -5 && b < 5\n  ensures result > -100\n{\n  lib.zero(1, b)\n}\n", "f")
+	if r.Status != verify.Counterexample {
+		t.Errorf("%s (%s)", r.Status, r.Detail)
+	}
+}

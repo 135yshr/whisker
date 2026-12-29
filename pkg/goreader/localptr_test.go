@@ -12,22 +12,22 @@ const localPtrTypes = "type T struct {\n\tN int\n\tS string\n}\n\nfunc (t T) get
 // localPtrForms are local pointers to variables, each a body of
 // func(a, b int, xs []int) int.
 var localPtrForms = map[string]string{
-	"Later":       "x, y := a, b\n\tp := &x\n\tif a > 1 {\n\t\tp = &y\n\t}\n\tx += 10\n\ty += 20\n\treturn *p*100 + x",
-	"Declared":    "var (\n\t\tsoft int\n\t\thard = &soft\n\t\ttemp int\n\t)\n\tswitch a {\n\tcase 2:\n\t\ttemp = b + 1\n\t\thard = &temp\n\t\tfallthrough\n\tcase 1:\n\t\tsoft = a + b\n\tdefault:\n\t\tsoft = 3\n\t}\n\tif *hard != -1 && soft > *hard {\n\t\treturn -*hard\n\t}\n\treturn soft*100 + *hard",
-	"Nil":         "var p *int\n\tx := a\n\tif b > 0 {\n\t\tp = &x\n\t}\n\tif p == nil {\n\t\treturn -7\n\t}\n\tx++\n\treturn *p",
-	"Panics":      "var p *int\n\tx := a\n\tif b > 0 {\n\t\tp = &x\n\t}\n\treturn *p",
+	"Later":        "x, y := a, b\n\tp := &x\n\tif a > 1 {\n\t\tp = &y\n\t}\n\tx += 10\n\ty += 20\n\treturn *p*100 + x",
+	"Declared":     "var (\n\t\tsoft int\n\t\thard = &soft\n\t\ttemp int\n\t)\n\tswitch a {\n\tcase 2:\n\t\ttemp = b + 1\n\t\thard = &temp\n\t\tfallthrough\n\tcase 1:\n\t\tsoft = a + b\n\tdefault:\n\t\tsoft = 3\n\t}\n\tif *hard != -1 && soft > *hard {\n\t\treturn -*hard\n\t}\n\treturn soft*100 + *hard",
+	"Nil":          "var p *int\n\tx := a\n\tif b > 0 {\n\t\tp = &x\n\t}\n\tif p == nil {\n\t\treturn -7\n\t}\n\tx++\n\treturn *p",
+	"Panics":       "var p *int\n\tx := a\n\tif b > 0 {\n\t\tp = &x\n\t}\n\treturn *p",
 	"ShortCircuit": "var p *int\n\tx := a\n\tif b > 0 {\n\t\tp = &x\n\t}\n\tif p != nil && *p > 1 {\n\t\treturn 1\n\t}\n\treturn 0",
-	"BackToNil":   "x := a\n\tp := &x\n\tif a > b {\n\t\tp = nil\n\t}\n\tif nil != p {\n\t\tx = 40\n\t\treturn *p\n\t}\n\treturn x",
-	"Shadowed":    "x := a\n\tp := &x\n\t{\n\t\tx := b + 100\n\t\tif a > 1 {\n\t\t\tp = &x\n\t\t}\n\t\tx++\n\t}\n\tx += 1000\n\treturn *p",
-	"Loop":        "x, y := a, 0\n\tp := &x\n\ts := 0\n\tfor i := 0; i < len(xs); i++ {\n\t\ts = s*7 + *p\n\t\tif xs[i] == 1 {\n\t\t\tp = &y\n\t\t\tcontinue\n\t\t}\n\t\tif xs[i] == 4 {\n\t\t\tbreak\n\t\t}\n\t\ty += xs[i]\n\t\tx++\n\t}\n\treturn s*100 + *p",
-	"Bound":       "n, m := a+1, 2\n\tp := &n\n\tif b == 0 {\n\t\tp = &m\n\t}\n\ts := 0\n\tfor i := 0; i < *p; i++ {\n\t\ts += i + 1\n\t\tif n > 0 {\n\t\t\tn--\n\t\t}\n\t}\n\treturn s*100 + *p",
-	"RangeBound":  "n := a\n\tp := &n\n\ts := 0\n\tfor i := range *p {\n\t\tn += i\n\t\ts = s*3 + *p\n\t}\n\treturn s + n",
-	"While":       "n := a + 3\n\tp := &n\n\ts := 0\n\tfor *p > 0 {\n\t\tn--\n\t\ts += *p\n\t}\n\treturn s",
-	"Struct":      "v, w := T{N: a, S: \"x\"}, T{N: b, S: \"yz\"}\n\tp := &v\n\tif a < b {\n\t\tp = &w\n\t}\n\tbefore := *p\n\tv = T{N: a * 2, S: \"q\"}\n\tbump(&w)\n\tw.add()\n\treturn p.N*1000 + len(p.S)*100 + before.N*10 + (*p).N + p.N",
-	"Written":     "x := a\n\tp := &x\n\tinc(&x)\n\tq := *p\n\tinc(&x)\n\treturn q*100 + *p",
-	"String":      "s := \"ab\"\n\tp := &s\n\ts += \"c\"\n\tif len(*p) > 2 {\n\t\ts += string([]rune{'d'})\n\t}\n\treturn len(*p)*1000 + int((*p)[3]) + len((*p)[1:])",
-	"Two":         "x := a\n\tp := &x\n\tq := &x\n\tvar r *int\n\ty := b\n\tif a > b {\n\t\tr = &y\n\t\tq = &y\n\t}\n\tx, y = y+1, x+2\n\tif r != nil {\n\t\treturn *r*100 + *p*10 + *q\n\t}\n\treturn *p*10 + *q",
-	"Bool":        "ok := a > 0\n\tp := &ok\n\tok = !ok\n\tif *p {\n\t\treturn 1\n\t}\n\treturn 0",
+	"BackToNil":    "x := a\n\tp := &x\n\tif a > b {\n\t\tp = nil\n\t}\n\tif nil != p {\n\t\tx = 40\n\t\treturn *p\n\t}\n\treturn x",
+	"Shadowed":     "x := a\n\tp := &x\n\t{\n\t\tx := b + 100\n\t\tif a > 1 {\n\t\t\tp = &x\n\t\t}\n\t\tx++\n\t}\n\tx += 1000\n\treturn *p",
+	"Loop":         "x, y := a, 0\n\tp := &x\n\ts := 0\n\tfor i := 0; i < len(xs); i++ {\n\t\ts = s*7 + *p\n\t\tif xs[i] == 1 {\n\t\t\tp = &y\n\t\t\tcontinue\n\t\t}\n\t\tif xs[i] == 4 {\n\t\t\tbreak\n\t\t}\n\t\ty += xs[i]\n\t\tx++\n\t}\n\treturn s*100 + *p",
+	"Bound":        "n, m := a+1, 2\n\tp := &n\n\tif b == 0 {\n\t\tp = &m\n\t}\n\ts := 0\n\tfor i := 0; i < *p; i++ {\n\t\ts += i + 1\n\t\tif n > 0 {\n\t\t\tn--\n\t\t}\n\t}\n\treturn s*100 + *p",
+	"RangeBound":   "n := a\n\tp := &n\n\ts := 0\n\tfor i := range *p {\n\t\tn += i\n\t\ts = s*3 + *p\n\t}\n\treturn s + n",
+	"While":        "n := a + 3\n\tp := &n\n\ts := 0\n\tfor *p > 0 {\n\t\tn--\n\t\ts += *p\n\t}\n\treturn s",
+	"Struct":       "v, w := T{N: a, S: \"x\"}, T{N: b, S: \"yz\"}\n\tp := &v\n\tif a < b {\n\t\tp = &w\n\t}\n\tbefore := *p\n\tv = T{N: a * 2, S: \"q\"}\n\tbump(&w)\n\tw.add()\n\treturn p.N*1000 + len(p.S)*100 + before.N*10 + (*p).N + p.N",
+	"Written":      "x := a\n\tp := &x\n\tinc(&x)\n\tq := *p\n\tinc(&x)\n\treturn q*100 + *p",
+	"String":       "s := \"ab\"\n\tp := &s\n\ts += \"c\"\n\tif len(*p) > 2 {\n\t\ts += string([]rune{'d'})\n\t}\n\treturn len(*p)*1000 + int((*p)[3]) + len((*p)[1:])",
+	"Two":          "x := a\n\tp := &x\n\tq := &x\n\tvar r *int\n\ty := b\n\tif a > b {\n\t\tr = &y\n\t\tq = &y\n\t}\n\tx, y = y+1, x+2\n\tif r != nil {\n\t\treturn *r*100 + *p*10 + *q\n\t}\n\treturn *p*10 + *q",
+	"Bool":         "ok := a > 0\n\tp := &ok\n\tok = !ok\n\tif *p {\n\t\treturn 1\n\t}\n\treturn 0",
 }
 
 // A local pointer to a variable gives what the variable holds now.

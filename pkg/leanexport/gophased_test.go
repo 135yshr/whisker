@@ -121,3 +121,57 @@ func TestALocalGoPointerEvaluatesAsInGo(t *testing.T) {
 		[2]string{"lib.Looped [97, 121, 97]", "Except.ok 11"},
 	)
 }
+
+// chosenGo holds functions that call a function held by a variable.
+const chosenGo = `
+func twice(n int) int { return n * 2 }
+
+func next(n int) int { return n + 1 }
+
+func quo(n int) int { return 60 / n }
+
+func Chosen(a, b int) int {
+	f := twice
+	if a > 1 {
+		f = next
+	}
+	n := f(b)
+	return n*10 + a
+}
+
+func Zero(a, b int) int {
+	f := next
+	if a > 0 {
+		f = quo
+	}
+	return f(b)
+}
+
+func Changing(a int) int {
+	a %= 20
+	f := twice
+	s := 1
+	for i := range a {
+		s = f(s)
+		if i%2 == 1 {
+			f = next
+		}
+	}
+	return s
+}
+`
+
+func TestAGoVariableThatHoldsAFunctionEvaluatesAsInGo(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t, chosenGo,
+		"fn chosen(a Int, b Int) Int { lib.chosen(a, b) }\n\nfn zero(a Int, b Int) Int { lib.zero(a, b) }\n\n"+
+			"fn changing(a Int) Int { lib.changing(a) }\n")
+	wants(t, r, "def lib.Chosen ", "def lib.Zero ", "def lib.Changing ")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Chosen 0 4", "80"},
+		[2]string{"lib.Chosen 2 4", "52"},
+		[2]string{"lib.Zero 1 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"lib.Changing 3", "5"},
+	)
+}

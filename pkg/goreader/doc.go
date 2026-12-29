@@ -82,6 +82,9 @@
 //   - a local pointer that is only ever nil or &x of a local variable, and is
 //     only compared with nil and read, as *p and p.F (see localptr.go, which
 //     lists the rules)
+//   - a local variable of a function type that is only ever set to functions
+//     named there and only called, where a call of it is the whole of what is
+//     computed: a choice among the calls of them all (see funcvar.go)
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being
 //     the one byte WriteByte writes (see buffer.go, which lists the uses)
@@ -126,7 +129,7 @@
 // map type, method values, comparing two errors made in
 // a function, wrapping, error types of the module,
 // floating point, goroutines, channels, select, defer, recover,
-// function values and closures, type switches, goto and a label on anything
+// closures, function values but those local variables, type switches, goto and a label on anything
 // but a loop or a switch,
 // interface calls, generics, other package variables, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package

@@ -565,6 +565,12 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	at := t.pos(e.Pos())
 	fun := ast.Unparen(e.Fun)
+	if x, ok := t.chosen[e]; ok {
+		return x
+	}
+	if _, v := t.funcCall(e); v != nil {
+		t.reject(e.Pos(), "%s holds a function, and here the call is part of something: %s", v.Name(), funcVarIs)
+	}
 	if x, ok := t.bufferExpr(e); ok {
 		return x
 	}

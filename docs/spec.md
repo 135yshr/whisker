@@ -5210,6 +5210,16 @@ What is read:
   pointer is not written through, copied, handed on, returned, captured,
   compared with a pointer or has a method called on it, and neither it nor what
   it points at is declared in a loop;
+- a local variable of a function type that is only ever set to a function
+  named there, one of the module or one of the standard library that is read
+  (`f := strings.ToLower`, then `if up { f = strings.ToUpper }`), and only
+  called: the call is the whole value of an assignment, of a `var` declaration
+  or of a `return`, or the element of `xs = append(xs, f(a))`, and is read as
+  a call of whichever function the variable holds then. Such a function gives
+  one result, is not a method, generic or variadic, takes no context, writes
+  through no pointer and calls no interface; a variable that is declared with
+  no function, set to `nil` or a closure, compared, copied, stored, handed on
+  or returned, or is a parameter or a result, is not read;
 - maps from strings, `map[string]T`, of what a slice may hold but a slice,
   a slice of bytes or an error, and maps too: a map written out
   (`map[string]T{k: v}`, where no constant key follows one that is not a
@@ -5328,7 +5338,8 @@ type, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, a comparison
 of two errors neither of which is `nil` or a sentinel, a wrapped error, an error
 type of your own, floating point, goroutines, channels, `select`,
-`defer` and `recover`, function values and closures, a type `switch`,
+`defer` and `recover`, closures and function values but the local variables
+above, a type `switch`,
 `goto`, a label on anything but a loop or a `switch`, more than 200 clauses
 fallen through to in one function, calls through an interface, generics,
 package variables other than [those that are

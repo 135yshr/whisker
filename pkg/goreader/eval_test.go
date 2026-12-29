@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -480,11 +481,15 @@ type errorValue struct {
 	msg string
 }
 
-// std is what a function of errors or fmt that is modeled gives of args.
+// std is what a function of errors, fmt or unicode that is modeled gives of args.
 func std(e *goreader.Std, args []any) any {
 	switch e.Pkg + "." + e.Name {
 	case "errors.New":
 		return errorValue{id: -1, msg: args[0].(string)}
+	case "unicode.ToLower":
+		return int64(unicode.ToLower(rune(args[0].(int64))))
+	case "unicode.ToUpper":
+		return int64(unicode.ToUpper(rune(args[0].(int64))))
 	case "fmt.Sprintf":
 		var out strings.Builder
 		for _, p := range e.Format {
