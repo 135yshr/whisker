@@ -37,7 +37,7 @@ func (g *Generator) addContractProp(fn *ast.FuncStmt) {
 	if !g.contractTargets[fn.Name] || fn.Effect {
 		return
 	}
-	if cp, why := g.trialOf(fn); why == "" {
+	if cp, why := g.trialOf(fn, false); why == "" {
 		g.contractProps = append(g.contractProps, cp)
 	} else if skip := g.cannotTry(fn); skip != "" {
 		g.contractProps = append(g.contractProps, contractProp{fn: fn, skip: skip})
@@ -63,12 +63,14 @@ func (g *Generator) cannotTry(fn *ast.FuncStmt) string {
 
 // trialOf is how fn's contract is tried on generated inputs, or why it cannot
 // be: it needs an ensures to check, and parameters whose values can all be
-// generated.
-func (g *Generator) trialOf(fn *ast.FuncStmt) (cp contractProp, whyNot string) {
-	if len(fn.Ensures) == 0 {
+// generated. With runs set, for a function that a run alone tells anything of,
+// one with no ensures is tried for whether it stops, and one with no parameters
+// is run once.
+func (g *Generator) trialOf(fn *ast.FuncStmt, runs bool) (cp contractProp, whyNot string) {
+	if len(fn.Ensures) == 0 && !runs {
 		return contractProp{}, "it has no ensures, so a run has nothing to check"
 	}
-	if len(fn.Params) == 0 {
+	if len(fn.Params) == 0 && !runs {
 		return contractProp{}, "it takes no parameters, so there is nothing to generate"
 	}
 	cp = contractProp{fn: fn}
@@ -98,13 +100,15 @@ func (g *Generator) GenerateTrial(prog *ast.Program, targets []string) (code str
 		return "", nil, err
 	}
 	notTried = map[string]string{}
+	mentions := g.Mentions(prog)
 	var trials []string
 	for _, stmt := range prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
 		if !ok || !want[fn.Name] {
 			continue
 		}
-		cp, why := g.trialOf(fn)
+		g.goStructs = len(mentions[fn.Name].GoRun) > 0
+		cp, why := g.trialOf(fn, len(mentions[fn.Name].GoRun) > 0)
 		if why != "" {
 			notTried[fn.Name] = why
 			continue

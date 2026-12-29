@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/types"
@@ -43,6 +44,15 @@ type buildSite struct {
 	// prepared is set once go.mod is written and the pins are fetched, so that
 	// finishing the directory does not do it twice.
 	prepared bool
+	// effects judges the Go of the build, once it is prepared for a program
+	// that imports some.
+	effects *goeffect.Analyzer
+}
+
+// startsPlainly reports whether the package path, of a module, does nothing
+// when the program starts but give its variables their values.
+func (s *buildSite) startsPlainly(path string) bool {
+	return s.effects != nil && !s.effects.IsStd(path) && s.effects.Init(path) == nil
 }
 
 // newBuildSite makes a temporary build directory.
@@ -96,19 +106,24 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	// and in the same environment as the names.
 	load := newTypesLoader(lister)
 	pkgs := newGoPackages(src, load)
+	var target goTarget
+	if site != nil {
+		target = c.goTargetOf(site.dir)
+		site.effects = newEffects(site.userPath, paths, target, lister, load)
+		pkgs.(*goPackages).effects = site.effects
+	}
 	switch {
 	case site != nil && site.userPath != "":
-		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, paths, c.goTargetOf(site.dir), lister, load)
+		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, paths, target, lister, load)
 	case slices.ContainsFunc(paths, goreader.IsStdPackage):
 		// No package of a module of the user's is imported, but one of
 		// the standard library whose functions verify models is: a reader
 		// of no module reads those. It reads them where nothing is built
 		// too, so that what is pure is the same for transpile as for run.
-		dir := c.dir
-		if site != nil {
-			dir = site.dir
+		if site == nil {
+			target = c.goTargetOf(c.dir)
 		}
-		pkgs.(*goPackages).reader = newModuleReader("", "", paths, c.goTargetOf(dir), lister, load)
+		pkgs.(*goPackages).reader = newModuleReader("", "", paths, target, lister, load)
 	}
 	return goEnv{src: src, pkgs: pkgs}, nil
 }

@@ -30,6 +30,8 @@ type Info struct {
 	// constraint is not part of the package (encoding/json holds v2_*.go files
 	// that only some builds include).
 	GoFiles []string
+	// Cgo says that some of GoFiles import C.
+	Cgo bool
 	// Export is the file holding the package's compiled export data, which go
 	// list reports only when asked with -export. It is empty otherwise.
 	Export string

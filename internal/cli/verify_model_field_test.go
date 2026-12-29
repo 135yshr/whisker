@@ -239,15 +239,15 @@ func TestVerifyRefusesAModelInAFieldItCannotFollow(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"a loop", made + "(_, l) := d.loop(st, 1)\n  assertEq(l, 1)", "a call through an interface in a loop is not read"},
 		{"a write to the field", made + "(_, l) := d.swap(st)\n  assertEq(1, 1)", "nil is not read"},
-		{"a real one in the struct", "(_, l) := desk.real(1).left(Pens(1))\n  assertEq(l, 1)", "a call of desk.real is not supported"},
-		{"a real one handed over in Go", "assertEq(desk.viaReal(), 1)", "a call of desk.viaReal is not supported"},
+		{"a real one in the struct", "(_, l) := desk.real(1).left(Pens(1))\n  assertEq(l, 1)", "holds a desk.Fixed, not the model of desk.Drawer"},
+		{"a real one handed over in Go", "assertEq(desk.viaReal(), 1)", "not proved: property propIt (it calls desk.viaReal, Go that is not read"},
 		{"a struct in a struct", made + "(_, r) := d.room(st)\n  assertEq(r, 10)", "not inside another value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			out, errs, code := verifyIn(t, "-strict", deskApp(t, "\nfn propIt(id String) {\n  "+tc.body+"\n}\n"))
 			t.Logf("code %d\n%s\n%s", code, out, errs)
-			if code == 0 || strings.Contains(out, "proved: property propIt") || !strings.Contains(out, tc.want) {
+			if code == 0 && !strings.Contains(out, "not proved: property propIt") || strings.Contains(out, "\nproved: property propIt") || !strings.Contains(out, tc.want) {
 				t.Errorf("want %q", tc.want)
 			}
 		})

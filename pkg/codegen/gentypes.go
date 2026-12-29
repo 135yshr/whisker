@@ -6,6 +6,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/types"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -25,6 +26,9 @@ type genDecl struct {
 	// check is the Go function that checks a record's requires clauses, "" for
 	// a type with none.
 	check string
+	// goRef is how the generated Go writes a struct of the Go package imported
+	// as goPkg, "" for a type of the program's: it has none of the rest.
+	goRef, goPkg string
 }
 
 type genField struct {
@@ -91,6 +95,9 @@ func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) 
 		if !g.genDeclared[d.name] {
 			g.genDeclared[d.name] = true
 			g.genDecls = append(g.genDecls, d)
+			if d.goRef != "" { // declareCall names it, once the imports are written
+				g.markPackageUsed(d.goPkg)
+			}
 		}
 	}
 	return name, ""
@@ -166,6 +173,18 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 		return "(" + strings.Join(elems, ", ") + ")", ""
 	case *ast.NamedType:
 		if t.Pkg != "" {
+			if goPkg, isGo := n.g.resolveGoImport(t.Pkg); isGo && n.g.goStructs && len(t.Args) == 0 {
+				goName := n.g.goTypeName(goPkg, t.Name)
+				if goName == "" {
+					break
+				}
+				name := "go:" + typeWord(t)
+				if n.pending[name] == nil {
+					n.pending[name] = &genDecl{name: name, goRef: fmt.Sprintf("go_%s.%s", goPkg, goName), goPkg: goPkg}
+					n.order = append(n.order, n.pending[name])
+				}
+				return name, ""
+			}
 			break
 		}
 		if param, ok := env[t.Name]; ok && len(t.Args) == 0 {
@@ -179,6 +198,22 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 		}
 	}
 	return "", typeWord(texpr)
+}
+
+// goTypeName is the name Go gives the type written of the package imported as
+// pkg, or "" for one that a value alone cannot be made of: a generic type.
+func (g *Generator) goTypeName(pkg, written string) string {
+	if g.typeInfo == nil || g.typeInfo.GoPackages == nil {
+		return ""
+	}
+	m, err := g.typeInfo.GoPackages.Member(g.goImports[pkg], written)
+	if err != nil || m.Kind != types.GoTypeMember {
+		return ""
+	}
+	if gt, ok := m.Type.(types.GoType); !ok || gt.Pkg == "" {
+		return ""
+	}
+	return m.Name
 }
 
 func (n *typeNamer) names(texprs []ast.TypeExpr, env map[string]string) (names []string, culprit string) {
@@ -339,6 +374,10 @@ func (g *Generator) declareCall() string {
 	var b strings.Builder
 	b.WriteString("rt_testing.Declare(\n")
 	for _, d := range g.genDecls {
+		if d.goRef != "" {
+			fmt.Fprintf(&b, "\t\trt_testing.GoStruct[%s](%q),\n", d.goRef, d.name)
+			continue
+		}
 		fmt.Fprintf(&b, "\t\trt_testing.TypeDecl{Name: %q, Type: %q", d.name, d.typ)
 		if d.variants != nil {
 			vs := make([]string, len(d.variants))

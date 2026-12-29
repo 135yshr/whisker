@@ -102,6 +102,9 @@ func IntGen() Gen {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewInt(v)
 			}
+			if v, ok := named.int(r); ok {
+				return rt.NewInt(v)
+			}
 			if r.IntN(2) == 0 {
 				return rt.NewInt(int64(r.IntN(201)) - 100)
 			}
@@ -166,6 +169,9 @@ func RuneGen() Gen {
 		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
+				return rt.NewRune(v)
+			}
+			if v, ok := named.rune(r); ok {
 				return rt.NewRune(v)
 			}
 			switch r.IntN(4) {
@@ -264,6 +270,9 @@ func StringGen() Gen {
 		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if s, ok := pick(edges, i); ok {
+				return rt.NewString(s)
+			}
+			if s, ok := named.string(r); ok {
 				return rt.NewString(s)
 			}
 			rs := make([]rune, r.IntN(MaxLen+1))

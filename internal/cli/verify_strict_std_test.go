@@ -33,11 +33,10 @@ func Turkish(r rune) rune {
 }
 `
 
-// verify -strict refuses a proof that reads strings.NewReplacer,
-// strings.Lines or a unicode.SpecialCase, which are not modeled, and says
-// which (#119). What it does not read it cannot take to be pure, so the check
-// refuses them before any proof, -strict or not.
-func TestStrictRefusesWhatIsNotModeledOfStrings(t *testing.T) {
+// verify proves nothing that reads strings.NewReplacer, strings.Lines or a
+// unicode.SpecialCase, which are not modeled, and says which (#119): the
+// contracts are tried, since the Go has no side effects.
+func TestStrictProvesNothingOfWhatIsNotModeledOfStrings(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
@@ -47,8 +46,8 @@ func TestStrictRefusesWhatIsNotModeledOfStrings(t *testing.T) {
 		"fn turkish(r Rune) Rune\n  ensures result == result\n{\n  lib.turkish(r)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", refusedLibGo)
 	out, errs, code := verifyIn(t, "-strict", path)
-	if code == 0 {
-		t.Errorf("verify -strict passed:\n%s%s", out, errs)
+	if code != 0 || strings.Contains("\n"+out, "\nproved: ") || strings.Count(out, "not proved: ") != 3 {
+		t.Errorf("verify -strict proved it:\n%s%s", out, errs)
 	}
 	for _, want := range []string{
 		"a call of strings.Replacer.Replace is not read: a Replacer is not modeled",

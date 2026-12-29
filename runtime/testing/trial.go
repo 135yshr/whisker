@@ -111,7 +111,8 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // being counted: one the function refuses is no counterexample. A result that
 // breaks an ensures clause, or any other failure, falsifies the contract, and
 // the input is shrunk. When nearly every input is dropped the contract was not
-// really tried, and the trial is skipped. hints, what the requires says of
+// really tried, and the trial is skipped: as many as a trial has by default are
+// enough, however many more were asked for. hints, what the requires says of
 // the inputs, narrow the generators and give inputs to run first (see Hint).
 func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
 	return trialContract(fnName, names, typeNames, fn, seed, count, false, nil, hints)
@@ -124,6 +125,9 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
+	}
+	if len(typeNames) == 0 {
+		count = 1 // there is one input
 	}
 	plan, why := planInputs(typeNames, hints)
 	if why != "" {
@@ -143,6 +147,12 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// refusedBy counts the inputs each requires clause refused, for a skip to
 	// name the one that refused the most.
 	refusedBy := map[string]int{}
+	again := &repeater{fn: fn}
+	if named != nil {
+		// Only a run tells anything of what is tried, so that it tells the
+		// same each time is seen to as well.
+		fn = again.call
+	}
 	r := NewRand(seed)
 	// The inputs the solver found are run first, then generated ones. Those
 	// the solver found are tried on top of the attempts the generated ones are
@@ -208,13 +218,18 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			trial.Breaks, trial.Message = breaksOf(fnName, sf), sf.Msg
 			return trial
 		}
+		again.keep(args)
+	}
+	if why := again.differs(names, b != nil); why != "" {
+		trial.Outcome, trial.Message = TrialSkipped, why
+		return trial
 	}
 	if trial.Cases == 0 && trial.Slow > 0 {
 		trial.Outcome = TrialSkipped
 		trial.Message = "no input that satisfied requires was done within the steps a run has, so the contract was not tried"
 		return trial
 	}
-	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < count && refused*discardDen >= trial.Attempts*discardNum {
+	if refused := trial.Attempts - trial.Cases - trial.Slow; trial.Cases < min(count, DefaultPropCount) && refused*discardDen >= trial.Attempts*discardNum {
 		trial.Outcome = TrialSkipped
 		kept := "satisfied requires"
 		if trustCallees {

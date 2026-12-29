@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/types"
@@ -27,6 +28,9 @@ type goPackages struct {
 	// reader reads the functions of the user's own module. It is nil when the
 	// program has no such module, and then no Go function is pure.
 	reader *goreader.Reader
+	// effects judges the functions of the build's modules that are not read.
+	// It is nil where nothing is built.
+	effects *goeffect.Analyzer
 	// buildDir is the build directory the packages are read in, and goCmd
 	// runs a go command there, for verify to build the functions read in
 	// (see BuildDir). buildDir is "" when they are not read in one.
@@ -72,6 +76,37 @@ func (g *goPackages) Pure(path, name string) (pure bool, why string) {
 		return false, rej.Error()
 	}
 	return true, ""
+}
+
+// NoEffect implements types.GoEffects, for a function of any module of the
+// build: those of the standard library are pure when verify models them, and
+// otherwise have effects, as documented.
+func (g *goPackages) NoEffect(path, name string) (free bool, why string) {
+	if _, effect, looked := g.judge(path, name); !looked {
+		return false, ""
+	} else if effect != nil {
+		return false, effect.Error()
+	}
+	return true, ""
+}
+
+// GoRunSource answers a digest of the source that a call of the function name of
+// the package path runs, as goeffect.Judgment.Source, or "" when it is not one
+// that is known to have no side effects.
+func (g *goPackages) GoRunSource(path, name string) string {
+	if j, effect, looked := g.judge(path, name); looked && effect == nil {
+		return j.Source
+	}
+	return ""
+}
+
+// judge is what effects says of a function, where it is asked about it.
+func (g *goPackages) judge(path, name string) (j *goeffect.Judgment, effect *goeffect.Effect, looked bool) {
+	if g.effects == nil || g.effects.IsStd(path) {
+		return nil, nil, false
+	}
+	j, effect = g.effects.Func(path, name)
+	return j, effect, true
 }
 
 // LoopScope implements types.GoLoops: the variables in scope where the loop

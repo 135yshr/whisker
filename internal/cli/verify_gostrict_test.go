@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// strictGo holds the forms the reader refuses: a loop that skips indices, a
+// strictGo holds forms the reader refuses: a loop that skips indices, a
 // range over a map, an append whose result is not the slice appended to, and a
 // write to an element of a slice from the caller.
 const strictGo = `package lib
@@ -36,10 +36,10 @@ func Reset(xs []int) []int {
 }
 `
 
-// A pure function that calls a Go function which skips indices, ranges over
-// a map or writes to a slice from its caller is refused, with the line of Go
-// and the reason: the reader does not read the Go function, so it is not
-// known to be pure (#118).
+// A pure function that calls a Go function which ranges over a map or writes to a slice from its caller is refused, with the line of Go
+// and the reason: the reader does not read the Go function, and it is not shown
+// to have no effects (#118). One that skips indices has none: its contract is
+// tried, and is not proved.
 func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
@@ -53,7 +53,6 @@ func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", strictGo)
 	out, errs, code := verifyIn(t, "-strict", path)
 	for _, want := range []string{
-		"lib.everyOther, which has side effects (lib/lib.go:5: a loop whose post statement is not i++ is not read",
 		"lib.values, which has side effects (lib/lib.go:14: a range over a map is not read",
 		"lib.push, which has side effects (lib/lib.go:20: append is read only as xs = append(xs, a, ...)",
 		"lib.reset, which has side effects (lib/lib.go:23: xs is a parameter or a result, so it is only read",
@@ -61,6 +60,9 @@ func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
 		if !strings.Contains(errs, want) {
 			t.Errorf("stderr lacks %q", want)
 		}
+	}
+	if strings.Contains(errs, "everyOther") {
+		t.Error("everyOther has no effects")
 	}
 	if code != 1 || strings.Contains(out, "proved") {
 		t.Errorf("code %d", code)

@@ -92,15 +92,27 @@ func limitFlag(limit *verify.Limit, args []string, i int) (read int, err error) 
 //
 // The contract of an `effect fn` is checked only when it runs, so each is named
 // as not proved, which changes no exit status.
+//
+// Nor does that of a function that calls Go that is not read, where trying it on
+// generated inputs broke nothing (see outcome.goRun).
 func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	status, _ := runVerifyCounting(e, args, stdout, stderr)
 	return status
 }
 
+// notProved counts the contracts a run named as not proved and did not refuse.
+type notProved struct {
+	// atRun are those checked only when they run: of effect fns, and of types
+	// whose values are made where nothing is proved.
+	atRun int
+	// tried are those of functions that call Go that is not read, which no
+	// generated input broke.
+	tried int
+}
+
 // runVerifyCounting is runVerify, and also answers how many contracts it named
-// as checked only when they run: those of effect fns, and those of types whose
-// values are made where nothing is proved.
-func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (status, atRun int) {
+// as not proved.
+func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (status int, left notProved) {
 	var limit verify.Limit
 	strict, try := false, true
 	var seed *uint64
@@ -108,7 +120,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	for i := 0; i < len(args); i++ {
 		if n, err := limitFlag(&limit, args, i); err != nil {
 			report(stderr, err)
-			return 1, 0
+			return 1, left
 		} else if n > 0 {
 			i += n - 1
 			continue
@@ -123,7 +135,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 			if !given {
 				if i+1 >= len(args) {
 					fmt.Fprintln(stderr, "error: -seed needs a value")
-					return 1, 0
+					return 1, left
 				}
 				i++
 				text = args[i]
@@ -131,12 +143,12 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 			n, err := strconv.ParseUint(text, 10, 64)
 			if err != nil {
 				fmt.Fprintf(stderr, "error: -seed must be a non-negative whole number, got %q\n", text)
-				return 1, 0
+				return 1, left
 			}
 			seed = &n
 		case strings.HasPrefix(args[i], "-"):
 			fmt.Fprintf(stderr, "error: Unknown flag for verify: %s\n", args[i])
-			return 1, 0
+			return 1, left
 		default:
 			patterns = append(patterns, args[i])
 		}
@@ -145,7 +157,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	z3, err := verify.FindSolver()
 	if err != nil {
 		report(stderr, err)
-		return 1, 0
+		return 1, left
 	}
 	// The Go functions a proof reads are compared with their model on inputs
 	// drawn from a seed, as a prop_ function's are (see propSettings).
@@ -158,11 +170,11 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	files, err := resolveLintPaths(patterns)
 	if err != nil {
 		report(stderr, err)
-		return 1, 0
+		return 1, left
 	}
 	if len(files) == 0 {
 		fmt.Fprintln(stderr, "error: No .wsk files found")
-		return 1, 0
+		return 1, left
 	}
 
 	v := &verification{z3: z3, strict: strict, try: try, limit: limit, settings: settings, stdout: stdout, stderr: stderr}
@@ -170,7 +182,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	v.units = len(units)
 	for _, u := range units {
 		if err := v.unit(u); err != nil {
-			return 1, 0
+			return 1, left
 		}
 	}
 	if v.imports {
@@ -196,7 +208,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 	if v.unreachable {
 		fmt.Fprintln(stderr, "error: -strict refuses the branches no input reaches")
 	}
-	return v.status, v.atRun
+	return v.status, notProved{atRun: v.atRun, tried: v.tried}
 }
 
 // counterexampleLines are what verify says of a function with a
@@ -338,6 +350,14 @@ type outcome struct {
 	// counterexample found so, the inputs that did not break it, or why it
 	// was not tried.
 	trial string
+	// goRun says that the function calls Go that is not read and is only run
+	// (checker.TypeInfo.GoRun), itself or in a function it calls, so that its
+	// contract can only be tried: what a proof finds of it rests on what those
+	// functions promise and not on what they do. held says that the trial was
+	// made and broke nothing.
+	goRun, held bool
+	// effect says that running the function may have side effects.
+	effect bool
 	// early is that trial, when it was made before the proof and broke nothing
 	// (see tryBeforeProving).
 	early *compiler.ContractTrials
@@ -411,6 +431,8 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	}
 	done := map[string]*outcome{}
 	visiting := map[string]bool{}
+	mentions := info.MentionsOf(prog)
+	goRun := func(name string) bool { return len(mentions[name].GoRun) > 0 }
 	var fatal error
 	groups := mutualGroups(prog, info, byName)
 	var resolve func(fn *ast.FuncStmt) *outcome
@@ -449,7 +471,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
-			outs[i] = &outcome{v: v}
+			outs[i] = &outcome{v: v, goRun: goRun(v.Func), effect: mentions[v.Func].Effect}
 			outs[i].restOn(v)
 			done[v.Func] = outs[i]
 			visiting[v.Func] = true
@@ -498,9 +520,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				if cf, ok := byName[callee]; ok {
 					c := resolve(cf)
 					switch {
-					case c.skipped != "" && c.err == nil && !promises(cf):
+					case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
 						if skips[i] == "" {
-							skips[i] = skippedCallee(callee)
+							skips[i] = skippedCallee(callee, c)
 						}
 					case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 						reasons[i] = fmt.Sprintf("it relies on the contract of %s, which is %s", callee, c.notProved())
@@ -537,7 +559,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				if reason != "" || skips[i] != "" || skips[j] == "" {
 					continue
 				}
-				if promises(byName[w.Func]) {
+				if promises(byName[w.Func]) && !goRun(w.Func) {
 					reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", w.Func)
 				} else if skip == "" {
 					skip = fmt.Sprintf("it relies on %s, which is skipped", w.Func)
@@ -561,7 +583,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 		visiting[fn.Name] = true
 		defer func() { visiting[fn.Name] = false }()
-		o := &outcome{}
+		o := &outcome{goRun: goRun(fn.Name), effect: mentions[fn.Name].Effect}
 		done[fn.Name] = o
 		translate := verify.Translate
 		if verify.IsProperty(fn) {
@@ -670,9 +692,12 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			default:
 				c := resolve(cf)
 				switch {
-				case c.skipped != "" && c.err == nil && !promises(cf):
+				case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
 					if skip == "" {
-						skip = skippedCallee(callee)
+						skip = skippedCallee(callee, c)
+					}
+					if promises(cf) {
+						o.rep.NoInput = false // it may rest on what the callee promises
 					}
 				case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 					reason = fmt.Sprintf("it relies on the contract of %s, which is %s", callee, c.notProved())
@@ -692,7 +717,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			skip = typeSkip
 		}
 		// That there is no input rests on nothing a skipped callee or type
-		// says, since it says nothing, so it stands.
+		// that promises nothing says, so it stands.
 		if !o.rep.NoInput {
 			o.skipped = skip
 		}
@@ -894,7 +919,12 @@ func promises(fn *ast.FuncStmt) bool { return len(fn.Ensures) > 0 }
 // calls a function that is skipped and promises nothing: what that callee does
 // is outside what verify reads, as it would be written in the caller's own
 // body, so the caller is skipped as well rather than left in doubt. A callee
-// that promises something is relied on instead, and the caller is unknown.
-func skippedCallee(callee string) string {
+// that promises something is relied on instead, and the caller is unknown,
+// unless that callee calls Go that is only run: its contract cannot be proved,
+// and neither can the caller's, which is tried as the callee's is.
+func skippedCallee(callee string, o *outcome) string {
+	if o.goRun {
+		return fmt.Sprintf("it relies on %s, which is not proved: it calls Go that is not read", callee)
+	}
 	return fmt.Sprintf("it calls %s, which is skipped", callee)
 }

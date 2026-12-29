@@ -1694,6 +1694,11 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		id, ok := e.Fn.(*ast.Ident)
 		if !ok {
+			if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+				if member, runs := t.e.info.GoRun[m]; runs {
+					return "", "", unsup("it calls %s, %s", shown(e.Fn), t.e.info.NotRead(member))
+				}
+			}
 			return "", "", unsup("a call of %s is not supported", shown(e.Fn))
 		}
 		if term, typ, err, isBuiltin := t.builtin(e, id, parent); isBuiltin {

@@ -60,7 +60,7 @@ func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []stri
 	gen := codegen.NewTest()
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
-	goCode, err := gen.GeneratePropertyTrial(prog)
+	goCode, notTried, err := gen.GeneratePropertyTrial(prog)
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +68,10 @@ func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []stri
 	if err != nil {
 		return nil, err
 	}
-	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, NotTried: map[string]string{}}
-	runTrials(bin, fns, seed, count, out)
+	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, NotTried: notTried}
+	fns = slices.DeleteFunc(slices.Clone(fns), func(fn string) bool { return notTried[fn] != "" })
+	mentions := typeInfo.MentionsOf(prog)
+	runTrials(bin, fns, func(fn string) trialRun { return c.trialRun(site, mentions[fn], seed, count) }, out)
 	return out, nil
 }
 

@@ -227,7 +227,8 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 // buildDeclarations builds goCode, a program made of a program's declarations
 // (see declarationsOf), in site, to the binary bin there, and answers its
 // path. What a package the program links does when it starts was never read,
-// so a program that would do it is not built: the program itself, whose top
+// so a program that would do it is not built, unless it is known to do nothing
+// but give the variables of the package their values (see package goeffect): the program itself, whose top
 // level keeps only plain values, is left out, and so is Whisker's runtime,
 // which `whisker run` links as well, but only the runtime the compiler chose:
 // its own source tree, or the release it requires, not one the user's go.mod
@@ -244,7 +245,7 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	if site.userPath != whiskerModulePath {
 		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
 	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, site.startsPlainly)
 	if err != nil {
 		return "", err
 	}

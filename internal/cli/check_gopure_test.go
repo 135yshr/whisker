@@ -115,19 +115,26 @@ func TestVerifySkipsAGoConversionWithoutCallingItRead(t *testing.T) {
 	}
 }
 
-// A pure fn that calls a Go function with a loop is refused, with the Go file,
-// the line and the reason.
-func TestCheckRefusesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
+// A pure fn that calls a Go function with a loop the reader does not read is
+// tried: check passes, and says it is not proved, with the Go file, the line
+// and the reason.
+func TestCheckTriesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
+	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  requires n <= 1000\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
 	out, errs, code := checkIn(t, path)
-	if code != 1 || strings.Contains(out, "All checks passed") {
-		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	for _, want := range []string{
+		"not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read",
+		"\n  tried: ",
+		"\nAll checks passed, but 1 contract is not proved: it was only tried on generated inputs (named above)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
 	}
-	if !strings.Contains(errs, "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
-		t.Errorf("stderr should name the Go file, line and reason:\n%s", errs)
+	if code != 0 || strings.Contains(out, "\nproved: ") || strings.HasPrefix(out, "proved: ") || t.Failed() {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
 

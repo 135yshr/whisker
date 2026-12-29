@@ -1615,8 +1615,8 @@ pure function can reach an effect.
 
 `whisker verify -strict` closes those places, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or
-a method of a Go value (other than a method of your module that is read
-completely, see [Go functions that are pure](#go-functions-that-are-pure)),
+a method of a Go value (other than one that is
+[pure](#go-functions-that-are-pure)),
 counts as an effect: a pure function or a contract
 clause that does it is an error, and a lambda that does it is a lambda with
 effects. A value of no known type, or a builtin that has effects, may not be
@@ -2499,8 +2499,8 @@ Three tools use contracts:
   empty one), a list handed to an array parameter (the bridge refuses one of
   another length), a `Dict` handed to a map and a map that comes back as a `Dict` are not written. A form
   `verify` does not read (writing to a slice or a map that could be shared, a
-  range over a map, `append` to another slice) leaves the Go function not pure,
-  with the reason `verify` gives.
+  range over a map, `append` to another slice) leaves the Go function not read,
+  with the reason `verify` gives, and a function that calls it is skipped.
 
   A loop that `verify` reads (see [Go functions that are
   pure](#go-functions-that-are-pure)), `for i := a; i < b; i++`, `for i :=
@@ -2534,8 +2534,8 @@ Three tools use contracts:
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
   not written yet; a loop `verify` does not read at all
-  (`for i := 0; ; i++`, `break` with a label) leaves the Go function not pure, and the program does not check,
-  with the reason `verify` gives.
+  (`for i := 0; ; i++`, `break` with a label) leaves the Go function not read,
+  with the reason `verify` gives, and a function that calls it is skipped.
 
   A loop with only a condition, `for cond { ... }`, is a definition of its
   own too, named and numbered as the others are, that takes the variables of
@@ -4061,7 +4061,10 @@ file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
 does not run`. Only the standard library, and the runtime of Whisker that the
 compiler chose, its own source tree or the release it requires, are left to Go;
-a runtime the module's go.mod replaces is looked in like any other module. Both
+a runtime the module's go.mod replaces is looked in like any other module. A trial of a function
+that calls Go that is [only run](#go-that-is-only-run) is made with a package whose
+initialization code is shown to do nothing but set the variables of its package.
+Both
 programs run in an empty temporary directory, with nothing of the environment
 but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.
 
@@ -4072,9 +4075,9 @@ with none, the release it requires, and that runtime's initialization code
 runs. So run `verify`, and `check`, only in a checkout you trust: a source
 tree of Whisker at or above the working directory is linked as the runtime.
 
-A Go function that is not read cannot be called from a pure `fn` at all, so the
-file does not check, and `verify` fails on it with the Go file, the line and the
-construct, `-strict` or not. A theorem whose Go arithmetic multiplies and
+A Go function that may have a side effect cannot be called from a pure `fn` at
+all, so the file does not check, and `verify` fails on it with the Go file, the
+line and the construct, `-strict` or not. A theorem whose Go arithmetic multiplies and
 divides 64-bit numbers together can be beyond what z3 decides in its steps; it is
 then `unknown`, which fails as any `unknown` does.
 
@@ -4084,7 +4087,51 @@ contract or make a value of a type with clauses, and the
 [properties](#proving-properties); with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
-`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. A [branch no input reaches](#branches-no-input-reaches) makes the exit status 1 too. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. A function declared inside another is not translated, so its contract is a skip too: `skipped: outer.inner (it is declared inside another function: declare it at the top level to have its contract proved)`. The contract of an `effect fn` is checked when it runs and never proved, so it is named, with `-strict` or without, and changes no exit status: `not proved: show (an effect fn: its contract is checked only when it runs)`. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure, unless it is one that calls Go that is [only run](#go-that-is-only-run) and a trial did not break it: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. A [branch no input reaches](#branches-no-input-reaches) makes the exit status 1 too. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. A function declared inside another is not translated, so its contract is a skip too: `skipped: outer.inner (it is declared inside another function: declare it at the top level to have its contract proved)`. The contract of an `effect fn` is checked when it runs and never proved, so it is named, with `-strict` or without, and changes no exit status: `not proved: show (an effect fn: its contract is checked only when it runs)`. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+
+##### Contracts over Go that is only run
+
+A function that calls Go that is not read but is
+[only run](#go-that-is-only-run), itself or through a function it calls, is never
+proved, since nothing but a run tells what that Go does. Neither is one that takes
+a struct of a Go package and calls Go, since that may be a nil pointer from Go (one
+that only reads the fields of such a struct is `skipped`, and `check` fails on it).
+Its contract is tried as one that is not proved is, with these differences:
+
+- it is given 10,000 inputs, or as many as `WHISKER_PROP_COUNT` sets when that is
+  more. A trial ends sooner when it has made the [steps a run
+  has](#how-much-a-run-is-given), so what it says it tried may be less. The trial
+  counts when at least 100 of them met its `requires` and ended, and more ended
+  than did not, however many were dropped, and says so when they were fewer;
+- part of the inputs are made of the strings, characters and numbers written in
+  the Go it reaches and in the Whisker functions and clauses it reads, and of
+  characters that code reading text often treats apart, since those are what its
+  branches turn on. Two parameters of one type are often given values that are the
+  same, or the same in part;
+- a parameter that is a struct of a Go package is given one, when each of its
+  fields is exported and is a number, a `Bool`, a string, or a slice or a struct of
+  these. A nil pointer is not tried;
+- once they are run, up to 100 of the inputs are run again. A function that gives
+  another result then, breaks its contract or does not end, keeps something
+  between calls, and counts as not tried;
+- a function with no parameters has a single input, and one with a `requires` alone is
+  tried for whether it stops on a defect.
+
+When no input breaks it, it is reported as not proved, with why, and with what was
+tried:
+
+```text
+not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: ...)
+  tried: 10000 generated inputs did not break it, seed 1
+```
+
+That is not a failure, with `-strict` or without: `whisker check` passes, and its
+last line counts such contracts (`All checks passed, but 1 contract is not proved:
+it was only tried on generated inputs (named above)`). A contract an input breaks
+is a counterexample and fails, as any is, and so does one that could not be tried,
+that was tried on too few inputs, most of whose inputs did not end in the [steps a
+run has](#how-much-a-run-is-given) (a `requires` that bounds them helps), or that `-no-try` left untried: it stays
+`skipped`. The inputs are the same each time.
 
 ##### Types with clauses
 
@@ -4356,7 +4403,7 @@ too), the clauses of a type, an invariant of a Go loop, or a property.
 | a function, a top-level binding or a type that a clause uses, directly or through others | `main.wsk: small changed, which is used by the contract of clamp` |
 | a name of the language that a clause uses (a builtin, `true`), when the program declares it now | `main.wsk: len changed, which is used by the contract of f` |
 | a name a clause uses that was a parameter or a field and is not now, or the other way round | `main.wsk: f: limit is no longer a parameter, which its contract is about` |
-| a pure Go function of the module that a clause calls, or one it calls or a constant it reads; a Go constant or sentinel error that a clause names | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
+| a pure Go function of the module that a clause calls, or one it calls or a constant it reads; a Go constant or sentinel error that a clause names; a Go function of any module that is [only run](#go-that-is-only-run) and that a clause calls, or a function, a package variable, a constant or a type of a module that it reaches | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
 | the order or the type of the parameters, the type parameters, or the type of the result, of a function with a contract | `main.wsk: f: parameters reordered: x, y, now y, x, which its contract is about` |
 | the type of a parameter, of the result, or of a field a clause names, or a type inside one: a variant or a field removed (`==` no longer compares it), a field of another type | `main.wsk: Kind changed, which is used by the contract of width` |
 | a `requires` added to the type of a parameter, or to a type inside it | `main.wsk: Range: requires added: lo <= hi, which may leave fewer inputs to the contract of width` |
@@ -4974,14 +5021,20 @@ fn rejected(s String) Bool {
 
 ##### Go functions that are pure
 
-A function of a package of your own module is pure when Whisker can read all of
-it, and a pure `fn` may call it, or pipe into it with `|>`. Whisker reads
+A pure `fn` may call a Go function, or a method of a Go value, or pipe into one
+with `|>`, in two cases: Whisker **reads** all of it, and then a proof says what it
+does; or it does not, but it is shown to do nothing but give a result, and then it
+is [only run](#go-that-is-only-run).
+
+A function of a package of your own module is read when Whisker can read all of
+it. Whisker reads
 the Go source with `go/parser` and `go/types`, so names, integer widths and
 constants are the ones Go settled. It also reads every function of your module
 that the function calls, in the same package or another one of the module, and
-the function is pure only if all of them are. A function that is not read stays
-callable from an `effect fn` only, as every Go function is outside your module:
-the standard library and other modules are never read, so `strconv.itoa`
+the function is read only if all of them are.
+The standard library and other modules are never read. A function of the standard
+library that a program calls itself has side effects to the checker, whatever it
+does, so `strconv.itoa`
 cannot be called from a pure `fn`. `strings`, `unicode` and `unicode/utf8` are
 the exception: verify has a model of each of their functions (see below), so
 `strings.toUpper` may be called from a pure `fn`, in a program with no module
@@ -5211,8 +5264,8 @@ else of these packages is refused with its reason: `strings.NewReplacer`
 `strings.Lines` and the other functions that give an iterator,
 `strings.Title`, a `unicode.SpecialCase` (`unicode.TurkishCase.ToUpper`) and
 `strings.ToUpperSpecial` and its kind. As a proof cannot read them, the checker
-cannot show that a function that calls them is pure: `verify -strict` refuses
-the theorem, and so does `whisker check`.
+refuses a pure `fn` that calls them. A Go function that uses them is not read, and
+may be [only run](#go-that-is-only-run).
 
 The tables of `unicode` are generated from Go's (`go generate ./pkg/verify`),
 and verify records the version of Unicode they are of. A proof that rests on
@@ -5570,17 +5623,52 @@ shared.N value`. A package of another module whose path is under your module's
 (a `go.mod` of its own, reached with `replace`) is read only for its types and
 constants; none of its functions is read.
 
-When a pure `fn` calls a Go function that is not read, the error names the Go
-file, the line and the reason, as well as the usual message. When the reason is
+##### Go that is only run
+
+A Go function that is not read, of your module or of any other (a library that
+`import go "github.com/..."` names), may be called from a pure `fn` when it is
+shown to do nothing but give a result that its arguments alone decide. Its source
+is gone over, with every function it can reach, in every module, and it is refused
+where it, or one of those:
+
+- reads a package variable that `//go:embed` fills, or that an `init` gives the
+  address of, as a call of a method with a pointer receiver does;
+- writes to a package variable, or to memory that a package variable or an
+  argument holds, or keeps an argument there;
+- reads a package variable that a function of its package, or the code that reads
+  it, may write after the program has started, or what that variable leads to;
+- starts a goroutine, or uses a channel, `select`, `recover`, `unsafe`, a
+  `//go:linkname`, cgo or assembly;
+- ranges over a map, whose order differs from run to run;
+- calls a function of the standard library that is not among those known to do
+  nothing else (the clock, files, the network, random numbers and locks are not;
+  most of `strings`, `strconv`, `math`, `sort`, `slices`, `regexp`, `errors` and
+  `fmt.Sprintf` are), or prints an address;
+- takes an interface or a function from the caller, whose code is not known.
+
+So is one of a package whose initialization does more than set its variables. What
+is not known is refused, never assumed.
+
+Such a function is code like any other when the program runs. `verify` cannot
+prove a thing of it: the contract of a function that calls it is
+[tried on generated inputs](#contracts-over-go-that-is-only-run) and reported as `not
+proved`, and so is the contract of each function that calls that one. `export
+lean` and `prove` skip them.
+
+When a pure `fn` calls a Go function that is neither read nor shown to have no
+side effects, the error names the Go
+file, the line and the reason of both, as well as the usual message. When the reason is
 in a function that the one you called calls, the error names both, as
 `(in loop.Sum, which viaLoop.Twice calls)`; through more calls it shows the
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:7: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it; loop/loop.go:10: it changes the package variable calls); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes the
+A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes
+the contracts over it `not proved` where they were proved, which `check` counts in
+its last line and `check -since` refuses. One that gives it a side effect makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
@@ -5958,6 +6046,9 @@ stands between the two. `verify` trusts, and does not prove:
   interface](#a-model-of-a-go-interface) is taken as it is written: no
   implementation is checked against it. Each result that rests on one names it.
 
+A contract that is only [tried](#go-that-is-only-run) has no proof, and is not
+reported as one.
+
 Two things are outside every proof: what the solver is not asked (a function
 skipped, under `-strict` a failure), and whether the contract is the rule that
 was wanted, which a person decides.
@@ -6057,7 +6148,7 @@ it. An `Err` a model answers has to hold a Go error, such as a sentinel
 interface goes, and answers `(the state afterwards, what the call answers)`. So
 the type of `counter.bump` in a program with this model is
 `(Tally, Int) (Tally, Result[Int, error])`. Without a model it is what it always
-was. The call is a call of Go like any other: it has side effects unless `verify` reads the Go function completely, and then a pure function, and so a contract, may call it. The function
+was. The call is a call of Go like any other: it has side effects unless the Go function is [pure](#go-functions-that-are-pure), and then a pure function, and so a contract, may call it. The function
 passes `Bump` a Go value that implements `Counter` by calling the model
 functions, each call replacing the state the next one is given; the state
 answered is the one when the function returned. Such a function can only be

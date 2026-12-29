@@ -21,8 +21,11 @@ What a change to Whisker is held to. The language itself is in the
 
 - **Fail closed.** What cannot be shown is not reported as proved: it is
   `unknown`, `skipped` or a counterexample, and `check` fails on it for a pure
-  function with a contract, one declared inside another included. The contract of
-  an `effect fn` is not proved, and what is not proved is said: `verify` names
+  function with a contract, one declared inside another included. A contract that
+  rests on Go that is not read passes `check` when a run on many inputs does not
+  break it, and is never called proved: a library that is used as it is can then
+  be checked at all, and a run finds what it breaks. The contract of an
+  `effect fn` is not proved either, and what is not proved is said: `verify` names
   each, and `check` counts them where it says that all passed.
 - **The machine is not part of the answer.** What z3 is given is steps, which it
   counts itself, not time, and so is what a run of the program is given; the

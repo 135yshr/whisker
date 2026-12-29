@@ -102,19 +102,23 @@ func TestAPlantedBugInGoIsACounterexampleAtItsLine(t *testing.T) {
 	}
 }
 
-// A Go function the reader refuses cannot be called from a pure function, so
-// verify -strict fails on it, naming the construct and its Go file and line.
-func TestVerifyStrictFailsOnAGoFunctionThatIsNotRead(t *testing.T) {
+// The contract over a Go function the reader refuses is not proved, and
+// verify -strict names the construct and its Go file and line. Untried, it
+// fails.
+func TestVerifyStrictDoesNotProveAGoFunctionThatIsNotRead(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
+	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  requires n <= 1000\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
 	out, errs, code := verifyIn(t, "-strict", path)
-	if code != 1 || strings.Contains(out, "proved") {
+	if code != 0 || !strings.HasPrefix(out, "not proved: total (") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	if !strings.Contains(errs, "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
-		t.Errorf("stderr should name the construct and where it is:\n%s", errs)
+	if !strings.Contains(out, "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
+		t.Errorf("the construct and where it is should be named:\n%s", out)
+	}
+	if out, errs, code = verifyIn(t, "-strict", "-no-try", path); code != 1 || !strings.HasPrefix(out, "skipped: total (") {
+		t.Errorf("-no-try: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
 

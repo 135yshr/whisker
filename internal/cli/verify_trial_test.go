@@ -405,9 +405,9 @@ func TestATryBeforeTheProofIsMadeOnce(t *testing.T) {
 	needTrial(t)
 	made, saved := 0, tryContracts
 	t.Cleanup(func() { tryContracts = saved })
-	tryContracts = func(path string, source readAs, fns []string, seed uint64, count int, limit verify.Limit) (*compiler.ContractTrials, error) {
+	tryContracts = func(path string, source readAs, fns []string, seed uint64, count, goRunCases int, limit verify.Limit) (*compiler.ContractTrials, error) {
 		made++
-		return saved(path, source, fns, seed, count, limit)
+		return saved(path, source, fns, seed, count, goRunCases, limit)
 	}
 	const hard = "fn f(a Int, b Int, c Int) Int\n  requires a > 0 && b > 0 && c > 0 && a < 999 && b < 999 && c < 999\n  ensures result != 0\n{\n  a * a * a + b * b * b - c * c * c\n}\n"
 	out, _ := verifyFile(t, dialect.Whisker, hard, "-steps", "100000")

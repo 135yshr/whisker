@@ -114,22 +114,38 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 		}
 	case c.inContractClause:
 		c.addError(pos, "a contract clause must be pure, so it cannot %s", what)
-	case f != nil && f.pure:
+	case f != nil && !f.pure:
+		if _, noted := c.info.Effects[c.topFunc]; !noted {
+			c.info.Effects[c.topFunc] = what
+		}
+	case f != nil:
 		c.doubt(f)
 		c.addError(pos, "%s %s is pure, so it cannot %s; declare it as %s to let it have side effects", f.kind, f.name, what, c.effectFn())
-	case f == nil && c.imported[c.topStmt]:
+	case c.imported[c.topStmt]:
 		c.addError(pos, "%s is imported, so its top level cannot %s: put it in an %s that the file that is run calls", pos.File, what, c.effectFn())
-	case f == nil && c.topStmt != nil:
+	case c.topStmt != nil:
 		if _, noted := c.info.TopLevelEffects[c.topStmt]; !noted {
 			c.info.TopLevelEffects[c.topStmt] = what
 		}
 	}
 }
 
+// noteBuiltinEffect is noteEffect for a call of the builtin name, one that has
+// side effects.
+func (c *Checker) noteBuiltinEffect(pos token.Position, name string) {
+	switch name {
+	case "assert", "assertEq", "assertNot":
+		if f := c.fn; f != nil && !f.lambda && !f.pure && !c.inContractClause {
+			return // TypeInfo.Effects leaves it out
+		}
+	}
+	c.noteEffect(pos, fmt.Sprintf("call %s, which has side effects", name))
+}
+
 // effectfulMember answers what to say about a call of a member of an
 // imported package when that call has effects. A Go function that is read
-// completely is pure and has none; one that is read and refused says where
-// and why.
+// completely is pure and has none, nor has one that is not but is known to do
+// nothing but give a result; any other that is looked at says where and why.
 func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	obj, isIdent := m.Object.(*ast.Ident)
 	if !isIdent || c.bound(obj.Name) {
@@ -142,17 +158,12 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	if !c.goImports[obj.Name] {
 		return what, true
 	}
-	purity, ok := c.goPackages.(types.GoPurity)
-	if !ok {
-		return what, true
-	}
 	member, found := c.goMember(m)
 	if !found || member.Kind != types.GoFuncMember || member.Func == nil {
 		return what, true
 	}
-	pure, why := purity.Pure(member.Path, member.Name)
+	pure, why := c.goPure(m, member, c.info.GoReadFuncs)
 	if pure {
-		c.info.GoReadFuncs[m] = member
 		return "", false
 	}
 	if why != "" {
@@ -161,8 +172,33 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	return what, true
 }
 
+// goPure reports whether the Go function or method member, which m names, has no
+// side effects, and notes it: in read when it is read completely, or in
+// TypeInfo.GoRun. Where it is looked at and may have some, why says why.
+func (c *Checker) goPure(m *ast.MemberExpr, member types.GoMember, read map[*ast.MemberExpr]types.GoMember) (pure bool, why string) {
+	if purity, ok := c.goPackages.(types.GoPurity); ok {
+		if pure, why = purity.Pure(member.Path, member.Name); pure {
+			read[m] = member
+			return true, ""
+		}
+	}
+	if effects, ok := c.goPackages.(types.GoEffects); ok {
+		free, does := effects.NoEffect(member.Path, member.Name)
+		switch {
+		case free:
+			c.info.GoRun[m] = member
+			return true, ""
+		case why == "":
+			why = does
+		case does != "" && does != why:
+			why += "; " + does
+		}
+	}
+	return false, why
+}
+
 // goReadAsPure reports whether m names a function of a Go package imported
-// with import go that is read completely, and so is pure. It answers purity
+// with import go that is pure (see goPure). It answers purity
 // only: a pipe into it is checked as the call by checkPipedGoCall, arity and
 // argument type included.
 func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
@@ -170,28 +206,19 @@ func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
 	if !isIdent || c.bound(obj.Name) || !c.goImports[obj.Name] {
 		return false
 	}
-	purity, ok := c.goPackages.(types.GoPurity)
-	if !ok {
-		return false
-	}
 	member, found := c.goMember(m)
 	if !found || member.Kind != types.GoFuncMember || member.Func == nil {
 		return false
 	}
-	pure, _ := purity.Pure(member.Path, member.Name)
-	if pure {
-		c.info.GoReadFuncs[m] = member
-	}
+	pure, _ := c.goPure(m, member, c.info.GoReadFuncs)
 	return pure
 }
 
 // goMethodReadAsPure reports whether m, called on a value of the Go type
-// owner, names a method of a type of the user's module that is read
-// completely, and so is pure; it notes the method for verify if so. Where it
-// was read and is not, why says why.
+// owner, names a method that is pure (see goPure); it notes the method for
+// verify if so. Where it was looked at and is not, why says why.
 func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) (pure bool, why string) {
-	purity, ok := c.goPackages.(types.GoPurity)
-	if !ok || owner.Pkg == "" || owner.Pointee != nil {
+	if owner.Pkg == "" || owner.Pointee != nil {
 		return false, ""
 	}
 	sel, _, found := selectGo(owner, m.Member)
@@ -202,11 +229,7 @@ func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) (pur
 		return false, "a method that takes an interface that has a model is not read"
 	}
 	name := owner.Name + "." + sel.Name
-	if pure, why := purity.Pure(owner.Pkg, name); !pure {
-		return false, why
-	}
-	c.info.GoReadMethods[m] = types.GoMember{Kind: types.GoMethodMember, Path: owner.Pkg, Name: name, Func: sel.Func}
-	return true, ""
+	return c.goPure(m, types.GoMember{Kind: types.GoMethodMember, Path: owner.Pkg, Name: name, Func: sel.Func}, c.info.GoReadMethods)
 }
 
 // noteCallEffects looks at the call of a function of type ft that has every
@@ -229,6 +252,7 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string, t types.Type)
 		if c.carriesEffect(t) {
 			c.noteEffect(pos, fmt.Sprintf("call %s, which may have side effects: its type is not known, and a function with side effects goes into it", name))
 		}
+		c.noteUnshown("call " + name + ", whose type is not known")
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", name))
@@ -238,6 +262,7 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string, t types.Type)
 // the checker cannot see what Go code does.
 func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
 	if !c.strict {
+		c.noteUnshown("call " + name + ", a method of a Go value")
 		return
 	}
 	if why != "" {
@@ -245,6 +270,14 @@ func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which cannot be shown to have no side effects", name))
+}
+
+// noteUnshown says in TypeInfo.Unshown that the top-level function being checked
+// does what.
+func (c *Checker) noteUnshown(what string) {
+	if c.topFunc != "" && c.info.Unshown[c.topFunc] == "" {
+		c.info.Unshown[c.topFunc] = what
+	}
 }
 
 // isUnknownValue reports whether arg is a value whose type is not known.
@@ -368,7 +401,7 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 	case *ast.Ident:
 		if c.reachesBuiltin(r.Name) {
 			if effectBuiltin(r.Name) {
-				c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", r.Name))
+				c.noteBuiltinEffect(r.Token.Pos, r.Name)
 			}
 			return
 		}

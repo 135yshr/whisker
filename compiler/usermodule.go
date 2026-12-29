@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goeffect"
 )
 
 // userModule is the Go module a .wsk file sits in: the one a program may import
@@ -524,6 +525,48 @@ func (s *buildSite) withGoWorkNote(err error) error {
 		return err
 	}
 	return fmt.Errorf("%w\nnote: %s exists, but go.work is not read; point at the modules this one needs with replace in go.mod", err, work)
+}
+
+// pureCallsModule reports whether a pure function of prog names something of a
+// Go package that is not one of the standard library.
+func pureCallsModule(prog *ast.Program) bool {
+	outside := map[string]bool{}
+	for _, stmt := range prog.Stmts {
+		if fs, ok := stmt.(*ast.FetchStmt); ok && fs.Go && !goeffect.IsStdPath(fs.Path) {
+			outside[fs.Name()] = true
+		}
+	}
+	if len(outside) == 0 {
+		return false
+	}
+	names := func(n ast.Node) bool {
+		for m := range ast.Preorder(n) {
+			if sel, ok := m.(*ast.MemberExpr); ok {
+				if pkg, ok := sel.Object.(*ast.Ident); ok && outside[pkg.Name] {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// The clauses are not part of what declares them, and are pure where the
+	// function is not.
+	clause := func(e ast.Expr) bool { return names(e) }
+	for _, stmt := range prog.Stmts {
+		for n := range ast.Preorder(stmt) {
+			switch n := n.(type) {
+			case *ast.FuncStmt:
+				if !n.Effect && names(n) || slices.ContainsFunc(n.Requires, clause) || slices.ContainsFunc(n.Ensures, clause) {
+					return true
+				}
+			case *ast.StructStmt:
+				if slices.ContainsFunc(n.Requires, clause) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // importsUserModule reports whether prog, which came from srcPath, imports a

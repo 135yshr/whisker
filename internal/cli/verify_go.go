@@ -149,6 +149,12 @@ func (s *propSettings) get() (seed uint64, count int, err error) {
 	return s.seed, s.count, s.err
 }
 
+// goRunCases is the least number of inputs the trial of a function that calls
+// Go that is not read is given, many more than a proof is tried by, since only
+// running it tells anything of it. Asking for fewer cases does not lower it: a
+// contract that passes for having been tried has been tried on these.
+const goRunCases = 10_000
+
 // propCount is rttesting.PropCount, read from the settings' environment.
 func (s *propSettings) propCount() (int, error) {
 	if s.getenv == nil {

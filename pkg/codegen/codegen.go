@@ -38,7 +38,9 @@ type Generator struct {
 	onlyArgs []ast.Expr
 	// tryProps is set on a program built by GeneratePropertyTrial, which
 	// tries each of its properties as verify tries a contract.
-	tryProps  bool
+	tryProps bool
+	// notTried is what GeneratePropertyTrial answers.
+	notTried  map[string]string
 	propFuncs []propFunc // property test functions, with their examples
 	// contractTargets are the functions whose contracts are tried on generated
 	// inputs, and contractProps those of them that can be.
@@ -125,8 +127,11 @@ type Generator struct {
 	// generators of a property's inputs are built from. genDecls are those
 	// the generators reach, at the arguments they are used with, in the order
 	// first reached, for the program to describe to runtime/testing.
-	typeDecls   map[string]ast.Stmt
-	genDecls    []*genDecl
+	typeDecls map[string]ast.Stmt
+	genDecls  []*genDecl
+	// goStructs lets a struct of a Go package be one of them (see
+	// GenerateTrial); whether a value of it can be made is found by the run.
+	goStructs   bool
 	genDeclared map[string]bool
 }
 
@@ -304,6 +309,12 @@ func (g *Generator) SetTypeInfo(ti *checker.TypeInfo) {
 	g.typeInfo = ti
 }
 
+// Mentions is checker.TypeInfo.MentionsOf of a program the generator is set up
+// for.
+func (g *Generator) Mentions(prog *ast.Program) map[string]checker.Mentions {
+	return g.typeInfo.MentionsOf(prog)
+}
+
 // prefixes are the test-function prefixes of the program's dialect.
 func (g *Generator) prefixes() dialect.Prefixes {
 	return dialect.Whisker.Prefixes
@@ -370,6 +381,15 @@ func (g *Generator) prepare(prog *ast.Program) error {
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	// The clauses of a type may call Go, and are written before the imports
+	// are met.
+	for _, stmt := range prog.Stmts {
+		if s, ok := stmt.(*ast.FetchStmt); ok && s.Go {
+			if err := g.fetchGoPackage(s); err != nil {
+				return err
+			}
+		}
+	}
 	g.genTypeChecks(prog)
 	return nil
 }
@@ -466,7 +486,10 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 				return "", err
 			}
 			if dialect.HasPrefix(fn.Name, prefixes.Prop) {
-				if err := g.addPropFunc(fn); err != nil {
+				if err := g.addPropFunc(fn); err != nil && g.tryProps {
+					g.notTried[fn.Name] = strings.TrimPrefix(err.Error(), "error: ")
+					g.funcs = append(g.funcs, g.genFuzzBodyFunc(fn)) // others may call it
+				} else if err != nil {
 					return "", err
 				}
 				continue
