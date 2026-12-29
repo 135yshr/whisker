@@ -23,10 +23,9 @@ notarize:
         key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
         key: "{{.Env.MACOS_NOTARY_KEY}}"
 
-before:
-  hooks:
-    - go install golang.org/x/tools/cmd/stringer@v0.53.0
-    - go generate ./...
+# Nothing is generated here: the generated files are committed, and a release is
+# built from them as they were tested. Made again by a newer patch of Go, they
+# name it, and GoReleaser refuses a tree that is not the tag's.
 
 builds:
   - id: whisker
