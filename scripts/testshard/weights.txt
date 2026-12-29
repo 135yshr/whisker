@@ -153,6 +153,7 @@ github.com/135yshr/whisker/internal/cli TestGuardReadsAReplaceOfAModuleInAnUnder
 github.com/135yshr/whisker/internal/cli TestGuardReadsOnlyTheGoAPromiseUses 1.6
 github.com/135yshr/whisker/internal/cli TestGuardReportsAGoFunctionAContractUses 3.2
 github.com/135yshr/whisker/internal/cli TestGuardReportsAGoFunctionThatDependsOnANewPackage 1.2
+github.com/135yshr/whisker/internal/cli TestGuardReportsAGoTableAContractReads 25.7
 github.com/135yshr/whisker/internal/cli TestGuardReportsAProofFileRemoved 1.2
 github.com/135yshr/whisker/internal/cli TestGuardReportsTheGoAPromiseReaches 10.4
 github.com/135yshr/whisker/internal/cli TestInitializationCodeIsNotRun 3.9
@@ -200,6 +201,9 @@ github.com/135yshr/whisker/internal/cli TestVerifyWhereThereIsNoInput 4.1
 github.com/135yshr/whisker/internal/cli TestVerifyWhereThereIsNoInputForGo 3.9
 github.com/135yshr/whisker/internal/cli TestWhiskerRecursionAssumesItsContractOnlyWhereTheMeasureFalls 7.7
 github.com/135yshr/whisker/internal/cli TestWhiskerTestUsesTheSolverOnThePath 1.7
+github.com/135yshr/whisker/pkg/goreader TestLoopsWrittenAtRandomAreReadAsGoRunsThem 32.8
+github.com/135yshr/whisker/pkg/leanexport TestAGoTableIsADefinition 12.4
+github.com/135yshr/whisker/pkg/leanexport TestGoJumpsEvaluateAsGoRunsThem 18.1
 github.com/135yshr/whisker/pkg/verify TestABuiltinInsideAnotherSeesEachElement 5.0
 github.com/135yshr/whisker/pkg/verify TestACounterexampleThatRestsOnASelfCallIsNotReportedUnconfirmed 2.1
 github.com/135yshr/whisker/pkg/verify TestAGoFunctionAgreesWithItsModel 6.9
@@ -225,6 +229,7 @@ github.com/135yshr/whisker/pkg/verify TestASlicePastTheLengthIsNotCompared 1.4
 github.com/135yshr/whisker/pkg/verify TestASliceReturnedFromALoopKeepsItsNilFlag 1.4
 github.com/135yshr/whisker/pkg/verify TestAStdModelOfIntIsNotTranslatedOnA32BitTarget 1.2
 github.com/135yshr/whisker/pkg/verify TestAStringOfBytesThatAreNotUTF8 1.3
+github.com/135yshr/whisker/pkg/verify TestATableIsReadAsWhatIsWritten 16.9
 github.com/135yshr/whisker/pkg/verify TestAWriteInALoopIsInRange 1.8
 github.com/135yshr/whisker/pkg/verify TestAnImageStillBeingMadeIsNotWaitedFor 3.0
 github.com/135yshr/whisker/pkg/verify TestAnInputTheSolverDoesNotFindLeavesTheProof 1.6
