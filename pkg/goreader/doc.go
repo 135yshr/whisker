@@ -53,7 +53,8 @@
 //     types, and constants and iota, which are folded to the value go/types
 //     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
 //     structs, T{...}, &T{...}, p.f and *p; for slices, len(xs), xs[i],
-//     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
+//     xs[i:j], []T{...}, make([]T, n) and make([]T, n, c) (Make; a slice
+//     made with a capacity counts as written) and the zero value or nil,
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
 //     shares its elements with nothing, and the append of a parameter too (see
@@ -66,7 +67,10 @@
 //     delete(m, k) (Delete) of a map made in the function that is shared with
 //     nothing (see checkWrites); for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
-//     string(rs) of a []rune (RunesString)
+//     string(rs) of a []rune (RunesString); s + t
+//   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
+//     is read as a String variable that writing assigns to, ByteString being
+//     the one byte WriteByte writes (see buffer.go, which lists the uses)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. Each has an ID of its own, so two with the
@@ -89,10 +93,11 @@
 //
 // Everything else is refused with a reason: a range that assigns variables
 // declared before it (for i = range n), a range over a string
-// that names its index (an offset in bytes), joining strings, conversions to
+// that names its index (an offset in bytes), conversions to
 // or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
-// capacity (xs[i:j:k]), slicing or comparing an array, a range over a map,
+// capacity (xs[i:j:k]), cap, any use of a buffer but those above (Bytes,
+// Truncate, handing it on), slicing or comparing an array, a range over a map,
 // writing to a map from outside or one that could be shared, clear, pointers to anything
 // but a struct, an integer, a bool or a string, the address of a variable,
 // comparing two pointers but with nil, assignments to fields or through
@@ -105,7 +110,7 @@
 // interface calls, generics, other package variables, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package
 // that imports it), and a call of anything outside the module (the standard
-// library included).
+// library included, but for the methods of a buffer).
 //
 // # The representation
 //

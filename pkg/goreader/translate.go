@@ -70,6 +70,11 @@ type fn struct {
 	// own are the slices and maps the function writes to or appends to, which
 	// share their elements with nothing (see checkWrites).
 	own map[*types.Var]bool
+	// buffers are the local variables that are a strings.Builder or a
+	// bytes.Buffer, and bufMakes those that are the []byte one is made of
+	// (see buffer.go).
+	buffers  map[*types.Var]bufferType
+	bufMakes map[*types.Var]bool
 }
 
 // writesRecv ends the name given Reader.read of a method to be read as
@@ -128,6 +133,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	for _, v := range t.named {
 		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
 	}
+	t.findBuffers(decl)
 	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	if f.Recursive && (t.held || f.CallsModel) {
@@ -355,6 +361,9 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.SwitchStmt:
 		return t.switchStmt(s, "")
 	case *ast.ExprStmt:
+		if out, ok := t.bufferStmt(s.X); ok {
+			return out
+		}
 		return []Stmt{t.exprStmt(s)}
 	case *ast.ForStmt:
 		return t.loopStmt("", func(to *jumpTarget) []Stmt { return t.forStmt(s, to) })
@@ -565,6 +574,9 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		}
 		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{v}, At: at}}
 	}
+	if out, ok := t.bufferAssign(s.Lhs, s.Rhs, at); ok {
+		return out
+	}
 	for _, e := range s.Lhs {
 		if t.writesThrough(e) {
 			if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
@@ -634,6 +646,10 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 		for _, spec := range gd.Specs {
 			vs := spec.(*ast.ValueSpec)
 			at := t.pos(vs.Pos())
+			if stmts, ok := t.bufferSpec(vs, at); ok {
+				out = append(out, stmts...)
+				continue
+			}
 			if len(vs.Values) == 0 {
 				targets := t.targets(vs.Names)
 				vals := make([]Expr, len(vs.Names))

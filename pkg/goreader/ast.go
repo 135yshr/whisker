@@ -481,6 +481,21 @@ type RunesString struct {
 	At Pos
 }
 
+// ByteString is the string of the one byte X, a uint8: what WriteByte appends
+// to a buffer (see buffer.go). It is not string(X), which is the UTF-8 of the
+// code point.
+type ByteString struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Type implements Expr.
+func (e *ByteString) Type() Type { return e.T }
+
+// Pos implements Expr.
+func (e *ByteString) Pos() Pos { return e.At }
+
 // Call calls Func with Args, which are in the order of its parameters.
 type Call struct {
 	Func *Func
@@ -548,12 +563,18 @@ type Append struct {
 	At    Pos
 }
 
-// Make is make([]T, N): N copies of Zero, the zero value of the element type.
-// N has to be zero or more, as Go panics otherwise, and at most Max. A
-// capacity is not read.
+// Make is make([]T, N) or make([]T, N, Cap): N copies of Zero, the zero value
+// of the element type. N has to be zero or more, and Cap, which is nil where
+// none is written, at least N, as Go panics otherwise; each is at most Max.
+// What the capacity is, nothing that is read tells: cap is not read, and a
+// slice past the length is not (see checkWrites).
 type Make struct {
-	N, Zero Expr
-	T       Type
+	N, Zero, Cap Expr
+	T            Type
+	// Grow is set where the Make is not Go's: it says what Grow(Cap) of a
+	// buffer asks of its argument, which is not negative where it is
+	// reached, as a Panic before it has seen (see buffer.go).
+	Grow bool
 	// Max is the longest slice of these elements Go allocates on every
 	// target of the architecture: past what it may allocate, Go panics.
 	Max uint64

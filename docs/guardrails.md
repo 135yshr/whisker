@@ -146,7 +146,7 @@ For a change, a person reads:
 
 A pure function may call a Go function of the program's own module when Whisker
 reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes or an exported one that holds a slice, a map or a pointer, calls
-outside the module or a dot import, among other things: the list is in the
+outside the module or a dot import, a `strings.Builder` or `bytes.Buffer` used as anything but the function's own, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
 by appending to a slice it was handed or assigning a table it looks up for example, makes the Whisker that calls it from a pure `fn`
@@ -504,7 +504,8 @@ strings, rests on more than the Go you wrote:
   Go toolchain, the proof is `unknown` and says both versions.
 
 Something these packages do that is not modeled (`strings.NewReplacer`,
-`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder`, a pattern made as
+`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder` that is handed on,
+a pattern made as
 the program runs, `FindString`) cannot be read,
 so the function that calls it is not pure, and `whisker check` refuses the
 theorem.

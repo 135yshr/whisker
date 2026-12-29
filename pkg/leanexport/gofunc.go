@@ -883,6 +883,15 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
 	case *goreader.RunesString:
 		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+	case *goreader.ByteString:
+		v, _, err := t.expr(x.X, 0)
+		if err != nil {
+			return "", "", err
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return fmt.Sprintf("([%s] : %s)", v, ty), ty, nil
 	case *goreader.Composite:
 		if x.T.Kind != goreader.Struct {
 			break

@@ -230,7 +230,6 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"written while ranged", "func F(a int) int {\n\txs := []int{1, 2}\n\tfor i, x := range xs {\n\t\txs[1] = x + i\n\t}\n\treturn xs[1]\n}", "5", "xs is written to, and here it could share its elements"},
 		{"slice compared with nil", "func F() bool {\n\treturn []int{} == nil\n}", "4", "comparing a slice with nil is not read"},
 		{"nil compared with a slice", "func F(p []int) bool {\n\treturn nil != p\n}", "4", "comparing a slice with nil is not read"},
-		{"make with a capacity", "func F(n int) int {\n\txs := make([]int, n, 2*n)\n\treturn len(xs)\n}", "4", "make is read only as make([]T, n), of a slice without a capacity"},
 		{"swap", "func F(a int) int {\n\txs := []int{1, 2}\n\txs[0], xs[1] = xs[1], xs[0]\n\treturn xs[0]\n}", "5", "an assignment of several values that writes an element of a slice is not read"},
 		{"element with an operator at a sum", "func F(i int) int {\n\txs := []int{1, 2}\n\txs[i+1] += 3\n\treturn xs[0]\n}", "5", "an element of a slice written with an operator is read only at an index that is a variable or a constant"},
 		{"write to a map of int keys", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "4", "a map whose keys are not strings is not read"},

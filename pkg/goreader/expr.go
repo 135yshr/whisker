@@ -561,6 +561,9 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	at := t.pos(e.Pos())
 	fun := ast.Unparen(e.Fun)
+	if x, ok := t.bufferExpr(e); ok {
+		return x
+	}
 	if tv, ok := t.p.info.Types[fun]; ok && tv.IsType() {
 		to := t.convert(e.Pos(), tv.Type)
 		x := t.expr(e.Args[0])
@@ -643,11 +646,16 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				}
 				return &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
 			}
-			if ty.Kind != SliceKind || len(e.Args) != 2 {
-				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity, or as make(map[string]T)")
+			if ty.Kind != SliceKind || len(e.Args) != 2 && len(e.Args) != 3 {
+				t.reject(e.Pos(), "make is read only as make([]T, n) or make([]T, n, c), of a slice, or as make(map[string]T)")
 			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
-			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+			m := &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+			if len(e.Args) == 3 {
+				m.Cap = t.expr(e.Args[2])
+				t.f.Hard = true
+			}
+			return m
 		}
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).

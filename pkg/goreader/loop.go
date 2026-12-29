@@ -128,6 +128,11 @@ func (t *fn) visible(pos token.Pos) []Visible {
 	out := make([]Visible, 0, len(inner))
 	for _, name := range slices.Sorted(maps.Keys(inner)) {
 		v := inner[name]
+		if _, isBuffer := t.buffers[v]; isBuffer || t.bufMakes[v] {
+			// No invariant names a buffer: the checker has it as Go's type,
+			// and it is read as the string of what is written to it.
+			continue
+		}
 		out = append(out, Visible{Go: name, Name: t.names[v], Var: v})
 	}
 	return out

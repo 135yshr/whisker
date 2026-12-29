@@ -256,7 +256,39 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 	if err != nil {
 		return "", "", err
 	}
-	if lit, ok := x.N.(*goreader.Lit); !ok || lit.Int == nil || !lit.Int.IsUint64() || lit.Int.Uint64() > most {
+	// within reports whether a length is a constant Go allocates.
+	within := func(e goreader.Expr) bool {
+		lit, ok := e.(*goreader.Lit)
+		return ok && lit.Int != nil && lit.Int.IsUint64() && lit.Int.Uint64() <= most
+	}
+	switch {
+	case x.Cap != nil:
+		// Go panics on a negative length or capacity, and on a capacity
+		// below the length.
+		_, room, roomNeg, err := t.index(x.Cap)
+		if err != nil {
+			return "", "", err
+		}
+		var conds []string
+		for _, c := range []string{neg, roomNeg} {
+			if c != "" {
+				conds = append(conds, c)
+			}
+		}
+		zero := func(e goreader.Expr) bool {
+			lit, ok := e.(*goreader.Lit)
+			return ok && lit.Int != nil && lit.Int.Sign() == 0
+		}
+		if !zero(x.N) {
+			conds = append(conds, fmt.Sprintf("%s > %s", num, room))
+		}
+		if !within(x.Cap) {
+			conds = append(conds, fmt.Sprintf("%s > %d", room, most))
+		}
+		if len(conds) > 0 {
+			t.st.check(strings.Join(conds, " || "), "index")
+		}
+	case !within(x.N):
 		cond := fmt.Sprintf("%s > %d", num, most)
 		if neg != "" {
 			cond = neg + " || " + cond

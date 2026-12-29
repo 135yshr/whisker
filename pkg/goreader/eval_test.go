@@ -20,7 +20,7 @@ import (
 // iteration of a loop is given of the one before only what the loop is said to
 // carry (For.Accs, While.Accs), so a variable left out of that is seen.
 
-// A value is an int64, a bool, or a []int64.
+// A value is an int64, a bool, a string, or a []int64.
 type evaluator struct{ steps int }
 
 var errPanic = errors.New("panic")
@@ -169,8 +169,11 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 	}
 	switch e := e.(type) {
 	case *goreader.Lit:
-		if e.T.Kind == goreader.Bool {
+		switch e.T.Kind {
+		case goreader.Bool:
 			return e.Bool, nil
+		case goreader.String:
+			return e.Str, nil
 		}
 		return e.Int.Int64(), nil
 	case *goreader.Var:
@@ -205,6 +208,20 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		if b, ok := v[0].(bool); ok {
 			return (b == v[1].(bool)) == (e.Op == "=="), nil
 		}
+		if x, ok := v[0].(string); ok {
+			switch y := v[1].(string); e.Op {
+			case "+":
+				return x + y, nil
+			case "==":
+				return x == y, nil
+			case "!=":
+				return x != y, nil
+			case "<":
+				return x < y, nil
+			default:
+				panic(stopped{"the operator " + e.Op + " on strings"})
+			}
+		}
 		return binary(e.Op, v[0].(int64), v[1].(int64))
 	case *goreader.Call:
 		v, err := sub(e.Args...)
@@ -217,13 +234,87 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if x, ok := v[0].(string); ok {
+			return int64(len(x)), nil
+		}
+		if x, ok := v[0].([]string); ok {
+			return int64(len(x)), nil
+		}
 		return int64(len(v[0].([]int64))), nil
+	case *goreader.Convert:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		// The low bits, with the sign of a signed type.
+		x := v[0].(int64)
+		if e.T.Bits < 64 {
+			x &= 1<<e.T.Bits - 1
+			if e.T.Signed && x >= 1<<(e.T.Bits-1) {
+				x -= 1 << e.T.Bits
+			}
+		}
+		return x, nil
+	case *goreader.ByteString:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		return string([]byte{byte(v[0].(int64))}), nil
+	case *goreader.Runes:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		out := []int64{}
+		for _, r := range v[0].(string) {
+			out = append(out, int64(r))
+		}
+		return out, nil
+	case *goreader.RunesString:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		var out []rune
+		for _, r := range v[0].([]int64) {
+			out = append(out, rune(r))
+		}
+		return string(out), nil
+	case *goreader.Make:
+		v, err := sub(e.N)
+		if err != nil {
+			return nil, err
+		}
+		n := v[0].(int64)
+		room := n
+		if e.Cap != nil {
+			c, err := ev.expr(e.Cap, env)
+			if err != nil {
+				return nil, err
+			}
+			room = c.(int64)
+		}
+		if n < 0 || room < n {
+			return nil, errPanic
+		}
+		return make([]int64, n), nil
 	case *goreader.Index:
 		v, err := sub(e.X, e.I)
 		if err != nil {
 			return nil, err
 		}
-		xs, i := v[0].([]int64), v[1].(int64)
+		i := v[1].(int64)
+		if x, ok := v[0].(string); ok {
+			if i < 0 || i >= int64(len(x)) {
+				return nil, errPanic
+			}
+			return int64(x[i]), nil
+		}
+		if x, ok := v[0].([]string); ok {
+			return x[i], nil
+		}
+		xs := v[0].([]int64)
 		if i < 0 || i >= int64(len(xs)) {
 			return nil, errPanic
 		}
@@ -232,6 +323,13 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		v, err := sub(e.Fields...)
 		if err != nil {
 			return nil, err
+		}
+		if e.T.Elem != nil && e.T.Elem.Kind == goreader.String {
+			out := make([]string, len(v))
+			for i, x := range v {
+				out[i] = x.(string)
+			}
+			return out, nil
 		}
 		return ints(v), nil
 	case *goreader.Append:
@@ -454,6 +552,9 @@ type generator struct {
 	scope   []string
 	targets []genTarget
 	size    int
+	// buffers is set where the buffers w, p and q of bufferStart are in
+	// scope.
+	buffers bool
 }
 
 type genTarget struct {
@@ -478,6 +579,16 @@ func (g *generator) operand() string {
 }
 
 func (g *generator) cond() string {
+	if g.buffers && g.r.IntN(3) == 0 {
+		switch g.r.IntN(3) {
+		case 0:
+			return g.buffer() + ".Len() > " + g.operand()
+		case 1:
+			return g.buffer() + ".String() == " + g.buffer() + ".String()"
+		default:
+			return g.buffer() + ".String() < " + g.text()
+		}
+	}
 	return g.operand() + " " + []string{"<", "<=", "==", "!=", ">"}[g.r.IntN(5)] + " " + g.operand()
 }
 
@@ -494,6 +605,10 @@ func (g *generator) block(depth int) {
 
 func (g *generator) stmt(depth int) (jumps bool) {
 	g.size++
+	if g.buffers && g.r.IntN(3) == 0 {
+		g.write(depth)
+		return false
+	}
 	pick := g.r.IntN(12)
 	if g.size > 40 || depth > 6 {
 		pick = g.r.IntN(4)
@@ -658,6 +773,120 @@ func TestLoopsWrittenAtRandomAreReadAsGoRunsThem(t *testing.T) {
 		name := fmt.Sprintf("R%d", i)
 		names = append(names, name)
 		fmt.Fprintf(&src, "func %s(a, b int, xs []int) int {\n\ts, fuel := 0, 200\n\t_ = fuel\n%s\treturn s*1000 + a*10 + b\n}\n\n", name, g.b.String())
+	}
+	sameAsGo(t, src.String(), names)
+}
+
+// bufferStart declares the buffers of a function written at random, and
+// bufferEnd gives what they hold, and s, a and b, as one number.
+const bufferStart = "\tvar w strings.Builder\n\tp := new(bytes.Buffer)\n\tq := bytes.NewBufferString(\"q\\xff\")\n"
+
+const bufferEnd = "\th := 0\n" +
+	"\tfor _, t := range []string{w.String(), p.String(), q.String()} {\n\t\th = (h*7 + len(t)) % 1000003\n\t\tfor i := 0; i < len(t); i++ {\n\t\t\th = (h*31 + int(t[i])) % 1000003\n\t\t}\n\t\tfor _, r := range t {\n\t\t\th = (h*37 + int(r)) % 1000003\n\t\t}\n\t}\n" +
+	"\treturn h*1000000 + s*1000 + a*10 + b\n"
+
+func (g *generator) buffer() string { return []string{"w", "p", "q"}[g.r.IntN(3)] }
+
+// text is a string: empty, of bytes that are not UTF-8, or not ASCII.
+func (g *generator) text() string {
+	return []string{`""`, `"a"`, `"é"`, `"\x80"`, `"\xc3"`, `"\x00z"`, `"\U0001F600"`}[g.r.IntN(7)]
+}
+
+// write writes a statement that writes to, empties or moves a buffer.
+func (g *generator) write(depth int) {
+	to := g.buffer()
+	switch g.r.IntN(11) {
+	case 0:
+		g.line(depth, "%s.WriteString(%s)", to, g.text())
+	case 1:
+		g.line(depth, "%s.WriteByte(byte(len(xs) + %s*%d))", to, g.operand(), []int{1, 37, 64, 129, -1}[g.r.IntN(5)])
+	case 2:
+		g.line(depth, "%s.WriteRune(rune(%s * %d))", to, g.operand(), []int{1, 100, 0x3000, 0x110000, -1, 0xD800}[g.r.IntN(6)])
+	case 3:
+		g.line(depth, "p.WriteTo(q)")
+	case 4:
+		g.line(depth, "_, _ = q.WriteTo(p)")
+	case 5:
+		g.line(depth, "%s.Reset()", to)
+	case 6:
+		g.vars++
+		g.line(depth, "n%d, err%d := %s.WriteString(%s)", g.vars, g.vars, to, g.text())
+		g.line(depth, "if err%d == nil {", g.vars)
+		g.line(depth+1, "s = (s*3 + n%d) %% 97", g.vars)
+		g.line(depth, "}")
+	case 7:
+		g.vars++
+		v := fmt.Sprintf("t%d", g.vars)
+		g.line(depth, "var %s bytes.Buffer", v)
+		g.line(depth, "%s.WriteString(w.String())", v)
+		g.line(depth, "%s.WriteByte(200)", v)
+		g.line(depth, "%s.WriteTo(p)", v)
+		g.line(depth, "%s = (%s + %s.Len()) %% 97", g.variable(), g.variable(), v)
+	case 8:
+		g.line(depth, "%s.Grow(%s)", to, g.operand())
+	case 9:
+		// Only while w is short, or the strings double at each turn.
+		g.line(depth, "if w.Len() < 40 && p.Len() < 200 {")
+		g.line(depth+1, "w.WriteString(p.String())")
+		g.line(depth, "}")
+	default:
+		g.vars++
+		g.line(depth, "n%d, _ := %s.WriteRune(%s)", g.vars, to, []string{"'a'", "-1", "0xD800", "0x7FF", "0x10FFFF"}[g.r.IntN(5)])
+		g.line(depth, "s = (s*5 + n%d) %% 97", g.vars)
+	}
+}
+
+const bufferImport = "import (\n\t\"bytes\"\n\t\"strings\"\n)\n\n"
+
+// bufferForms are uses of buffers, each a body of func(a, b int, xs []int)
+// int that ends with bufferEnd.
+var bufferForms = map[string]string{
+	"Empty":      "s := w.Len()\n",
+	"Bytes":      "s := 0\n\tfor _, x := range xs {\n\t\tp.WriteByte(byte(x + 126))\n\t\tp.WriteByte(byte(a - 1))\n\t}\n\tw.Write(nil)\n",
+	"Runes":      "s := 0\n\tfor _, r := range []rune{-1, 0, 'a', 0x80, 0x7ff, 0x800, 0xD800, 0xDFFF, 0xFFFD, 0x10000, 0x10FFFF, 0x110000} {\n\t\tn, _ := w.WriteRune(r)\n\t\ts += n\n\t\tp.WriteRune(r)\n\t}\n",
+	"Reuse":      "s := 0\n\tfor i := range b {\n\t\tp.WriteString(\"x\")\n\t\tif i == a {\n\t\t\tp.Reset()\n\t\t}\n\t\tw.Reset()\n\t\tw.WriteString(p.String())\n\t}\n",
+	"Chain":      "s := 0\n\tp.WriteString(\"ab\")\n\tn, _ := p.WriteTo(q)\n\tm, _ := q.WriteTo(p)\n\tk, _ := q.WriteTo(p)\n\ts = int(n)*10000 + int(m)*100 + int(k) + p.Len() + q.Len()\n",
+	"Early":      "s := 0\n\tfor _, x := range xs {\n\t\tw.WriteByte('a')\n\t\tif x == a {\n\t\t\treturn w.Len()*100 + b\n\t\t}\n\t}\n",
+	"BoundGrows": "s := 0\n\tfor i := 0; i < w.Len()+b; i++ {\n\t\tif w.Len() < 4 {\n\t\t\tw.WriteString(\"é\")\n\t\t}\n\t\ts++\n\t}\n",
+	"BoundMoves": "s := 0\n\tfor i := 0; i < q.Len(); i++ {\n\t\tq.WriteTo(p)\n\t\ts++\n\t}\n",
+	"BoundOnce":  "s := 0\n\tp.WriteString(\"ab\")\n\tfor range p.Len() {\n\t\tp.WriteByte('c')\n\t\ts++\n\t}\n\tfor _, r := range p.String() {\n\t\tp.WriteRune(r)\n\t\ts++\n\t}\n",
+	"OwnWrite":   "s := 0\n\tp.WriteString(\"ab\")\n\tn, _ := p.WriteString(p.String() + q.String())\n\ts = n\n",
+	"Grow":       "s := 0\n\tw.Grow(a)\n\tp.Grow(b - 1)\n",
+	"Room":       "s := 0\n\troom := make([]byte, 0, a+b)\n\tr := bytes.NewBuffer(room)\n\tr.WriteString(\"z\")\n\tr.WriteTo(p)\n",
+	"MakeCap":    "ys := make([]int, a, b)\n\tys = append(ys, 7)\n\ts := len(ys)*10 + ys[0]\n",
+	"InPost":     "s := 0\n\tfor i := 0; i < b; w.WriteByte('p') {\n\t\ti++\n\t\tif i == a {\n\t\t\tcontinue\n\t\t}\n\t\ts++\n\t}\n",
+}
+
+// Each use of a buffer that is read does what Go does.
+func TestBuffersAreReadAsGoRunsThem(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	src.WriteString(bufferImport)
+	var names []string
+	for n, body := range bufferForms {
+		names = append(names, n)
+		fmt.Fprintf(&src, "\nfunc %s(a, b int, xs []int) int {\n%s\t%s%s}\n", n, bufferStart, body, bufferEnd)
+	}
+	sameAsGo(t, src.String(), names)
+}
+
+// Functions of buffers written to in loops and branches at random do what is
+// read of them.
+func TestBuffersWrittenAtRandomAreReadAsGoRunsThem(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	src.WriteString(bufferImport)
+	var names []string
+	for i := range 200 {
+		g := &generator{r: rand.New(rand.NewPCG(uint64(i), 11)), scope: []string{"a", "b", "s"}, buffers: true}
+		for range 3 {
+			g.stmt(1)
+		}
+		g.loop(1)
+		g.write(1)
+		name := fmt.Sprintf("B%d", i)
+		names = append(names, name)
+		fmt.Fprintf(&src, "func %s(a, b int, xs []int) int {\n\ts, fuel := 0, 60\n\t_ = fuel\n%s%s%s}\n\n", name, bufferStart, g.b.String(), bufferEnd)
 	}
 	sameAsGo(t, src.String(), names)
 }

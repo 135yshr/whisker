@@ -2454,7 +2454,9 @@ Three tools use contracts:
   elements), or `i > j`. A slice the function makes is written out
   (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
   with `.error .index` where `n` is negative or longer than `verify` lets
-  `make` make) or `nil` (`[]`); `xs[i] = v` binds `xs` to `xs.set
+  `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
+  `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
+  `Whisker.Bytes` written to it (`WriteRune` is not written); `xs[i] = v` binds `xs` to `xs.set
   i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
@@ -5178,8 +5180,12 @@ What is read:
   a `Dict` handed to Go, are not read;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
-  `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
-  []T`, or `nil`, which are empty. A slice the function makes itself, from a
+  `[]T{a, b}`, `make([]T, n)` (`n` zero values), `make([]T, n, c)` (the same,
+  and `0 <= n <= c` is asked, as Go panics otherwise; `c` is held to the limit
+  `n` is), and the zero value, `var xs
+  []T`, or `nil`, which are empty. A slice made with a capacity counts as one
+  that is written to, whether or not anything writes it: it has room past its
+  elements, which `xs[:j]` and `cap` could see. A slice the function makes itself, from a
   slice written out, with `make` or as `nil`, may be
   written to, `xs[i] = v` (`xs[i] += v` and `xs[i]++` at an index that is a
   variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
@@ -5211,7 +5217,21 @@ What is read:
   `context.Background()` and `context.TODO()`; what a context says (`ctx.Err()`,
   `ctx.Value(k)`) and a context made from another are not read. Nothing is asked
   of it, and Whisker does not pass it, as in any call;
-- for an `error`, `nil` and a sentinel error of the module (below);
+- buffers: a local `strings.Builder` or `bytes.Buffer` (`var w
+  strings.Builder`), or a pointer the function makes once (`&strings.Builder{}`,
+  `new(bytes.Buffer)`, `&bytes.Buffer{}`, `bytes.NewBuffer(nil)`,
+  `bytes.NewBufferString(s)`, and `bytes.NewBuffer` of a
+  `make([]byte, 0, n)` written there or held in a variable used nowhere else).
+  A buffer is the bytes written to it: `WriteString`, `WriteByte`, `WriteRune`
+  (an invalid rune writes U+FFFD), `Write` of a `[]byte` the function reads,
+  `Reset`, `Len`, `String`, `Grow(n)` (which changes nothing; `n < 0` panics
+  and a count past what `make` may make is not proved past) and `a.WriteTo(b)`
+  of one `bytes.Buffer` into another, which leaves `a` empty. A write gives the
+  length written and a `nil` error. The variable may only be the receiver of one
+  of these, or the buffer `WriteTo` writes to: it is not copied, passed to a
+  call, returned, captured, held in a struct or a slice, assigned again, and
+  its address is kept nowhere;
+- for an `error`, `nil` and a sentinel error (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
   printing a panic would run its `Error` or `String` method);
@@ -5228,7 +5248,9 @@ of a slice written to, `S{X: xs}`, passing it to a call that could hand it
 back, ranging over it in a loop that writes it), `append` in any other form
 than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
-xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
+xs[i]`), a slice that sets its capacity (`xs[i:j:k]`), `cap`, any other use
+of a buffer (`Bytes`, `Truncate`, `Cap`, `AvailableBuffer`, the `Read` methods,
+`fmt.Fprintf` into it), a string made of a `[]byte` (`string(b)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
@@ -5261,7 +5283,8 @@ variable look like a local), cgo (no function of a package with a file that
 has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
-module, the standard library included, but for the functions of `strings`,
+module, the standard library included, but for the methods of a buffer
+(above), the functions of `strings`,
 `unicode` and `unicode/utf8`, matching with `regexp`, `Marshal`,
 `MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, and the calendar
 of `time`, below.
@@ -5299,7 +5322,8 @@ expanded as the model. The functions modeled are:
 A negative count given to `strings.Repeat`, or one that makes the result longer
 than Go allows, is a panic, an obligation like an index out of range. Anything
 else of these packages is refused with its reason: `strings.NewReplacer`
-(a `Replacer` is not modeled), `strings.NewReader`, a `strings.Builder`,
+(a `Replacer` is not modeled), `strings.NewReader`, a use of a
+`strings.Builder` other than those of a [buffer](#go-functions-that-are-pure),
 `strings.Lines` and the other functions that give an iterator,
 `strings.Title`, a `unicode.SpecialCase` (`unicode.TurkishCase.ToUpper`) and
 `strings.ToUpperSpecial` and its kind. As a proof cannot read them, the checker
