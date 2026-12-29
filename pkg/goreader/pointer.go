@@ -367,7 +367,7 @@ func (t *fn) findThrough(decl *ast.FuncDecl) {
 	if len(t.through) == 0 {
 		return
 	}
-	t.f.Hard = true
+	t.newForm()
 	var stack []ast.Node
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		if n == nil {
@@ -662,7 +662,7 @@ func (t *fn) lower(call *ast.CallExpr, keep []bool) (stmt Stmt, results []Expr) 
 		t.reject(call.Pos(), "this call is not read")
 	}
 	outs := t.outs
-	t.f.Hard = true
+	t.newForm()
 	targets := make([]string, 0, len(c.Results))
 	for _, v := range outs {
 		targets = append(targets, t.assigned(call.Pos(), v.Name(), v, t.name(v)))

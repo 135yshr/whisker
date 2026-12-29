@@ -82,7 +82,7 @@ func (t *fn) findBuffers(decl *ast.FuncDecl) {
 	if t.buffers == nil {
 		return
 	}
-	t.f.Hard = true
+	t.newForm()
 	var stack []ast.Node
 	// made are the []byte variables given to bytes.NewBuffer.
 	var made []*types.Var

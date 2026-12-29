@@ -206,8 +206,7 @@ func (t *fn) signature() {
 			t.reject(recv.Pos(), "a method of anything but a struct is read only with a value receiver of a type whose underlying type is a string, an integer, a bool or an array")
 		}
 		if ty.Kind != Struct && ty.Kind != PointerKind {
-			// Newly read: nothing that was proved may rest on it.
-			t.f.Hard = true
+			t.newForm()
 		}
 		if out() {
 			t.inoutParam(recv)
@@ -257,7 +256,7 @@ func (t *fn) signature() {
 		}
 	}
 	for _, p := range t.f.InOut {
-		t.f.Hard = true
+		t.newForm()
 		t.f.Results = append(t.f.Results, Param{Type: t.f.Params[p].Type})
 	}
 	for i := range sig.Results().Len() {
@@ -370,10 +369,18 @@ func (t *fn) typeOf(e ast.Expr) Type {
 	return rt
 }
 
+// newForm notes that the function has a form that was not read before. What
+// reads one calls this, and nothing else: a contract over it that is not
+// decided is then skipped, as it was, and is hard to prove (see Func.ReadsNew).
+func (t *fn) newForm() { t.f.New = true }
+
 func (t *fn) convert(pos token.Pos, ty types.Type) Type {
 	rt, why := t.r.convertType(ty)
 	if why != "" {
 		t.reject(pos, "%s", why)
+	}
+	if rt.Large() {
+		t.newForm()
 	}
 	return rt
 }
@@ -572,7 +579,7 @@ func (t *fn) returnValue(e ast.Expr, want Type) Expr {
 	if u, ok := ast.Unparen(e).(*ast.UnaryExpr); ok && u.Op == token.AND {
 		if v := t.usedVar(u.X); v != nil && t.local(v) && !isPointerType(v.Type()) && !t.through[v] {
 			if _, isBuffer := t.buffers[v]; !isBuffer {
-				t.f.Hard = true
+				t.newForm()
 				return &Ref{X: t.expr(u.X), T: want, At: t.pos(e.Pos())}
 			}
 		}

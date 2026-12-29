@@ -4164,13 +4164,26 @@ and differs does not pass so. That Go is a function that has, or calls one that 
   body assigns its variables;
 - a call in a loop of a function that has a loop or calls itself, or a loop in
   a function that calls itself;
-- a [package variable](#package-variables-that-are-read) read as what is written for it.
+- a [package variable](#package-variables-that-are-read) read as what is written for it,
+  or an error of the standard library named;
+- a `strings.Builder` or a `bytes.Buffer`, `make` with a capacity, a call of
+  `errors`, `fmt` or `strconv` that is read, a write through a pointer, the
+  address of a variable returned, a range over a string that names the byte
+  offset, a method of a type that is no struct, a local pointer, a local
+  variable that holds a function, or a struct of more than 4096 fields in all.
 
 ```text
 not proved: total (the solver did not decide it in 25000000 steps)
   tried: 10000 inputs did not break it, 10 of them from z3, seed 1
   reads Go: lib.Down (lib/lib.go:5)
 ```
+
+A contract over the Go of the last of these forms, or over another name of an
+error of the standard library, that is not decided and not tried (`-no-try`,
+fewer inputs than the 100 it passes on, a model that could not be compared with
+Go, a solver that crashed or was stopped) is `skipped`, with the reason, and so
+is a function that relies on it: none of them fails. A counterexample, and a
+model that differs from Go, still do.
 
 Over any other Go that is read, a contract that is not proved is `unknown` or `skipped`,
 and fails. A change to Go of these forms after which a contract is no longer
@@ -5835,7 +5848,7 @@ and `\`: of any other input, the quoted part is some string of which nothing is
 known, so what is proved of the message holds whatever it is, and a
 counterexample that rests on it is reported only when a run breaks too (the
 `requires` clauses of a type are not run, so for them such a counterexample is
-`unknown`). Where
+not reported: the type is `skipped`). Where
 the model is run against Go, input by input, the text is `strconv.Quote`'s of
 every string, so that what the Go code does with it is compared too. Another
 base (0, which reads prefixes and underscores, among them), a base or a bit

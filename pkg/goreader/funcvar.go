@@ -151,7 +151,7 @@ func (t *fn) findFuncVars(decl *ast.FuncDecl) {
 		t.reject(id.Pos(), "%s holds a function, and here it is used otherwise: %s", v.Name(), funcVarIs)
 		return true
 	})
-	t.f.Hard = true
+	t.newForm()
 }
 
 // choosable refuses the function f, named at e, that a variable may not hold.

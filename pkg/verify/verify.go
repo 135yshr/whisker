@@ -111,10 +111,11 @@ type Verification struct {
 	// when it rests on none: what it proved holds of a Go whose unicode
 	// package is of that version (see UnicodeVersionOf).
 	Unicode string
-	// Converts says that a builtin of convbuiltins.go, or a function of Go's
-	// errors, fmt or strconv, is translated: what is not decided here was
-	// left out before, and is no failure.
-	Converts bool
+	// Newly says that something is translated that was left out before: a
+	// builtin of convbuiltins.go, or Go read with a form that was not read
+	// (see goreader.Func.ReadsNew). What is not decided here is then no
+	// failure.
+	Newly bool
 	// Unsaid says that the translation has a value of which nothing is said
 	// (strconv.Quote of a text that is not plain, whether an error the
 	// standard library made is another): a counterexample may rest on a
@@ -712,9 +713,9 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	// converts is Verification.Converts, and unsaid Verification.Unsaid.
-	converts bool
-	unsaid   bool
+	// newly is Verification.Newly, and unsaid Verification.Unsaid.
+	newly  bool
+	unsaid bool
 	// textSizes is how long the text each symbol defined holds is written
 	// out, where it is more than one part, and longText is set once one is
 	// longer than maxTextSize (see textSize).
@@ -1477,7 +1478,7 @@ func eq(a, b val) string {
 func (t *translator) finishVerification(v *Verification) {
 	t.noteInductions(v)
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-	v.Models, v.Converts, v.Unsaid = t.models, t.converts, t.unsaid
+	v.Models, v.Newly, v.Unsaid = t.models, t.newly, t.unsaid
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
 	if t.unicode {
 		v.Unicode = unicodeVersion

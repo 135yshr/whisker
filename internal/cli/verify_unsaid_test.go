@@ -7,8 +7,9 @@ import (
 )
 
 // The clauses of a type are not run on a counterexample, so one that may rest
-// on the quoted text of which nothing is said is not reported as one.
-func TestACounterexampleForATypeThatRestsOnAQuotedTextIsUnknown(t *testing.T) {
+// on the quoted text of which nothing is said is not reported as one. The Go
+// that makes the text was not read before, so the type is skipped as it was.
+func TestACounterexampleForATypeThatRestsOnAQuotedTextIsNotReported(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
@@ -26,8 +27,8 @@ print(1)
 `)
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
 		"package lib\n\nimport \"fmt\"\n\nfunc Q(s string) (int, error) { return 0, fmt.Errorf(\"%q\", s) }\n")
-	out, errs, _ := verifyIn(t, path)
-	if !strings.Contains(out, "unknown: type Name (the solver found ") || strings.Contains(out, "counterexample: type Name") {
+	out, errs, code := verifyIn(t, path)
+	if code != 0 || !strings.Contains(out, "skipped: type Name (") || strings.Contains(out, "counterexample: type Name") {
 		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errs)
 	}
 }

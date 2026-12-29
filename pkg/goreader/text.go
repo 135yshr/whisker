@@ -272,7 +272,7 @@ func (t *fn) modelledCall(e *ast.CallExpr, std *Std, q string, args []Expr, res 
 		g.Results = append(g.Results, Param{Type: r})
 	}
 	g.Body = []Stmt{&Return{Values: []Expr{std}, At: at}}
-	// A message is often not proved anything of (see Func.HardToProve).
-	t.f.Hard = true
+	// A message is often not proved anything of (see Func.ReadsNew).
+	t.newForm()
 	return &Call{Func: g, Args: args, Results: std.T, At: at}
 }

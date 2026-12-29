@@ -29,7 +29,7 @@ func (t *translator) convBuiltin(name string, e *ast.CallExpr, shown ast.Expr, e
 	if len(e.Args) != 1 {
 		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
-	t.converts = true
+	t.newly = true
 	refused := func() (val, error) {
 		return val{}, unsup("%s is given something it is not supported for (%s)", name, ast.ExprString(shown))
 	}

@@ -216,7 +216,7 @@ func (t *fn) findLocalPointers(decl *ast.FuncDecl) {
 		}
 		return true
 	})
-	t.f.Hard = true
+	t.newForm()
 }
 
 // readsThrough reports whether the pointer id, in up, is only read through:

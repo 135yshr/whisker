@@ -21,7 +21,7 @@ func (t *translator) madeError(msg string) string {
 
 // stdErrors translates a function of errors.
 func (t *translator) stdErrors(e *goreader.Std, args []val) ([]string, error) {
-	t.converts = true
+	t.newly = true
 	if e.Name != "New" {
 		return nil, unsup("%s: errors.%s is not modeled", e.At, e.Name)
 	}
@@ -39,7 +39,7 @@ func (t *translator) stdFmt(e *goreader.Std, args []val) ([]string, error) {
 	if e.Name != "Sprintf" {
 		return nil, unsup("%s: fmt.%s is not modeled", e.At, e.Name)
 	}
-	t.usesStrings, t.converts = true, true
+	t.usesStrings, t.newly = true, true
 	var out []string
 	for _, p := range e.Format {
 		if p.Verb == 0 {
@@ -96,7 +96,7 @@ func (t *translator) stdStrconv(e *goreader.Std, args []val) ([]string, error) {
 		return nil, unsup("%s: strconv.%s is not modeled so", e.At, e.Name)
 	}
 	v := args[0]
-	t.usesStrings, t.converts = true, true
+	t.usesStrings, t.newly = true, true
 	switch e.Name {
 	case "Itoa", "FormatInt", "FormatUint":
 		if !v.sort.isInt() || v.sort.isRune {

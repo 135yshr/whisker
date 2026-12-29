@@ -255,6 +255,7 @@ func (t *translator) goResult(ty types.Type, out []val, err val, written string)
 
 // readsGo notes that the proof reads f and what it calls, and their tables.
 func (t *translator) readsGo(f *goreader.Func) {
+	t.newly = t.newly || f.ReadsNew()
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
 		if _, ok := goreader.Model(g); ok {
 			// A function of the standard library that is modeled is not

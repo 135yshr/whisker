@@ -3,6 +3,7 @@ package goreader
 import (
 	"fmt"
 	"go/types"
+	"slices"
 )
 
 // convertType gives the type that is read for t, or the reason it is not.
@@ -259,6 +260,33 @@ const pointerTo = "a pointer to anything but a struct, an integer, a bool or a s
 // maxArray is the longest array that is read: its zero value is written out
 // element by element.
 const maxArray = 64
+
+// Large reports whether t is, or holds, a struct of more than maxCells
+// fields in all, which was not read before (see Func.ReadsNew).
+func (t Type) Large() bool {
+	if t.Kind == Struct && t.cells() > maxCells {
+		return true
+	}
+	if t.Elem != nil && t.Elem.Large() {
+		return true
+	}
+	return slices.ContainsFunc(t.Fields, func(f Field) bool { return f.Type.Large() })
+}
+
+// cells counts the values the zero value of t holds, up to just past
+// maxWritten.
+func (t Type) cells() int {
+	n := 0
+	switch t.Kind {
+	case ArrayKind:
+		n = t.Len * t.Elem.cells()
+	case Struct:
+		for _, f := range t.Fields {
+			n = min(n+f.Type.cells(), maxWritten+1)
+		}
+	}
+	return min(max(n, 1), maxWritten+1)
+}
 
 // maxCells is the most elements an array holds in all, counting those of the
 // arrays its elements hold: its zero value is written out to the last of

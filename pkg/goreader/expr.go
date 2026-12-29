@@ -229,7 +229,7 @@ func (t *fn) sentinelRef(pos token.Pos, res sentinelResult) Expr {
 		t.reject(pos, "%s", res.why)
 	}
 	if !t.r.InModule(res.s.Pkg) {
-		t.f.Hard = true
+		t.newForm()
 	}
 	s := res.s
 	if !t.sentinels[s] {
@@ -644,7 +644,7 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			m := &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
 			if len(e.Args) == 3 {
 				m.Cap = t.expr(e.Args[2])
-				t.f.Hard = true
+				t.newForm()
 			}
 			return m
 		}

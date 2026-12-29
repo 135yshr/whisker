@@ -303,7 +303,7 @@ func (t *fn) rangeString(s *ast.RangeStmt, x Expr) []Stmt {
 	}
 	// The offset moves on before the body, which may leave the iteration.
 	head = append(head, &Assign{Targets: []string{off}, Values: []Expr{binary("+", offv, &RuneWidth{X: sv, At: offv, T: intT, Loc: at}, intT)}, At: at})
-	t.f.Hard = true
+	t.newForm()
 	loop, _ := t.loopBody(s.Pos(), index, intT, zeroLit(intT, at), &Len{X: rv, T: intT, At: at}, s.Body, head, own)
 	loop.Accs = append([]string{off}, loop.Accs...)
 	return append(before, loop)

@@ -598,7 +598,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 			return false, err
 		}
 	}
-	skipUnknownConversions(outcomes)
+	skipNewlyUnknown(outcomes)
 	// A requirement ID may be that of a clause of a type.
 	named := slices.Clone(order)
 	for _, stmt := range p.prog.Stmts {
@@ -618,21 +618,20 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	return true, nil
 }
 
-// unknownConversion says that o is one skipUnknownConversions reports as
-// skipped.
-func (o *outcome) unknownConversion() bool {
-	return o.converts && !o.held && o.err == nil && o.skipped == "" && o.rep.Status == verify.Unknown && len(o.differs) == 0
+// newlyUnknown says that o is one skipNewlyUnknown reports as skipped.
+func (o *outcome) newlyUnknown() bool {
+	undecided := o.rep.Status == verify.Unknown || o.rep.Status == verify.Undecided
+	return o.newly && !o.held && o.err == nil && o.skipped == "" && undecided && len(o.differs) == 0
 }
 
-// skipUnknownConversions reports as skipped what translates a conversion (see
-// verify.Verification.Converts) and is not decided: it was skipped before the
-// conversion was translated, so it does not start to fail. A counterexample,
-// of the solver or of a run, stands, and so does a model that differs from Go,
-// which is a mistake to see.
-func skipUnknownConversions(outcomes map[string]*outcome) {
+// skipNewlyUnknown reports as skipped what translates something that was left
+// out before (see verify.Verification.Newly) and is not decided, so it does not
+// start to fail. A counterexample, of the solver or of a run, stands, and so
+// does a model that differs from Go, which is a mistake to see.
+func skipNewlyUnknown(outcomes map[string]*outcome) {
 	for _, o := range outcomes {
-		if o != nil && o.unknownConversion() {
-			o.skipped = o.rep.Detail
+		if o != nil && o.newlyUnknown() {
+			o.skipped = orElse(o.rep.Detail, "it is not decided")
 		}
 	}
 }
