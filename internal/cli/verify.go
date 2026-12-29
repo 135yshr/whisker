@@ -454,7 +454,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 			c := resolveType(ct)
 			switch {
-			case c.skipped != "" && c.err == nil:
+			case (c.skipped != "" || c.unknownConversion()) && c.err == nil:
 				if skip == "" {
 					skip = fmt.Sprintf("it makes or reads a value of %s, whose requires clauses are skipped", ct.Name)
 				}
@@ -524,7 +524,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				if cf, ok := byName[callee]; ok {
 					c := resolve(cf)
 					switch {
-					case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
+					case (c.skipped != "" || c.unknownConversion()) && c.err == nil && (!promises(cf) || c.goRun):
 						if skips[i] == "" {
 							skips[i] = skippedCallee(callee, c)
 						}
@@ -696,7 +696,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			default:
 				c := resolve(cf)
 				switch {
-				case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
+				case (c.skipped != "" || c.unknownConversion()) && c.err == nil && (!promises(cf) || c.goRun):
 					if skip == "" {
 						skip = skippedCallee(callee, c)
 					}

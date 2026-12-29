@@ -618,13 +618,19 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	return true, nil
 }
 
+// unknownConversion says that o is one skipUnknownConversions reports as
+// skipped.
+func (o *outcome) unknownConversion() bool {
+	return o.converts && !o.held && o.err == nil && o.skipped == "" && o.rep.Status == verify.Unknown
+}
+
 // skipUnknownConversions reports as skipped what translates a conversion (see
 // verify.Verification.Converts) and is not decided: it was skipped before the
 // conversion was translated, so it does not start to fail. A counterexample,
 // of the solver or of a run, stands.
 func skipUnknownConversions(outcomes map[string]*outcome) {
 	for _, o := range outcomes {
-		if o != nil && o.converts && !o.held && o.err == nil && o.skipped == "" && o.rep.Status == verify.Unknown {
+		if o != nil && o.unknownConversion() {
 			o.skipped = o.rep.Detail
 		}
 	}

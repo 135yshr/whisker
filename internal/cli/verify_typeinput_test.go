@@ -72,7 +72,7 @@ func TestABodyThatBreaksTheClauseOfItsParametersTypeIsACounterexample(t *testing
 	// What g returns is taken from its contract, since its body is not
 	// expanded, so the solver's input is one only a run can confirm.
 	out, _ := verifyFile(t, dialect.Whisker, rangeType+
-		"fn g(n Int) Int\n  ensures result == n\n{\n  _ := toString(n)\n  n\n}\n"+
+		"fn g(n Int) Int\n  ensures result == n\n{\n  _ := toString([n])\n  n\n}\n"+
 		"fn flip(r Range) Range { Range(g(r.hi), r.lo) }\n")
 	if !strings.Contains(out, "counterexample: flip (r = Range(") || !strings.Contains(out, "Range requires lo <= hi") {
 		t.Errorf("got:\n%s", out)

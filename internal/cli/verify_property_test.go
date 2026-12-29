@@ -199,7 +199,7 @@ fn propCalls(x Int) {
 }
 
 fn propMessage(x Int) {
-  assert(true, toString(10 / x))
+  assert(true, toString([10 / x]))
 }
 
 fn propMessageDivides(x Int) {

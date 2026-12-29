@@ -108,7 +108,7 @@ func TestAPipeIntoABuiltinIsRefused(t *testing.T) {
 	_, err := translate(t, pipeInc+`fn f(xs List[Int]) List[Int]
   ensures result == xs
 {
-  xs |> reverse
+  xs |> sort
 }
 `, "f")
 	if err == nil {

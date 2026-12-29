@@ -153,7 +153,7 @@ func TestAGroupWithASkippedMemberIsNotProved(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
 	group := func(ensures string) string {
-		return `fn starts(s String) Bool { toString(len(s)) == s }
+		return `fn starts(s String) Bool { toString([len(s)]) == s }
 fn ping(n Int) Bool
   requires n >= 0
 {
