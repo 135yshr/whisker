@@ -2622,8 +2622,7 @@ Three tools use contracts:
   `verify` does not read either, and a Go error the program reads as its
   message (`"failed: " + e`, a binding, an argument) are not written yet: the
   function is skipped with the reason. An error that `verify` does not read
-  (an error made in a function, `errors.New` in a body or `fmt.Errorf`, a
-  wrapped error, a value of an error type of the module) leaves the Go
+  (a wrapped error, a value of an error type of the module) leaves the Go
   function not pure, and the program does not check, with the reason `verify`
   gives.
 
@@ -5231,7 +5230,8 @@ What is read:
   of these, or the buffer `WriteTo` writes to: it is not copied, passed to a
   call, returned, captured, held in a struct or a slice, assigned again, and
   its address is kept nowhere;
-- for an `error`, `nil` and a sentinel error (below);
+- for an `error`, `nil`, a sentinel error (below) and a new error made in the
+  function ([errors made and text](#errors-made-and-text));
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
   printing a panic would run its `Error` or `String` method);
@@ -5269,8 +5269,8 @@ of a pointer, an assignment to a field or through a pointer, comparing
 structs or arrays, with `==` or in a `switch` on one, and comparing two
 pointers but with `nil` (Go compares a pointer by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
-field, an `error` as a parameter or anywhere but the last result, an error made
-in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
+field, an `error` as a parameter or anywhere but the last result, a comparison
+of two errors neither of which is `nil` or a sentinel, a wrapped error, an error
 type of your own, floating point, goroutines, channels, `select`,
 `defer` and `recover`, function values and closures, a type `switch`,
 `goto`, a label on anything but a loop or a `switch`, more than 200 clauses
@@ -5744,6 +5744,22 @@ Go's reason, such as `cannot use ext.C (constant 3 of int type shared.N) as
 shared.N value`. A package of another module whose path is under your module's
 (a `go.mod` of its own, reached with `replace`) is read only for its types and
 constants; none of its functions is read.
+
+###### Errors made and text
+
+`errors.New(e)` of a string, and `fmt.Errorf` of a constant format with no verb,
+make a new error in the body of a function. It is not `nil`, it is no sentinel,
+and its message is the string. Two errors made so are never equal in Go, though
+their messages are, and `verify` does not tell one from another: a comparison of
+two errors, with `==`, `!=` or in a `switch`, is read only where one side is
+`nil` or a sentinel. `%w` is not read, and neither are `errors.Is`, `As`,
+`Unwrap` and `Join`. In Whisker, whether such an error is a sentinel
+(`e == pkg.errX`) is left open, as for any error the standard library made.
+
+A call of these from Whisker is not changed: it is Go that is not read. A Go
+function that calls one is [hard to
+prove](#contracts-over-go-that-is-only-run), and Lean has no model of them, so
+`export lean` leaves such a function out.
 
 ##### Go that is only run
 

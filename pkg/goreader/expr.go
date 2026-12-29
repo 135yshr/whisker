@@ -707,6 +707,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)
 	}
+	if fo.Pkg() != nil && recv == nil && slices.Contains(textFuncs[fo.Pkg().Path()], fo.Name()) {
+		return t.textCall(e, fo)
+	}
 	if fo.Pkg() == nil || !t.r.InModule(fo.Pkg().Path()) {
 		where := fo.Name()
 		if fo.Pkg() != nil {

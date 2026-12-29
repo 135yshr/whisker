@@ -71,6 +71,9 @@
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being
 //     the one byte WriteByte writes (see buffer.go, which lists the uses)
+//   - errors made in the body: errors.New(e) and fmt.Errorf of a constant
+//     format with no verb (see text.go). A comparison of two errors is read
+//     only where one is nil or a sentinel
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. Each has an ID of its own, so two with the
@@ -102,15 +105,15 @@
 // but a struct, an integer, a bool or a string, the address of a variable,
 // comparing two pointers but with nil, assignments to fields or through
 // pointers, comparing structs,
-// methods of anything but a struct, method values, errors made in a function
-// (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
+// methods of anything but a struct, method values, comparing two errors made in
+// a function, wrapping, error types of the module,
 // floating point, goroutines, channels, select, defer, recover,
 // function values and closures, type switches, goto and a label on anything
 // but a loop or a switch,
 // interface calls, generics, other package variables, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package
 // that imports it), and a call of anything outside the module (the standard
-// library included, but for the methods of a buffer).
+// library included, but for the methods of a buffer and the calls of text.go).
 //
 // # The representation
 //

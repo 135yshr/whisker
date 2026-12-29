@@ -278,16 +278,15 @@ func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
 	leanAccepts(t, r.Source)
 }
 
-// [AC6] An error made in a body (errors.New, fmt.Errorf), a wrapped error and
-// an error type of the module are not read: the function that calls the Go
-// function is left out, with the reason verify gives.
+// [AC6] A wrapped error, a formatted one and an error type of the module are
+// not read: the function that calls the Go function is left out, with the
+// reason verify gives.
 func TestAGoErrorThatIsNotReadLeavesTheFunctionOut(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ body, why string }{
-		"errors.New in a body": {"return 0, errors.New(\"zero\")", "a call of errors.New, which is outside the module, is not read"},
-		"fmt.Errorf":           {"return 0, fmt.Errorf(\"zero %d\", n)", "a call of fmt.Errorf, which is outside the module, is not read"},
-		"a wrapped error":      {"return 0, fmt.Errorf(\"wrap: %w\", ErrZero)", "a call of fmt.Errorf, which is outside the module, is not read"},
-		"an error type":        {"return 0, MyErr{Code: 1}", "an error of the type lib.MyErr is not read: an error type of the module is not read"},
+		"fmt.Errorf":      {"return 0, fmt.Errorf(\"zero %d\", n)", "fmt.Errorf is read only with a constant format that has no verb"},
+		"a wrapped error": {"return 0, fmt.Errorf(\"wrap: %w\", ErrZero)", "fmt.Errorf is read only with a constant format that has no verb"},
+		"an error type":   {"return 0, MyErr{Code: 1}", "an error of the type lib.MyErr is not read: an error type of the module is not read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
