@@ -1083,7 +1083,17 @@ func (g *generator) handing(depth int, plain []string, helpers int, held map[str
 			call = fmt.Sprintf("h%d(%s, %s, %s)", g.r.IntN(helpers), x, y, k)
 		}
 	}
-	switch g.r.IntN(5) {
+	switch g.r.IntN(6) {
+	case 5:
+		// The only operand of conversions.
+		// Assigned to a variable only, not through a pointer.
+		if g.r.IntN(2) == 0 && !strings.HasPrefix(to, "*") {
+			g.line(depth, "%s = int(int8(%s))", to, call)
+		} else {
+			g.vars++
+			g.line(depth, "n%d := (uint16(%s))", g.vars, call)
+			g.line(depth, "%s = int(n%d %% 97)", to, g.vars)
+		}
 	case 0:
 		g.line(depth, "%s", call)
 	case 1:

@@ -5186,7 +5186,10 @@ What is read:
   pointer names one of them. The call is a statement, the value of an
   assignment or of a `var` declaration (in the init of an `if` or a `switch`
   too), or what a `return` gives: not part of a condition, an operand or an
-  argument, where the order of what is read around it would matter. A pointer
+  argument, where the order of what is read around it would matter. There it
+  may be the only operand of a conversion or of parentheses
+  (`x := Tag(cut(&s, "-"))`), and what it gives is then assigned to a variable
+  or returned, not written through a pointer. A pointer
   of the function's own may be written (`*p = v`, `p.f = v`) and returned, as
   may `&v` of a local variable. A function that writes through a parameter is
   read only where Go calls it: a Whisker value is not written, so a `.wsk` file

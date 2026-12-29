@@ -32,7 +32,8 @@ import (
 //     argument or receiver that could hold a pointer names one of them;
 //   - the call is a statement, the value of an assignment or of a var
 //     declaration, or what a return gives, so that the order of what else is
-//     read and written around it is certain.
+//     read and written around it is certain. It may be the only operand of
+//     conversions there, x := T(f(&s)), which is assigned to a variable.
 //
 // Only Go calls such a function: a Whisker value is not written, so Read
 // refuses it.
@@ -518,6 +519,32 @@ func (t *fn) outCall(e ast.Expr) (*ast.CallExpr, bool) {
 	return call, true
 }
 
+// convertedOutCall is e where it calls a function that writes through a
+// pointer, alone or as the only operand of conversions, which wrap applies to
+// what the call gives. converted is set where there is one.
+func (t *fn) convertedOutCall(e ast.Expr) (call *ast.CallExpr, wrap func(Expr) Expr, converted, ok bool) {
+	var convs []*ast.CallExpr
+	for {
+		c, isCall := ast.Unparen(e).(*ast.CallExpr)
+		if !isCall {
+			return nil, nil, false, false
+		}
+		if tv, known := t.p.info.Types[ast.Unparen(c.Fun)]; !known || !tv.IsType() || len(c.Args) != 1 {
+			break
+		}
+		convs = append(convs, c)
+		e = c.Args[0]
+	}
+	call, ok = t.outCall(e)
+	wrap = func(x Expr) Expr {
+		for _, c := range slices.Backward(convs) {
+			x = t.conversion(c, x)
+		}
+		return x
+	}
+	return call, wrap, len(convs) > 0, ok
+}
+
 // outRoots are the variables that call hands to parameters written through.
 func (t *fn) outRoots(call *ast.CallExpr) (roots []*types.Var) {
 	fo, recv := staticCallee(t.p.info, call)
@@ -664,7 +691,14 @@ func (t *fn) goResults(call *ast.CallExpr) int {
 
 // outAssign reads an assignment of the results of a call that writes through
 // a pointer to lhs.
-func (t *fn) outAssign(lhs []ast.Expr, call *ast.CallExpr, at Pos) []Stmt {
+// wrap converts what the call gives, where converted is set.
+func (t *fn) outAssign(lhs []ast.Expr, call *ast.CallExpr, wrap func(Expr) Expr, converted bool, at Pos) []Stmt {
+	if converted {
+		// The call is then the only thing the statement evaluates.
+		if _, ok := ast.Unparen(lhs[0]).(*ast.Ident); !ok || len(lhs) != 1 {
+			t.reject(call.Pos(), "a conversion of what a call that writes through a pointer gives is read only where it is assigned to a variable, or returned")
+		}
+	}
 	if len(lhs) != t.goResults(call) {
 		t.reject(call.Pos(), "this assignment is not read")
 	}
@@ -687,7 +721,7 @@ func (t *fn) outAssign(lhs []ast.Expr, call *ast.CallExpr, at Pos) []Stmt {
 		if !keep[i] {
 			continue
 		}
-		val := results[i]
+		val := wrap(results[i])
 		if ty, ok := t.typeOfTarget(l); ok && (ty.Kind == Error) != (val.Type().Kind == Error) {
 			t.reject(l.Pos(), "an assignment of a %s to a %s is not read", val.Type().Go, ty.Go)
 		}

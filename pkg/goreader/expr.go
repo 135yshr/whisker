@@ -569,26 +569,7 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		return x
 	}
 	if tv, ok := t.p.info.Types[fun]; ok && tv.IsType() {
-		to := t.convert(e.Pos(), tv.Type)
-		x := t.expr(e.Args[0])
-		if (to.Kind == String) != (x.Type().Kind == String) {
-			switch {
-			case to.Kind == SliceKind && isRune(*to.Elem):
-				return &Runes{X: x, T: to, At: at}
-			case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
-				return &RunesString{X: x, T: to, At: at}
-			}
-			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
-		}
-		if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
-			t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
-		}
-		if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
-			// Go panics on a slice shorter than the array, and keeps its
-			// first elements of a longer one: the model has neither.
-			t.reject(e.Pos(), "a conversion of a slice to an array is not read")
-		}
-		return &Convert{X: x, T: to, At: at}
+		return t.conversion(e, t.expr(e.Args[0]))
 	}
 	var obj types.Object
 	switch f := fun.(type) {
@@ -680,6 +661,30 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	}
 	t.reject(e.Pos(), "a function value is not read")
 	return nil
+}
+
+// conversion reads the conversion e of x, what its operand is read as.
+func (t *fn) conversion(e *ast.CallExpr, x Expr) Expr {
+	at := t.pos(e.Pos())
+	to := t.convert(e.Pos(), t.p.info.Types[ast.Unparen(e.Fun)].Type)
+	if (to.Kind == String) != (x.Type().Kind == String) {
+		switch {
+		case to.Kind == SliceKind && isRune(*to.Elem):
+			return &Runes{X: x, T: to, At: at}
+		case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
+			return &RunesString{X: x, T: to, At: at}
+		}
+		t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
+	}
+	if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
+		t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
+	}
+	if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
+		// Go panics on a slice shorter than the array, and keeps its
+		// first elements of a longer one: the model has neither.
+		t.reject(e.Pos(), "a conversion of a slice to an array is not read")
+	}
+	return &Convert{X: x, T: to, At: at}
 }
 
 // call reads a call of the function fo, which has to be in the module and read

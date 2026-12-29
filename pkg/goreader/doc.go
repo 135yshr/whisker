@@ -72,7 +72,8 @@
 //     is written through is read as taking the T and giving it back as one
 //     more result (Func.InOut), and so is a pointer receiver that writes. The
 //     call is a statement, an assignment, a var declaration or a return, given
-//     &x of a local variable or a pointer of the function's own; &v of a local
+//     &x of a local variable or a pointer of the function's own, and may be
+//     the only operand of a conversion there; &v of a local
 //     variable may be returned (see pointer.go, which lists the rules)
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being

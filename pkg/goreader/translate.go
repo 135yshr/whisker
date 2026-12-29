@@ -452,7 +452,7 @@ func (t *fn) ret(s *ast.ReturnStmt) []Stmt {
 	// their place among what is returned.
 	lowered := map[int]Expr{}
 	for i, e := range s.Results {
-		call, ok := t.outCall(e)
+		call, wrap, converted, ok := t.convertedOutCall(e)
 		if !ok {
 			continue
 		}
@@ -462,8 +462,14 @@ func (t *fn) ret(s *ast.ReturnStmt) []Stmt {
 		for j := range keep {
 			keep[j] = true
 		}
+		if converted && n != 1 {
+			t.reject(e.Pos(), "this return is not read")
+		}
 		stmt, vals := t.lower(call, keep)
 		before = append(before, stmt)
+		if converted {
+			vals[0] = wrap(vals[0])
+		}
 		if len(s.Results) == 1 && n == len(results) {
 			for j, v := range vals {
 				lowered[j] = v
@@ -705,8 +711,8 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{v}, At: at}}
 	}
 	if len(s.Rhs) == 1 {
-		if call, ok := t.outCall(s.Rhs[0]); ok {
-			return t.outAssign(s.Lhs, call, at)
+		if call, wrap, converted, ok := t.convertedOutCall(s.Rhs[0]); ok {
+			return t.outAssign(s.Lhs, call, wrap, converted, at)
 		}
 		if id, ok := s.Lhs[0].(*ast.Ident); ok && len(s.Lhs) == 1 {
 			if out, ok := t.ownDef(id, s.Rhs[0], at); ok {
@@ -787,12 +793,12 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 			vs := spec.(*ast.ValueSpec)
 			at := t.pos(vs.Pos())
 			if len(vs.Values) == 1 {
-				if call, ok := t.outCall(vs.Values[0]); ok {
+				if call, wrap, converted, ok := t.convertedOutCall(vs.Values[0]); ok {
 					lhs := make([]ast.Expr, len(vs.Names))
 					for i, n := range vs.Names {
 						lhs[i] = n
 					}
-					out = append(out, t.outAssign(lhs, call, at)...)
+					out = append(out, t.outAssign(lhs, call, wrap, converted, at)...)
 					continue
 				}
 				if len(vs.Names) == 1 {
