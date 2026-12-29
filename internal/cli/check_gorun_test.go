@@ -31,9 +31,11 @@ func (v Version) Less(o Version) bool {
 }
 
 func Sum(n int) int {
-	total := 0
-	for i := n; i > 0; i-- {
-		total += i
+	total, i := 0, n
+again:
+	if i > 0 {
+		total, i = total+i, i-1
+		goto again
 	}
 	return total
 }
@@ -119,6 +121,53 @@ func TestCheckBreaksAContractTheGoDoesNotKeep(t *testing.T) {
 			t.Parallel()
 			out, errs, code := checkIn(t, runGoApp(t, tt.src))
 			if code != 1 || !strings.Contains(out, "counterexample: ") || !strings.Contains(out, tt.want) || strings.Contains(out, "All checks passed") {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+		})
+	}
+}
+
+// A contract over Go that is read with a form a proof is often not found
+// through is tried as one over Go that is not read: where neither z3 nor a run
+// tells, check passes and says that it is not proved, of what rests on it too.
+// One that an input breaks fails, one that is proved is proved, and one that is
+// not tried fails. A loop that counts up is not such a form.
+func TestCheckTriesGoThatIsHardToProve(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	const lib = "package lib\n\nvar weights = [4]int{1, 2, 3, 4}\n\n" +
+		"func Down(n int) int {\n\ttotal := 0\n\tfor i := n; i > 0; i-- {\n\t\ttotal += i\n\t}\n\treturn total\n}\n\n" +
+		"func Up(n int) int {\n\ttotal := 0\n\tfor i := 0; i < n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n\n" +
+		"// Halves is wrong at 640 alone.\nfunc Halves(n int) int {\n\tc := 0\n\tfor i := 0; i < 2; i++ {\n\t\tfor j := n; j > 0; j /= 2 {\n\t\t\tc++\n\t\t}\n\t}\n\tif n == 640 {\n\t\treturn -1\n\t}\n\treturn c\n}\n\n" +
+		"func Weight(n int) int { return weights[n&3] }\n"
+	const down = "fn total(n Int) Int\n  requires n >= 0 && n <= 1000\n  ensures result == n * (n + 1) / 2\n{\n  lib.down(n)\n}\n"
+	for name, tt := range map[string]struct {
+		src  string
+		args []string
+		code int
+		want []string
+	}{
+		"not decided": {src: down + "\nfn next(n Int) Int\n  requires n >= 0 && n <= 1000\n  ensures result == n * (n + 1) / 2 + 1\n{\n  total(n) + 1\n}\n", want: []string{
+			"not proved: total (", "  tried: 10000 inputs did not break it", "  reads Go: lib.Down (lib/lib.go:5)\n", "not proved: next (", "but 2 contracts are not proved"}},
+		"not tried":     {src: down, args: []string{"-no-try"}, code: 1, want: []string{"unknown: total ("}},
+		"wrong":         {src: strings.Replace(down, "/ 2", "/ 2 + 1", 1), code: 1, want: []string{"counterexample: total ("}},
+		"not supported": {src: "fn halves(n Int) Int\n  requires n <= 600\n  ensures result >= 0\n{\n  lib.halves(n)\n}\n", want: []string{"not proved: halves (", "  tried: 10000 "}},
+		"not supported, and wrong at a number of the Go": {src: "fn halves(n Int) Int\n  ensures result >= 0\n{\n  lib.halves(n)\n}\n", code: 1, want: []string{"counterexample: halves (n = 640)"}},
+		"proved":             {src: "fn weight(n Int) Int\n  ensures result >= 1 && result <= 4\n{\n  lib.weight(n)\n}\n", want: []string{"proved: weight\n", "\nAll checks passed\n"}},
+		"a loop that counts": {src: strings.Replace(down, "lib.down", "lib.up", 1), code: 1, want: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := runGoApp(t, tt.src)
+			writeGuardFile(t, filepath.Dir(path), "lib/lib.go", lib)
+			out, errs, code := checkIn(t, append(tt.args, path)...)
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			if code != tt.code || t.Failed() {
 				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
 		})

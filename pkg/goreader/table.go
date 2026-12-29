@@ -85,6 +85,7 @@ func (t *fn) tableRef(pos token.Pos, p *pkgData, v *types.Var) Expr {
 	if res.t == nil {
 		t.reject(pos, "%s", res.why)
 	}
+	t.f.Hard = true
 	if !slices.Contains(t.f.Tables, res.t) {
 		t.f.Tables = append(t.f.Tables, res.t)
 	}

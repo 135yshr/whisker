@@ -796,6 +796,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}
+	if t.loop != nil && (callee.Loops || callee.Recursive) {
+		t.f.Hard = true
+	}
 	if callee.Loops {
 		t.f.Loops = true
 	}

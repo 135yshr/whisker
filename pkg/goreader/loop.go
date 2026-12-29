@@ -89,6 +89,9 @@ func (t *fn) whileStmt(s *ast.ForStmt, to *jumpTarget) []Stmt {
 		to.post = func() []Stmt { return t.stmt(s.Post) }
 	}
 	var cond Expr
+	if s.Init != nil || s.Post != nil || t.loop != nil {
+		t.f.Hard = true
+	}
 	f := &loopFrame{body: s.Body, at: s.Pos(), lowered: true}
 	stmts := t.inLoop(f, func() []Stmt {
 		if s.Cond == nil {
@@ -225,6 +228,9 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 			t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
 		}
 		et := t.convert(id.Pos(), obj.Type())
+		if t.changes(s.Body, obj) != unchanged {
+			t.f.Hard = true
+		}
 		own[obj] = true
 		head = append(head, &Assign{
 			Targets: []string{t.name(obj)},
@@ -286,6 +292,7 @@ func (t *fn) rangeKey(s *ast.RangeStmt, id *ast.Ident, hidden string, vt Type, o
 	if t.changes(s.Body, obj) == unchanged {
 		return t.name(obj), nil
 	}
+	t.f.Hard = true
 	own[obj] = true
 	at := t.pos(s.Pos())
 	return hidden, []Stmt{&Assign{Targets: []string{t.name(obj)}, Values: []Expr{&Var{Name: hidden, T: vt, At: at}}, At: at}}

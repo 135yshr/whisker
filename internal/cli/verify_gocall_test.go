@@ -114,7 +114,7 @@ func TestVerifyStrictDoesNotProveAGoFunctionThatIsNotRead(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(out, "not proved: total (") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	if !strings.Contains(out, "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
+	if !strings.Contains(out, "loop/loop.go:5: a label on anything but a loop or a switch is not read") {
 		t.Errorf("the construct and where it is should be named:\n%s", out)
 	}
 	if out, errs, code = verifyIn(t, "-strict", "-no-try", path); code != 1 || !strings.HasPrefix(out, "skipped: total (") {

@@ -14,7 +14,7 @@ func pureApp(t *testing.T, mainWsk string) string {
 	writeModTree(t, dir, map[string]string{
 		"go.mod":               "module example.com/app\n\ngo 1.27\n",
 		"password/password.go": passwordGo,
-		"loop/loop.go":         "package loop\n\nfunc Sum(n int) int {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n",
+		"loop/loop.go":         "package loop\n\nfunc Sum(n int) int {\n\ttotal, i := 0, 1\nagain:\n\tif i <= n {\n\t\ttotal, i = total+i, i+1\n\t\tgoto again\n\t}\n\treturn total\n}\n",
 		"calc/calc.go":         "package calc\n\nimport \"example.com/app/password\"\n\nfunc Quad(n int) int { return password.Double(password.Double(n)) }\n",
 		"viaLoop/vialoop.go":   "package viaLoop\n\nimport \"example.com/app/loop\"\n\nfunc Twice(n int) int { return loop.Sum(n) * 2 }\n",
 		"main.wsk":             mainWsk,
@@ -64,7 +64,7 @@ func TestPureFnCallsAGoFunctionWithALoopThatHasNoEffects(t *testing.T) {
 func TestPureFnCallingAGoFunctionWithAnEffectFails(t *testing.T) {
 	t.Parallel()
 	env := offlineGo(t)
-	const count = "package count\n\nvar calls int\n\nfunc Sum(n int) int {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal += i\n\t}\n\tcalls++\n\treturn total\n}\n"
+	const count = "package count\n\nvar calls int\n\nfunc Sum(n int) int {\n\ttotal, i := 0, 1\nagain:\n\tif i <= n {\n\t\ttotal, i = total+i, i+1\n\t\tgoto again\n\t}\n\tcalls++\n\treturn total\n}\n"
 	const via = "package via\n\nimport \"example.com/app/count\"\n\nfunc Twice(n int) int { return count.Sum(n) * 2 }\n"
 	for call, name := range map[string]string{"count.sum": "count", "via.twice": "via"} {
 		app := pureApp(t, "import go \"example.com/app/"+name+"\"\n\nfn total(n Int) Int { "+call+"(n) }\nprint(total(3))\n")
@@ -75,8 +75,8 @@ func TestPureFnCallingAGoFunctionWithAnEffectFails(t *testing.T) {
 		}
 		for _, want := range []string{
 			"function total is pure, so it cannot call " + call + ", which has side effects",
-			"count/count.go:7: a loop whose condition is not i < a bound that does not change is not read",
-			"count/count.go:10: it changes",
+			"count/count.go:7: a label on anything but a loop or a switch is not read",
+			"count/count.go:12: it changes",
 			"declare it as effect fn",
 		} {
 			if !strings.Contains(err.Error(), want) {

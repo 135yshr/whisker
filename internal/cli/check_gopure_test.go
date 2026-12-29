@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const loopGo = "package loop\n\nfunc Sum(n int) int {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n"
+const loopGo = "package loop\n\nfunc Sum(n int) int {\n\ttotal, i := 0, 1\nagain:\n\tif i <= n {\n\t\ttotal, i = total+i, i+1\n\t\tgoto again\n\t}\n\treturn total\n}\n"
 
 // pureGoApp is goApp with a package that has a loop beside password.
 func pureGoApp(t *testing.T, mainWsk string) string {
@@ -125,7 +125,7 @@ func TestCheckTriesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
 	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  requires n <= 1000\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
 	out, errs, code := checkIn(t, path)
 	for _, want := range []string{
-		"not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read",
+		"not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:5: a label on anything but a loop or a switch is not read",
 		"\n  tried: ",
 		"\nAll checks passed, but 1 contract is not proved: it was only tried on generated inputs (named above)\n",
 	} {

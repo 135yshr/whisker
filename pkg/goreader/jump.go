@@ -97,6 +97,7 @@ func (t *fn) jump(to *jumpTarget, brk bool, at Pos) []Stmt {
 	if t.loop == to.in {
 		switch {
 		case !to.loop:
+			t.f.Hard = true
 			return []Stmt{&leaveSwitch{to: to}}
 		case brk:
 			return []Stmt{&Break{At: at}}
@@ -285,6 +286,7 @@ func (t *fn) clauseBody(clauses []ast.Stmt, i int) []Stmt {
 	if len(list) > 0 {
 		if b, ok := list[len(list)-1].(*ast.BranchStmt); ok && b.Tok == token.FALLTHROUGH {
 			t.fallen++
+			t.f.Hard = true
 			if t.fallen > maxFallen {
 				t.reject(b.Pos(), "a function with more than %d clauses to fall through to is not read", maxFallen)
 			}
@@ -297,6 +299,7 @@ func (t *fn) clauseBody(clauses []ast.Stmt, i int) []Stmt {
 // labeled reads a statement with a label: a loop or a switch, which a break or
 // a continue may name.
 func (t *fn) labeled(s *ast.LabeledStmt) []Stmt {
+	t.f.Hard = true
 	switch b := s.Stmt.(type) {
 	case *ast.ForStmt:
 		return t.loopStmt(s.Label.Name, func(to *jumpTarget) []Stmt { return t.forStmt(b, to) })

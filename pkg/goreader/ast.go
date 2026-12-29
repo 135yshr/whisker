@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -197,6 +198,23 @@ type Func struct {
 	// through others: it is then in a cycle of Calls. It may have loops, and
 	// call itself in one.
 	Recursive bool
+	// Hard reports whether the function itself has a form a proof is often
+	// not found through (see HardToProve).
+	Hard bool
+}
+
+// HardToProve reports whether f, or a function it calls, is read with a form
+// that verify may have to leave unproved: a loop that neither counts up to a
+// bound nor is one with only a condition outside any other, a loop with a
+// label, a range whose body assigns its variables, a break that leaves a
+// switch, a fallthrough, a call in a loop of a function that has one or calls
+// itself, a loop in a function that calls itself, or a package variable. What
+// a contract over it that is not proved comes to is then what it comes to over
+// Go that is not read: it is tried, and named as not proved.
+func (f *Func) HardToProve() bool {
+	return slices.ContainsFunc(append(f.Reached(), f), func(g *Func) bool {
+		return g.Hard || g.Loops && g.Recursive
+	})
 }
 
 // Reached lists the functions f calls, directly or not, each once, in the
