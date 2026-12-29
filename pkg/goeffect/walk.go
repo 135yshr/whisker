@@ -45,6 +45,8 @@ type walk struct {
 	opaque *Effect
 	// opaqueAny says that such a method may change what a slice or a map holds.
 	opaqueAny bool
+	// assigns says that it may give what a pointer points at another value.
+	assigns bool
 	// unwraps says that the errors an error joins are asked of it.
 	unwraps bool
 
@@ -70,6 +72,9 @@ type item struct {
 	// called are the names of functions that are called where they are
 	// written, whose call is judged with its arguments.
 	called map[*ast.Ident]bool
+	// lent are the calls whose result is given to a function that leaves it as
+	// it is and keeps nothing of it.
+	lent map[ast.Expr]bool
 }
 
 // dynamic is a value of an interface whose methods may be called: those named,
@@ -170,6 +175,15 @@ func (w *walk) source() string {
 				fmt.Fprintf(&b, "not printed: %v", err)
 			}
 			b.WriteString("\n")
+			// Which package a name is of is written in the imports of the file.
+			ast.Inspect(n, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					if o := p.info.ObjectOf(id); o != nil && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
+						fmt.Fprintf(&b, "%s.%s\n", o.Pkg().Path(), o.Name())
+					}
+				}
+				return true
+			})
 		}
 		parts[b.String()] = true
 	}
@@ -204,10 +218,6 @@ func (w *walk) source() string {
 				}
 			case *types.TypeName:
 				typed(o.Type())
-			}
-			// Which package a name is of is written in the imports of the file.
-			if o := it.p.info.ObjectOf(id); o != nil && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
-				parts[fmt.Sprintf("%s is of %s", o.Name(), o.Pkg().Path())] = true
 			}
 			return true
 		})
@@ -323,7 +333,7 @@ func (w *walk) changesOf(m *memory) *Effect {
 	if w.opaque != nil {
 		t := m.changeable()
 		if t == nil && w.opaqueAny {
-			t = m.any()
+			t = m.any(w.assigns, false)
 		}
 		if t != nil {
 			return &Effect{At: w.opaque.At, What: fmt.Sprintf("%s, which may change a %s that outlives the call", w.opaque.What, name(t))}
@@ -1054,7 +1064,7 @@ func (w *walk) changesInside(at string, t types.Type) {
 	if w.opaque == nil {
 		w.opaque = &Effect{At: at, What: "it calls a method of a " + types.TypeString(t, (*types.Package).Name)}
 	}
-	w.opaqueAny, w.unwraps = true, true
+	w.opaqueAny, w.unwraps, w.assigns = true, true, true
 }
 
 // write notes that e is given a value.

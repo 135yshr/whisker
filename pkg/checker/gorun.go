@@ -195,6 +195,10 @@ func typeNames(t ast.TypeExpr) []string {
 			for _, a := range t.Args {
 				look(a)
 			}
+		case *ast.BasicType: // List[S], Dict[S]
+			for _, a := range t.Args {
+				look(a)
+			}
 		case *ast.TupleTypeExpr:
 			for _, e := range t.Elems {
 				look(e)

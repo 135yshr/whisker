@@ -182,12 +182,20 @@ func stdKnown(fn *types.Func) bool {
 	return p != nil && isMethod && !slices.Contains(p.not, name) && slices.Contains(p.only, typ+".*")
 }
 
+// givesKept reports whether fn gives memory that its package keeps, which others
+// are given too: hash/crc32 and hash/crc64 make each table once.
+func givesKept(fn *types.Func) bool { return fn.Name() == "MakeTable" }
+
 // stdValue looks at fn, of the standard library, where it is not called by
 // name: what it will be given is not known.
 func (w *walk) stdValue(fn *types.Func, at string) {
 	_, shown := stdName(fn)
 	if !stdKnown(fn) {
 		w.odd(at, "it uses %s, which is not known to have no side effects", shown)
+		return
+	}
+	if givesKept(fn) {
+		w.odd(at, "it uses %s as a value, and what is done with the table it gives is not known", shown)
 		return
 	}
 	sig := fn.Type().(*types.Signature)
@@ -218,8 +226,13 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 	if path == "fmt" {
 		w.formatted(it, fn, call)
 	}
-	if name == "MakeTable" { // of hash/crc32 and hash/crc64, which keep the tables they give
+	if givesKept(fn) && !it.lent[call] {
 		w.roots.add(sig.Results().At(0).Type())
+	}
+	if path == "hash/crc32" || path == "hash/crc64" {
+		for _, arg := range call.Args {
+			it.lent[ast.Unparen(arg)] = true
+		}
 	}
 	for i, arg := range call.Args {
 		var param types.Type
@@ -249,6 +262,7 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 					w.opaque = &Effect{At: at, What: "it calls " + shown}
 				}
 				w.opaqueAny = w.opaqueAny || path == "sort" || path == "container/heap" || !known
+				w.assigns = w.assigns || !known
 			}
 		}
 	}

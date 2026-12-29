@@ -10,7 +10,7 @@ import (
 // prepare notes what each local variable of the item is given.
 func (it *item) prepare() {
 	it.given, it.unknown = map[*types.Var][]ast.Expr{}, map[*types.Var]bool{}
-	it.judging, it.called = map[*types.Var]bool{}, map[*ast.Ident]bool{}
+	it.judging, it.called, it.lent = map[*types.Var]bool{}, map[*ast.Ident]bool{}, map[ast.Expr]bool{}
 	info := it.p.info
 	local := func(e ast.Expr) *types.Var {
 		id, ok := ast.Unparen(e).(*ast.Ident)

@@ -101,6 +101,17 @@ func F(s string) bool { return re.MatchString(s) }`,
 var re = regexp.MustCompile("a+")
 func cut(s *string) { *s = (*s)[1:] }
 func F(s string) bool { cut(&s); return re.MatchString(s) }`,
+		"a regular expression beside generic code and a sort": `import ("regexp"; "sort")
+var re = regexp.MustCompile("a+")
+type by []rune
+func (b by) Len() int { return len(b) }
+func (b by) Less(i, j int) bool { return b[i] < b[j] }
+func (b by) Swap(i, j int) { b[i], b[j] = b[j], b[i] }
+func rev[T any](xs []T) { for i, j := 0, len(xs)-1; i < j; i, j = i+1, j-1 { xs[i], xs[j] = xs[j], xs[i] } }
+func F(s string) bool { b := []rune(s); sort.Sort(by(b)); rev(b); return re.MatchString(string(b)) }`,
+		"a table hash/crc32 keeps, beside a list of numbers": `import "hash/crc32"
+func fill(xs []uint32) { xs[0] = 1 }
+func F(s string) uint32 { xs := make([]uint32, 3); fill(xs); return crc32.Update(xs[0], crc32.MakeTable(crc32.Castagnoli), []byte(s)) }`,
 		"a sort of its own": `import "sort"
 func F(s string) string { b := []rune(s); sort.Slice(b, func(i, j int) bool { return b[i] < b[j] }); return string(b) }`,
 		"a function kept in a variable": `var fold = func(r rune) rune { return r | 32 }
@@ -246,6 +257,23 @@ func TestAVariableOfAnotherPackageThatIsChanged(t *testing.T) {
 }
 
 // The digest of what a function runs follows each part of it, and nothing else.
+// Swapping the packages of two imports changes what a function does.
+func TestSourceOfSwappedImports(t *testing.T) {
+	digest := func(a, b string) string {
+		j, eff := analyzer(t, map[string]string{
+			"x": "func F(n int) int { return n + 1 }", "y": "func F(n int) int { return n + 2 }",
+			"lib": "import a \"m/" + a + "\"\nimport b \"m/" + b + "\"\nfunc F(n int) int { return a.F(n)*2 + b.F(n) }",
+		}).Func("m/lib", "F")
+		if eff != nil {
+			t.Fatal(eff)
+		}
+		return j.Source
+	}
+	if digest("x", "y") == digest("y", "x") {
+		t.Error("the same source")
+	}
+}
+
 func TestSource(t *testing.T) {
 	const lib = `import enc "encoding/base64"
 type T struct{ N int }

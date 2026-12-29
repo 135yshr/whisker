@@ -128,7 +128,9 @@ type memory struct {
 	// pointed are those of direct that a pointer is to, which may be a part of
 	// a struct; one a slice is of may only be in an array.
 	pointed []types.Type
-	seen    []types.Type
+	// sliced are those of direct that a slice is of.
+	sliced []types.Type
+	seen   []types.Type
 	// anError says that an error is among them, which may be any.
 	anError bool
 }
@@ -198,6 +200,7 @@ func (m *memory) add(t types.Type) {
 	case *types.Interface:
 		m.anError = m.anError || isError(t)
 	case *types.Slice:
+		m.sliced = append(m.sliced, u.Elem())
 		m.lead(u.Elem())
 	case *types.Pointer:
 		m.pointed = append(m.pointed, u.Elem())
@@ -233,6 +236,7 @@ func (m *memory) parts(t types.Type) {
 	switch u := t.Underlying().(type) {
 	case *types.Array:
 		m.inArray = append(m.inArray, u.Elem())
+		m.sliced = append(m.sliced, u.Elem())
 		m.parts(u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
@@ -257,7 +261,7 @@ func hasExportedField(n *types.Named) bool {
 // meets answers the type of memory that wr may write and m has, or nil.
 func (m *memory) meets(wr write) types.Type {
 	if slices.ContainsFunc(wr.path, isGeneric) {
-		if t := m.any(); t != nil {
+		if t := m.any(true, wr.isSlice); t != nil {
 			return t
 		}
 	}
@@ -347,10 +351,12 @@ func copied(t types.Type) types.Type {
 	return nil
 }
 
-// any is a type of memory in m that something may change, or nil.
-func (m *memory) any() types.Type {
+// any is a type of memory in m that something may change, or nil. One whose
+// methods leave it as it is counts where assigned says that it may be given
+// another value, or only where that is an element of a slice, elements.
+func (m *memory) any(assigned, elements bool) types.Type {
 	for _, t := range m.direct {
-		if !stdStays(t) {
+		if !stdStays(t) || assigned && (!elements || has(m.sliced, t)) {
 			return t
 		}
 	}

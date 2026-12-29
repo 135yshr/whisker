@@ -301,6 +301,19 @@ func F() string { return fmt.Sprint(map[float64]int{math.NaN(): 1, math.NaN(): 2
 		{"a map with keys that hold a float", `import ("fmt"; "math")
 type k struct{ x complex128; n int }
 func F() string { return fmt.Sprintf("%v", []map[k]int{{k{complex(math.NaN(), 0), 1}: 1}}) }`},
+		{"a regexp that a generic function sets", `import "regexp"
+var r = regexp.MustCompile("a")
+func set[T any](p *T, v T) { *p = v }
+func F(s string) bool { old := r.MatchString(s); set(r, *regexp.MustCompile("b")); return old }`},
+		{"a variable of the standard library that a generic function sets", `import "encoding/base64"
+func set[T any](p *T, v T) { *p = v }
+func F(b []byte) string { s := base64.StdEncoding.EncodeToString(b); set(base64.StdEncoding, *base64.URLEncoding); return s }`},
+		{"a regexp that package reflect sets", `import ("reflect"; "regexp")
+var r = regexp.MustCompile("a")
+func Set(s string) int { reflect.ValueOf(r).Elem().Set(reflect.ValueOf(regexp.MustCompile(s)).Elem()); return 1 }
+func F(s string) bool { return r.MatchString(s) }`},
+		{"a table of a function value", `import "hash/crc32"
+func F() int { mk := crc32.MakeTable; t := mk(crc32.IEEE); t[0]++; return int(t[0]) }`},
 	} {
 		if _, eff := analyzer(t, map[string]string{"lib": c.src}).Func("m/lib", "F"); eff == nil {
 			t.Errorf("%s: no effect found", c.name)
