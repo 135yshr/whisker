@@ -120,3 +120,27 @@ func TestACounterexampleAfterALoopWithAnInvariantIsARun(t *testing.T) {
 		t.Errorf("xs = %q, not a list with a positive element", r.Args)
 	}
 }
+
+// A variable whose address a pointer that is written through was given holds
+// what is written, so that is what an invariant reads under its name, and not
+// what it held when the address was taken.
+func TestAnInvariantReadsWhatAPointerWrote(t *testing.T) {
+	t.Parallel()
+	const goSrc = `func Inv(n int) int {
+	v := n
+	p := &v
+	i := 0
+	for *p > 0 {
+		*p = *p / 2
+		i = 5
+	}
+	return i
+}
+`
+	const src = "invariant lib.inv at \"lib/lib.go:7\"\n  %s\n\nfn f(n Int) Int\n  requires n >= 0\n  ensures result == 0 || result == 5\n{\n  lib.inv(n)\n}\n"
+	r := goRun(t, goSrc, fmt.Sprintf(src, "v == n && (i == 0 || i == 5)"), "f")
+	if r.Status != verify.Unknown || !strings.Contains(r.Violates, "is kept by an iteration") {
+		t.Errorf("v == n, which is false after an iteration: got %+v", r)
+	}
+	wantProved(t, goRun(t, goSrc, fmt.Sprintf(src, "v >= 0 && v <= n && (i == 0 || i == 5)"), "f"))
+}

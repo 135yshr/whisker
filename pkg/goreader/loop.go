@@ -133,7 +133,13 @@ func (t *fn) visible(pos token.Pos) []Visible {
 			// and it is read as the string of what is written to it.
 			continue
 		}
-		out = append(out, Visible{Go: name, Name: t.names[v], Var: v})
+		known := t.names[v]
+		// What a pointer to v has written is under the pointer's name, and
+		// v's own holds what it did when its address was taken.
+		if s, ok := t.stoodIn[v]; ok && s.from <= pos {
+			known = t.names[s.p]
+		}
+		out = append(out, Visible{Go: name, Name: known, Var: v})
 	}
 	return out
 }

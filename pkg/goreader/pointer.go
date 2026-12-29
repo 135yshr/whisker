@@ -461,8 +461,16 @@ func (t *fn) ownPointer(decl *ast.FuncDecl, v *types.Var) {
 	t.reject(v.Pos(), "%s is written through, and is not a pointer of the function's own: %s", v.Name(), handedIs)
 }
 
+// standIn is the pointer p that stands for a variable from the position from.
+type standIn struct {
+	p    *types.Var
+	from token.Pos
+}
+
 // deadAfter refuses p := &v, at at, where v may be used after it: p and v
-// would then be two names for what p writes.
+// would then be two names for what p writes. What is read writes what p points
+// at under p's name alone, so from there on that name is where v is too: an
+// invariant that names v reads it (see visible).
 func (t *fn) deadAfter(decl *ast.FuncDecl, p, v *types.Var, at ast.Node) {
 	named := slices.ContainsFunc(t.named, func(n *Var) bool { return n.Name == t.names[v] })
 	// Declared in the same block, v is not come back to but by being
@@ -470,6 +478,10 @@ func (t *fn) deadAfter(decl *ast.FuncDecl, p, v *types.Var, at ast.Node) {
 	if !t.local(v) || v.Parent() != p.Parent() || named || isPointerType(v.Type()) {
 		t.reject(at.Pos(), "%s := &%s is read only of a variable declared in the same block that is not used after: %s would share it", p.Name(), v.Name(), p.Name())
 	}
+	if t.stoodIn == nil {
+		t.stoodIn = map[*types.Var]standIn{}
+	}
+	t.stoodIn[v] = standIn{p: p, from: at.End()}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok && t.p.info.Uses[id] == v && id.Pos() >= at.End() {
 			t.reject(id.Pos(), "%s is used after its address is taken, for %s, which writes through it: the two would share it", v.Name(), p.Name())

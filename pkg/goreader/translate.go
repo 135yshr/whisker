@@ -68,6 +68,9 @@ type fn struct {
 	// as they are written through: parameters and pointers of the function's
 	// own (see pointer.go).
 	through map[*types.Var]bool
+	// stoodIn are the variables whose address a pointer of the function's own
+	// is given, which holds what they do from there on (see deadAfter).
+	stoodIn map[*types.Var]standIn
 	// lowering is the call of a function that writes through a pointer that
 	// is being read as a statement, and outs the variables the call read
 	// last writes.

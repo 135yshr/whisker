@@ -397,7 +397,9 @@ func (f *Func) WhileAt(at string) *While {
 }
 
 // Visible is a variable of a function in scope at a point of it: Go, the name
-// Go gives it, Name, the name the reader knows it by (see Var), and Var, what
+// Go gives it, Name, the name the reader knows what it holds by (see Var), which
+// is that of a pointer of the function's own where one was given its address,
+// and Var, what
 // go/types has of it. Where two of a name are in scope, the innermost one is,
 // as Go reads the name there.
 type Visible struct {
