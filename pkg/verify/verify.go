@@ -903,6 +903,8 @@ type translator struct {
 	// a loop inside a loop is said of them (see goNest).
 	goLoopSorts []sort
 	goLoopMarks []int
+	// goWhiles counts those of them with only a condition (goreader.While).
+	goWhiles int
 	// boundRunes are the runes a function given to a function of strings
 	// is expanded for (see stdFuncArg): what reads one is no constant.
 	boundRunes []string
@@ -959,12 +961,12 @@ type translator struct {
 	// goPassed are the Go panics met outside a loop, each as the fact that
 	// it does not happen where it is met (see goObligation).
 	goPassed []string
-	// goHoisted are the values of the nodes of the Go expression being
-	// translated that Go evaluates first (see goGroup).
 	// tableVals are the Go tables read, each as the symbol that is its value,
 	// and tables what is in them, by symbol (see gotable.go).
 	tableVals map[*goreader.Table]val
 	tables    map[string]*goTable
+	// goHoisted are the values of the nodes of the Go expression being
+	// translated that Go evaluates first (see goGroup).
 	goHoisted map[goOrdKey]val
 	// goAbstract are the functions that stand for what such a function
 	// returns, and lemmasUsed the lemmas that say what that is.

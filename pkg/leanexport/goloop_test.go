@@ -257,13 +257,12 @@ func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
 }
 
 // [AC8] A loop verify does not read is not read at all: the function that calls
-// the Go function is left out, and why is said in verify's words. So is a
-// function with a loop that calls itself, which a loop's definition would be defined with.
+// the Go function is left out, and why is said in verify's words.
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
-		"a loop without a condition and an index": {"func F(n int) int {\n\tfor i := 0; ; i++ {\n\t\tif i >= n {\n\t\t\treturn i\n\t\t}\n\t}\n}\n", "a loop without a condition is not read"},
-		"recursion": {"func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tfor i := range n {\n\t\tif i > 5 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn F(n - 1)\n}\n", "a function that calls itself, directly or through others, is not read when it has a loop"},
+		"a range over a map": {"func F(n int) int {\n\ts := 0\n\tfor _, v := range map[string]int{\"a\": n} {\n\t\ts += v\n\t}\n\treturn s\n}\n", "a range over a map is not read"},
+		"goto":               {"func F(n int) int {\nagain:\n\tif n > 5 {\n\t\tn--\n\t\tgoto again\n\t}\n\treturn n\n}\n", "a label on anything but a loop or a switch is not read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -282,7 +281,7 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 		"a search in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\tif j > i {\n\t\t\t\treturn s\n\t\t\t}\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:6: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 		"a loop with no effect in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\t_ = j\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
-			"lib/lib.go:6: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns s, is not supported yet"},
+			"lib/lib.go:6: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns s, declared outside it, is not supported yet"},
 		"a fold that returns": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn s\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 		"a loop inside a loop with only a condition": {"func F(n int) int {\n\tc := 0\n\tfor n > 0 {\n\t\tfor i := range n {\n\t\t\tc += i\n\t\t}\n\t\tn /= 2\n\t}\n\treturn c\n}\n",

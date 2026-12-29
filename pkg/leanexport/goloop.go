@@ -132,9 +132,9 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 		if t.loop != nil && len(t.loop.accs) > 0 {
 			// A search in a fold returns from the fold.
 			if returns(s.Body) {
-				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+				return "", unsup("%s: the loop %s, and also returns, which is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
 			}
-			return "", unsup("%s: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns %s, is not supported yet", s.At, t.loop.s.Accs[0])
+			return "", unsup("%s: a loop that neither assigns a variable declared outside it nor returns, inside a loop that %s, is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
 		}
 		// A search: what it returns is the function's, and none goes on. In
 		// a search, it is what that one returns.

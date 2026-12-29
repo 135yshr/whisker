@@ -120,7 +120,9 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	if s.Strings {
 		t.goStrLoop++
 	}
+	t.goWhiles++
 	flow, err := t.goBlock(fr, stmts, body, and(pc0, live.term))
+	t.goWhiles--
 	var ms []measure
 	if err == nil {
 		ms = t.measures(fr, s, body, accs)
