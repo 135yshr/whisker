@@ -3,8 +3,10 @@ package verify_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +42,8 @@ func smtValue(t *testing.T, v rt.Value, sort string) string {
 		return smtString(v.Val)
 	case *rt.Int:
 		return fmt.Sprintf("(_ bv%d 64)", uint64(v.Val))
+	case *rt.UInt:
+		return fmt.Sprintf("(_ bv%d 64)", v.Val)
 	case *rt.Bool:
 		return fmt.Sprint(v.Val)
 	case *rt.List:
@@ -58,6 +62,10 @@ func whiskerType(v rt.Value) string {
 	switch v.(type) {
 	case *rt.Int:
 		return "Int"
+	case *rt.UInt:
+		return "UInt"
+	case *rt.Bool:
+		return "Bool"
 	case *rt.List:
 		return "List[String]"
 	}
@@ -71,11 +79,13 @@ var (
 )
 
 // stringBuiltinCase is a call of a string builtin on args, and run, the
-// runtime's function it is.
+// runtime's function it is. body is what is translated where it is not the
+// call alone.
 type stringBuiltinCase struct {
 	name string
 	args []rt.Value
 	run  func(...rt.Value) rt.Value
+	body string
 }
 
 // Each string builtin, translated, gives what the runtime gives: on each case,
@@ -94,7 +104,29 @@ func TestTheStringBuiltinsAreTheRuntimes(t *testing.T) {
 	i := func(n int64) rt.Value { return rt.NewInt(n) }
 	var cases []stringBuiltinCase
 	add := func(name string, run func(...rt.Value) rt.Value, args ...rt.Value) {
-		cases = append(cases, stringBuiltinCase{name, args, run})
+		cases = append(cases, stringBuiltinCase{name: name, args: args, run: run})
+	}
+	// An Option is written as the text of what it holds, or "none".
+	option := func(name string, run func(rt.Value) rt.Value, arg rt.Value) {
+		// A UInt made of an Int is written by way of the Int it came from.
+		shown := "toString(n)"
+		if name == "toUInt" {
+			shown = "match toInt(n) {\n      Some(k) => toString(k)\n      None => \"past\"\n    }"
+		}
+		cases = append(cases, stringBuiltinCase{
+			name: name, args: []rt.Value{arg},
+			body: "match " + name + "(a0) {\n    Some(n) => " + shown + "\n    None => \"none\"\n  }",
+			run: func(v ...rt.Value) rt.Value {
+				o := run(v[0]).(*rt.Struct)
+				if len(o.Fields) == 0 {
+					return rt.NewString("none")
+				}
+				if u, ok := o.Fields["value"].(*rt.UInt); ok {
+					return rt.NewString(strconv.FormatUint(u.Val, 10))
+				}
+				return rt.ToString(o.Fields["value"])
+			},
+		})
 	}
 	texts := []string{"", "aB", "éÉ", "İx", "ſK", "ß!", "\xff", "a\xc3", "\xe2\x82A", "  b　", "\u0085c\t\n", "a b "}
 	for _, x := range texts {
@@ -130,6 +162,31 @@ func TestTheStringBuiltinsAreTheRuntimes(t *testing.T) {
 			add("slice", func(v ...rt.Value) rt.Value { return rt.Slice(v[0], v[1], v[2]) }, s(x), i(r[0]), i(r[1]))
 		}
 	}
+	ints := []int64{0, 1, -1, 7, -10, 1234567890, math.MaxInt64, math.MinInt64}
+	for _, n := range ints {
+		add("toString", func(v ...rt.Value) rt.Value { return rt.ToString(v[0]) }, i(n))
+		option("toUInt", rt.ToUInt, i(n))
+	}
+	for _, b := range []bool{true, false} {
+		add("toString", func(v ...rt.Value) rt.Value { return rt.ToString(v[0]) }, rt.NewBool(b))
+	}
+	add("toString", func(v ...rt.Value) rt.Value { return rt.ToString(v[0]) }, s("é\"\xff"))
+	for _, u := range []uint64{0, 1, math.MaxInt64, math.MaxInt64 + 1, math.MaxUint64} {
+		option("toInt", rt.UIntToInt, rt.NewUInt(u))
+	}
+	for _, x := range []string{
+		"", " ", "0", "-0", "+7", "-7", " 12\t\n", "\u00a012\u3000", "1 2", "1_000", "0x1f", "+", "-", "++1", "12a", "１", "\xff12",
+		"9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "99999999999999999999x", "007",
+	} {
+		option("parseInt", rt.ParseInt, s(x))
+	}
+	for _, l := range [][]string{{}, {"a"}, {"a", "b"}, {"a", "b", "a", ""}} {
+		items := make([]rt.Value, len(l))
+		for k, x := range l {
+			items[k] = s(x)
+		}
+		add("reverse", func(v ...rt.Value) rt.Value { return rt.Reverse(v[0]) }, rt.NewList(items...))
+	}
 	for _, c := range cases {
 		params := make([]string, len(c.args))
 		names := make([]string, len(c.args))
@@ -138,9 +195,13 @@ func TestTheStringBuiltinsAreTheRuntimes(t *testing.T) {
 			params[k] = names[k] + " " + whiskerType(a)
 		}
 		want := c.run(c.args...)
-		src := fmt.Sprintf("fn f(%s) %s\n  ensures result == result\n{\n  %s(%s)\n}\n",
+		body := c.body
+		if body == "" {
+			body = c.name + "(" + strings.Join(names, ", ") + ")"
+		}
+		src := fmt.Sprintf("fn f(%s) %s\n  ensures result == result\n{\n  %s\n}\n",
 			strings.Join(params, ", "), map[string]string{"*rt.String": "String", "*rt.Int": "Int", "*rt.Bool": "Bool", "*rt.List": "List[String]"}[fmt.Sprintf("%T", want)],
-			c.name, strings.Join(names, ", "))
+			body)
 		label := fmt.Sprintf("%s%q", c.name, fmt.Sprint(c.args))
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()

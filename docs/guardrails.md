@@ -454,8 +454,10 @@ person rather than merged.
   four are known one by one) are translated too, and a proof holds for
   every string, valid UTF-8 or not. So are `toRunes`, `upper`, `lower`,
   `trim`, `replace`, `pad`, `contains`, `indexOf`, `split`, `join` and `slice`,
-  as the runtime runs them; `parseInt`, `parseFloat` and `toString` are not.
-  Turn a parsed value into a number where the facts are read.
+  as the runtime runs them, and so are `parseInt` and the `toString` of an
+  `Int`, a `Bool` or a `String`; `parseFloat` is not. A proof about a parsed
+  number is often more than the solver decides: turn a parsed value into a
+  number where the facts are read.
 - **Count characters as Whisker does, bytes as Go does.** Go's
   `strings.Index(s, sub)` is the offset of the match in bytes; Whisker's
   `indexOf(s, sub)` is the number of characters (runes) before it, so that it

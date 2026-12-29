@@ -204,3 +204,33 @@ func TestANumberParsedIsProvedOf(t *testing.T) {
 			`result == Err("x")`},
 	})
 }
+
+// What the builtins that convert give is proved of them, and what they do not
+// give is not: a type of the program's own, written with its name, is not
+// taken for what it is made of.
+func TestTheBuiltinsThatConvertAreProvedOf(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ src, broken string }{
+		"toString":   {"fn f(n Int) String\n  requires n == -3\n  ensures result == \"-3\"\n{\n  toString(n)\n}\n", `result == "3"`},
+		"parseInt":   {"fn f(s String) Option[Int]\n  requires s == \" 12 \"\n  ensures result == Some(12)\n{\n  parseInt(s)\n}\n", "result == None"},
+		"toUInt":     {"fn f(n Int) Option[UInt]\n  requires n < 0\n  ensures result == None\n{\n  toUInt(n)\n}\n", "result == Some(0u)"},
+		"toInt":      {"fn f(n UInt) Option[Int]\n  requires n == 5u\n  ensures result == Some(5)\n{\n  toInt(n)\n}\n", "result == None"},
+		"reverse":    {"fn f() List[Int]\n  ensures result == [3, 2, 1]\n{\n  reverse([1, 2, 3])\n}\n", "result == [1, 2, 3]"},
+		"its length": {"fn f(xs List[Int]) List[Int]\n  ensures len(result) == len(xs)\n{\n  reverse(xs)\n}\n", "len(result) == 0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if rep := run(t, c.src, "f"); rep.Status != verify.Proved {
+				t.Errorf("got %s (%s), breaks %s", rep.Status, rep.Detail, rep.Violates)
+			}
+			i := strings.Index(c.src, "ensures ") + len("ensures ")
+			j := i + strings.Index(c.src[i:], "\n")
+			broken := c.src[:i] + c.broken + c.src[j:]
+			if rep := run(t, broken, "f"); rep.Status != verify.Counterexample {
+				t.Errorf("%s: got %s (%s)", c.broken, rep.Status, rep.Detail)
+			}
+		})
+	}
+	// What the runtime writes of other values is not modeled.
+	refused(t, "fn f(n UInt) String\n  ensures true\n{\n  toString(n)\n}\n", "toString is given something it is not supported for")
+}

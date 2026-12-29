@@ -598,6 +598,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 			return false, err
 		}
 	}
+	skipUnknownConversions(outcomes)
 	// A requirement ID may be that of a clause of a type.
 	named := slices.Clone(order)
 	for _, stmt := range p.prog.Stmts {
@@ -615,6 +616,18 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	}
 	v.reportUnproved(p)
 	return true, nil
+}
+
+// skipUnknownConversions reports as skipped what translates a conversion (see
+// verify.Verification.Converts) and is not decided: it was skipped before the
+// conversion was translated, so it does not start to fail. A counterexample,
+// of the solver or of a run, stands.
+func skipUnknownConversions(outcomes map[string]*outcome) {
+	for _, o := range outcomes {
+		if o != nil && o.converts && !o.held && o.err == nil && o.skipped == "" && o.rep.Status == verify.Unknown {
+			o.skipped = o.rep.Detail
+		}
+	}
 }
 
 // shownWriter writes what is said of p with the names of the files it imports

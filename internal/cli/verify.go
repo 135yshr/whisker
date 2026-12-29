@@ -357,6 +357,8 @@ type outcome struct {
 	// functions promise and not on what they do. held says that the trial was
 	// made and broke nothing.
 	goRun, held bool
+	// converts is verify.Verification.Converts.
+	converts bool
 	// effect says that running the function may have side effects.
 	effect bool
 	// early is that trial, when it was made before the proof and broke nothing
@@ -381,6 +383,7 @@ type outcome struct {
 func (o *outcome) restOn(v *verify.Verification) {
 	o.reads, o.models = v.ReadsGo, v.Models
 	o.calls, o.group, o.types = v.Calls, v.Group, v.Types
+	o.converts = v.Converts
 }
 
 // notProved says what o, which is not proved, is to a proof that rests on it:

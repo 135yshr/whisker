@@ -3413,7 +3413,14 @@ over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
 `pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get`, `put` and
-`remove` of a dict are translated (below); no other builtin is.
+`remove` of a dict are translated (below), as are the builtins that convert a
+value: `toString` of an `Int`, a `Bool` or a `String`, `parseInt`, `toUInt`,
+`toInt` and `reverse` of a list. Each is translated as the runtime runs it
+(`parseInt` leaves out the spaces around the text, then reads it in base 10 and
+64 bits, and is `None` past what an `Int` holds) and compared with the
+runtime's function by a test. No other builtin is translated. A function that
+uses one of these and that the solver does not decide is reported as
+`skipped`, as it was when the builtin was not translated.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -3481,7 +3488,8 @@ either way. So `contains(s, sub) == strings.contains(s, sub)` and
 `join(split(s, sep), sep) == s` are proved for every string. Each builtin is
 compared with the runtime on strings with invalid UTF-8, empty strings and
 separators, and matches that overlap. Of the builtins that take or give a string,
-`toString`, `parseInt` and `parseFloat` are not translated.
+`parseFloat` is not translated, nor is `toString` of anything but an `Int`, a
+`Bool` or a `String`.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
@@ -3600,7 +3608,7 @@ returns a tuple, a fold that starts from a tuple, a list of tuples, and a
 function value that is none of the three above are refused, and the reason names
 the builtin as the program writes it. `contains`, `any` and `all` over a list do
 not exist as builtins (`contains` is a test on a string), and the other builtins
-over lists (`flatMap`, `partition`, `slice`, `sort`, `reverse`, ...) are still
+over lists (`flatMap`, `partition`, `slice`, `sort`, ...) are still
 refused.
 
 `append(xs, v)` is `xs` with `v` added at its end, defined over the list

@@ -111,6 +111,9 @@ type Verification struct {
 	// when it rests on none: what it proved holds of a Go whose unicode
 	// package is of that version (see UnicodeVersionOf).
 	Unicode string
+	// Converts says that a builtin of convbuiltins.go is translated: what
+	// is not decided here was left out before, and is no failure.
+	Converts bool
 	// Lemmas names the lemmas whose requires and ensures stand in for calls
 	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
 	// in Calls too (see gorec.go). Induction is set when the function is a
@@ -703,6 +706,8 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
+	// converts is Verification.Converts.
+	converts bool
 	// printed is set while a literal that assertEq compares is translated:
 	// what is compared is what each side prints, which is the same for 1 and
 	// 1u, so the literal takes the sort of the other side.
@@ -1453,7 +1458,7 @@ func eq(a, b val) string {
 func (t *translator) finishVerification(v *Verification) {
 	t.noteInductions(v)
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-	v.Models = t.models
+	v.Models, v.Converts = t.models, t.converts
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
 	if t.unicode {
 		v.Unicode = unicodeVersion
@@ -2830,6 +2835,10 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		if isStringBuiltin(id.Name) {
 			return t.stringBuiltin(id.Name, e, shown, env)
 		}
+		// A function of the program's own may have one of these names.
+		if isConvBuiltin(id.Name) && t.prog[id.Name] == nil {
+			return t.convBuiltin(id.Name, e, shown, env, hint)
+		}
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.listBuiltin(id.Name, e, env)
@@ -2864,7 +2873,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		return val{}, unsup("it calls %s, a function the test runner runs, whose assertions are not read", id.Name)
 	}
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, append, map, parMap, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, toString, parseInt, toInt, toUInt, reverse, append, map, parMap, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
