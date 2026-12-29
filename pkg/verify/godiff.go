@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -537,9 +538,18 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	errs := make([]error, len(cases))
 	sem := make(chan struct{}, max(runtime.NumCPU(), 2))
 	var wg sync.WaitGroup
+	// failed is the first input the solver gave no answer for. One is enough
+	// to compare none, so no input after it is asked about, which for a
+	// model the solver cannot evaluate would take its steps each time.
+	var failed atomic.Int64
+	failed.Store(int64(len(cases)))
 	for start := 0; start < len(cases); start += casesTogether {
 		wg.Go(func() {
 			sem <- struct{}{}
+			if int64(start) > failed.Load() {
+				<-sem
+				return
+			}
 			batch := make([]evalQuestion, min(casesTogether, len(cases)-start))
 			for i := range batch {
 				batch[i] = m.question(head, cases[start+i], asked, sorts, inLoop)
@@ -555,7 +565,16 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 				wg.Go(func() {
 					sem <- struct{}{}
 					defer func() { <-sem }()
+					if int64(ci) > failed.Load() {
+						return
+					}
 					outcomes[ci], errs[ci] = m.evalOne(z3, q)
+					for errs[ci] != nil {
+						first := failed.Load()
+						if int64(ci) >= first || failed.CompareAndSwap(first, int64(ci)) {
+							break
+						}
+					}
 				})
 			}
 		})
