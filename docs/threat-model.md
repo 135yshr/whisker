@@ -46,6 +46,9 @@ it, not that it is what was wanted.
 - **A contract that was only tried.** The inputs that did not break it, 10,000 at
   most unless more are asked for and 100 at least, are not every input, and none of them is a nil pointer from Go. `check` passes, so read
   its last line: `All checks passed, but ...` is not a proof of those it counts.
+  So is a contract over Go that is read but [hard to
+  prove](spec.md#contracts-over-go-that-is-only-run): one that was proved, and is
+  not after a change to that Go, is counted there and does not fail.
 - **Go that is wrongly taken to have no side effects.** Go that is only run is gone
   over in source for effects, and the standard library by a list. What the list says
   of a function is trusted. A package variable is taken to hold what it was given
@@ -53,6 +56,13 @@ it, not that it is what was wanted.
   to: a package that the function does not reach, and that assigns an exported one
   or writes to what one leads to, is not seen. A mistake
   here lets a pure `fn` have an effect. It gets no contract proved.
+- **A Go package variable written from where Whisker does not look.** A package
+  variable that is read as the value written for it does count for `proved`. Every
+  use of it in the files of the module that the build compiles is looked at, and
+  one that is not known to be a read refuses it. Code of another module
+  that imports it, `unsafe`, `go:linkname` and assembly are not looked at: a write from
+  there makes what was proved of the functions that read it false. No string
+  variable is read so, since `go build -ldflags -X` sets one.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a
   property uses and that its test file does not declare, a field added to a type

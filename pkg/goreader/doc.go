@@ -24,10 +24,12 @@
 //     from strings (of a type without methods) to any of these but slices
 //     and errors, outside a type with methods, and error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
-//     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
+//     and a tagless switch, with fallthrough, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
 //     one included; a constant of a named type is refused, since printing it
-//     would run its Error or String method), and a loop:
+//     would run its Error or String method), break and continue, with a
+//     label of a loop or a switch or without one, and a loop. One that counts
+//     is a For:
 //     for i := a; i < b; i++ { ... }, for i := range n over an integer or
 //     for i, x := range xs over a slice (xs is held once, before it; of an
 //     array with no x written, the loop runs up to len(xs), which is all Go
@@ -37,10 +39,15 @@
 //     whose bound does not read i and whose body assigns neither i nor x. A
 //     body that assigns nothing declared outside it may return (a search); one
 //     that assigns variables declared outside it carries them from one
-//     iteration to the next (a fold, see For). A loop may be inside a loop,
-//     and its body may break or continue, without a label, but not break in
-//     a switch. A loop with only a condition, for cond { ... }, is read
-//     outside any loop (While): nothing bounds how many times it runs.
+//     iteration to the next (a fold, see For). Any other loop,
+//     for init; cond; post { ... } with any of the three left out, is a
+//     While, which nothing says ends: init is before it, cond is in it, and
+//     post is at the end of its body and before each continue of it (see
+//     whileStmt). A loop may be inside any loop. A break that leaves a
+//     switch, and a break or continue of a loop around the innermost one, are
+//     taken out: what they skip is put under the other branches, and an inner
+//     loop that one leaves sets a bool that is looked at after it (see
+//     jump.go).
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
@@ -62,8 +69,12 @@
 //     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
-//     address of or ranges into. It is the one package variable that is read.
-//     Each has an ID of its own, so two with the same message are told apart.
+//     address of or ranges into. Each has an ID of its own, so two with the
+//     same message are told apart.
+//   - tables: a package variable, of a type that is read but string, declared
+//     with a value written out of constants alone, of at most 1024 of them, that
+//     nothing in the module writes or shares with what could (see table.go).
+//     These two are the package variables that are read.
 //   - a context.Context that is the first parameter, only to hand it on as the
 //     first argument of a call that is read (Func.Context).
 //   - calls: functions and methods of the same module, in any of its packages,
@@ -73,7 +84,8 @@
 //     and every function of the cycle is Recursive. One read while a function
 //     it calls back was still being read is rejected with that function.
 //
-// Everything else is refused with a reason: other loops, a range over a string
+// Everything else is refused with a reason: a range that assigns variables
+// declared before it (for i = range n), a range over a string
 // that names its index (an offset in bytes), joining strings, conversions to
 // or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
@@ -84,11 +96,10 @@
 // pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
-// a function that calls itself and has a loop (Func.Recursive), a call in a
-// loop of one that calls itself, floating point, goroutines, channels, select,
-// defer, recover,
-// function values and closures, type switches, fallthrough, goto and labels,
-// interface calls, generics, package variables other than sentinels, cgo (a
+// floating point, goroutines, channels, select, defer, recover,
+// function values and closures, type switches, goto and a label on anything
+// but a loop or a switch,
+// interface calls, generics, other package variables, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package
 // that imports it), and a call of anything outside the module (the standard
 // library included).
@@ -106,7 +117,8 @@
 //     name (x, x#2, ...). A reassigned variable is still one name, assigned
 //     more than once; a consumer makes it SSA by versioning the Assign
 //     statements, in order, which is possible because scoping is gone.
-//   - Statements are Assign, If, Return, Panic and For. Blocks are flattened,
+//   - Statements are Assign, If, Return, Panic, For, While, Break and Continue,
+//     the last two of the innermost loop. Blocks are flattened,
 //     an if's init statement is hoisted in front of it, x op= y, x++ and x--
 //     are ordinary Assigns, a switch is an if chain over a temporary that
 //     holds the tag, a range over n is a For from 0 to n, and a bare return
