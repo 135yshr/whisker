@@ -46,10 +46,16 @@ func (t *translator) convBuiltin(name string, e *ast.CallExpr, shown ast.Expr, e
 	}
 	i64 := sort{bits: 64, signed: true}
 	// option is None where none holds, and Some of v elsewhere.
-	option := func(none, v string) (val, error) {
+	option := func(of types.Type, none, v string) (val, error) {
 		ty := t.info.ExprTypes[e]
 		if ty == nil {
 			ty = t.info.ExprTypes[shown]
+		}
+		// A pipe into the bare name (s |> parseInt) is typed as nothing
+		// in particular: what the builtin gives is the same Option.
+		if st, ok := t.info.SumTypes[prelude.Option]; ok && (ty == nil || types.IsAny(ty)) {
+			st.Args = []types.Type{of}
+			ty = st
 		}
 		rs, why := t.sortOf(ty)
 		if why != "" || rs.data == nil {
@@ -89,17 +95,17 @@ func (t *translator) convBuiltin(name string, e *ast.CallExpr, shown ast.Expr, e
 			t.tieBytes(a.term)
 			trimmed := t.define("trimmed", val{term: t.trimTerm(t.unicodePred("IsSpace"), a.term), sort: stringSort})
 			p := parseNumber(trimmed.term, 64, true)
-			return option(or(p.syntax, p.outOfRange), p.value)
+			return option(types.IntType{}, or(p.syntax, p.outOfRange), p.value)
 		}
 	case "toUInt":
 		if a.sort.equal(i64) {
 			a = t.define("to_uint", a)
-			return option(fmt.Sprintf("(bvslt %s %s)", a.term, bvLit(0, i64)), a.term)
+			return option(types.UIntType{}, fmt.Sprintf("(bvslt %s %s)", a.term, bvLit(0, i64)), a.term)
 		}
 	case "toInt":
 		if a.sort.equal(sort{bits: 64}) {
 			a = t.define("to_int", a)
-			return option(fmt.Sprintf("(bvugt %s (_ bv9223372036854775807 64))", a.term), a.term)
+			return option(types.IntType{}, fmt.Sprintf("(bvugt %s (_ bv9223372036854775807 64))", a.term), a.term)
 		}
 	case "reverse":
 		if a.sort.isList() {

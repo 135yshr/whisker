@@ -211,12 +211,15 @@ func TestANumberParsedIsProvedOf(t *testing.T) {
 func TestTheBuiltinsThatConvertAreProvedOf(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ src, broken string }{
-		"toString":   {"fn f(n Int) String\n  requires n == -3\n  ensures result == \"-3\"\n{\n  toString(n)\n}\n", `result == "3"`},
-		"parseInt":   {"fn f(s String) Option[Int]\n  requires s == \" 12 \"\n  ensures result == Some(12)\n{\n  parseInt(s)\n}\n", "result == None"},
-		"toUInt":     {"fn f(n Int) Option[UInt]\n  requires n < 0\n  ensures result == None\n{\n  toUInt(n)\n}\n", "result == Some(0u)"},
-		"toInt":      {"fn f(n UInt) Option[Int]\n  requires n == 5u\n  ensures result == Some(5)\n{\n  toInt(n)\n}\n", "result == None"},
-		"reverse":    {"fn f() List[Int]\n  ensures result == [3, 2, 1]\n{\n  reverse([1, 2, 3])\n}\n", "result == [1, 2, 3]"},
-		"its length": {"fn f(xs List[Int]) List[Int]\n  ensures len(result) == len(xs)\n{\n  reverse(xs)\n}\n", "len(result) == 0"},
+		"toString":            {"fn f(n Int) String\n  requires n == -3\n  ensures result == \"-3\"\n{\n  toString(n)\n}\n", `result == "3"`},
+		"parseInt":            {"fn f(s String) Option[Int]\n  requires s == \" 12 \"\n  ensures result == Some(12)\n{\n  parseInt(s)\n}\n", "result == None"},
+		"toUInt":              {"fn f(n Int) Option[UInt]\n  requires n < 0\n  ensures result == None\n{\n  toUInt(n)\n}\n", "result == Some(0u)"},
+		"toInt":               {"fn f(n UInt) Option[Int]\n  requires n == 5u\n  ensures result == Some(5)\n{\n  toInt(n)\n}\n", "result == None"},
+		"reverse":             {"fn f() List[Int]\n  ensures result == [3, 2, 1]\n{\n  reverse([1, 2, 3])\n}\n", "result == [1, 2, 3]"},
+		"piped into parseInt": {"fn f(s String) Option[Int]\n  requires s == \"7\"\n  ensures result == Some(7)\n{\n  s |> parseInt\n}\n", "result == None"},
+		"piped into toUInt":   {"fn f(n Int) Option[UInt]\n  requires n == 3\n  ensures result == Some(3u)\n{\n  n |> toUInt\n}\n", "result == None"},
+		"piped into toInt":    {"fn f(n UInt) Option[Int]\n  requires n == 3u\n  ensures result == Some(3)\n{\n  n |> toInt\n}\n", "result == None"},
+		"its length":          {"fn f(xs List[Int]) List[Int]\n  ensures len(result) == len(xs)\n{\n  reverse(xs)\n}\n", "len(result) == 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
