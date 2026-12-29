@@ -1,3 +1,8 @@
+# [v0.154.0](https://github.com/135yshr/whisker/compare/v0.153.1...v0.154.0) (2026-12-29)
+
+## ✨ New Features
+- [`92962c1`](https://github.com/135yshr/whisker/commit/92962c1)  feat: try the contracts over Go libraries that cannot be read (#356) (Issues: [`#356`](https://github.com/135yshr/whisker/issues/356))
+
 # [v0.153.1](https://github.com/135yshr/whisker/compare/v0.153.0...v0.153.1) (2026-12-28)
 
 ## 🐛 Bug Fixes
