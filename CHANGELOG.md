@@ -1,3 +1,8 @@
+# [v0.154.1](https://github.com/135yshr/whisker/compare/v0.154.0...v0.154.1) (2026-12-29)
+
+## 🐛 Bug Fixes
+- [`76dd4e0`](https://github.com/135yshr/whisker/commit/76dd4e0)  fix: read Go packages when the go command is newer than whisker&#x27;s own Go (#357) (Issues: [`#357`](https://github.com/135yshr/whisker/issues/357))
+
 # [v0.154.0](https://github.com/135yshr/whisker/compare/v0.153.1...v0.154.0) (2026-12-29)
 
 ## ✨ New Features
