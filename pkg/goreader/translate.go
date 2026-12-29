@@ -192,8 +192,12 @@ func (t *fn) signature() {
 		}
 		ty := t.param(recv)
 		t.takes(recv.Pos(), ty)
-		if ty.Kind != Struct && (ty.Kind != PointerKind || ty.Elem.Kind != Struct) {
-			t.reject(recv.Pos(), "a method of anything but a struct is not read")
+		if !receiverRead(ty) {
+			t.reject(recv.Pos(), "a method of anything but a struct is read only with a value receiver of a type whose underlying type is a string, an integer, a bool or an array")
+		}
+		if ty.Kind != Struct && ty.Kind != PointerKind {
+			// Newly read: nothing that was proved may rest on it.
+			t.f.Hard = true
 		}
 		if out() {
 			t.inoutParam(recv)
@@ -271,6 +275,21 @@ func (t *fn) signature() {
 		}
 		t.f.Results = append([]Param{{Type: t.f.Recv.Type}}, t.f.Results...)
 	}
+}
+
+// receiverRead reports whether a method with a receiver of the type ty is
+// read: a struct or a pointer to one, or a value of its own of another type,
+// which is then as any first parameter.
+func receiverRead(ty Type) bool {
+	switch ty.Kind {
+	case Struct, Int, UInt, Bool, ArrayKind:
+		return true
+	case String:
+		return !ty.Bytes
+	case PointerKind:
+		return ty.Elem.Kind == Struct
+	}
+	return false
 }
 
 // ifaceParam reads a parameter that is a modeled interface.

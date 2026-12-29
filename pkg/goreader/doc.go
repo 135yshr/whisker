@@ -11,7 +11,9 @@
 //
 //   - functions: non-generic, top-level, returning one result or several
 //     (named results and a bare return included), and methods of a struct type
-//     of the module, with a value receiver or a pointer receiver; an
+//     of the module, with a value receiver or a pointer receiver, and methods
+//     with a value receiver of a type whose underlying type is a string, an
+//     integer, a bool or an array; an
 //     UnmarshalJSON or UnmarshalText that encoding/json calls is read as
 //     writing what its receiver points at (see Func.WritesRecv)
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
@@ -117,7 +119,8 @@
 // but a struct, an integer, a bool or a string, the address of a variable and
 // assignments to fields or through pointers but as above, comparing two
 // pointers but with nil, comparing structs,
-// methods of anything but a struct, method values, comparing two errors made in
+// methods of what is not a struct with a pointer receiver or of a slice or a
+// map type, method values, comparing two errors made in
 // a function, wrapping, error types of the module,
 // floating point, goroutines, channels, select, defer, recover,
 // function values and closures, type switches, goto and a label on anything

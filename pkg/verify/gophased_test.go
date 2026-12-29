@@ -166,3 +166,51 @@ func TestAReturnInARangeThatNamesTheOffsetIsNotProved(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// methodsGo has methods, with value receivers, of types that are no structs.
+const methodsGo = `import "strings"
+
+type Tag string
+
+func (t Tag) Parts() []string { return strings.Split(string(t), ".") }
+
+func (t Tag) Twice() Tag { return t + t }
+
+type Count int
+
+func (c Count) Next() Count { return c + 1 }
+
+type Pair [2]int
+
+func (p Pair) Clear() int {
+	p[0] = 0
+	return p[0] + p[1]
+}
+
+func Parts(s string) int {
+	t := Tag(s)
+	return len(t.Twice().Parts())*100 + len(t)
+}
+
+func Counted(a int) int {
+	c := Count(a)
+	n := c.Next()
+	return int(c)*10 + int(n)
+}
+
+func Cleared(a int) int {
+	p := Pair{a, 2}
+	n := p.Clear()
+	return p[0]*100 + n
+}
+`
+
+func TestAMethodOfATypeThatIsNoStruct(t *testing.T) {
+	t.Parallel()
+	theModelAgreesWithGo(t, methodsGo, "lib.Parts", "lib.Counted", "lib.Cleared")
+	isProvedAndNot(t, methodsGo, map[string]provedAndNot{
+		"a string": {"", `lib.parts("a.b")`, "Int", "true", "result == 303", "result == 203"},
+		"a number": {"a Int", "lib.counted(a)", "Int", "a >= 0 && a < 100", "result == a * 11 + 1", "result == a * 11"},
+		"an array": {"", `lib.cleared(5)`, "Int", "true", "result == 502", "result == 2"},
+	})
+}

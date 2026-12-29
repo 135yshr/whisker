@@ -5089,7 +5089,10 @@ What is read:
   your module, with a value receiver or a pointer receiver, with one result or
   several, named results and a bare `return` included. A method read
   completely is pure as a function is, so a pure `fn` may call it on a value
-  of its type, as `p.string()`;
+  of its type, as `p.string()`. A method with a value receiver of a type of
+  your module whose underlying type is a string, an integer, a `bool` or an
+  array is read too where Go calls it, as a function whose first parameter is
+  the receiver;
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
   `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
   these; a struct of your module whose fields are of types that are read, and
@@ -5313,7 +5316,8 @@ where it is written through as above, a conversion
 of a pointer, an assignment to a field or through a pointer but as above, comparing
 structs or arrays, with `==` or in a `switch` on one, and comparing two
 pointers but with `nil` (Go compares a pointer by its address), a
-method of anything but a struct, a method as a value, a method of an embedded
+method of anything but a struct with a pointer receiver or of a slice or a map
+type, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, a comparison
 of two errors neither of which is `nil` or a sentinel, a wrapped error, an error
 type of your own, floating point, goroutines, channels, `select`,
