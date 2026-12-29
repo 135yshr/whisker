@@ -765,6 +765,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.rep = verify.Report{Func: ct.Name, Status: verify.Unknown,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but it may rest on a text or an error of which nothing is said, and it was not run, so it is not reported as a counterexample",
 					verify.Found(o.rep.Detail), o.rep.Violates)}
+			// It stays unknown, and is not skipped for making a text (see
+			// unknownConversion): the type may have been so before.
+			o.converts = false
 		}
 		if o.rep.Status == verify.Proved || o.rep.NoInput {
 			settle(o, ct.Name, key, v)

@@ -111,8 +111,9 @@ type Verification struct {
 	// when it rests on none: what it proved holds of a Go whose unicode
 	// package is of that version (see UnicodeVersionOf).
 	Unicode string
-	// Converts says that a builtin of convbuiltins.go is translated: what
-	// is not decided here was left out before, and is no failure.
+	// Converts says that a builtin of convbuiltins.go, or a function of Go's
+	// errors, fmt or strconv, is translated: what is not decided here was
+	// left out before, and is no failure.
 	Converts bool
 	// Unsaid says that the translation has a value of which nothing is said
 	// (strconv.Quote of a text that is not plain, whether an error the

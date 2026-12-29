@@ -5865,7 +5865,10 @@ given to a function of `strings` other than `Contains`, `HasPrefix`,
 A call of these from Whisker is not changed: it is Go that is not read. A Go
 function that calls one is [hard to
 prove](#contracts-over-go-that-is-only-run), and Lean has no model of them, so
-`export lean` leaves such a function out.
+`export lean` leaves such a function out. A
+contract that translates one, is not decided and is not broken by a run is
+reported as skipped where no input can be generated to try it, as while such Go
+was not read.
 
 ##### Go that is only run
 
