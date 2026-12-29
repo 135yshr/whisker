@@ -96,9 +96,6 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 	limit = limit.Share(branchShare)
 	unsat := func(script string) (bool, error) {
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
-		if isCrash(err) {
-			err = nil
-		}
 		return verdict == "unsat", err
 	}
 	under := make([]bool, len(v.branches)) // it, or what it is in, is dead
@@ -109,6 +106,10 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 			continue
 		}
 		no, err := unsat(v.branchScript(b.path, b.reached, proved))
+		if isCrash(err) {
+			// It is not shown to be dead.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -121,6 +122,10 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 		// Where no input meets the requires, every branch is dead, and
 		// that is not said branch by branch.
 		none, err := unsat(v.branchScript("true", v.requiresReached, proved))
+		if isCrash(err) {
+			// Every branch may be dead because no input meets the requires.
+			return nil, nil
+		}
 		if err != nil || none {
 			return nil, err
 		}

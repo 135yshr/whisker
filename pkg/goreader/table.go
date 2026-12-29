@@ -736,6 +736,11 @@ func (u *tableUse) handed(p *pkgData, call *ast.CallExpr, x ast.Expr) string {
 	case *ast.Ident:
 		fo, _ = p.info.Uses[f].(*types.Func)
 	case *ast.SelectorExpr:
+		if sel, ok := p.info.Selections[f]; ok && sel.Kind() == types.MethodExpr {
+			// (*T).M(x, a) takes the receiver first, so its arguments are not
+			// those of the parameters of M.
+			return "is handed to " + sel.Obj().Name() + ", called as a method expression"
+		}
 		fo, _ = p.info.Uses[f.Sel].(*types.Func)
 	}
 	if fo == nil {

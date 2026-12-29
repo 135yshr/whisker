@@ -5756,7 +5756,7 @@ path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:10: a range over anything but an integer or a slice is not read: a loop is read only as for init; cond; post { ... }, for i := range n, or for i, x := range xs; loop/loop.go:13: it changes the package variable calls); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a slice that is now a map, ranged over) makes
+A Go change that makes a function unreadable (a loop that is now written with `goto`) makes
 the contracts over it `not proved` where they were proved, which `check` counts in
 its last line and `check -since` refuses. One that gives it a side effect makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.

@@ -74,7 +74,7 @@ func TestTheValueOfATable(t *testing.T) {
 // read, and the reason names where.
 func TestAVariableThatCouldBeWrittenIsNotATable(t *testing.T) {
 	t.Parallel()
-	const decls = "type S struct {\n\tN int\n\tXs []int\n}\n\nfunc (s *S) Set() { s.N = 1 }\n\nfunc (s S) Write() { s.Xs[0] = 1 }\n\ntype I interface{ Take([]int) }\n\n" +
+	const decls = "type S struct {\n\tN int\n\tXs []int\n}\n\nfunc (s *S) Set() { s.N = 1 }\n\nfunc (s S) Write() { s.Xs[0] = 1 }\n\nfunc (s *S) Put(n int) { s.N = n }\n\nfunc (s S) Take(ys []int) { ys[0] = 1 }\n\ntype I interface{ Take([]int) }\n\n" +
 		"var xs = []int{1, 2, 3}\n\nvar arr = [3]int{1, 2, 3}\n\nvar m = map[string]S{\"a\": {N: 1, Xs: []int{4}}}\n\nvar p = &S{N: 2}\n\nvar s = S{N: 3, Xs: []int{1}}\n\nvar ps = []*S{p2}\n\nvar p2 *S\n\nvar other []int\n\nvar hold struct{ xs []int }\n\nvar fn = write\n\n" +
 		"func write(ys []int) { ys[0] = 1 }\n\nfunc onward(ys []int) { write(ys) }\n\nfunc keep(ys []int) { other = ys }\n\nfunc back(ys []int) []int { return ys }\n\nfunc named(ys []int) (r []int) { r = ys; return }\n\nfunc many(ys ...int) { ys[0] = 1 }\n\nfunc gen[T any](ys []T) { var z T; ys[0] = z }\n\nfunc ptr(q *S) { q.N++ }\n\n"
 	for _, c := range []struct{ name, v, stmt, why string }{
@@ -123,6 +123,8 @@ func TestAVariableThatCouldBeWrittenIsNotATable(t *testing.T) {
 		{"handed out of the module", "xs", "sort.Ints(xs)", "xs is handed to Ints, which is not a function of the module"},
 		{"boxed", "xs", "fmt.Println(xs)", "xs is handed to Println, which is not a function of the module"},
 		{"a pointer handed to a function that writes", "p", "ptr(p)", "p is held by q, which is written"},
+		{"handed to a method expression as its receiver", "p", "(*S).Put(p, 1)", "p is handed to Put, called as a method expression"},
+		{"handed to a method expression", "xs", "S.Take(S{}, xs)", "xs is handed to Take, called as a method expression"},
 		{"sent", "xs", "c := make(chan []int, 1)\n\tc <- xs", "xs is used other than to be read"},
 		{"made of a variable", "ps", "", "the value of ps is not made of constants alone"},
 	} {

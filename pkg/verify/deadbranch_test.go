@@ -48,4 +48,15 @@ func TestDeadBranchesNotDecided(t *testing.T) {
 			t.Errorf("%s: got %v, %v, want no dead branch", answer, dead, err)
 		}
 	}
+	// The branches are shown to be dead, and z3 crashes where it is asked
+	// whether they are because no input meets the requires: on its last call.
+	z3 := filepath.Join(t.TempDir(), "z3")
+	calls := filepath.Join(filepath.Dir(z3), "calls")
+	script := "#!/bin/sh\ncat >/dev/null\necho x >> '" + calls + "'\nif [ $(wc -l < '" + calls + "') -gt 2 ]; then echo 'ASSERTION VIOLATION'; exit 1; fi\necho unsat\n"
+	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if dead, err := v.DeadBranches(z3, verify.Limit{}, true); err != nil || len(dead) != 0 {
+		t.Errorf("a crash at the end: got %v, %v, want no dead branch", dead, err)
+	}
 }
