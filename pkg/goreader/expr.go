@@ -394,6 +394,11 @@ func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
 	if bad := notConstant(t.p.info, e); bad != nil {
 		t.reject(bad.Pos(), "an element of a slice or an array written with its index is read only where every element is a constant")
 	}
+	// The elements not written are zero values, which a few indexes can
+	// make more of than memory holds.
+	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxCells) > maxCells {
+		t.reject(e.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
+	}
 	var elems []Expr
 	next := int64(0)
 	for _, el := range e.Elts {

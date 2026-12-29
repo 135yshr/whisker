@@ -3,6 +3,7 @@ package goreader
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -129,8 +130,10 @@ func (r *Reader) readTable(p *pkgData, v *types.Var) tableResult {
 	if bad := notConstant(p.info, e); bad != nil {
 		return refuse("the value of %s is not made of constants alone (%s)", v.Name(), r.display(bad.Pos()))
 	}
-	if n := constants(e, maxTable); n > maxTable {
-		return refuse("%s holds more than %d constants", v.Name(), maxTable)
+	// Counted from the syntax and the types, before the value is built: the
+	// zero values of a few constants can be more than memory holds.
+	if writtenCells(p.info, e, v.Type(), maxTable) > maxTable {
+		return refuse("%s holds more than %d constants, counting the zero values", v.Name(), maxTable)
 	}
 	if where, why := r.tableUses(p, v); why != "" {
 		return refuse("%s %s at %s", v.Name(), why, where)
@@ -143,9 +146,6 @@ func (r *Reader) readTable(p *pkgData, v *types.Var) tableResult {
 	value, rej := r.tableValue(p, v, e)
 	if rej != nil {
 		return refuse("the value of %s is not read (%s): %s", v.Name(), rej.At, rej.Reason)
-	}
-	if n := cellsOf(value); n > maxTable {
-		return refuse("%s holds more than %d constants, counting the zero values", v.Name(), maxTable)
 	}
 	return tableResult{t: &Table{
 		Pkg: p.types.Path(), Name: v.Name(), Qualified: p.types.Name() + "." + v.Name(), At: at, Value: value,
@@ -191,7 +191,7 @@ func notConstant(info *types.Info, e ast.Expr) ast.Expr {
 	if !ok {
 		return e
 	}
-	_, isStruct := types.Unalias(info.TypeOf(lit)).Underlying().(*types.Struct)
+	_, isStruct := pointee(info.TypeOf(lit)).Underlying().(*types.Struct)
 	for _, el := range lit.Elts {
 		if kv, isKV := el.(*ast.KeyValueExpr); isKV {
 			if !isStruct {
@@ -208,34 +208,132 @@ func notConstant(info *types.Info, e ast.Expr) ast.Expr {
 	return nil
 }
 
-// constants counts the constants written in e, as far as one past most.
-func constants(e ast.Expr, most int) int {
-	n := 0
-	ast.Inspect(e, func(x ast.Node) bool {
-		if n > most {
-			return false
-		}
-		if lit, ok := x.(*ast.CompositeLit); ok {
-			n += max(len(lit.Elts), 1)
-		}
-		return true
-	})
-	return n
+// pointee is what t points at where it is a pointer, and t otherwise: go/types
+// gives a literal whose &T is left out, as in []*T{{}}, the pointer type.
+func pointee(t types.Type) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
 }
 
-// cellsOf counts the constants of a table's value.
-func cellsOf(e Expr) int {
-	switch e := e.(type) {
-	case *Ref:
-		return cellsOf(e.X)
-	case *Composite:
-		n := len(e.Keys)
-		for _, f := range e.Fields {
-			n += cellsOf(f)
+// writtenCells counts the constants that e, made of constants alone (see
+// notConstant) and put where a value of the type t goes, is read as, its zero
+// values among them: each element, field and key of a value written out, and of
+// those not written. It counts as far as one past most, and builds nothing.
+func writtenCells(info *types.Info, e ast.Expr, t types.Type, most int) int {
+	e = ast.Unparen(e)
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+		e = ast.Unparen(u.X)
+	}
+	lit, ok := e.(*ast.CompositeLit)
+	if !ok {
+		// A constant or nil.
+		return 1
+	}
+	if isTime(pointee(t)) {
+		return 1
+	}
+	n := 0
+	switch u := pointee(t).Underlying().(type) {
+	case *types.Struct:
+		written := make([]bool, u.NumFields())
+		for i, el := range lit.Elts {
+			at := i
+			if kv, isKV := el.(*ast.KeyValueExpr); isKV {
+				key, _ := kv.Key.(*ast.Ident)
+				for j := range u.NumFields() {
+					if key != nil && u.Field(j).Name() == key.Name {
+						at = j
+					}
+				}
+				el = kv.Value
+			}
+			if at >= len(written) || n > most {
+				break
+			}
+			written[at] = true
+			n += writtenCells(info, el, u.Field(at).Type(), most)
 		}
-		return max(n, 1)
+		for i := range written {
+			if !written[i] && n <= most {
+				n += zeroCells(u.Field(i).Type(), most)
+			}
+		}
+	case *types.Map:
+		for _, el := range lit.Elts {
+			if kv, isKV := el.(*ast.KeyValueExpr); isKV && n <= most {
+				n += 1 + writtenCells(info, kv.Value, u.Elem(), most)
+			}
+		}
+	case *types.Slice, *types.Array:
+		var elem types.Type
+		var length int64
+		if a, ok := u.(*types.Array); ok {
+			elem, length = a.Elem(), a.Len()
+		} else {
+			elem = u.(*types.Slice).Elem()
+		}
+		next, written := int64(0), int64(0)
+		for _, el := range lit.Elts {
+			if kv, isKV := el.(*ast.KeyValueExpr); isKV {
+				i, ok := constant.Int64Val(constant.ToInt(info.Types[kv.Key].Value))
+				if !ok || i < 0 || i >= int64(most) {
+					return most + 1
+				}
+				next, el = i, kv.Value
+			}
+			if n > most {
+				break
+			}
+			n += writtenCells(info, el, elem, most)
+			next++
+			written++
+			length = max(length, next)
+		}
+		if gap := length - written; gap > 0 && n <= most {
+			per := zeroCells(elem, most)
+			if gap > int64(most/per) {
+				return most + 1
+			}
+			n += int(gap) * per
+		}
+	}
+	return min(max(n, 1), most+1)
+}
+
+// zeroCells counts the constants of the zero value of t, as writtenCells does.
+func zeroCells(t types.Type, most int) int {
+	if isTime(t) {
+		return 1
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		if u.Len() == 0 {
+			return 1
+		}
+		per := zeroCells(u.Elem(), most)
+		if u.Len() > int64(most/per) {
+			return most + 1
+		}
+		return int(u.Len()) * per
+	case *types.Struct:
+		n := 0
+		for f := range u.Fields() {
+			if n > most {
+				break
+			}
+			n += zeroCells(f.Type(), most)
+		}
+		return min(max(n, 1), most+1)
 	}
 	return 1
+}
+
+// isTime reports whether t is time.Time, whose zero is one value.
+func isTime(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
 }
 
 // writableThrough says what a value of the type t holds through which it could

@@ -2,6 +2,7 @@ package goreader_test
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -254,5 +255,50 @@ func TestAnExportedTableHoldsNothingToWriteThrough(t *testing.T) {
 				t.Errorf("got %v, want %q", rej, c.why)
 			}
 		})
+	}
+}
+
+// The constants of a table are counted before its value is built: a few
+// written can stand for more zero values than memory holds.
+func TestATableIsCountedBeforeItIsBuilt(t *testing.T) {
+	t.Parallel()
+	const why = "T holds more than 1024 constants"
+	for _, c := range []struct{ name, decl string }{
+		{"slices of arrays", "var T = [][][64]int{" + strings.Repeat("{4095: {}}, ", 60) + "}"},
+		{"a long array", "var T = [1 << 40]int{}"},
+		{"arrays of long arrays", "var T = [1 << 31][1 << 31][4]int{}"},
+		{"a far index", "var T = []int{1 << 62: 1}"},
+		{"structs of arrays", "type A struct{ x, y [1 << 20]int }\n\nvar T = []A{{}}"},
+		{"under a key", "var T = map[int][4096]int{1: {}}"},
+		{"behind a pointer", "var T = []*[4096]int{{}}"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := lib(t, c.decl+"\n\nfunc F(n int) int { _ = T[n]; return n }")
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, rej := r.Read(libPath, "F")
+			runtime.ReadMemStats(&after)
+			if rej == nil || !strings.Contains(rej.Reason, why) {
+				t.Fatalf("got %v, want %q", rej, why)
+			}
+			// The other tests allocate beside it.
+			if used := after.TotalAlloc - before.TotalAlloc; used > 1<<30 {
+				t.Errorf("%d bytes were allocated", used)
+			}
+		})
+	}
+	if _, rej := lib(t, "var t = [64][16]int{}\n\nfunc F(n int) int { return n + t[n][0] }").Read(libPath, "F"); rej != nil {
+		t.Errorf("a table of 1024 zero values: %v", rej)
+	}
+}
+
+// A literal in a function that writes a few elements at far indexes is not
+// built where it stands for too much.
+func TestAKeyedLiteralIsCountedBeforeItIsBuilt(t *testing.T) {
+	t.Parallel()
+	_, rej := lib(t, "func F(n int) int { return n + len([][64]int{4095: {}}) }").Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Reason, "written out to more than 4096 elements") {
+		t.Errorf("got %v", rej)
 	}
 }
