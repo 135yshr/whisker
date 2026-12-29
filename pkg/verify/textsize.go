@@ -13,10 +13,11 @@ import "strings"
 const maxTextSize = 1 << 16
 
 // textParts counts, of the term e, what a text written out is made of: the
-// parts of a concatenation add up, a choice is as much as the larger of the
-// two, and what of gives stands for an atom. Any other application adds up
-// what its arguments are, a message of an error and a part of a text among
-// them. The count stops growing just past maxTextSize.
+// parts of a concatenation add up, and what of gives stands for an atom. Any
+// other application is as much as the largest of its arguments (a choice, a
+// part of a text, a struct or an error and what is taken out of one, which
+// adding up would double at each field written), and a length is no text. The
+// count stops growing just past maxTextSize.
 func textParts(e sexp, of func(atom string) int) int {
 	if e.isAtom() {
 		return of(e.atom)
@@ -25,20 +26,26 @@ func textParts(e sexp, of func(atom string) int) int {
 	if len(args) == 0 {
 		return 0
 	}
+	head := ""
 	if args[0].isAtom() {
-		switch args[0].atom {
+		head = args[0].atom
+		switch head {
+		case "str.len":
+			return 0
 		case "ite":
 			if len(args) == 4 {
-				return max(textParts(args[2], of), textParts(args[3], of))
+				args = args[1:]
 			}
-		case "str.substr", "str.at":
-			return textParts(args[1], of)
 		}
 		args = args[1:]
 	}
 	n := 0
 	for _, a := range args {
-		n = min(n+textParts(a, of), maxTextSize+1)
+		if part := textParts(a, of); head == "str.++" {
+			n = min(n+part, maxTextSize+1)
+		} else {
+			n = max(n, part)
+		}
 	}
 	return n
 }

@@ -48,3 +48,15 @@ func TestATextThatGrowsByAPartIsTranslated(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A struct with a text, written field by field many times over, holds it once.
+func TestAStructWrittenManyTimesIsNotATextThatDoubles(t *testing.T) {
+	t.Parallel()
+	goSrc := "package lib\n\ntype P struct {\n\tName string\n\tN    int\n}\n\nfunc F(s string) int {\n\tp := P{Name: s}\n" +
+		strings.Repeat("\tp = P{Name: p.Name, N: p.N + 1}\n", 24) + "\treturn p.N\n}\n"
+	_, err := goTranslate(t, map[string]string{"lib/lib.go": goSrc}, "amd64",
+		"fn f(s String) Int\n  ensures result == 24\n{\n  lib.f(s)\n}\n", "f")
+	if err != nil {
+		t.Error(err)
+	}
+}
