@@ -306,3 +306,38 @@ func TestAFormatIsProvedOf(t *testing.T) {
 		"quoted not plain": {"", `lib.wrap("\n")`, "Result[Int, String]", "true", "", `result == Ok(0)`},
 	})
 }
+
+// wrappedGo breaks a text into lines, with the lengths of buffers a loop carries.
+const wrappedGo = `import "bytes"
+
+func Fold(s string, lim uint) string {
+	var out, word, space bytes.Buffer
+	var at uint
+	for _, c := range s {
+		if c == ' ' {
+			at += uint(space.Len() + word.Len())
+			space.WriteTo(&out)
+			word.WriteTo(&out)
+			space.WriteRune(c)
+		} else {
+			word.WriteRune(c)
+			if at+uint(space.Len()+word.Len()) > lim && uint(word.Len()) < lim {
+				out.WriteRune('\n')
+				at = 0
+				space.Reset()
+			}
+		}
+	}
+	space.WriteTo(&out)
+	word.WriteTo(&out)
+	return out.String()
+}
+`
+
+// The model of a loop that builds strings and reads their lengths is worked out
+// on an input: what bounds the length of a string is left out there, where the
+// solver would otherwise search for it until its steps ran out.
+func TestTheModelOfBuffersMeasuredInALoopIsEvaluated(t *testing.T) {
+	t.Parallel()
+	sameModel(t, wrappedGo, "lib.Fold")
+}

@@ -782,6 +782,11 @@ type translator struct {
 	// goFor): the bound on the length of a string made in one is a length
 	// bound (lenBounds), which the evaluation of the model leaves out.
 	goStrLoop int
+	// strBounds are the other assumptions about the length of a string (see
+	// stringLength). They hold of every string, so the evaluation of the
+	// model, which has the strings, leaves them out too: asked to satisfy
+	// one of a string a loop builds, it searches for what it could work out.
+	strBounds map[string]bool
 	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
 	// parameter called x_1 and a local called x do not both become x_1.
@@ -1782,7 +1787,7 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)\n", r)
 	}
 	for _, a := range t.assumptions {
-		if t.lenBounds[a] {
+		if t.lenBounds[a] || t.strBounds[a] {
 			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
 			continue
 		}
@@ -3431,6 +3436,10 @@ func (t *translator) stringLength(a val) val {
 	if !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
+		if t.strBounds == nil {
+			t.strBounds = map[string]bool{}
+		}
+		t.strBounds[bound] = true
 		if t.goStrLoop > 0 {
 			if t.lenBounds == nil {
 				t.lenBounds = map[string]bool{}
@@ -3442,7 +3451,9 @@ func (t *translator) stringLength(a val) val {
 			// solver knows it of the numbers it counts in, but is slow to
 			// carry it over to bit vectors.
 			l, r := t.stringLength(parts[0]), t.stringLength(parts[1])
-			t.assumptions = append(t.assumptions, fmt.Sprintf("(= %s (bvadd %s %s))", term, l.term, r.term))
+			sum := fmt.Sprintf("(= %s (bvadd %s %s))", term, l.term, r.term)
+			t.strBounds[sum] = true
+			t.assumptions = append(t.assumptions, sum)
 		}
 	}
 	return val{term: term, sort: n}
