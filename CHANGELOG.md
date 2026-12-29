@@ -1,3 +1,8 @@
+# [v0.155.0](https://github.com/135yshr/whisker/compare/v0.154.2...v0.155.0) (2026-12-29)
+
+## ✨ New Features
+- [`02ffec4`](https://github.com/135yshr/whisker/commit/02ffec4)  feat: Read Go package variables that nothing writes, and loops of any form (#359) (Issues: [`#359`](https://github.com/135yshr/whisker/issues/359))
+
 # [v0.154.2](https://github.com/135yshr/whisker/compare/v0.154.1...v0.154.2) (2026-12-29)
 
 ## 🐛 Bug Fixes
