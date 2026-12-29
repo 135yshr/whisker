@@ -194,8 +194,8 @@ type Func struct {
 	// Loops reports whether the function, or one it calls, has a loop.
 	Loops bool
 	// Recursive reports whether the function calls itself, directly or
-	// through others: it is then in a cycle of Calls. A recursive function
-	// has no loop, and is not called in a loop.
+	// through others: it is then in a cycle of Calls. It may have loops, and
+	// call itself in one.
 	Recursive bool
 }
 
@@ -248,7 +248,7 @@ func (r *Rejection) Error() string {
 }
 
 // Stmt is a statement that is read: an Assign, an If, a Return, a Panic, a
-// For, or a Break or a Continue in the body of a For.
+// For, a While, or a Break or a Continue in the body of one of those two.
 type Stmt interface{ stmt() }
 
 // Assign sets Targets to Values. With as many values as targets the assignment
@@ -288,7 +288,8 @@ type Panic struct {
 // assigns is not read).
 //
 // Accs are the variables declared outside the loop that its body assigns, in
-// the order the body first assigns them. With none, nothing lives on after an
+// the order the body first assigns them, and the flags of the jumps out of the
+// loop (see jump.go). With none, nothing lives on after an
 // iteration, and the loop is a search: the first index where its body returns,
 // or none (a break ends it with none). With some, the loop is a fold: each
 // iteration starts from what the one before left in them, and a break leaves
@@ -311,10 +312,13 @@ type For struct {
 // breaks. It has no index of its own. Accs are the variables declared outside
 // the loop that its body assigns, as in For, which the next iteration starts
 // from and which Cond reads. Nothing bounds how many times it runs: whether it
-// ends is for whoever reads it to show (see the verify package). A While is not
-// inside a loop, and Strings is as in For. Visible are the variables of the
-// function in scope where the loop starts, which an invariant of the loop may
-// name. `for { Body }` is a While whose Cond is true, with NoCond set.
+// ends is for whoever reads it to show (see the verify package). Strings is as
+// in For. Visible are the variables of the function in scope where the body
+// starts, which an invariant of the loop may name. `for { Body }` is a While
+// whose Cond is true, with NoCond set.
+//
+// `for init; cond; post { Body }` that is not a For is one too: init comes
+// before it, and post at the end of the body and before each Continue of it.
 type While struct {
 	Cond    Expr
 	NoCond  bool
@@ -335,6 +339,13 @@ func (f *Func) WhileAt(at string) *While {
 			case *While:
 				if s.At.String() == at {
 					return s
+				}
+				if w := find(s.Body); w != nil {
+					return w
+				}
+			case *For:
+				if w := find(s.Body); w != nil {
+					return w
 				}
 			case *If:
 				if w := find(s.Then); w != nil {

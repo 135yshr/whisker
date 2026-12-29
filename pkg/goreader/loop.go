@@ -12,77 +12,97 @@ import (
 )
 
 // searchLoop says what a loop that is read is.
-const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it"
+const searchLoop = "a loop is read only as for init; cond; post { ... }, for i := range n, or for i, x := range xs"
 
-// forStmt reads `for i := a; i < b; i++ { ... }`: i is declared by the loop
-// and assigned by nothing but its post statement, b does not read i, and the
-// body is read as a search or a fold (see For). A loop with only a condition,
-// or with none, is a While (see whileStmt).
-func (t *fn) forStmt(s *ast.ForStmt) Stmt {
-	if s.Init == nil && s.Post == nil {
-		return t.whileStmt(s)
-	}
-	init, ok := s.Init.(*ast.AssignStmt)
-	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
-		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
-	}
-	id, _ := init.Lhs[0].(*ast.Ident)
-	obj, _ := t.p.info.Defs[id].(*types.Var)
+// forStmt reads `for init; cond; post { ... }`, any part left out. One that is
+// `for i := a; i < b; i++ { ... }`, with nothing in the body changing i or what
+// b reads, is a For, whose body is read as a search or a fold; to is what a
+// break or a continue in the body may name. Any other is a While (see
+// whileStmt).
+func (t *fn) forStmt(s *ast.ForStmt, to *jumpTarget) []Stmt {
+	id, obj, bound := t.counted(s)
 	if obj == nil {
-		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
-	}
-	if s.Cond == nil {
-		t.reject(s.Pos(), "a loop without a condition is not read: %s", searchLoop)
-	}
-	cond, ok := ast.Unparen(s.Cond).(*ast.BinaryExpr)
-	if !ok || cond.Op != token.LSS || !t.isVar(cond.X, obj) || t.reads(cond.Y, obj) {
-		t.reject(s.Cond.Pos(), "a loop whose condition is not %s < a bound that does not change is not read: %s", id.Name, searchLoop)
-	}
-	if !t.increments(s.Post, obj) {
-		t.reject(s.Pos(), "a loop whose post statement is not %s++ is not read: %s", id.Name, searchLoop)
+		return t.whileStmt(s, to)
 	}
 	vt := t.convert(id.Pos(), obj.Type())
-	if vt.Kind != Int && vt.Kind != UInt {
-		t.reject(id.Pos(), "a loop over anything but an integer is not read")
-	}
 	// The bounds are read before the loop's variable is named.
-	from := t.expr(init.Rhs[0])
+	from := t.expr(s.Init.(*ast.AssignStmt).Rhs[0])
 	t.noCalls = true
-	to := t.expr(cond.Y)
+	limit := t.expr(bound)
 	t.noCalls = false
-	loop, assigned := t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body, nil)
+	loop, assigned := t.loopBody(s.Pos(), t.name(obj), vt, from, limit, s.Body, nil, nil)
 	// Go reads the bound again before each iteration, where it is read once:
-	// a body that assigns what it reads would change it.
+	// a body that assigns what it reads would change it. counted has seen that
+	// none does.
 	for _, v := range assigned {
-		if t.reads(cond.Y, v) {
+		if v != nil && t.reads(bound, v) && !t.lengthOnly(bound, v) {
 			t.reject(s.Cond.Pos(), "a loop whose bound reads %s, which its body assigns, is not read: %s", v.Name(), searchLoop)
 		}
 	}
-	return loop
+	return []Stmt{loop}
 }
 
-// whileStmt reads `for cond { ... }`, outside any loop: cond is read in the
-// loop, as its body is, since Go works it out before each iteration. `for {
-// ... }` is read as `for true { ... }`, which only a return, a panic or a
-// break ends.
-func (t *fn) whileStmt(s *ast.ForStmt) *While {
-	if t.loop != nil {
-		if s.Cond == nil {
-			t.reject(s.Pos(), "a loop without a condition inside a loop is not read: %s", searchLoop)
-		}
-		t.reject(s.Pos(), "a loop with only a condition inside a loop is not read: %s", searchLoop)
+// counted answers the index and the bound of a loop that counts: `for i := a;
+// i < b; i++ { ... }`, i an integer the loop declares and only its post
+// statement changes, and b the same before each iteration. obj is nil for any
+// other.
+func (t *fn) counted(s *ast.ForStmt) (id *ast.Ident, obj *types.Var, bound ast.Expr) {
+	init, ok := s.Init.(*ast.AssignStmt)
+	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
+		return nil, nil, nil
 	}
-	visible := t.visible(s.Pos())
+	id, _ = init.Lhs[0].(*ast.Ident)
+	v, _ := t.p.info.Defs[id].(*types.Var)
+	if v == nil || s.Cond == nil {
+		return nil, nil, nil
+	}
+	if b, _ := v.Type().Underlying().(*types.Basic); b == nil || b.Info()&types.IsInteger == 0 {
+		return nil, nil, nil
+	}
+	cond, ok := ast.Unparen(s.Cond).(*ast.BinaryExpr)
+	if !ok || cond.Op != token.LSS || !t.isVar(cond.X, v) || t.reads(cond.Y, v) || !t.increments(s.Post, v) {
+		return nil, nil, nil
+	}
+	if t.changes(s.Body, v) != unchanged || !t.steady(cond.Y, s.Body) {
+		return nil, nil, nil
+	}
+	return id, v, cond.Y
+}
+
+// whileStmt reads a loop as a While: its init statement before it, cond in
+// it, as its body is, since Go works it out before each iteration, and its post
+// statement after the body, and before each continue of the loop. A loop
+// without a condition is read as `for true { ... }`, which only a return, a
+// panic or a break ends.
+//
+// The variables the init statement declares are, in Go, new at each iteration,
+// each a copy of the one before. Nothing that is read keeps one, as no function
+// value is read and the address of none is taken, so they are read as variables
+// the loop carries.
+func (t *fn) whileStmt(s *ast.ForStmt, to *jumpTarget) []Stmt {
+	var out []Stmt
+	if s.Init != nil {
+		out = t.stmt(s.Init)
+	}
+	visible := t.visible(s.Body.Pos())
+	if s.Post != nil {
+		to.post = func() []Stmt { return t.stmt(s.Post) }
+	}
 	var cond Expr
-	stmts, accs, strs, _ := t.inLoop(s.Pos(), s.Body, func() []Stmt {
+	f := &loopFrame{body: s.Body, at: s.Pos(), lowered: true}
+	stmts := t.inLoop(f, func() []Stmt {
 		if s.Cond == nil {
-			cond = &Lit{Bool: true, T: Type{Kind: Bool, Go: "bool"}, At: t.pos(s.Pos())}
+			cond = &Lit{Bool: true, T: boolType, At: t.pos(s.Pos())}
 		} else {
 			cond = t.expr(s.Cond)
 		}
-		return t.block(s.Body.List)
+		body := t.block(s.Body.List)
+		if s.Post != nil && runsOn(body) {
+			body = append(body, to.post()...)
+		}
+		return body
 	})
-	return &While{Cond: cond, NoCond: s.Cond == nil, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos()), Visible: visible}
+	return append(out, &While{Cond: cond, NoCond: s.Cond == nil, Body: stmts, Accs: f.accs, Strings: f.stringsRead, At: t.pos(s.Pos()), Visible: visible})
 }
 
 // visible are the variables of the function read so far that are in scope at
@@ -152,16 +172,15 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	to := t.expr(s.X)
 	vt := to.Type()
 	name := "_"
-	if id, ok := s.Key.(*ast.Ident); ok && id.Name != "_" {
-		obj, _ := t.p.info.Defs[id].(*types.Var)
-		if obj == nil {
-			t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
-		}
-		vt = t.convert(id.Pos(), obj.Type())
-		name = t.name(obj)
+	var head []Stmt
+	own := map[*types.Var]bool{}
+	if !blank(s.Key) {
+		id := s.Key.(*ast.Ident)
+		vt = t.convert(id.Pos(), t.p.info.TypeOf(id))
+		t.temps++
+		name, head = t.rangeKey(s, id, fmt.Sprintf("range#%d.i", t.temps), vt, own)
 	}
-	at := t.pos(s.Pos())
-	loop, _ := t.loopBody(s.Pos(), name, vt, &Lit{Int: new(big.Int), T: vt, At: at}, to, s.Body, nil)
+	loop, _ := t.loopBody(s.Pos(), name, vt, zeroLit(vt, t.pos(s.Pos())), to, s.Body, head, own)
 	return []Stmt{loop}
 }
 
@@ -180,8 +199,10 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 	xv := &Var{Name: held, T: xs.Type(), At: at}
 	intT := t.convert(s.Pos(), types.Typ[types.Int])
 	index := held + ".i"
+	var head []Stmt
+	own := map[*types.Var]bool{}
 	if !blank(s.Key) {
-		index = t.loopVar(s, s.Key.(*ast.Ident))
+		index, head = t.rangeKey(s, s.Key.(*ast.Ident), index, intT, own)
 	}
 	if blank(s.Value) && xs.Type().Kind == ArrayKind {
 		// Of an array, with no element read, the loop runs up to its length.
@@ -194,10 +215,9 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 		if s.Value != nil || t.hasCall(s.X) {
 			to = &Len{X: xs, T: intT, At: at}
 		}
-		loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, nil)
+		loop, _ := t.loopBody(s.Pos(), index, intT, zeroLit(intT, at), to, s.Body, head, own)
 		return []Stmt{loop}
 	}
-	var head []Stmt
 	if !blank(s.Value) {
 		id := s.Value.(*ast.Ident)
 		obj, _ := t.p.info.Defs[id].(*types.Var)
@@ -205,16 +225,17 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 			t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
 		}
 		et := t.convert(id.Pos(), obj.Type())
-		head = []Stmt{&Assign{
+		own[obj] = true
+		head = append(head, &Assign{
 			Targets: []string{t.name(obj)},
 			Values:  []Expr{&Index{X: xv, I: &Var{Name: index, T: intT, At: at}, T: et, At: at}},
 			At:      at,
-		}}
+		})
 	}
 	to := &Len{X: xv, T: intT, At: at}
 	// range reads xs once, as it is read here (it is held), so a body that
 	// assigns it does not change the loop.
-	loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, head)
+	loop, _ := t.loopBody(s.Pos(), index, intT, zeroLit(intT, at), to, s.Body, head, own)
 	return []Stmt{hold, loop}
 }
 
@@ -253,59 +274,78 @@ func blank(e ast.Expr) bool {
 	return ok && id.Name == "_"
 }
 
-// loopVar names the variable a range declares.
-func (t *fn) loopVar(s *ast.RangeStmt, id *ast.Ident) string {
+// rangeKey names the index of a loop over s, whose key is id: id's own name,
+// or, where the body changes the key, which changes nothing of the iterations
+// to come, hidden, with the assignment to id that starts each iteration, id then
+// being in own.
+func (t *fn) rangeKey(s *ast.RangeStmt, id *ast.Ident, hidden string, vt Type, own map[*types.Var]bool) (index string, head []Stmt) {
 	obj, _ := t.p.info.Defs[id].(*types.Var)
 	if obj == nil {
 		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
 	}
-	return t.name(obj)
+	if t.changes(s.Body, obj) == unchanged {
+		return t.name(obj), nil
+	}
+	own[obj] = true
+	at := t.pos(s.Pos())
+	return hidden, []Stmt{&Assign{Targets: []string{t.name(obj)}, Values: []Expr{&Var{Name: hidden, T: vt, At: at}}, At: at}}
 }
 
-// loopFrame is a loop being read that the one being read is inside of: what
-// fn's loop, loopAt, accs, accVars and stringsRead hold of it.
+// loopFrame is a loop being read.
 type loopFrame struct {
-	body        *ast.BlockStmt
-	at          token.Pos
-	accs        []string
-	accVars     []*types.Var
+	// body is its body, and at where it starts.
+	body *ast.BlockStmt
+	at   token.Pos
+	// accs are the variables declared outside it that it assigns, by name and
+	// as objects, nil for a flag of a jump (see leave).
+	accs    []string
+	accVars []*types.Var
+	// stringsRead is set where it reads an element of a slice that is a string
+	// or holds one (see For.Strings).
 	stringsRead bool
-	switches    int
+	// lowered is set for a While, whose init statement comes before it: what
+	// that declares is carried, as any variable declared outside it is.
+	lowered bool
+	// own are the variables the loop declares that each iteration assigns
+	// first, which none is given from the one before.
+	own map[*types.Var]bool
+	// leaves are the jumps that go through it.
+	leaves []leave
+	// outer is the loop it is inside of, nil for none.
+	outer *loopFrame
 }
 
 // loopBody reads the body of a loop, a search or a fold (see For); head comes
-// before it in each iteration. It answers the loop and the variables declared
-// outside it that the body assigns. In a loop, those declared outside that one
-// too are what it assigns as well.
-func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) (*For, []*types.Var) {
-	stmts, accs, strs, vars := t.inLoop(pos, body, func() []Stmt { return t.appendBlock(head, body.List) })
-	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, Strings: strs, At: t.pos(pos)}, vars
+// before it in each iteration, and assigns own. It answers the loop and the
+// variables declared outside it that the body assigns. In a loop, those declared
+// outside that one too are what it assigns as well.
+func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt, own map[*types.Var]bool) (*For, []*types.Var) {
+	f := &loopFrame{body: body, at: pos, own: own}
+	stmts := t.inLoop(f, func() []Stmt { return t.appendBlock(head, body.List) })
+	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: f.accs, Strings: f.stringsRead, At: t.pos(pos)}, f.accVars
 }
 
-// inLoop reads, with read, the loop at pos whose body is body, and answers
-// what read gives, the variables declared outside the loop that it assigns, by
-// name and as objects, and whether it reads an element of a slice that is or
-// holds a string.
-func (t *fn) inLoop(pos token.Pos, body *ast.BlockStmt, read func() []Stmt) (stmts []Stmt, accNames []string, strs bool, accVars []*types.Var) {
-	if t.loop != nil {
-		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches})
-	}
-	outside := t.switches
-	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = body, pos, nil, nil, t.rangeStrings, 0
+// inLoop reads, with read, the loop f, and answers what read gives. The jumps
+// that go through it are left in t.leaves, for loopStmt.
+func (t *fn) inLoop(f *loopFrame, read func() []Stmt) []Stmt {
+	f.outer = t.loop
+	f.stringsRead = t.rangeStrings
 	t.rangeStrings = false
-	stmts = read()
-	accNames, accVars, strs = t.accs, t.accVars, t.stringsRead
-	t.loop, t.accs, t.accVars, t.stringsRead, t.switches = nil, nil, nil, false, outside
-	if n := len(t.outer); n > 0 {
-		l := t.outer[n-1]
-		t.outer = t.outer[:n-1]
-		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs, l.switches
-		for i, v := range accVars {
-			t.carry(v, accNames[i])
+	t.jumps[len(t.jumps)-1].in = f
+	t.loop = f
+	stmts := read()
+	t.loop = f.outer
+	if t.loop != nil {
+		t.loop.stringsRead = t.loop.stringsRead || f.stringsRead
+		for i, v := range f.accVars {
+			if v != nil {
+				t.carry(v, f.accs[i])
+			}
 		}
 	}
+	t.leaves = f.leaves
 	t.f.Loops = true
-	return stmts, accNames, strs, accVars
+	return stmts
 }
 
 // isVar reports whether e is the variable v.
@@ -343,26 +383,4 @@ func (t *fn) increments(s ast.Stmt, v *types.Var) bool {
 		return exact && one == 1
 	}
 	return false
-}
-
-// branch reads break and continue, without a label, in the body of a loop and
-// not in a switch inside it: a break there leaves the switch.
-func (t *fn) branch(s *ast.BranchStmt) Stmt {
-	at := t.pos(s.Pos())
-	if s.Tok != token.BREAK && s.Tok != token.CONTINUE {
-		t.reject(s.Pos(), "%s is not read", s.Tok)
-	}
-	if s.Label != nil {
-		t.reject(s.Pos(), "%s with a label is not read", s.Tok)
-	}
-	if s.Tok == token.BREAK && t.switches > 0 {
-		t.reject(s.Pos(), "break in a switch is not read")
-	}
-	if t.loop == nil {
-		t.reject(s.Pos(), "%s is not read", s.Tok)
-	}
-	if s.Tok == token.BREAK {
-		return &Break{At: at}
-	}
-	return &Continue{At: at}
 }

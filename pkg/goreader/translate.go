@@ -30,23 +30,17 @@ type fn struct {
 	named   []*Var
 	temps   int
 	callees map[*Func]bool
-	// loop is the body of the loop being read, nil outside one, loopAt where
-	// the loop starts, and accs the variables declared outside it that it
-	// assigns. outer are the loops it is inside of, the outermost first.
-	loop    *ast.BlockStmt
-	loopAt  token.Pos
-	accs    []string
-	accVars []*types.Var
-	outer   []loopFrame
-	// stringsRead is set where a loop reads an element of a slice that is a
-	// string or holds one (see For.Strings); loopBody takes it.
-	// rangeStrings is set where the loop about to be read ranges over such a
-	// slice, which its body is then said to read.
-	stringsRead, rangeStrings bool
-	// switches counts the switches being read inside the loop being read (or
-	// the function, outside one): a break in one leaves the switch, which is
-	// not read.
-	switches int
+	// loop is the loop being read, nil outside one, and rangeStrings is set
+	// where the loop about to be read ranges over a slice whose elements are or
+	// hold strings, which it is then said to read (see For.Strings).
+	loop         *loopFrame
+	rangeStrings bool
+	// jumps are the loops and the switches being read, the innermost last,
+	// and leaves the jumps out of the loop last read (see jump.go).
+	jumps  []*jumpTarget
+	leaves []leave
+	// fallen counts the clauses read again after one that falls through.
+	fallen int
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
 	// regexps are the local variables set to a Regexp, and its pattern (see
@@ -136,11 +130,6 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	}
 	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
-	// A function that calls itself is read as its own definition by
-	// recursion (see Func.Recursive), which has no loop in it.
-	if f.Recursive && f.Loops {
-		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
-	}
 	if f.Recursive && (t.held || f.CallsModel) {
 		t.reject(decl.Name.Pos(), "a function that calls itself and takes an interface is not read")
 	}
@@ -364,13 +353,13 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.IfStmt:
 		return t.ifStmt(s)
 	case *ast.SwitchStmt:
-		return t.switchStmt(s)
+		return t.switchStmt(s, "")
 	case *ast.ExprStmt:
 		return []Stmt{t.exprStmt(s)}
 	case *ast.ForStmt:
-		return []Stmt{t.forStmt(s)}
+		return t.loopStmt("", func(to *jumpTarget) []Stmt { return t.forStmt(s, to) })
 	case *ast.RangeStmt:
-		return t.rangeStmt(s)
+		return t.loopStmt("", func(*jumpTarget) []Stmt { return t.rangeStmt(s) })
 	case *ast.GoStmt:
 		t.reject(s.Pos(), "a go statement is not read")
 	case *ast.DeferStmt:
@@ -382,9 +371,9 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.TypeSwitchStmt:
 		t.reject(s.Pos(), "a type switch is not read")
 	case *ast.LabeledStmt:
-		t.reject(s.Pos(), "a label is not read")
+		return t.labeled(s)
 	case *ast.BranchStmt:
-		return []Stmt{t.branch(s)}
+		return t.branch(s)
 	}
 	t.reject(s.Pos(), "this statement is not read")
 	return nil
@@ -520,23 +509,25 @@ func (t *fn) assigned(pos token.Pos, goName string, obj *types.Var, name string)
 	if t.loop == nil {
 		return name
 	}
-	// A loop's own variables are its index and the element of a range, which
-	// no loop inside it assigns either.
-	if obj.Pos() >= t.loopAt && obj.Pos() < t.loop.Pos() || slices.ContainsFunc(t.outer, func(l loopFrame) bool {
-		return obj.Pos() >= l.at && obj.Pos() < l.body.Pos()
-	}) {
-		t.reject(pos, "a loop that assigns %s, which the loop declares, is not read: %s", goName, searchLoop)
+	// The index of a loop that counts is changed by nothing in it (see
+	// counted and rangeKey).
+	for l := t.loop; l != nil; l = l.outer {
+		if obj.Pos() >= l.at && obj.Pos() < l.body.Pos() && !l.lowered && !l.own[obj] {
+			t.reject(pos, "a loop that assigns %s, which the loop declares, is not read: %s", goName, searchLoop)
+		}
 	}
 	t.carry(obj, name)
 	return name
 }
 
 // carry notes that the loop being read assigns the variable obj: one declared
-// outside its body is one the loop gives on to the next turn.
+// outside its body, and that an iteration does not start by assigning, is one
+// the loop gives on to the next turn.
 func (t *fn) carry(obj *types.Var, name string) {
-	if (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) && !slices.Contains(t.accs, name) {
-		t.accs = append(t.accs, name)
-		t.accVars = append(t.accVars, obj)
+	l := t.loop
+	if (obj.Pos() < l.body.Pos() || obj.Pos() >= l.body.End()) && !l.own[obj] && !slices.Contains(l.accs, name) {
+		l.accs = append(l.accs, name)
+		l.accVars = append(l.accVars, obj)
 	}
 }
 
@@ -764,10 +755,9 @@ func (t *fn) ifStmt(s *ast.IfStmt) []Stmt {
 }
 
 // switchStmt reads a value switch or a tagless one as an if chain. The cases
-// are tried in order, the default last wherever it was written.
-func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
-	t.switches++
-	defer func() { t.switches-- }()
+// are tried in order, the default last wherever it was written. label names it,
+// "" for none.
+func (t *fn) switchStmt(s *ast.SwitchStmt, label string) []Stmt {
 	var out []Stmt
 	if s.Init != nil {
 		out = append(out, t.stmt(s.Init)...)
@@ -797,9 +787,12 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 	}
 	var clauses []clause
 	var deflt []Stmt
-	for _, c := range s.Body.List {
+	to := &jumpTarget{label: label, in: t.loop}
+	t.jumps = append(t.jumps, to)
+	defer func() { t.jumps = t.jumps[:len(t.jumps)-1] }()
+	for i, c := range s.Body.List {
 		cc := c.(*ast.CaseClause)
-		body := t.block(cc.Body)
+		body := t.clauseBody(s.Body.List, i)
 		if cc.List == nil {
 			deflt = body
 			continue
@@ -826,7 +819,7 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 	for i := len(clauses) - 1; i >= 0; i-- {
 		chain = []Stmt{&If{Cond: clauses[i].cond, Then: clauses[i].body, Else: chain, At: clauses[i].at}}
 	}
-	return append(out, chain...)
+	return append(out, t.leaving(chain, to, t.pos(s.Pos()))...)
 }
 
 // exprStmt reads the expressions that stand as a statement: panic with a

@@ -496,7 +496,7 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.stringsRead = true
+		t.loop.stringsRead = true
 	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
@@ -520,7 +520,7 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.stringsRead = true
+		t.loop.stringsRead = true
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}
@@ -796,13 +796,7 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}
-	if callee.Recursive && t.loop != nil {
-		t.reject(e.Pos(), "a call, in a loop, of %s, which calls itself, is not read", callee.Qualified)
-	}
 	if callee.Loops {
-		if t.loop != nil {
-			t.reject(e.Pos(), "a call, in a loop, of %s, which has a loop of its own, is not read", callee.Qualified)
-		}
 		t.f.Loops = true
 	}
 	for _, s := range callee.Sentinels {
