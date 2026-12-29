@@ -97,6 +97,8 @@ type Reader struct {
 	// and ids how many have been numbered.
 	sentinels map[*types.Var]sentinelResult
 	ids       int
+	// tables are the package variables asked about as tables (see table.go).
+	tables map[*types.Var]tableResult
 	// parsed are the files of other packages of the module, parsed but not
 	// checked, to look for assignments to a sentinel; listed are the module's
 	// packages, once listed.
@@ -149,6 +151,7 @@ func New(cfg Config) *Reader {
 		shown:  make(map[string]string),
 
 		sentinels: make(map[*types.Var]sentinelResult),
+		tables:    make(map[*types.Var]tableResult),
 		parsed:    make(map[string][]*ast.File),
 	}
 }

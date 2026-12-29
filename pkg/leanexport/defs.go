@@ -39,6 +39,9 @@ type Def struct {
 	// proof written under them, loops with only a condition: Lean must be
 	// shown that they terminate, as a recursive definition must.
 	OpenLoops []string
+	// Tables are the definitions of the Go package variables it and its
+	// loops use (see gotable.go), which are part of its text too.
+	Tables []string
 	// Requires is the definition of the function's requires clauses, which a
 	// call of it checks, when the file writes one: part of the function's
 	// text, not a definition of the program of its own.

@@ -282,7 +282,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"label", "func F(a int) int {\nend:\n\ta++\n\tif a < 3 {\n\t\tgoto end\n\t}\n\treturn a\n}", "4", "a label is not read"},
 		{"interface call", "type I interface{ M() int }\n\nfunc F(i I) int { return i.M() }", "5", "interfaces are not read"},
 		{"generics", "func F[T any](a T) T { return a }", "3", "a generic function is not read"},
-		{"package variable", "var v = 1\n\nfunc F(a int) int { return a + v }", "5", "a package variable is not read"},
+		{"package variable", "var v = 1\n\nfunc Set() { v = 2 }\n\nfunc F(a int) int { return a + v }", "7", "a package variable is not read"},
 		{"standard library call", "import \"math/bits\"\n\nfunc F(a uint) int { return bits.Len(a) }", "5", "a call of bits.Len, which is outside the module, is not read"},
 		{"no result", "func F(a int) {}", "3", "a function that returns nothing is not read"},
 		{"variadic", "func F(a ...int) int { return 0 }", "3", "a variadic function is not read"},

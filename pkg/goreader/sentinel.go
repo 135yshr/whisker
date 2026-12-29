@@ -225,16 +225,8 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 // foundElsewhere looks in every other package of the module for what find
 // finds of v, an exported variable of p, as writesElsewhere does.
 func (r *Reader) foundElsewhere(p *pkgData, v *types.Var, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
-	if r.listed == nil {
-		r.listed = &listedPackages{}
-		if r.cfg.Packages == nil {
-			r.listed.err = fmt.Errorf("the packages of the module are not known, so whether one assigns %s is not known", v.Name())
-		} else {
-			r.listed.paths, r.listed.err = r.cfg.Packages()
-		}
-	}
-	if r.listed.err != nil {
-		return "", r.listed.err
+	if err := r.list(v.Name()); err != nil {
+		return "", err
 	}
 	for _, other := range r.listed.paths {
 		if other == p.types.Path() {
@@ -282,6 +274,20 @@ func (r *Reader) foundElsewhere(p *pkgData, v *types.Var, find func([]*ast.File,
 		}
 	}
 	return "", nil
+}
+
+// list lists the packages of the module, once, for what is asked of the
+// variable name.
+func (r *Reader) list(name string) error {
+	if r.listed == nil {
+		r.listed = &listedPackages{}
+		if r.cfg.Packages == nil {
+			r.listed.err = fmt.Errorf("the packages of the module are not known, so whether one assigns %s is not known", name)
+		} else {
+			r.listed.paths, r.listed.err = r.cfg.Packages()
+		}
+	}
+	return r.listed.err
 }
 
 // importedAs is every name a file gives an import of importPath, none when

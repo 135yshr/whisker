@@ -488,6 +488,10 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	for _, d := range e.declarations(prog, used) {
 		defs.WriteString("\n" + d)
 	}
+	// Then the tables of the Go packages.
+	for _, g := range e.tablesOf(bodies, names...) {
+		defs.WriteString("\n" + g.text)
+	}
 	for _, g := range groups {
 		defs.WriteString("\n")
 		if len(g) > 1 {
@@ -508,6 +512,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				d := e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1)
 				if key := e.requiresName(n); d.Func != nil && checked[key] {
 					d.Requires = key
+				}
+				for _, g := range e.tablesOf(bodies, append([]string{n}, d.Loops...)...) {
+					d.Tables = append(d.Tables, g.name)
 				}
 				res.Defs = append(res.Defs, d)
 			}
@@ -668,6 +675,8 @@ type exporter struct {
 	goError     string
 	goErrorName string
 	sentinels   []sentinelCtor
+	// goTables are the Go tables met, in order (see gotable.go).
+	goTables []*goTable
 	// wordBits is the width of a Go int in the module when a Go len in it
 	// says it is below 64 (32 for GOARCH=386): a string of the program is
 	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
@@ -747,6 +756,7 @@ func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body,
 	// not know yet.
 	e.data = map[string]*dataType{}
 	e.sentinels = nil
+	e.goTables = nil
 	e.goTranslate(bodies, reasons)
 	e.requiresOf = map[string]string{}
 	for _, f := range e.calledContracts(order) {
@@ -790,6 +800,9 @@ type body struct {
 	// measure is the termination proof written under the body, for a Go
 	// loop's definition (see goloop.go): "" where Lean is left to find one.
 	measure string
+	// tables holds the names of the Go tables the body uses (see
+	// gotable.go).
+	tables map[string]bool
 }
 
 type param struct {

@@ -253,7 +253,7 @@ func (t *translator) goResult(ty types.Type, out []val, err val, written string)
 	return val{term: term, sort: rs, goErr: err.term}, nil
 }
 
-// readsGo notes that the proof reads f and what it calls.
+// readsGo notes that the proof reads f and what it calls, and their tables.
 func (t *translator) readsGo(f *goreader.Func) {
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
 		if _, ok := goreader.Model(g); ok {
@@ -265,6 +265,11 @@ func (t *translator) readsGo(f *goreader.Func) {
 		if !contains(t.goReads, name) {
 			t.goReads = append(t.goReads, name)
 			t.goFuncs = append(t.goFuncs, g)
+		}
+		for _, tb := range g.Tables {
+			if name := fmt.Sprintf("%s (%s)", tb.Qualified, tb.At); !contains(t.goReads, name) {
+				t.goReads = append(t.goReads, name)
+			}
 		}
 	}
 }
@@ -1047,6 +1052,8 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, unsup("%s: the Go variable %s of %s has no value here", e.At, e.Name, fr.f.Qualified)
 		}
 		return v, nil
+	case *goreader.TableRef:
+		return t.goTableVal(e.Table)
 	case *goreader.Unary:
 		x, err := t.goExpr(fr, e.X, env)
 		if err != nil {
@@ -1113,7 +1120,7 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		case x.sort.isStr:
 			n = t.stringLength(x)
 		case x.sort.isList():
-			n = t.lengthOf(x)
+			n = t.goLength(x)
 		default:
 			return val{}, unsup("%s: len of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
 		}
@@ -1322,10 +1329,21 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 	}
 	at := t.goInRange(fr, x, i, e.At)
 	if x.sort.isList() {
+		if v, ok := t.tableAt(x, at); ok {
+			return v, nil
+		}
 		t.nthFacts(x.term, at)
 		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
 	}
 	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+}
+
+// goLength is the length of the Go slice or array x, known of a table.
+func (t *translator) goLength(x val) val {
+	if n, ok := t.tableLen(x); ok {
+		return n
+	}
+	return t.lengthOf(x)
 }
 
 // goInRange is the obligation that the index i of the string or slice x, at
@@ -1334,7 +1352,7 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 func (t *translator) goInRange(fr *goFrame, x, i val, pos goreader.Pos) string {
 	var n val
 	if x.sort.isList() {
-		n = t.lengthOf(x)
+		n = t.goLength(x)
 	} else {
 		n = t.stringLength(x)
 	}

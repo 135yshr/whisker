@@ -184,6 +184,9 @@ type Func struct {
 	WritesRecv bool
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
+	// Tables are the package variables the function reads as what is written
+	// for them, once each (see Table).
+	Tables []*Table
 	// Imports are the import paths of the packages other than its own whose
 	// names the function uses, in its signature or its body: a function, a
 	// type, a constant or a variable. Sorted.

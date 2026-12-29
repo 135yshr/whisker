@@ -136,7 +136,7 @@ func (t *fn) ident(e *ast.Ident) Expr {
 			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
 		}
 		if !t.local(obj) {
-			return t.sentinelRef(e.Pos(), obj)
+			return t.packageVar(e.Pos(), obj)
 		}
 		ty := t.convert(e.Pos(), obj.Type())
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
@@ -160,7 +160,7 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 				if obj.Pkg() != nil && obj.Pkg().Path() == "time" {
 					return t.timeVar(e.Pos(), obj)
 				}
-				return t.sentinelRef(e.Pos(), obj)
+				return t.packageVar(e.Pos(), obj)
 			case *types.Func:
 				t.reject(e.Pos(), "a function value is not read")
 			}
@@ -197,9 +197,9 @@ func (t *fn) field(e *ast.SelectorExpr, sel *types.Selection) Expr {
 	return x
 }
 
-// sentinelRef reads a package variable, which is read only as a sentinel
-// error (see Sentinel).
-func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
+// packageVar reads a package variable: an error only as a sentinel error (see
+// Sentinel), and any other as a table (see Table).
+func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if v.Pkg() == nil || !t.r.InModule(v.Pkg().Path()) {
 		t.reject(pos, "a package variable is not read")
 	}
@@ -209,6 +209,9 @@ func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
 		if p.err != nil {
 			t.reject(pos, "a package variable is not read")
 		}
+	}
+	if !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
+		return t.tableRef(pos, p, v)
 	}
 	res := t.r.sentinel(p, v)
 	if res.s == nil {
@@ -360,15 +363,17 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 }
 
 // sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
-// its elements in order, and of an array the zero value for each that is not
-// written. An element written with its index is refused.
+// its elements in order, and the zero value for each that is not written. An
+// element may be written with its index, [...]T{2: a, 0: b}, where each is a
+// constant: Go evaluates those that are not in the order they are written, not
+// in that of their indexes.
 func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	at := t.pos(e.Pos())
+	if slices.ContainsFunc(e.Elts, func(el ast.Expr) bool { _, isKV := el.(*ast.KeyValueExpr); return isKV }) {
+		return t.keyedLit(e, ty)
+	}
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
-		if _, isKV := el.(*ast.KeyValueExpr); isKV {
-			t.reject(el.Pos(), "an element of a slice or an array written with its index is not read")
-		}
 		if _, nested := el.(*ast.CompositeLit); nested {
 			// []S{{...}} leaves the element's type out, which typeOf finds.
 			elems[i] = t.composite(el.(*ast.CompositeLit), *ty.Elem)
@@ -378,6 +383,45 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	}
 	for len(elems) < ty.Len {
 		elems = append(elems, zeroOf(*ty.Elem, at))
+	}
+	return &Composite{Fields: elems, T: ty, At: at}
+}
+
+// keyedLit is sliceLit where an element is written with its index, each a
+// constant.
+func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
+	at := t.pos(e.Pos())
+	if bad := notConstant(t.p.info, e); bad != nil {
+		t.reject(bad.Pos(), "an element of a slice or an array written with its index is read only where every element is a constant")
+	}
+	var elems []Expr
+	next := int64(0)
+	for _, el := range e.Elts {
+		val := el
+		if kv, isKV := el.(*ast.KeyValueExpr); isKV {
+			i, ok := constant.Int64Val(constant.ToInt(t.p.info.Types[kv.Key].Value))
+			if !ok || i < 0 || i >= maxCells {
+				t.reject(kv.Key.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
+			}
+			next, val = i, kv.Value
+		}
+		for int64(len(elems)) <= next {
+			elems = append(elems, nil)
+		}
+		if lit, nested := val.(*ast.CompositeLit); nested {
+			elems[next] = t.composite(lit, *ty.Elem)
+		} else {
+			elems[next] = t.valueFor(val, *ty.Elem)
+		}
+		next++
+	}
+	for len(elems) < ty.Len {
+		elems = append(elems, nil)
+	}
+	for i, el := range elems {
+		if el == nil {
+			elems[i] = zeroOf(*ty.Elem, at)
+		}
 	}
 	return &Composite{Fields: elems, T: ty, At: at}
 }

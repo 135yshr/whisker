@@ -765,6 +765,8 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return c, t.e.goError, err
 		}
 		return "", "", unsup("%s: the constant %s is not supported", x.At, x.T.Go)
+	case *goreader.TableRef:
+		return t.table(x)
 	case *goreader.Var:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)

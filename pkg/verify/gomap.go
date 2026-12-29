@@ -168,6 +168,9 @@ func (t *translator) mapDel(m, k val) val {
 
 // mapLen is len(m): the number of its keys, a 64-bit integer.
 func (t *translator) mapLen(m val) val {
+	if n, ok := t.tableLen(m); ok {
+		return n
+	}
 	f := t.mapFuns(m.sort)
 	ks, _, _ := mapParts(m.sort)
 	return t.lengthOf(val{term: fmt.Sprintf("(%s %s)", f.keys, m.term), sort: ks})
@@ -226,7 +229,11 @@ func (t *translator) goMapExpr(fr *goFrame, e goreader.Expr, env map[string]val)
 		if err != nil {
 			return val{}, true, err
 		}
-		return t.mapGet(m, k, t.goZero(*e.X.Type().Elem)), true, nil
+		z := t.goZero(*e.X.Type().Elem)
+		if v, _, ok := t.tableGet(m, k, z); ok {
+			return v, true, nil
+		}
+		return t.mapGet(m, k, z), true, nil
 	case *goreader.Update:
 		if e.X.Type().Kind != goreader.MapKind {
 			return val{}, false, nil
@@ -297,6 +304,9 @@ func (t *translator) goLookup(fr *goFrame, e *goreader.Lookup, env map[string]va
 	k, err := t.goExpr(fr, e.K, env)
 	if err != nil {
 		return nil, err
+	}
+	if v, has, ok := t.tableGet(m, k, t.goZero(e.T)); ok {
+		return []val{v, {term: has, sort: boolSort}}, nil
 	}
 	return []val{t.mapGet(m, k, t.goZero(e.T)), {term: t.mapHas(m, k), sort: boolSort}}, nil
 }

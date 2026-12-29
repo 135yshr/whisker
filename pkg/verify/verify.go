@@ -961,6 +961,10 @@ type translator struct {
 	goPassed []string
 	// goHoisted are the values of the nodes of the Go expression being
 	// translated that Go evaluates first (see goGroup).
+	// tableVals are the Go tables read, each as the symbol that is its value,
+	// and tables what is in them, by symbol (see gotable.go).
+	tableVals map[*goreader.Table]val
+	tables    map[string]*goTable
 	goHoisted map[goOrdKey]val
 	// goAbstract are the functions that stand for what such a function
 	// returns, and lemmasUsed the lemmas that say what that is.
