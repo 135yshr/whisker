@@ -89,7 +89,7 @@ var rangeForms = map[string]string{
 	"Held":      "s := pick(a) + pick(b)\n\th := 0\n\tfor i := range s {\n\t\ts = \"\"\n\t\th = h*31 + i + len(s)\n\t}\n\treturn h",
 	"Returns":   "for i, r := range pick(a) + pick(b) {\n\t\tif r == 0xFFFD {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1",
 	"Nested":    "h := 0\n\tfor i := range pick(a) + pick(b) {\n\t\tfor j, r := range pick(i) {\n\t\t\tif r == 'x' {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\th = (h*31 + j + i*5) % 100003\n\t\t}\n\t}\n\treturn h",
-	"Labelled":  "h := 0\nouter:\n\tfor i := range pick(a) + pick(b) {\n\t\tfor j := range pick(i) {\n\t\t\tif j > 2 {\n\t\t\t\tcontinue outer\n\t\t\t}\n\t\t\th = (h*31 + j + i*5) % 100003\n\t\t}\n\t}\n\treturn h",
+	"Labeled":   "h := 0\nouter:\n\tfor i := range pick(a) + pick(b) {\n\t\tfor j := range pick(i) {\n\t\t\tif j > 2 {\n\t\t\t\tcontinue outer\n\t\t\t}\n\t\t\th = (h*31 + j + i*5) % 100003\n\t\t}\n\t}\n\treturn h",
 	"RestSlice": "s := pick(a) + pick(b)\n\th := 0\n\tfor i := range s {\n\t\th = (h*31 + len(s[i:])) % 100003\n\t}\n\treturn h",
 }
 
