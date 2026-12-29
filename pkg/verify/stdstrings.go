@@ -123,7 +123,8 @@ func (t *translator) byF(f string, mapping bool) string {
 func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []sort) ([]string, error) {
 	t.stringsFun()
 	for _, a := range args {
-		if !nativeOfStrings[e.Name] && t.restsOnQuote(a.term) {
+		// Where a model is run against Go, the quoted text is known.
+		if !t.goModel && !nativeOfStrings[e.Name] && t.restsOnQuote(a.term) {
 			return nil, unsup("%s: strings.%s of a text with a quoted part is not supported: nothing is said of the quoted text of what is not plain, and the solver does not end on what is made of it", e.At, e.Name)
 		}
 		if a.sort.isStr {

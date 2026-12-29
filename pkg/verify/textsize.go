@@ -91,9 +91,9 @@ func (t *translator) sizeText(name string, v val) {
 	t.longText = t.longText || size > maxTextSize
 }
 
-// doubles says whether a loop builds a text it carries from more than one
-// copy of what it carries, so that the text grows with each iteration as many
-// times over: the symbols accs are what the loop carries, nexts what an
+// doubles says whether a loop concatenates more than one copy of what it
+// carries into what it carries, so that a text grows with each iteration as
+// many times over: the symbols accs are what the loop carries, nexts what an
 // iteration leaves in each, and the definitions from mark on are those of an
 // iteration.
 func (t *translator) doubles(mark int, accs, nexts []val) bool {
@@ -103,12 +103,13 @@ func (t *translator) doubles(mark int, accs, nexts []val) bool {
 			defs[d.name] = d.term
 		}
 	}
-	// copies of acc in term, through the definitions of the iteration.
-	copies := func(term, acc string) int {
+	// copies of the variables of in term, through the definitions of the
+	// iteration.
+	copies := func(term string, of map[string]bool) int {
 		seen := map[string]int{}
 		var count func(atom string) int
 		count = func(atom string) int {
-			if atom == acc {
+			if of[atom] {
 				return 1
 			}
 			if n, ok := seen[atom]; ok {
@@ -132,22 +133,14 @@ func (t *translator) doubles(mark int, accs, nexts []val) bool {
 		}
 		return n
 	}
-	// of[i][j] is how many copies of the variable j the next i is made of.
-	of := make([][]int, len(nexts))
-	for i, next := range nexts {
-		of[i] = make([]int, len(nexts))
-		for j := range nexts {
-			if mayHoldText(accs[i].sort.smt()) && mayHoldText(accs[j].sort.smt()) {
-				of[i][j] = copies(next.term, accs[j].term)
-			}
-		}
-	}
 	// from[i][j]: what i is, some iterations on, has a copy of j.
 	from := make([][]bool, len(nexts))
-	for i := range from {
+	for i, next := range nexts {
 		from[i] = make([]bool, len(nexts))
-		for j := range from[i] {
-			from[i][j] = of[i][j] > 0
+		for j := range nexts {
+			if mayHoldText(accs[i].sort.smt()) && mayHoldText(accs[j].sort.smt()) {
+				from[i][j] = copies(next.term, map[string]bool{accs[j].term: true}) > 0
+			}
 		}
 	}
 	for k := range from {
@@ -157,15 +150,16 @@ func (t *translator) doubles(mark int, accs, nexts []val) bool {
 			}
 		}
 	}
-	for i := range of {
-		// The copies of what is made of i again, i itself among them.
-		n := 0
-		for j := range of {
+	for i, next := range nexts {
+		// What is made of i again, i itself among them: two copies of any of
+		// these in what i is left as, and it doubles.
+		back := map[string]bool{}
+		for j := range nexts {
 			if from[j][i] {
-				n += of[i][j]
+				back[accs[j].term] = true
 			}
 		}
-		if n > 1 {
+		if len(back) > 0 && copies(next.term, back) > 1 {
 			return true
 		}
 	}
