@@ -1,3 +1,8 @@
+# [v0.154.2](https://github.com/135yshr/whisker/compare/v0.154.1...v0.154.2) (2026-12-29)
+
+## 🐛 Bug Fixes
+- [`d9412ec`](https://github.com/135yshr/whisker/commit/d9412ec)  fix: release the generated files as they are committed (#358) (Issues: [`#358`](https://github.com/135yshr/whisker/issues/358))
+
 # [v0.154.1](https://github.com/135yshr/whisker/compare/v0.154.0...v0.154.1) (2026-12-29)
 
 ## 🐛 Bug Fixes
