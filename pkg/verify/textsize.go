@@ -89,7 +89,7 @@ func (t *translator) sizeText(name string, v val) {
 // times over: the symbols accs are what the loop carries, nexts what an
 // iteration leaves in each, and the definitions from mark on are those of an
 // iteration.
-func (t *translator) doubles(mark int, accs []val, nexts []val) bool {
+func (t *translator) doubles(mark int, accs, nexts []val) bool {
 	defs := map[string]string{}
 	for _, d := range t.defRecs[mark:] {
 		if mayHoldText(d.sort) {
