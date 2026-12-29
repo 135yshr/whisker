@@ -38,6 +38,10 @@ type Info struct {
 	// ImportMap says which package an import of its files stands for, for
 	// those that stand for another path, as a vendored one does.
 	ImportMap map[string]string
+	// CompiledGoFiles are the files the compiler is given, those cgo writes
+	// among them, by absolute path or in Dir. It is empty unless go list was
+	// asked for them (-compiled).
+	CompiledGoFiles []string
 	// Module is the path of the module the package belongs to, or "" for the
 	// standard library.
 	Module string

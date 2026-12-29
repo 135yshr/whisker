@@ -283,9 +283,10 @@ func (g *goPackages) types(path string) (*gotypes.Package, error) {
 // what it read, so a loader reads each package once.
 //
 // The export data is that of the go command on the PATH, whose version a
-// whisker built with an older Go may not read: then all is read from source.
-func newTypesLoader(lister gopkg.Lister) func(importPath string) (*gotypes.Package, error) {
-	l := &exportLoader{lister: lister, files: make(map[string]string), source: newSourceTypes()}
+// whisker built with an older Go may not read: then all is read from source, as
+// target builds it.
+func newTypesLoader(lister gopkg.Lister, target func() goTarget) func(importPath string) (*gotypes.Package, error) {
+	l := &exportLoader{lister: lister, files: make(map[string]string), source: newSourceTypes(lister, target)}
 	l.imp = importer.ForCompiler(token.NewFileSet(), "gc", l.open)
 	return l.load
 }
@@ -314,7 +315,6 @@ func (l *exportLoader) load(path string) (*gotypes.Package, error) {
 			return nil, err
 		}
 		for p, info := range infos {
-			l.source.infos[p] = info
 			if info.Export != "" {
 				l.files[p] = info.Export
 			}
@@ -327,7 +327,8 @@ func (l *exportLoader) load(path string) (*gotypes.Package, error) {
 	}
 	if !l.fromSource {
 		pkg, err := importExport(l.imp, path)
-		if err == nil {
+		// unsafe is known without export data.
+		if err == nil && path != "unsafe" {
 			l.fromExport = true
 		}
 		if l.fromExport || !errors.Is(err, errExportVersion) {
@@ -338,7 +339,7 @@ func (l *exportLoader) load(path string) (*gotypes.Package, error) {
 		}
 		l.fromSource = true
 	}
-	pkg, err := l.source.Import(path)
+	pkg, err := l.source.load(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the types of %s (whisker was built with %s, and the go command on the PATH may be newer): %w", path, runtime.Version(), err)
 	}

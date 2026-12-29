@@ -48,15 +48,16 @@ func GoListEnv(dir string, env []string) Lister {
 
 // listed is the part of go list's JSON this package reads.
 type listed struct {
-	ImportPath string
-	Name       string
-	Dir        string
-	GoFiles    []string
-	CgoFiles   []string
-	Export     string
-	ImportMap  map[string]string
-	Module     *struct{ Path string }
-	Error      *struct{ Err string }
+	ImportPath      string
+	Name            string
+	Dir             string
+	GoFiles         []string
+	CgoFiles        []string
+	CompiledGoFiles []string
+	Export          string
+	ImportMap       map[string]string
+	Module          *struct{ Path string }
+	Error           *struct{ Err string }
 }
 
 // Load asks lister about paths in one call and returns what it found, by
@@ -77,13 +78,14 @@ func Load(lister Lister, paths ...string) (map[string]Info, error) {
 			return nil, fmt.Errorf("cannot read the listing of %s: %w", strings.Join(paths, ", "), err)
 		}
 		info := Info{
-			ImportPath: l.ImportPath,
-			Name:       l.Name,
-			Dir:        l.Dir,
-			GoFiles:    append(append([]string(nil), l.GoFiles...), l.CgoFiles...),
-			Cgo:        len(l.CgoFiles) > 0,
-			Export:     l.Export,
-			ImportMap:  l.ImportMap,
+			ImportPath:      l.ImportPath,
+			Name:            l.Name,
+			Dir:             l.Dir,
+			GoFiles:         append(append([]string(nil), l.GoFiles...), l.CgoFiles...),
+			Cgo:             len(l.CgoFiles) > 0,
+			Export:          l.Export,
+			ImportMap:       l.ImportMap,
+			CompiledGoFiles: l.CompiledGoFiles,
 		}
 		if l.Module != nil {
 			info.Module = l.Module.Path

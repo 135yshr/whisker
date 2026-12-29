@@ -1,28 +1,52 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/parser"
 	"go/token"
 	gotypes "go/types"
+	"maps"
 	"path/filepath"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 // sourceTypes reads the types of packages from their source, without the bodies
-// of their functions, as go list named the files.
+// of their functions. The files are those the compiler is given, so that what
+// cgo makes of a C constant has its type and its value.
 type sourceTypes struct {
-	fset *token.FileSet
-	// infos are the packages go list has named, by import path.
+	lister gopkg.Lister
+	// target is the build's, asked for when the first package is read.
+	target func() goTarget
+	fset   *token.FileSet
+	// infos are the packages go list -compiled has named, by import path.
 	infos map[string]gopkg.Info
 	read  map[string]typesResult
 }
 
-func newSourceTypes() *sourceTypes {
-	return &sourceTypes{fset: token.NewFileSet(), infos: map[string]gopkg.Info{}, read: map[string]typesResult{}}
+func newSourceTypes(lister gopkg.Lister, target func() goTarget) *sourceTypes {
+	return &sourceTypes{lister: lister, target: target, fset: token.NewFileSet(), infos: map[string]gopkg.Info{}, read: map[string]typesResult{}}
+}
+
+// load reads the package at path and all it needs.
+func (s *sourceTypes) load(path string) (*gotypes.Package, error) {
+	target := s.target()
+	switch {
+	case target.arch == "":
+		return nil, errors.New("the architecture of the build is not known")
+	case target.overlay:
+		return nil, errors.New("the build uses an overlay (-overlay in GOFLAGS), so the files it compiles may not be the ones on disk, which are what is read")
+	}
+	if _, ok := s.infos[path]; !ok {
+		infos, err := gopkg.Load(s.lister, "-deps", "-compiled", path)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(s.infos, infos)
+	}
+	return s.Import(path)
 }
 
 // Import implements go/types.Importer.
@@ -48,19 +72,28 @@ func (s *sourceTypes) check(path string) (*gotypes.Package, error) {
 	if info.Err != "" {
 		return nil, fmt.Errorf("%s: %s", path, info.Err)
 	}
-	files := make([]*ast.File, len(info.GoFiles))
-	for i, name := range info.GoFiles {
-		f, err := parser.ParseFile(s.fset, filepath.Join(info.Dir, name), nil, parser.SkipObjectResolution)
+	if len(info.CompiledGoFiles) == 0 {
+		return nil, fmt.Errorf("go list named no files of %s", path)
+	}
+	var files []*ast.File
+	for _, name := range info.CompiledGoFiles {
+		// The files of a package that uses cgo can be named with its assembly.
+		if filepath.Ext(name) == ".s" {
+			continue
+		}
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(info.Dir, name)
+		}
+		f, err := parser.ParseFile(s.fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
-		files[i] = f
+		files = append(files, f)
 	}
 	conf := gotypes.Config{
 		Importer:         mappedImporter{s, info.ImportMap},
 		IgnoreFuncBodies: true,
-		FakeImportC:      true,
-		Sizes:            gotypes.SizesFor("gc", build.Default.GOARCH),
+		Sizes:            gotypes.SizesFor("gc", s.target().arch),
 	}
 	return conf.Check(path, s.fset, files, nil)
 }
