@@ -39,6 +39,13 @@ import (
 //
 // The linker writes a string variable given to it (go build -ldflags -X), so a
 // variable of type string is not a table.
+//
+// An exported variable is named by what imports its package too, a Whisker
+// program among it, whose uses are not looked at. It is a table only where
+// nothing can be reached through it to write: its type holds, all the way down,
+// no slice, map, pointer, interface, func or chan, and no named type in it has a
+// method with a pointer receiver (see writableThrough). What is had of it is
+// then a copy.
 
 // maxTable is the most constants a table holds in all, its zero values among
 // them.
@@ -127,6 +134,11 @@ func (r *Reader) readTable(p *pkgData, v *types.Var) tableResult {
 	}
 	if where, why := r.tableUses(p, v); why != "" {
 		return refuse("%s %s at %s", v.Name(), why, where)
+	}
+	if v.Exported() {
+		if through := writableThrough(v.Type(), map[*types.Named]bool{}); through != "" {
+			return refuse("%s is exported and %s, through which what imports it can change it: unexport it", v.Name(), through)
+		}
 	}
 	value, rej := r.tableValue(p, v, e)
 	if rej != nil {
@@ -224,6 +236,53 @@ func cellsOf(e Expr) int {
 		return max(n, 1)
 	}
 	return 1
+}
+
+// writableThrough says what a value of the type t holds through which it could
+// be changed by what is handed it or names it, to follow "x is exported and",
+// or "" where there is nothing: a copy of it is then a value of its own.
+func writableThrough(t types.Type, seen map[*types.Named]bool) string {
+	t = types.Unalias(t)
+	if n, ok := t.(*types.Named); ok {
+		if seen[n] {
+			return ""
+		}
+		seen[n] = true
+		for m := range n.Methods() {
+			if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); byPointer {
+				return "holds a " + n.Obj().Name() + ", which has a method with a pointer receiver"
+			}
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		if u.Kind() != types.UnsafePointer {
+			return ""
+		}
+		return "holds an unsafe.Pointer"
+	case *types.Array:
+		return writableThrough(u.Elem(), seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if through := writableThrough(f.Type(), seen); through != "" {
+				return through
+			}
+		}
+		return ""
+	case *types.Slice:
+		return "holds a slice"
+	case *types.Map:
+		return "holds a map"
+	case *types.Pointer:
+		return "holds a pointer"
+	case *types.Interface:
+		return "holds an interface"
+	case *types.Signature:
+		return "holds a func"
+	case *types.Chan:
+		return "holds a chan"
+	}
+	return "holds what is not known to be copied"
 }
 
 // tableValue reads e, made of constants alone (see notConstant), the value of

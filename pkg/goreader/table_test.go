@@ -177,20 +177,25 @@ func TestAVariableNotWrittenOutOfConstantsIsNotATable(t *testing.T) {
 func TestAnExportedTableIsNotWrittenFromAnotherPackage(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, other, why string }{
-		{"read", "import \"example.com/m/lib\"\n\nfunc G() int { return lib.T[0] + len(lib.T) }", ""},
+		{"read", "import \"example.com/m/lib\"\n\nfunc G() int { return lib.A[0] + len(lib.A) }", ""},
 		{"written", "import \"example.com/m/lib\"\n\nfunc G() { lib.T[0] = 1 }", "T is written at other/other.go:5"},
 		{"written under another name", "import x \"example.com/m/lib\"\n\nfunc G() { x.T = nil }", "T is written at other/other.go:5"},
 		{"written by a dot import", "import . \"example.com/m/lib\"\n\nfunc G() { T[0]++ }", "T is written at other/other.go:5"},
 		{"handed to a function there", "import \"example.com/m/lib\"\n\nfunc G() { w(lib.T) }\n\nfunc w(q []int) { q[0] = 1 }", "T is held by q, which is written at other/other.go:7"},
-		{"handed back to a reader here", "import \"example.com/m/lib\"\n\nfunc G() int { return lib.Sum(lib.T) }", ""},
-		{"handed back to a writer here", "import \"example.com/m/lib\"\n\nfunc G() { lib.Zero(lib.T) }", "T is held by xs, which is written at lib/lib.go:9"},
-		{"a local named as the package", "import \"example.com/m/lib\"\n\nfunc G() int {\n\tn := lib.T[0]\n\tlib := struct{ T []int }{[]int{1}}\n\tlib.T[0] = n\n\treturn lib.T[0]\n}", ""},
+		{"handed back to a reader here", "import \"example.com/m/lib\"\n\nfunc G() int { return lib.Sum(lib.T) }", "T is exported and holds a slice"},
+		{"handed back to a writer here", "import \"example.com/m/lib\"\n\nfunc G() { lib.Zero(lib.T) }", "T is held by xs, which is written at lib/lib.go:11"},
+		{"a local named as the package", "import \"example.com/m/lib\"\n\nfunc G() int {\n\tn := lib.A[0]\n\tlib := struct{ A []int }{[]int{1}}\n\tlib.A[0] = n\n\treturn lib.A[0]\n}", ""},
+		{"an array written", "import \"example.com/m/lib\"\n\nfunc G() { lib.A[0] = 1 }", "A is written at other/other.go:5"},
 		{"a package that does not check", "import \"example.com/m/lib\"\n\nfunc G() string { return lib.T[0] }", "the package example.com/m/other cannot be read"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			read := "T"
+			if strings.Contains(c.other, "lib.A") {
+				read = "A"
+			}
 			r := newReader(t, map[string]string{
-				"lib/lib.go":     "package lib\n\nvar T = []int{1, 2}\n\nfunc F(n int) int { return n + T[1] }\n\nfunc Sum(xs []int) int { return xs[0] + xs[1] }\n\nfunc Zero(xs []int) { xs[0] = 0 }\n",
+				"lib/lib.go":     "package lib\n\nvar T = []int{1, 2}\n\nfunc F(n int) int { return n + " + read + "[1] }\n\nvar A = [2]int{1, 2}\n\nfunc Sum(xs []int) int { return xs[0] + xs[1] }\n\nfunc Zero(xs []int) { xs[0] = 0 }\n",
 				"other/other.go": "package other\n\n" + c.other + "\n",
 			})
 			_, rej := r.Read(libPath, "F")
@@ -215,5 +220,39 @@ func TestALocalHidesATable(t *testing.T) {
 	_, rej := lib(t, "func F(n int) int {\n\ta := [...]int{1: n, 0: 2}\n\treturn a[0]\n}").Read(libPath, "F")
 	if rej == nil || !strings.Contains(fmt.Sprint(rej), "written with its index is read only where every element is a constant") {
 		t.Errorf("got %v", rej)
+	}
+}
+
+// An exported variable is named by what imports its package, a program that
+// does among it, so it is a table only where nothing can be reached through it
+// to write.
+func TestAnExportedTableHoldsNothingToWriteThrough(t *testing.T) {
+	t.Parallel()
+	const types = "type N int\n\nfunc (n *N) Inc() { *n++ }\n\ntype V struct{ n int }\n\nfunc (v V) Twice() int { return 2 * v.n }\n\ntype S struct {\n\tA [2]int\n\tName string\n}\n\ntype W struct{ N }\n\ntype L = N\n\ntype H struct{ xs []int }\n\n"
+	for _, c := range []struct{ name, decl, use, why string }{
+		{"a number", "var T = 3", "T", ""},
+		{"an array", "var T = [2][2]int{{1}}", "T[0][0]", ""},
+		{"a struct", "var T = S{A: [2]int{1}, Name: \"a\"}", "T.A[0]", ""},
+		{"a method with a value receiver", "var T = V{1}", "T.Twice()", ""},
+		{"a slice", "var T = []int{1}", "T[0]", "T is exported and holds a slice"},
+		{"a map", "var T = map[string]int{}", "len(T)", "T is exported and holds a map"},
+		{"a pointer", "var T = &S{}", "T.A[0]", "T is exported and holds a pointer"},
+		{"a field that is a slice", "var T = H{}", "len(T.xs)", "T is exported and holds a slice"},
+		{"an element that is a pointer", "var T = [1]*S{}", "T[n].A[0]", "T is exported and holds a pointer"},
+		{"a pointer method", "var T N = 1", "int(T)", "T is exported and holds a N, which has a method with a pointer receiver"},
+		{"a pointer method of an element", "var T = [1]N{1}", "int(T[0])", "holds a N, which has a method"},
+		{"a pointer method embedded", "var T = W{1}", "int(T.N)", "holds a N, which has a method"},
+		{"a pointer method through an alias", "var T L = 1", "int(T)", "holds a N, which has a method"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, rej := lib(t, types+c.decl+"\n\nfunc F(n int) int { return n + "+c.use+" }").Read(libPath, "F")
+			switch {
+			case c.why == "" && rej != nil:
+				t.Errorf("not read: %v", rej)
+			case c.why != "" && (rej == nil || !strings.Contains(rej.Reason, c.why)):
+				t.Errorf("got %v, want %q", rej, c.why)
+			}
+		})
 	}
 }

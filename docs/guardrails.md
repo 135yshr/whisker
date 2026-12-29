@@ -145,7 +145,7 @@ For a change, a person reads:
    again (or refused, which fails `check`).
 
 A pure function may call a Go function of the program's own module when Whisker
-reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes, calls
+reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes or an exported one that holds a slice, a map or a pointer, calls
 outside the module or a dot import, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,

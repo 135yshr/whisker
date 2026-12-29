@@ -73,7 +73,8 @@
 //     same message are told apart.
 //   - tables: a package variable, of a type that is read but string, declared
 //     with a value written out of constants alone, of at most 1024 of them, that
-//     nothing in the module writes or shares with what could (see table.go).
+//     nothing in the module writes or shares with what could; an exported one
+//     only where its type holds nothing to write through (see table.go).
 //     These two are the package variables that are read.
 //   - a context.Context that is the first parameter, only to hand it on as the
 //     first argument of a call that is read (Func.Context).

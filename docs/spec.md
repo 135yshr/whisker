@@ -5613,7 +5613,7 @@ func Unit(s string) int {
 ```
 
 A contract on what `Unit` gives is proved over what `units` holds, and `verify`
-names it (`reads Go: lib.Unit (lib/lib.go:5), lib.units (lib/lib.go:3)`). Two
+names it (`reads Go: lib.Unit (lib/lib.go:5), lib.units (lib/lib.go:3)`). Three
 things are asked of the variable, and the reason a function is not read says
 which one fails, and where:
 
@@ -5631,7 +5631,14 @@ which one fails, and where:
   and handed to a function of the module whose parameter is itself used only
   so. An assignment to it or through it, its address, slicing an array, a method
   with a pointer receiver, and handing it to anything else (`sort.Ints`, a
-  `return`, a field) refuse it, whether or not they are ever run.
+  `return`, a field) refuse it, whether or not they are ever run;
+- an exported variable, which the program that imports the package can name
+  too, holds nothing through which it could be changed: its type has, all the
+  way down (through the named types, the fields, the elements of arrays and
+  what is embedded), no slice, map, pointer, interface, func or channel, and no
+  named type with a method that has a pointer receiver. So `var Limit = 40` and
+  `var Grid = [2][3]int{...}` are read, and `var Units = map[string]int{...}`
+  is not: name it `units`.
 
 What is not seen is code outside the module, `unsafe`, `go:linkname` and
 assembly that writes the variable: see the [threat model](threat-model.md).

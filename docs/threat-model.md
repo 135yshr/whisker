@@ -62,7 +62,11 @@ it, not that it is what was wanted.
   one that is not known to be a read refuses it. Code of another module
   that imports it, `unsafe`, `go:linkname` and assembly are not looked at: a write from
   there makes what was proved of the functions that read it false. No string
-  variable is read so, since `go build -ldflags -X` sets one.
+  variable is read so, since `go build -ldflags -X` sets one. An exported one is
+  read only where its type holds nothing to write through (no slice, map,
+  pointer, interface, func or channel, and no type with a pointer method), since
+  the program that imports it names it too: what the program has of it is a
+  copy.
 - **A promise weakened where `guard` does not look.** It does not report a first
   contract written on a function that had none, a function or a type that a
   property uses and that its test file does not declare, a field added to a type
