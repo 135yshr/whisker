@@ -11,7 +11,7 @@ import (
 // stdType converts the type pkg.name declares, read from the real toolchain.
 func stdType(t *testing.T, pkg, name string) types.GoType {
 	t.Helper()
-	p, err := newTypesLoader(gopkg.GoList(""))(pkg)
+	p, err := newTypesLoader(gopkg.GoList(""), hostTarget)(pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestNamedBasicTypesAreIntCompatibleAndKeepTheirMethods(t *testing.T) {
 		}
 	}
 	// os.FileMode is an alias of the same type.
-	p, err := newTypesLoader(gopkg.GoList(""))("os")
+	p, err := newTypesLoader(gopkg.GoList(""), hostTarget)("os")
 	if err != nil {
 		t.Fatal(err)
 	}

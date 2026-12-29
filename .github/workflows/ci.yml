@@ -137,6 +137,40 @@ jobs:
       - name: Run golangci-lint
         run: golangci-lint run ./...
 
+  # A release is used with a Go that came out after it was built: one built with
+  # the version of go.mod has to read the packages of the latest.
+  newer-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the Go of go.mod
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build whisker
+        run: go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker
+
+      - name: Set up the latest Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Run a program that imports Go
+        run: |
+          go version
+          "$RUNNER_TEMP/whisker" version
+          printf 'import go "net/http"\nprint(http.statusText(404))\n' > gone.wsk
+          out=$("$RUNNER_TEMP/whisker" run gone.wsk)
+          echo "$out"
+          [ "$out" = "Not Found" ]
+
   # It runs beside test and lint rather than after them, so that it adds no
   # time to the run.
   e2e:

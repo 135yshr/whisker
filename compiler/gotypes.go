@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/importer"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -279,8 +281,12 @@ func (g *goPackages) types(path string) (*gotypes.Package, error) {
 //
 // One go list names the package and everything it needs; the importer keeps
 // what it read, so a loader reads each package once.
-func newTypesLoader(lister gopkg.Lister) func(importPath string) (*gotypes.Package, error) {
-	l := &exportLoader{lister: lister, files: make(map[string]string)}
+//
+// The export data is that of the go command on the PATH, whose version a
+// whisker built with an older Go may not read: then all is read from source, as
+// target builds it.
+func newTypesLoader(lister gopkg.Lister, target func() goTarget) func(importPath string) (*gotypes.Package, error) {
+	l := &exportLoader{lister: lister, files: make(map[string]string), source: newSourceTypes(lister, target)}
 	l.imp = importer.ForCompiler(token.NewFileSet(), "gc", l.open)
 	return l.load
 }
@@ -292,6 +298,12 @@ type exportLoader struct {
 	mu sync.Mutex
 	// files are the export files go list has named, by import path.
 	files map[string]string
+	// source reads the packages from source, and does once fromSource is set:
+	// the types of a package read in both ways are not the same types.
+	source     *sourceTypes
+	fromSource bool
+	// fromExport is set once a package was read from export data.
+	fromExport bool
 }
 
 func (l *exportLoader) load(path string) (*gotypes.Package, error) {
@@ -313,11 +325,43 @@ func (l *exportLoader) load(path string) (*gotypes.Package, error) {
 			return nil, fmt.Errorf("cannot read the types of %s: %s", path, info.Err)
 		}
 	}
-	pkg, err := l.imp.Import(path)
+	if !l.fromSource {
+		pkg, err := importExport(l.imp, path)
+		// unsafe is known without export data.
+		if err == nil && path != "unsafe" {
+			l.fromExport = true
+		}
+		if l.fromExport || !errors.Is(err, errExportVersion) {
+			if err != nil {
+				return nil, fmt.Errorf("cannot read the types of %s: %w", path, err)
+			}
+			return pkg, nil
+		}
+		l.fromSource = true
+	}
+	pkg, err := l.source.load(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the types of %s: %w", path, err)
+		return nil, fmt.Errorf("cannot read the types of %s (whisker was built with %s, and the go command on the PATH may be newer): %w", path, runtime.Version(), err)
 	}
 	return pkg, nil
+}
+
+// errExportVersion says that export data is of a version not known here.
+var errExportVersion = errors.New("the export data is of another version of Go")
+
+// importExport is imp.Import(path). The importer panics on export data of a
+// later version than its own.
+func importExport(imp gotypes.Importer, path string) (pkg *gotypes.Package, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			pkg, err = nil, fmt.Errorf("%w: %v", errExportVersion, r)
+		}
+	}()
+	pkg, err = imp.Import(path)
+	if err != nil && strings.Contains(err.Error(), "newer version") {
+		err = fmt.Errorf("%w: %w", errExportVersion, err)
+	}
+	return pkg, err
 }
 
 // open is the importer's lookup: the export file of a package go list named.

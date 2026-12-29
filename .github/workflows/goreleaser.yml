@@ -42,10 +42,17 @@ jobs:
       - name: Use this workflow's GoReleaser configuration
         run: git show "${GITHUB_SHA}:.goreleaser.yaml" > "${RUNNER_TEMP}/goreleaser.yaml"
 
+      # The latest patch of go.mod's version, not go.mod's own: a release has its
+      # fixes, and reads the export data it writes.
+      - name: Pick the version of Go
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod).x" >> "$GITHUB_OUTPUT"
+
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
 
       # Notarization is tried first in a release that publishes nothing:
       # GoReleaser signs and notarizes as part of the build, and --skip=publish

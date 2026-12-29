@@ -154,7 +154,7 @@ func TestGoPackagesMemberSeveralCandidates(t *testing.T) {
 
 func TestTypesLoaderReadsStandardLibraryTypes(t *testing.T) {
 	t.Parallel()
-	load := newTypesLoader(gopkg.GoList(""))
+	load := newTypesLoader(gopkg.GoList(""), hostTarget)
 
 	strs, err := load("strings")
 	if err != nil {
@@ -200,7 +200,7 @@ func TestGoPackagesReadsAPackageOnce(t *testing.T) {
 		}
 		return list(paths...)
 	}
-	gp := newGoPackages(gopkg.NewSource(list, "strings"), newTypesLoader(counting))
+	gp := newGoPackages(gopkg.NewSource(list, "strings"), newTypesLoader(counting, hostTarget))
 	for _, member := range []string{"to_upper", "to_lower", "ToUpper", "contains"} {
 		if _, err := gp.Member("strings", member); err != nil {
 			t.Fatal(err)
@@ -215,7 +215,7 @@ func TestGoPackagesReadsAPackageOnce(t *testing.T) {
 // members resolve like any package's.
 func TestGoPackagesReadsUnsafe(t *testing.T) {
 	t.Parallel()
-	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "unsafe"), newTypesLoader(gopkg.GoList("")))
+	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "unsafe"), newTypesLoader(gopkg.GoList(""), hostTarget))
 	if _, err := gp.Member("unsafe", "pointer"); err != nil {
 		t.Errorf("unsafe.Pointer: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestGoPackagesReadsUnsafe(t *testing.T) {
 func TestGoPackagesUnreadablePackageIsUnavailable(t *testing.T) {
 	t.Parallel()
 	// Nothing to list: the names cannot be read.
-	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "example.invalid/nope"), newTypesLoader(gopkg.GoList("")))
+	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "example.invalid/nope"), newTypesLoader(gopkg.GoList(""), hostTarget))
 	if _, err := gp.Member("example.invalid/nope", "thing"); !errors.Is(err, types.ErrGoUnavailable) {
 		t.Errorf("unlisted package: got %v, want ErrGoUnavailable", err)
 	}
@@ -242,7 +242,7 @@ func TestGoPackagesUnreadablePackageIsUnavailable(t *testing.T) {
 func TestGoPackagesStandardLibraryNeedsNoModule(t *testing.T) {
 	t.Parallel()
 	nowhere := t.TempDir()
-	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(nowhere), "net/url"), newTypesLoader(gopkg.GoList(nowhere)))
+	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(nowhere), "net/url"), newTypesLoader(gopkg.GoList(nowhere), hostTarget))
 	m, err := gp.Member("net/url", "parse")
 	if err != nil || m.Name != "Parse" || m.Kind != types.GoFuncMember {
 		t.Errorf("got %+v, %v; want func Parse", m, err)

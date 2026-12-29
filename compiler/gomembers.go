@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goeffect"
@@ -104,11 +105,16 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	}
 	// The types are read when a member is asked for, from the same directory
 	// and in the same environment as the names.
-	load := newTypesLoader(lister)
+	targetDir := c.dir
+	if site != nil {
+		targetDir = site.dir
+	}
+	targetOf := sync.OnceValue(func() goTarget { return c.goTargetOf(targetDir) })
+	load := newTypesLoader(lister, targetOf)
 	pkgs := newGoPackages(src, load)
 	var target goTarget
 	if site != nil {
-		target = c.goTargetOf(site.dir)
+		target = targetOf()
 		site.effects = newEffects(site.userPath, paths, target, lister, load)
 		pkgs.(*goPackages).effects = site.effects
 	}
@@ -121,7 +127,7 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		// of no module reads those. It reads them where nothing is built
 		// too, so that what is pure is the same for transpile as for run.
 		if site == nil {
-			target = c.goTargetOf(c.dir)
+			target = targetOf()
 		}
 		pkgs.(*goPackages).reader = newModuleReader("", "", paths, target, lister, load)
 	}
