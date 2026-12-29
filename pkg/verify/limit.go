@@ -193,6 +193,72 @@ func interrupted(err error) error {
 	return nil
 }
 
+// crashed is the error of a question z3 ended on by itself without answering
+// it: a failed assertion of its own, a signal or an exit status a bug in it
+// gives. It does the same each time. The question is not decided, which says
+// nothing of the others, so it is an unknown answer to that one and no failure
+// of the run (see run).
+type crashed struct {
+	// why is how it ended, as in "exit status 107".
+	why string
+}
+
+func (e *crashed) Error() string { return "error: z3 ended without an answer: " + e.why }
+
+// detail is the crash as a report says it.
+func (e *crashed) detail() string {
+	return "z3 crashed before it answered (" + e.why + "), so it was not decided"
+}
+
+// isCrash reports whether err is that z3 crashed.
+func isCrash(err error) bool {
+	_, ok := errors.AsType[*crashed](err)
+	return ok
+}
+
+// assertionLines start what z3 writes where it fails a check of its own.
+var assertionLines = []string{"ASSERTION VIOLATION", "UNEXPECTED CODE WAS REACHED", "Failed to verify:", "NOT IMPLEMENTED YET!"}
+
+// crashOf is the error of a z3 that crashed, where runErr is what running it
+// came to and out what it wrote, and nil where it did not. A z3 that could not
+// be run, or that would not read the script, did not crash: it writes
+// (error ...) and exits with status 1, as it does too where it is asked for the
+// model of what it has not found satisfiable.
+func crashOf(runErr error, out string) error {
+	// What it wrote after it said it would not read the script may rest on
+	// that: the script is what is wrong.
+	unread := strings.HasPrefix(out, "(error ")
+	for line := range strings.Lines(out) {
+		for _, a := range assertionLines {
+			// An answer written before it is not taken: z3 says of itself
+			// that it was where it cannot be.
+			if !unread && strings.HasPrefix(line, a) {
+				return &crashed{why: "an assertion of its own failed"}
+			}
+		}
+	}
+	exit, ok := errors.AsType[*exec.ExitError](runErr)
+	if !ok || !exit.Exited() {
+		return nil
+	}
+	switch code := exit.ExitCode(); {
+	case code == 126 || code == 127:
+		// A shell's: the solver was not run.
+		return nil
+	case code != 1:
+		return &crashed{why: runErr.Error()}
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	switch strings.TrimSpace(first) {
+	case "sat", "unsat", "unknown", "timeout":
+		return nil
+	}
+	if strings.Contains(out, "(error ") {
+		return nil
+	}
+	return &crashed{why: runErr.Error()}
+}
+
 // crashes are the signals a z3 with a bug ends itself by.
 var crashes = []syscall.Signal{syscall.SIGSEGV, syscall.SIGBUS, syscall.SIGABRT, syscall.SIGILL, syscall.SIGFPE, syscall.SIGTRAP}
 
@@ -207,7 +273,7 @@ func endedEarly(runErr error) error {
 		return nil
 	}
 	if status, ok := exit.Sys().(syscall.WaitStatus); ok && slices.Contains(crashes, status.Signal()) {
-		return fmt.Errorf("error: z3 ended without an answer: %v", runErr)
+		return &crashed{why: runErr.Error()}
 	}
 	return &Interrupted{Why: fmt.Sprintf("z3 was ended before it had answered (%v)", runErr)}
 }

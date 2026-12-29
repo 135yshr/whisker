@@ -48,6 +48,10 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 			}
 		}
 		verdict, model, _, err := solve(z3, o.Script, x.Params, x.bytesArgs, limit)
+		if isCrash(err) {
+			// Not shown to have no input, as with an unknown answer.
+			return nil, "", nil
+		}
 		if err != nil {
 			return nil, "", err
 		}
@@ -125,6 +129,9 @@ func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, l
 		}
 		script := finish(t.head(t.fn.Name, "requires", terms, reached), "true")
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, share)
+		if isCrash(err) {
+			err = nil
+		}
 		return verdict == "unsat", err
 	}
 	if len(t.pendings) == 0 {

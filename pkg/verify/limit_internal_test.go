@@ -91,13 +91,60 @@ func TestAnInterruptedSolverDecidesNothing(t *testing.T) {
 }
 
 // A z3 that ends itself, on a question it has a bug in, does so on each run:
-// it is not said to have been interrupted.
-func TestACrashOfTheSolverIsNoInterruption(t *testing.T) {
+// it is not said to have been interrupted, and the question is not decided,
+// which is no failure of the run. An answer it wrote before an assertion of its
+// own failed is not taken.
+func TestACrashOfTheSolverIsAnUnknownAnswer(t *testing.T) {
 	// Not parallel: it runs scripts it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
-	for _, body := range []string{"kill -SEGV $$", "echo sat; kill -ABRT $$"} {
-		_, err := Run(byteScript(), fakeSolver(t, body), Limit{})
-		if err == nil || interrupted(err) != nil || !strings.HasPrefix(err.Error(), "error: z3 ended without an answer: signal: ") {
-			t.Errorf("%s: got %v", body, err)
+	const assertion = "echo 'ASSERTION VIOLATION'; echo 'File: theory_bv.cpp'; "
+	for _, c := range []struct{ body, why string }{
+		{"kill -SEGV $$", "signal: "},
+		{"echo sat; kill -ABRT $$", "signal: "},
+		{assertion + "exit 1", "an assertion of its own failed"},
+		{assertion + "exit 0", "an assertion of its own failed"},
+		{"echo unsat; " + assertion + "exit 1", "an assertion of its own failed"},
+		{"echo unsat; exit 107", "exit status 107"},
+		{"exit 1", "exit status 1"},
+		{"echo nonsense; exit 1", "exit status 1"},
+		{"echo '(error \"out of memory\")'; exit 101", "exit status 101"},
+	} {
+		rep, err := Run(byteScript(), fakeSolver(t, c.body), Limit{})
+		if err != nil || rep.Status != Unknown || rep.Violates != "ensures true" ||
+			!strings.HasPrefix(rep.Detail, "z3 crashed before it answered ("+c.why) {
+			t.Errorf("%s: got %+v, %v", c.body, rep, err)
+		}
+	}
+}
+
+// Only the obligation z3 crashed on is left undecided: the next one is still put
+// to it, and a counterexample to it stands.
+func TestACrashLeavesTheOtherObligationsToBeAsked(t *testing.T) {
+	// Not parallel: it runs a script it has just written.
+	z3 := fakeSolver(t, `case "$script" in
+*"; second"*) echo sat; echo '((n #x0000000000000001))'; exit 0 ;;
+esac
+echo 'ASSERTION VIOLATION'; exit 1`)
+	v := intParam()
+	second := v.Obligations[0]
+	second.Description = "ensures second"
+	second.Script, second.head = "; second\n"+second.Script, "; second\n"+second.head
+	v.Obligations = append(v.Obligations, second)
+	rep, err := Run(v, z3, Limit{})
+	if err != nil || rep.Status != Counterexample || rep.Violates != "ensures second" {
+		t.Errorf("got %+v, %v, want the counterexample of the second", rep, err)
+	}
+}
+
+// A script z3 will not read is an error, though it crashes on it after.
+func TestAScriptTheSolverWillNotReadStaysAnError(t *testing.T) {
+	// Not parallel: it runs a script it has just written.
+	for _, body := range []string{
+		"echo '(error \"line 1: boom\")'; echo sat; exit 1",
+		"echo '(error \"line 1: boom\")'; echo 'ASSERTION VIOLATION'; exit 1",
+	} {
+		rep, err := Run(byteScript(), fakeSolver(t, body), Limit{})
+		if err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Errorf("%s: got %+v, %v", body, rep, err)
 		}
 	}
 }
