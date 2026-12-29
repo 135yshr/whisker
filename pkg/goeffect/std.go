@@ -262,10 +262,17 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 					w.opaque = &Effect{At: at, What: "it calls " + shown}
 				}
 				w.opaqueAny = w.opaqueAny || path == "sort" || path == "container/heap" || !known
-				w.assigns = w.assigns || !known
+				w.assigns = w.assigns || !known && decodes(path, name)
 			}
 		}
 	}
+}
+
+// decodes reports whether the function or method name of the package path may
+// give what a pointer it is handed in an interface points at another value, of
+// any type: one of reflect, or one that decodes into it.
+func decodes(path, name string) bool {
+	return path == "reflect" || slices.ContainsFunc([]string{"Unmarshal", "Decode", "Scan", "TextVar", "Swap"}, func(s string) bool { return strings.Contains(name, s) })
 }
 
 // methodsUsedBy are the methods the functions of a package call of a value of

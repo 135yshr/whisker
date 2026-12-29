@@ -109,6 +109,14 @@ func (b by) Less(i, j int) bool { return b[i] < b[j] }
 func (b by) Swap(i, j int) { b[i], b[j] = b[j], b[i] }
 func rev[T any](xs []T) { for i, j := 0, len(xs)-1; i < j; i, j = i+1, j-1 { xs[i], xs[j] = xs[j], xs[i] } }
 func F(s string) bool { b := []rune(s); sort.Sort(by(b)); rev(b); return re.MatchString(string(b)) }`,
+		"a regular expression beside code that prints and generic types": `import ("fmt"; "regexp")
+var re = regexp.MustCompile("a+")
+type Set[T comparable] map[T]bool
+func (s Set[T]) Add(v T) { s[v] = true }
+type Stack[T any] struct{ items []T }
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+func Report(err error) { fmt.Println(err) }
+func F(s string) bool { return re.MatchString(s) && len(re.String()) > 0 }`,
 		"a table hash/crc32 keeps, beside a list of numbers": `import "hash/crc32"
 func fill(xs []uint32) { xs[0] = 1 }
 func F(s string) uint32 { xs := make([]uint32, 3); fill(xs); return crc32.Update(xs[0], crc32.MakeTable(crc32.Castagnoli), []byte(s)) }`,

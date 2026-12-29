@@ -314,6 +314,18 @@ func Set(s string) int { reflect.ValueOf(r).Elem().Set(reflect.ValueOf(regexp.Mu
 func F(s string) bool { return r.MatchString(s) }`},
 		{"a table of a function value", `import "hash/crc32"
 func F() int { mk := crc32.MakeTable; t := mk(crc32.IEEE); t[0]++; return int(t[0]) }`},
+		{"a regexp that a generic function sets in a struct", `import "regexp"
+type box[T any] struct{ v T }
+var b = &box[regexp.Regexp]{*regexp.MustCompile("a")}
+var r = &b.v
+func set[T any](p *box[T], v T) { *p = box[T]{v} }
+func Set(s string) int { set(b, *regexp.MustCompile(s)); return 1 }
+func F(s string) bool { return r.MatchString(s) }`},
+		{"a regexp that is decoded into", `import ("encoding/json"; "regexp")
+var r = regexp.MustCompile("a")
+func load(b []byte, v any) { json.Unmarshal(b, v) }
+func Set(s string) int { load([]byte(s), r); return 1 }
+func F(s string) bool { return r.MatchString(s) }`},
 	} {
 		if _, eff := analyzer(t, map[string]string{"lib": c.src}).Func("m/lib", "F"); eff == nil {
 			t.Errorf("%s: no effect found", c.name)

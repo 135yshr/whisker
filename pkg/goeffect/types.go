@@ -187,6 +187,26 @@ func isGeneric(t types.Type) bool {
 	return look(t)
 }
 
+// hasParam reports whether a type parameter is t or a part of it that is not
+// reached through a reference, so that a value of t may have one of any type in
+// it.
+func hasParam(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return hasParam(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if hasParam(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // add adds what a value of type t leads to.
 func (m *memory) add(t types.Type) {
 	if seenBefore(m.seen, t) {
@@ -261,7 +281,7 @@ func hasExportedField(n *types.Named) bool {
 // meets answers the type of memory that wr may write and m has, or nil.
 func (m *memory) meets(wr write) types.Type {
 	if slices.ContainsFunc(wr.path, isGeneric) {
-		if t := m.any(true, wr.isSlice); t != nil {
+		if t := m.any(slices.ContainsFunc(wr.path, hasParam), wr.isSlice); t != nil {
 			return t
 		}
 	}
