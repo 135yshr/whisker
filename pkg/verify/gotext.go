@@ -225,7 +225,8 @@ const plainRE = `(re.* (re.union (re.range " " "!") (re.range "#" "[") (re.range
 
 // quoteDecl declares what strconv.Quote gives of a string that is not all
 // plain, of which nothing is said: a proof then holds whatever it gives, and a
-// counterexample that rests on it is one only if a run breaks too.
+// counterexample that rests on it is one only if a run breaks too. Where a
+// model is evaluated on an input, it is defined (see quoteDef).
 const quoteDecl = "(declare-fun go_quote (String) String)"
 
 // quoted is strconv.Quote of the string s: exact where s is plain.
@@ -235,29 +236,4 @@ func (t *translator) quoted(s string) string {
 		t.funs = append(t.funs, quoteDecl, fmt.Sprintf("(define-fun go_quoted ((s String)) String (ite (str.in_re s %s) (str.++ %s s %s) (go_quote s)))", plainRE, stringLit(`"`), stringLit(`"`)))
 	}
 	return "(go_quoted " + s + ")"
-}
-
-// unknownQuote is what go_quote gives where the model is evaluated to compare
-// it with Go, which then takes any text there (see sameResult).
-const unknownQuote = "whisker-unknown-quote"
-
-// sameResult reports whether the result g of a run of Go is the result w of
-// the model, which holds unknownQuote where it does not say what the text is.
-func sameResult(g, w string) bool {
-	parts := strings.Split(w, unknownQuote)
-	if len(parts) == 1 {
-		return g == w
-	}
-	rest, ok := strings.CutPrefix(g, parts[0])
-	if !ok {
-		return false
-	}
-	for _, p := range parts[1 : len(parts)-1] {
-		i := strings.Index(rest, p)
-		if i < 0 {
-			return false
-		}
-		rest = rest[i+len(p):]
-	}
-	return strings.HasSuffix(rest, parts[len(parts)-1])
 }

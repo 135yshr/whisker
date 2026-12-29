@@ -341,3 +341,42 @@ func TestTheModelOfBuffersMeasuredInALoopIsEvaluated(t *testing.T) {
 	t.Parallel()
 	sameModel(t, wrappedGo, "lib.Fold")
 }
+
+// What a Go function measures, tests or changes of a quoted text is evaluated
+// as Go gives it, so that a text that is not plain ASCII does not make the
+// model differ from Go.
+func TestTheModelOfQuotedTextsThatAreUsedAgreesWithGo(t *testing.T) {
+	sameModel(t, `import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func Trunc(s string) (int, error) {
+	if len(s) > 3 {
+		return 0, fmt.Errorf("bad %q", s)
+	}
+	m := fmt.Sprintf("%v", fmt.Errorf("bad %q", s))
+	if len(m) > 12 {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func Escaped(s string) bool { return strings.Contains(fmt.Sprintf("%v", fmt.Errorf("%q", s)), "\\x") }
+
+func Upper(s string) string {
+	_, err := strconv.Atoi(s)
+	if err == nil {
+		return ""
+	}
+	return strings.ToUpper(fmt.Sprintf("%v", err))
+}
+
+func Written(s string) int {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v", fmt.Errorf("%q", s))
+	return b.Len()
+}
+`, "lib.Trunc", "lib.Escaped", "lib.Upper", "lib.Written")
+}
