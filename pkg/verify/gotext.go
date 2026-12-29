@@ -231,6 +231,7 @@ const quoteDecl = "(declare-fun go_quote (String) String)"
 
 // quoted is strconv.Quote of the string s: exact where s is plain.
 func (t *translator) quoted(s string) string {
+	t.unsaid = true
 	if !t.declared["go_quote"] {
 		t.declared["go_quote"] = true
 		t.funs = append(t.funs, quoteDecl, fmt.Sprintf("(define-fun go_quoted ((s String)) String (ite (str.in_re s %s) (str.++ %s s %s) (go_quote s)))", plainRE, stringLit(`"`), stringLit(`"`)))

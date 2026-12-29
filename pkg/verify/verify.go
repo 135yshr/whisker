@@ -114,6 +114,11 @@ type Verification struct {
 	// Converts says that a builtin of convbuiltins.go is translated: what
 	// is not decided here was left out before, and is no failure.
 	Converts bool
+	// Unsaid says that the translation has a value of which nothing is said
+	// (strconv.Quote of a text that is not plain, whether an error the
+	// standard library made is another): a counterexample may rest on a
+	// value no run gives, so it is one only when a run breaks too.
+	Unsaid bool
 	// Lemmas names the lemmas whose requires and ensures stand in for calls
 	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
 	// in Calls too (see gorec.go). Induction is set when the function is a
@@ -706,8 +711,9 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	// converts is Verification.Converts.
+	// converts is Verification.Converts, and unsaid Verification.Unsaid.
 	converts bool
+	unsaid   bool
 	// printed is set while a literal that assertEq compares is translated:
 	// what is compared is what each side prints, which is the same for 1 and
 	// 1u, so the literal takes the sort of the other side.
@@ -1463,7 +1469,7 @@ func eq(a, b val) string {
 func (t *translator) finishVerification(v *Verification) {
 	t.noteInductions(v)
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-	v.Models, v.Converts = t.models, t.converts
+	v.Models, v.Converts, v.Unsaid = t.models, t.converts, t.unsaid
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
 	if t.unicode {
 		v.Unicode = unicodeVersion

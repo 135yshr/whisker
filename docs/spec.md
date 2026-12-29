@@ -5833,7 +5833,9 @@ number 0, each with an error whose text is `strconv`'s
 `strconv.Quote` does, which is modeled only for printable ASCII without `"`
 and `\`: of any other input, the quoted part is some string of which nothing is
 known, so what is proved of the message holds whatever it is, and a
-counterexample that rests on it is reported only when a run breaks too. Where
+counterexample that rests on it is reported only when a run breaks too (the
+`requires` clauses of a type are not run, so for them such a counterexample is
+`unknown`). Where
 the model is run against Go, input by input, the text is `strconv.Quote`'s of
 every string, so that what the Go code does with it is compared too. Another
 base (0, which reads prefixes and underscores, among them), a base or a bit

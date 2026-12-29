@@ -758,6 +758,14 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		cmp.unicodeOf(o, v.Unicode)
+		// The clauses of a type are not run on a counterexample, as a
+		// function is (see confirmByRun): one that may rest on a value no
+		// run gives is not said to be one.
+		if o.rep.Status == verify.Counterexample && v.Unsaid {
+			o.rep = verify.Report{Func: ct.Name, Status: verify.Unknown,
+				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but it may rest on a text or an error of which nothing is said, and it was not run, so it is not reported as a counterexample",
+					verify.Found(o.rep.Detail), o.rep.Violates)}
+		}
 		if o.rep.Status == verify.Proved || o.rep.NoInput {
 			settle(o, ct.Name, key, v)
 		}
