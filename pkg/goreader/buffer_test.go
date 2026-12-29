@@ -42,6 +42,7 @@ func TestBuffersUsedOtherwiseAreNotRead(t *testing.T) {
 	for _, c := range []struct{ name, src, reason string }{
 		{"copied", "func F() int {\n\tvar a strings.Builder\n\tb := a\n\treturn b.Len()\n}", made},
 		{"a pointer copied", "func F() int {\n\ta := new(bytes.Buffer)\n\tb := a\n\tb.WriteByte(1)\n\treturn a.Len()\n}", made},
+		{"declared by a loop", "func F() int {\n\tn := 0\n\tfor a := (strings.Builder{}); n < 3; n++ {\n\t\ta.WriteByte(1)\n\t}\n\treturn n\n}", "is a buffer declared by a loop"},
 		{"assigned again", "func F() int {\n\tvar a strings.Builder\n\ta = strings.Builder{}\n\treturn a.Len()\n}", otherwise},
 		{"passed on", "func g(b *strings.Builder) { b.WriteByte(1) }\n\nfunc F() int {\n\tvar a strings.Builder\n\tg(&a)\n\treturn a.Len()\n}", otherwise},
 		{"address kept", "func F() int {\n\tvar a bytes.Buffer\n\tp := &a\n\tp.WriteByte(1)\n\treturn a.Len()\n}", made},

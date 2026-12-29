@@ -64,6 +64,9 @@ const bufferIs = "a strings.Builder or a bytes.Buffer is read only as a variable
 // and refuses a use of one that is not one of those read.
 func (t *fn) findBuffers(decl *ast.FuncDecl) {
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		if loop, ok := n.(*ast.ForStmt); ok {
+			t.refuseLoopBuffer(loop.Init)
+		}
 		if id, ok := n.(*ast.Ident); ok {
 			if v, ok := t.p.info.Defs[id].(*types.Var); ok && !v.IsField() {
 				if b, ok := bufferTypeOf(v.Type()); ok {
@@ -114,6 +117,27 @@ func (t *fn) findBuffers(decl *ast.FuncDecl) {
 	for _, v := range made {
 		t.bufferBytes(decl, v)
 		t.bufMakes[v] = true
+	}
+}
+
+// refuseLoopBuffer refuses a buffer that is a value declared by the init
+// statement of a loop: Go gives each iteration a variable of its own, a copy of
+// the one before, and a Builder panics on a write to a copy of one written to.
+func (t *fn) refuseLoopBuffer(init ast.Stmt) {
+	s, ok := init.(*ast.AssignStmt)
+	if !ok || s.Tok != token.DEFINE {
+		return
+	}
+	for _, l := range s.Lhs {
+		id, ok := l.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		if v, ok := t.p.info.Defs[id].(*types.Var); ok {
+			if b, isBuffer := bufferTypeOf(v.Type()); isBuffer && !b.pointer {
+				t.reject(id.Pos(), "%s is a buffer declared by a loop, which copies it for each iteration: %s", id.Name, bufferIs)
+			}
+		}
 	}
 }
 
