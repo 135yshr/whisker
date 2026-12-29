@@ -796,9 +796,11 @@ type translator struct {
 	// bound (lenBounds), which the evaluation of the model leaves out.
 	goStrLoop int
 	// strBounds are the other assumptions about the length of a string (see
-	// stringLength). They hold of every string, so the evaluation of the
-	// model, which has the strings, leaves them out too: asked to satisfy
-	// one of a string a loop builds, it searches for what it could work out.
+	// stringLength). They hold of every string, so the evaluation of a model
+	// of what is newly read, which has the strings, leaves them out too:
+	// asked to satisfy one of a string a loop builds, it searches for what it
+	// could work out. That of other Go keeps them, without which the solver
+	// does not evaluate some it does with them.
 	strBounds map[string]bool
 	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
@@ -1802,7 +1804,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)\n", r)
 	}
 	for _, a := range t.assumptions {
-		if t.lenBounds[a] || t.strBounds[a] {
+		// Those of a string are left out only of what was not read before:
+		// a model that was compared with them is compared with them.
+		if t.lenBounds[a] || t.newly && t.strBounds[a] {
 			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
 			continue
 		}

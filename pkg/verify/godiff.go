@@ -340,7 +340,7 @@ func modelGoUnrolled(f *goreader.Func) (*goModelOf, error) {
 // unroll calls deep, past which an input is deep.
 func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	t := &translator{
-		goUnroll: unroll, goModel: true,
+		goUnroll: unroll, goModel: true, newly: f.ReadsNew(),
 		bodies: map[string]int{}, measure: -1, goMeasure: -1,
 		prog: map[string]*ast.FuncStmt{}, pc: "true", assume: -1,
 		names: map[string]int{}, applied: map[string]string{},

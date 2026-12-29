@@ -72,3 +72,24 @@ func Pick(up bool, s string) string {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// A model of Go that was read before is compared with the bounds on the
+// lengths of its strings, without which the solver does not evaluate this one.
+func TestALoopReadBeforeIsStillComparedWithGo(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, `import go "example.com/app/lib"
+
+fn grow(s String) String
+  requires len(s) < 5
+  ensures len(result) == 12 + len(s)
+{ lib.grow(s) }
+`)
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Grow(s string) string {\n\tfor i := 0; i < 12; i++ {\n\t\ts = s + s[:0] + \"x\"\n\t}\n\treturn s\n}\n")
+	out, errs, code := verifyIn(t, "-no-try", path)
+	if code != 0 || !strings.Contains(out, "proved: grow\n") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

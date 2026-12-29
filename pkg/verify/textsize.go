@@ -1,6 +1,10 @@
 package verify
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+)
 
 // A text built from itself doubles each time: written twenty times so, a byte
 // is a megabyte. The solver works out a concatenation of values it knows to the
@@ -11,6 +15,16 @@ import "strings"
 // maxTextSize is the longest a text a Go function builds may be written out,
 // each literal as long as it is and each value not known as 1.
 const maxTextSize = 1 << 16
+
+// unsupDoubles refuses the loop at at, of f, which doubles (see
+// translator.doubles). Only a loop of a function read with a form that was not
+// read before is refused: one that was read is translated as it was, since a
+// loop that concatenates two copies of what it carries need not grow, as
+// s = s[1:] + s[:1] does not, and many that do are proved.
+func unsupDoubles(at goreader.Pos, f *goreader.Func) error {
+	return unsup("%s: the loop in %s makes a text of more than one copy of itself, which may double each time round: it is not supported in a function with a buffer, a pointer written through or another of the forms that are only tried where not decided",
+		at, f.Qualified)
+}
 
 // textParts counts, of the term e, what a text written out is made of: the
 // parts of a concatenation add up, and what of gives stands for an atom. Any

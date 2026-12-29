@@ -371,8 +371,8 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		}
 		nexts[i] = v
 	}
-	if t.doubles(defMark, accs[:len(nexts)], nexts) {
-		return nil, unsup("%s: the loop in %s makes a text of more than one copy of itself, which is not supported", s.At, fr.f.Qualified)
+	if fr.f.ReadsNew() && t.doubles(defMark, accs[:len(nexts)], nexts) {
+		return nil, unsupDoubles(s.At, fr.f)
 	}
 	// steady is set on a nil flag no iteration changes (see keptFlag).
 	steady := make([]bool, len(accs))

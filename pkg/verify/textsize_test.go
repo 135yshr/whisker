@@ -20,8 +20,8 @@ func TestATextTheSolverDoesNotEndOnIsRefused(t *testing.T) {
 			"import \"strings\"\n\nfunc F(n int) int {\n\tvar b strings.Builder\n\tb.WriteByte('a')\n\tfor i := 0; i < 24; i++ {\n\t\tb.WriteString(b.String())\n\t}\n\treturn b.Len()\n}\n",
 			src, "more than one copy of itself",
 		},
-		"two that grow from each other": {
-			"func F(n int) int {\n\ta, b := \"a\", \"b\"\n\tfor i := 0; i < n; i++ {\n\t\ta, b = b, a+b\n\t}\n\treturn len(a)\n}\n",
+		"two that grow from each other, beside a buffer": {
+			"import \"strings\"\n\nfunc F(n int) int {\n\tvar w strings.Builder\n\ta, b := w.String()+\"a\", \"b\"\n\tfor i := 0; i < n; i++ {\n\t\ta, b = b, a+b\n\t}\n\treturn len(a)\n}\n",
 			src, "more than one copy of itself",
 		},
 		"a changed quoted text": {
@@ -46,6 +46,30 @@ func TestATextThatGrowsByAPartIsTranslated(t *testing.T) {
 		"amd64", "fn f(n Int) Int\n  ensures result >= 0\n{\n  lib.f(n)\n}\n", "f")
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// A loop of a function that was read before is translated as it was, though it
+// concatenates two copies of what it carries: it need not grow, and many that
+// do are proved.
+func TestALoopThatWasReadBeforeIsTranslatedAsItWas(t *testing.T) {
+	t.Parallel()
+	for name, goSrc := range map[string]string{
+		"turned round":              "func F(s string) string {\n\tfor i := 0; i < 3; i++ {\n\t\tif len(s) > 1 {\n\t\t\ts = s[1:] + s[:1]\n\t\t}\n\t}\n\treturn s\n}\n",
+		"its last byte again":       "func F(s string) string {\n\tfor i := 0; i < 3; i++ {\n\t\ts = s + s[len(s)-1:]\n\t}\n\treturn s\n}\n",
+		"none of it again":          "func F(s string) string {\n\tfor i := 0; i < 4; i++ {\n\t\ts = s + s[:0] + \"x\"\n\t}\n\treturn s\n}\n",
+		"doubled a few times":       "func F(s string) string {\n\tfor i := 0; i < 3; i++ {\n\t\ts += s\n\t}\n\treturn s\n}\n",
+		"around a part":             "func F(s string) string {\n\tfor i := 0; i < 2; i++ {\n\t\ts = s + \"a\" + s\n\t}\n\treturn s\n}\n",
+		"two that grow from others": "func F(s string) string {\n\ta, b := s, \"b\"\n\tfor i := 0; i < 3; i++ {\n\t\ta, b = b, a+b\n\t}\n\treturn a\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + goSrc}, "amd64",
+				"fn f(s String) String\n  requires len(s) < 5\n  ensures len(result) >= 0\n{\n  lib.f(s)\n}\n", "f")
+			if err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 
