@@ -21,8 +21,9 @@ import (
 
 // textFuncs are the functions read here, by package.
 var textFuncs = map[string][]string{
-	"errors": {"New"},
-	"fmt":    {"Errorf"},
+	"errors":  {"New"},
+	"fmt":     {"Errorf"},
+	"strconv": {"Itoa", "FormatInt", "FormatUint", "FormatBool", "Atoi", "ParseInt", "ParseUint", "ParseBool"},
 }
 
 var errorType = Type{Kind: Error, Go: "error"}
@@ -41,8 +42,70 @@ func (t *fn) textCall(e *ast.CallExpr, fo *types.Func) Expr {
 	case "fmt.Errorf":
 		return t.errorf(e)
 	}
+	if path == "strconv" {
+		return t.strconvCall(e, name)
+	}
 	t.reject(e.Pos(), "a call of %s is not read", q)
 	return nil
+}
+
+// strconvCall reads the call e of the function name of strconv: the base of
+// one that takes a base has to be 10, and the bit size of ParseInt and
+// ParseUint 0, 8, 16, 32 or 64, each a constant. What a parse gives on failure
+// is exact too: see the model.
+func (t *fn) strconvCall(e *ast.CallExpr, name string) Expr {
+	q := "strconv." + name
+	sig := t.p.info.TypeOf(e.Fun).(*types.Signature)
+	if len(e.Args) != sig.Params().Len() {
+		t.reject(e.Pos(), "passing the results of a call as arguments is not read")
+	}
+	std := &Std{Pkg: "strconv", Name: name}
+	intBits := int(t.r.sizes.Sizeof(types.Typ[types.Int])) * 8
+	switch name {
+	case "FormatInt", "FormatUint":
+		if base, ok := t.constantInt(e.Args[1]); !ok || base != 10 {
+			t.reject(e.Args[1].Pos(), "%s is read only with the constant base 10", q)
+		}
+	case "ParseInt", "ParseUint":
+		if base, ok := t.constantInt(e.Args[1]); !ok || base != 10 {
+			t.reject(e.Args[1].Pos(), "%s is read only with the constant base 10: a base 0, which reads prefixes and underscores, and any other are not", q)
+		}
+		bits, ok := t.constantInt(e.Args[2])
+		if !ok || bits != 0 && bits != 8 && bits != 16 && bits != 32 && bits != 64 {
+			t.reject(e.Args[2].Pos(), "%s is read only with a constant bit size of 0, 8, 16, 32 or 64", q)
+		}
+		std.Bits = int(bits)
+		if bits == 0 {
+			std.Bits = intBits
+		}
+	case "Atoi":
+		std.Bits = intBits
+	}
+	// The value, the only one of the arguments that is not a constant the
+	// model is made for.
+	arg := t.expr(e.Args[0])
+	var res []Type
+	for i := range sig.Results().Len() {
+		ty := errorType
+		if r := sig.Results().At(i).Type(); !isErrorType(r) {
+			ty = t.convert(e.Pos(), r)
+		}
+		res = append(res, ty)
+	}
+	return t.modelledCall(e, std, q, []Expr{arg}, res...)
+}
+
+// constantInt is the value of e, when it is an integer constant.
+func (t *fn) constantInt(e ast.Expr) (int64, bool) {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Value == nil {
+		return 0, false
+	}
+	v := constant.ToInt(tv.Value)
+	if v.Kind() != constant.Int {
+		return 0, false
+	}
+	return constant.Int64Val(v)
 }
 
 // errorf reads fmt.Errorf of a constant format with nothing to put in it: the
@@ -78,6 +141,9 @@ func (t *fn) modelledCall(e *ast.CallExpr, std *Std, q string, args []Expr, res 
 		g.Params = append(g.Params, p)
 		std.Args = append(std.Args, &Var{Name: p.Name, T: p.Type, At: at})
 		g.Name += "." + strconv.Itoa(int(p.Type.Kind))
+	}
+	if std.Bits != 0 {
+		g.Name += "." + strconv.Itoa(std.Bits)
 	}
 	for _, r := range res {
 		g.Results = append(g.Results, Param{Type: r})

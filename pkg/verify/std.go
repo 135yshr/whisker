@@ -62,6 +62,8 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		terms, err = t.stdStrings(fr, e, args, res)
 	case "errors":
 		terms, err = t.stdErrors(e, args)
+	case "strconv":
+		terms, err = t.stdStrconv(e, args)
 	case "regexp":
 		terms, err = t.stdRegexp(e, args, res)
 	case "time":

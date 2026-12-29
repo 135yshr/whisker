@@ -5756,6 +5756,20 @@ two errors, with `==`, `!=` or in a `switch`, is read only where one side is
 `Unwrap` and `Join`. In Whisker, whether such an error is a sentinel
 (`e == pkg.errX`) is left open, as for any error the standard library made.
 
+These functions of `strconv` are read too: `Itoa`, `FormatInt` and
+`FormatUint` with the constant base 10, `FormatBool`, `ParseBool`, `Atoi`, and
+`ParseInt` and `ParseUint` with the constant base 10 and a constant bit size of
+0, 8, 16, 32 or 64. What each gives is Go's exactly, on failure too: a parse
+out of range gives the nearest limit of the bit size, one of what is not a
+number 0, each with an error whose text is `strconv`'s
+(`strconv.Atoi: parsing "4x": invalid syntax`). That text quotes the input as
+`strconv.Quote` does, which is modeled only for printable ASCII without `"`
+and `\`: of any other input, the quoted part is some string of which nothing is
+known, so what is proved of the message holds whatever it is, and a
+counterexample that rests on it is reported only when a run breaks too. Another
+base (0, which reads prefixes and underscores, among them), a base or a bit
+size that is not a constant, and the other functions of `strconv` are not read.
+
 A call of these from Whisker is not changed: it is Go that is not read. A Go
 function that calls one is [hard to
 prove](#contracts-over-go-that-is-only-run), and Lean has no model of them, so

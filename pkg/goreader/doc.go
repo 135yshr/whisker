@@ -74,6 +74,9 @@
 //   - errors made in the body: errors.New(e) and fmt.Errorf of a constant
 //     format with no verb (see text.go). A comparison of two errors is read
 //     only where one is nil or a sentinel
+//   - strconv: Itoa, FormatInt and FormatUint in base 10, FormatBool,
+//     ParseBool, Atoi, and ParseInt and ParseUint in base 10 with a constant
+//     bit size
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. Each has an ID of its own, so two with the

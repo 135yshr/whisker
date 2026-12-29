@@ -220,7 +220,7 @@ func agree(g, w GoOutcome) bool {
 		return false
 	}
 	for i := range g.Results {
-		if g.Results[i] != w.Results[i] {
+		if !sameResult(g.Results[i], w.Results[i]) {
 			return false
 		}
 	}
@@ -519,6 +519,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		asked, sorts = []string{"true"}, []string{"Bool"}
 	}
 	head := localAsUTC(m.head)
+	head = strings.Replace(head, quoteDecl+"\n", fmt.Sprintf("(define-fun go_quote ((s String)) String %s)\n", stringLit(unknownQuote)), 1)
 	if m.bytes {
 		// Every byte is the string's, which the ties of the first bytes to
 		// their characters then say again.

@@ -71,3 +71,41 @@ func TestMadeErrorsAreNotComparedOrWrapped(t *testing.T) {
 		{"a function value", "func F() error {\n\tf := errors.New\n\treturn f(\"a\")\n}", "is not read"},
 	})
 }
+
+// The parses and the writings of strconv are read with a constant base 10 and
+// a constant bit size.
+func TestNumbersParsedAreRead(t *testing.T) {
+	t.Parallel()
+	readsText(t, textImports, map[string]string{
+		"Atoi":       "func F(s string) (int, error) {\n\treturn strconv.Atoi(s)\n}",
+		"taken":      "func F(s string) int {\n\tn, err := strconv.ParseInt(s, 10, 32)\n\tif err != nil {\n\t\treturn -1\n\t}\n\treturn int(n)\n}",
+		"unsigned":   "func F(s string) uint64 {\n\tn, _ := strconv.ParseUint(s, 10, 0)\n\treturn n\n}",
+		"a bool":     "func F(s string) bool {\n\tb, err := strconv.ParseBool(s)\n\treturn b || err != nil\n}",
+		"written":    "func F(n int, u uint64, b bool) string {\n\treturn strconv.Itoa(n) + strconv.FormatInt(int64(n), 10) + strconv.FormatUint(u, 10) + strconv.FormatBool(b)\n}",
+		"in a loop":  "func F(xs []string) int {\n\ts := 0\n\tfor _, x := range xs {\n\t\tn, err := strconv.Atoi(x)\n\t\tif err == nil {\n\t\t\ts += n\n\t\t}\n\t}\n\treturn s\n}",
+		"a constant": "const ten = 10\n\nfunc F(s string) (int64, error) {\n\treturn strconv.ParseInt(s, ten, 2*32)\n}",
+	})
+}
+
+func TestNumbersParsedOtherwiseAreNotRead(t *testing.T) {
+	t.Parallel()
+	const ten, size = "with the constant base 10", "with a constant bit size of 0, 8, 16, 32 or 64"
+	refuses(t, textImports, []struct{ name, src, reason string }{
+		{"base 0", "func F(s string) (int64, error) {\n\treturn strconv.ParseInt(s, 0, 64)\n}", ten},
+		{"base 16", "func F(s string) (uint64, error) {\n\treturn strconv.ParseUint(s, 16, 64)\n}", ten},
+		{"a base not constant", "func F(s string, b int) (int64, error) {\n\treturn strconv.ParseInt(s, b, 64)\n}", ten},
+		{"written in base 2", "func F(n int64) string {\n\treturn strconv.FormatInt(n, 2)\n}", ten},
+		{"unsigned in base 36", "func F(n uint64) string {\n\treturn strconv.FormatUint(n, 36)\n}", ten},
+		{"bit size 7", "func F(s string) (int64, error) {\n\treturn strconv.ParseInt(s, 10, 7)\n}", size},
+		{"bit size 65", "func F(s string) (uint64, error) {\n\treturn strconv.ParseUint(s, 10, 65)\n}", size},
+		{"a negative bit size", "func F(s string) (int64, error) {\n\treturn strconv.ParseInt(s, 10, -1)\n}", size},
+		{"a bit size not constant", "func F(s string, b int) (int64, error) {\n\treturn strconv.ParseInt(s, 10, b)\n}", size},
+		{"floats", "func F(s string) bool {\n\t_, err := strconv.ParseFloat(s, 64)\n\treturn err == nil\n}", "is not read"},
+		{"Quote", "func F(s string) string {\n\treturn strconv.Quote(s)\n}", "a call of strconv.Quote, which is outside the module"},
+		{"AppendInt", "func F(n int64) int {\n\treturn len(strconv.AppendInt(nil, n, 10))\n}", "is not read"},
+		{"a function value", "func F(s string) int {\n\tf := strconv.Atoi\n\tn, _ := f(s)\n\treturn n\n}", "is not read"},
+		{"the error read", "func F(s string) string {\n\t_, err := strconv.Atoi(s)\n\treturn err.Error()\n}", "is not read"},
+		{"a NumError", "func F(s string) bool {\n\t_, err := strconv.Atoi(s)\n\t_, ok := err.(*strconv.NumError)\n\treturn ok\n}", "is not read"},
+		{"two errors", "func F(s string) bool {\n\t_, a := strconv.Atoi(s)\n\t_, b := strconv.Atoi(s)\n\treturn a == b\n}", "comparing two errors"},
+	})
+}

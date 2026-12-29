@@ -95,6 +95,9 @@ type Std struct {
 	// Pattern is, of the package regexp, the pattern matched with, a
 	// constant (see regexp.go).
 	Pattern string
+	// Bits is the bit size of strconv's ParseInt, ParseUint and Atoi, the
+	// size of int where 0 is written.
+	Bits int
 	// JSON is, of encoding/json's Marshal, MarshalIndent and Unmarshal, how
 	// the type of the value is encoded and decoded (see json.go).
 	JSON   *JSONType

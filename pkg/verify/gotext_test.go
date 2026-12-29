@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // madeGo holds Go functions that make errors.
@@ -103,5 +105,102 @@ func TestAMadeErrorIsProvedOf(t *testing.T) {
 		"another":              {"", "lib.positive(0)", "Result[Int, String]", "true", `result == Err("zero")`, `result == Ok(0)`},
 		"equal to no sentinel": {"n Int", "lib.isNeg(n)", "Bool", "true", "!result", "result"},
 		"of a value":           {"", `lib.named("x")`, "Result[Int, String]", "true", `result == Err("name x")`, `result == Err("name ")`},
+	})
+}
+
+// numberGo holds Go functions that parse and write numbers.
+const numberGo = `import "strconv"
+
+func Atoi(s string) (int, error)         { return strconv.Atoi(s) }
+func Int0(s string) (int64, error)       { return strconv.ParseInt(s, 10, 0) }
+func Int8(s string) (int64, error)       { return strconv.ParseInt(s, 10, 8) }
+func Int16(s string) (int64, error)      { return strconv.ParseInt(s, 10, 16) }
+func Int32(s string) (int64, error)      { return strconv.ParseInt(s, 10, 32) }
+func Int64(s string) (int64, error)      { return strconv.ParseInt(s, 10, 64) }
+func Uint0(s string) (uint64, error)     { return strconv.ParseUint(s, 10, 0) }
+func Uint8(s string) (uint64, error)     { return strconv.ParseUint(s, 10, 8) }
+func Uint16(s string) (uint64, error)    { return strconv.ParseUint(s, 10, 16) }
+func Uint32(s string) (uint64, error)    { return strconv.ParseUint(s, 10, 32) }
+func Uint64(s string) (uint64, error)    { return strconv.ParseUint(s, 10, 64) }
+func Bool(s string) (bool, error)        { return strconv.ParseBool(s) }
+func Itoa(n int) string                  { return strconv.Itoa(n) }
+func Format(n int64) string              { return strconv.FormatInt(n, 10) }
+func FormatU(n uint64) string            { return strconv.FormatUint(n, 10) }
+func FormatB(b bool) string              { return strconv.FormatBool(b) }
+
+func Two(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return n, err
+	}
+	return n * 2, nil
+}
+`
+
+// numberTexts are what the parses are compared on: signs, zeros, the limits of
+// each bit size and one past them, digits past a limit followed by what is no
+// digit, and what Quote writes otherwise than as it is.
+var numberTexts = []string{
+	"", "+", "-", "0", "-0", "+0", "00", "007", "+5", "-5", "5-", "++1", "+-1", " 1", "1 ", "1_000", "0x1f", "0b1", "0o7", "1.5", "1e3",
+	"a", "12a", "é", "\x80", "\"", "\\", "\n", "a b", "~", "１",
+	"127", "128", "-128", "-129", "255", "256", "-255", "32767", "32768", "-32768", "-32769", "65535", "65536",
+	"2147483647", "2147483648", "-2147483648", "-2147483649", "4294967295", "4294967296",
+	"9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+	"18446744073709551615", "18446744073709551616", "-18446744073709551616",
+	"99999999999999999999x", "1000x", "300x", "12x99999999999999999999999", "200x", "-300x", "00000000000000000000000000001",
+	"999999999999999999999999999999", "-999999999999999999999999999999",
+}
+
+func TestTheModelOfNumbersAgreesWithGo(t *testing.T) {
+	t.Parallel()
+	strs := []string{"lib.Atoi", "lib.Int0", "lib.Int8", "lib.Int16", "lib.Int32", "lib.Int64", "lib.Uint0", "lib.Uint8", "lib.Uint16", "lib.Uint32", "lib.Uint64", "lib.Bool", "lib.Two"}
+	others := []string{"lib.Itoa", "lib.Format", "lib.FormatU", "lib.FormatB"}
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + numberGo}, append(strs, others...)...)
+	texts := numberTexts
+	texts = append(texts, "1", "t", "T", "TRUE", "true", "True", "f", "F", "FALSE", "false", "False", "tRue", "yes")
+	for _, f := range funcs {
+		if f.Pkg != goModule+"/lib" {
+			continue
+		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			if len(f.Params) == 1 && f.Params[0].Type.Kind == goreader.String {
+				cases := make([][]rt.Value, len(texts))
+				for i, s := range texts {
+					cases[i] = []rt.Value{rt.NewString(s)}
+				}
+				differ, err := verify.DiffGoOn(f, run, z3, cases)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, d := range differ {
+					t.Error(d)
+				}
+			}
+			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
+	}
+}
+
+func TestANumberParsedIsProvedOf(t *testing.T) {
+	t.Parallel()
+	provesAndBreaks(t, numberGo, map[string]contractCase{
+		"a number":    {"", `lib.atoi("-42")`, "Result[Int, String]", "true", `result == Ok(-42)`, `result == Ok(42)`},
+		"its message": {"", `lib.atoi("4x")`, "Result[Int, String]", "true", `result == Err("strconv.Atoi: parsing \"4x\": invalid syntax")`, `result == Err("strconv.ParseInt: parsing \"4x\": invalid syntax")`},
+		"out of range": {"", `lib.int8("1000")`, "Result[Int, String]", "true",
+			`result == Err("strconv.ParseInt: parsing \"1000\": value out of range")`, `result == Ok(127)`},
+		"the limit": {"", `lib.uint8("255")`, "Result[UInt, String]", "true", `result == Ok(255u)`, `result == Ok(254u)`},
+		"a sign":    {"", `lib.uint8("+1")`, "Result[UInt, String]", "true", `result == Err("strconv.ParseUint: parsing \"+1\": invalid syntax")`, `result == Ok(1u)`},
+		"a bool":    {"", `lib.bool("T")`, "Result[Bool, String]", "true", `result == Ok(true)`, `result == Ok(false)`},
+		"written":   {"", `lib.itoa(-12)`, "String", "true", `result == "-12"`, `result == "12"`},
+		"of any":    {"n Int", `lib.itoa(n)`, "String", "n == 7", `result == "7"`, `result != "7"`},
+		"a text not plain": {"", `lib.atoi("é")`, "Result[Int, String]", "true", "",
+			`result == Err("x")`},
 	})
 }

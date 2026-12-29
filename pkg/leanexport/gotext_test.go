@@ -10,7 +10,8 @@ import (
 func TestAGoCallOfTextIsLeftOut(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ imports, body, why string }{
-		"errors.New": {"\"errors\"", "return 0, errors.New(\"zero\")", "errors.New is not written in Lean"},
+		"errors.New":   {"\"errors\"", "return 0, errors.New(\"zero\")", "errors.New is not written in Lean"},
+		"strconv.Atoi": {"\"strconv\"", "return strconv.Atoi(\"1\")", "strconv.Atoi is not written in Lean"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -19,8 +20,8 @@ func TestAGoCallOfTextIsLeftOut(t *testing.T) {
 			if strings.Contains(r.Source, "def lib.F") || skippedFor(r, "f") == "" {
 				t.Errorf("written:\n%s", r.Source)
 			}
-			if why := skippedFor(r, "errors.New"); !strings.Contains(why, c.why) {
-				t.Errorf("errors.New is skipped for %q, want %q", why, c.why)
+			if why := skippedFor(r, name); !strings.Contains(why, c.why) {
+				t.Errorf("%s is skipped for %q, want %q", name, why, c.why)
 			}
 		})
 	}
