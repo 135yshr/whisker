@@ -714,6 +714,11 @@ type translator struct {
 	// converts is Verification.Converts, and unsaid Verification.Unsaid.
 	converts bool
 	unsaid   bool
+	// textSizes is how long the text each symbol defined holds is written
+	// out, where it is more than one part, and longText is set once one is
+	// longer than maxTextSize (see textSize).
+	textSizes map[string]int
+	longText  bool
 	// printed is set while a literal that assertEq compares is translated:
 	// what is compared is what each side prints, which is the same for 1 and
 	// 1u, so the literal takes the sort of the other side.
@@ -1402,6 +1407,7 @@ func (t *translator) define(base string, v val) val {
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	t.sizeText(name, v)
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
@@ -1423,6 +1429,7 @@ func (t *translator) defineAs(name string, v val) val {
 	t.used[name] = true
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	t.sizeText(name, v)
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op

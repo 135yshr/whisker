@@ -1,0 +1,50 @@
+package verify_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// A text that doubles, or that is changed around a quoted part of which
+// nothing is said, is not translated: the solver does not end on it in a time
+// its steps bound.
+func TestATextTheSolverDoesNotEndOnIsRefused(t *testing.T) {
+	const src = "fn f(n Int) Int\n  requires n <= 100\n  ensures result == 7\n{\n  lib.f(n)\n}\n"
+	const text = "fn f(s String) String\n  requires len(s) < 5\n  ensures len(result) >= 2\n{\n  lib.f(s)\n}\n"
+	for name, c := range map[string]struct{ goSrc, src, want string }{
+		"written one after another": {
+			"func F(n int) int {\n\ts := \"a\"\n" + strings.Repeat("\ts += s\n", 24) + "\treturn len(s)\n}\n",
+			src, "a text longer than",
+		},
+		"written in a loop": {
+			"import \"strings\"\n\nfunc F(n int) int {\n\tvar b strings.Builder\n\tb.WriteByte('a')\n\tfor i := 0; i < 24; i++ {\n\t\tb.WriteString(b.String())\n\t}\n\treturn b.Len()\n}\n",
+			src, "more than one copy of itself",
+		},
+		"two that grow from each other": {
+			"func F(n int) int {\n\ta, b := \"a\", \"b\"\n\tfor i := 0; i < n; i++ {\n\t\ta, b = b, a+b\n\t}\n\treturn len(a)\n}\n",
+			src, "more than one copy of itself",
+		},
+		"a changed quoted text": {
+			"import (\n\t\"fmt\"\n\t\"strconv\"\n\t\"strings\"\n)\n\nfunc F(s string) string {\n\t_, err := strconv.Atoi(s)\n\tif err == nil {\n\t\treturn \"ok\"\n\t}\n\treturn strings.ToUpper(fmt.Sprintf(\"%v\", err))\n}\n",
+			text, "of a text with a quoted part",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + c.goSrc}, "amd64", c.src, "f")
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// A loop that writes what it carries once is translated as before.
+func TestATextThatGrowsByAPartIsTranslated(t *testing.T) {
+	t.Parallel()
+	_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\nfunc F(n int) int {\n\ta, b := \"\", \"b\"\n\tfor i := 0; i < n; i++ {\n\t\tif i%2 == 0 {\n\t\t\ta = a + b\n\t\t} else {\n\t\t\ta = \"x\" + a\n\t\t}\n\t}\n\treturn len(a)\n}\n"},
+		"amd64", "fn f(n Int) Int\n  ensures result >= 0\n{\n  lib.f(n)\n}\n", "f")
+	if err != nil {
+		t.Error(err)
+	}
+}

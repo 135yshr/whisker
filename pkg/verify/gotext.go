@@ -238,3 +238,39 @@ func (t *translator) quoted(s string) string {
 	}
 	return "(go_quoted " + s + ")"
 }
+
+// nativeOfStrings are the functions of strings said with what the solver's
+// strings have. The others are functions that recurse over a text, which the
+// solver does not end on in a time its steps bound where the text has a quoted
+// part of which nothing is said (see restsOnQuote).
+var nativeOfStrings = map[string]bool{
+	"Contains": true, "HasPrefix": true, "HasSuffix": true, "Index": true,
+	"Cut": true, "CutPrefix": true, "CutSuffix": true, "TrimPrefix": true, "TrimSuffix": true, "Clone": true,
+}
+
+// restsOnQuote says whether term is made of a text strconv.Quote gives, itself
+// or through the symbols it names.
+func (t *translator) restsOnQuote(term string) bool {
+	if !t.declared["go_quote"] {
+		return false
+	}
+	defs := make(map[string]string, len(t.defRecs))
+	for _, d := range t.defRecs {
+		defs[d.name] = d.term
+	}
+	seen := map[string]bool{}
+	for todo := []string{term}; len(todo) > 0; {
+		next := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, s := range smtSymbol.FindAllString(next, -1) {
+			if s == "go_quoted" {
+				return true
+			}
+			if d, ok := defs[s]; ok && !seen[s] {
+				seen[s] = true
+				todo = append(todo, d)
+			}
+		}
+	}
+	return false
+}

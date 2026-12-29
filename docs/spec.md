@@ -5854,6 +5854,14 @@ read in `fmt.Errorf` alone, quoted as `strconv.Quote` does, as above. Any other
 verb or operand, `%w`, a slice passed with `...`, and `Sprint`, `Sprintln`,
 `Fprint` and a `Fprintf` elsewhere are not read.
 
+A text the solver would not end on is not translated, and the contract is
+tried: one a function builds longer than 65,536 bytes written out (a string
+added to itself again and again), one a loop makes of more than one copy of
+what it carries (`s += s`, or a buffer written with its own content), and one
+given to a function of `strings` other than `Contains`, `HasPrefix`,
+`HasSuffix`, `Index`, `Cut`, `CutPrefix`, `CutSuffix`, `TrimPrefix`,
+`TrimSuffix` and `Clone` where a part of it is quoted as above.
+
 A call of these from Whisker is not changed: it is Go that is not read. A Go
 function that calls one is [hard to
 prove](#contracts-over-go-that-is-only-run), and Lean has no model of them, so

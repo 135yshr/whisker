@@ -632,6 +632,9 @@ func (t *translator) inlineGo(f *goreader.Func, args []val) ([]val, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.longText {
+		return nil, unsup("%s builds a text longer than %d bytes written out, which is not supported", f.Qualified, maxTextSize)
+	}
 	if flow.results == nil {
 		// Every path panics: nothing is returned, and what follows is on no
 		// path a run reaches.
