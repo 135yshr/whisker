@@ -156,6 +156,14 @@ type GoPurity interface {
 	Pure(path, name string) (pure bool, why string)
 }
 
+// GoHard is what a GoPackages may also offer: whether a Go function that is
+// read completely is one a proof is often not found through. A contract over it
+// that is not proved is then taken as one over Go that is not read is.
+type GoHard interface {
+	// HardToProve is asked of a function that GoPurity.Pure says is read.
+	HardToProve(path, name string) bool
+}
+
 // GoEffects is what a GoPackages may also offer: whether a Go function that is
 // not read completely is known all the same to do nothing but give a result,
 // the same one for the same arguments. A pure function may call it; what it

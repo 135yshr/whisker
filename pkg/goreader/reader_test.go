@@ -187,17 +187,9 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, src, line, reason string }{
-		{"loop whose body changes its bound", "func F(x int) int {\n\tc, lim := 0, 3\n\tfor i := 0; i < lim; i++ {\n\t\tc++\n\t\tif x == 5 {\n\t\t\tlim = 1\n\t\t}\n\t}\n\treturn c\n}", "5", "a loop whose bound reads lim, which its body assigns, is not read"},
-		{"loop whose body lowers its bound", "func F(n int) int {\n\tfor i := 0; i < n; i++ {\n\t\tn--\n\t}\n\treturn n\n}", "4", "a loop whose bound reads n, which its body assigns, is not read"},
-		{"loop assigning its index", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\ti = a\n\t}\n\treturn a\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
-		{"range assigning its index", "func F(p []int) int {\n\tfor i := range p {\n\t\ti = p[i]\n\t}\n\treturn 0\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
-		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
 		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
-		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, arrays or pointers is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
-		{"loop in a loop assigning the outer index", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t\ti = j\n\t\t}\n\t}\n\treturn a\n}", "6", "a loop that assigns i, which the loop declares, is not read"},
-		{"range in a loop assigning the outer element", "func F(xs []int) int {\n\tfor _, x := range xs {\n\t\tfor j := range x {\n\t\t\tx = j\n\t\t}\n\t}\n\treturn 0\n}", "6", "a loop that assigns x, which the loop declares, is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
 		{"slice of errors", "func F(p []error) int { return 0 }", "3", "a slice of errors is not read"},
 		{"slice with methods", "type Ints []int\n\nfunc (p Ints) Set(i, v int) { p[i] = v }\n\nfunc F(p Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},
@@ -266,8 +258,6 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"context not first", "import \"context\"\n\nfunc F(n int, ctx context.Context) int { return n }", "5", "interfaces are not read"},
 		{"handed to an append after a context", "import \"context\"\n\nfunc G(ctx context.Context, p []int) int {\n\tp = append(p, 1)\n\treturn len(p)\n}\n\nfunc F(ctx context.Context, p []int) int { return G(ctx, p) }", "10", "lib.G appends to its parameter p, and this slice could share its elements"},
 		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
-		{"recursion with a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "3", "a function that calls itself, directly or through others, is not read when it has a loop"},
-		{"recursion in a loop", "func G(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn G(a - 1)\n}\n\nfunc F(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += G(x)\n\t}\n\treturn t\n}", "13", "a call, in a loop, of lib.G, which calls itself, is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},
 		{"goroutine", "func F(a int) int {\n\tgo func() {}()\n\treturn a\n}", "4", "a go statement is not read"},
 		{"channel", "func F(c chan int) int { return 0 }", "3", "channels are not read"},
@@ -277,19 +267,17 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"closure", "func F(a int) int {\n\tf := func() int { return a }\n\treturn f()\n}", "4", "a function value (a closure) is not read"},
 		{"function value", "func F(f func() int) int { return 0 }", "3", "function values are not read"},
 		{"type switch", "func F(a any) int {\n\tswitch a.(type) {\n\t}\n\treturn 0\n}", "3", "interfaces are not read"},
-		{"fallthrough", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tfallthrough\n\tdefault:\n\t}\n\treturn a\n}", "6", "fallthrough is not read"},
 		{"goto", "func F(a int) int {\n\tgoto end\nend:\n\treturn a\n}", "4", "goto is not read"},
-		{"label", "func F(a int) int {\nend:\n\ta++\n\tif a < 3 {\n\t\tgoto end\n\t}\n\treturn a\n}", "4", "a label is not read"},
+		{"label", "func F(a int) int {\nend:\n\ta++\n\tif a < 3 {\n\t\tgoto end\n\t}\n\treturn a\n}", "4", "a label on anything but a loop or a switch is not read"},
+		{"goto out of a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tif i == 3 {\n\t\t\tgoto end\n\t\t}\n\t}\nend:\n\treturn a\n}", "6", "goto is not read"},
+		{"range assigning variables of the function", "func F(xs []int) int {\n\ti := 0\n\tfor i = range xs {\n\t}\n\treturn i\n}", "5", "a range that assigns variables declared outside it is not read"},
 		{"interface call", "type I interface{ M() int }\n\nfunc F(i I) int { return i.M() }", "5", "interfaces are not read"},
 		{"generics", "func F[T any](a T) T { return a }", "3", "a generic function is not read"},
-		{"package variable", "var v = 1\n\nfunc F(a int) int { return a + v }", "5", "a package variable is not read"},
+		{"package variable", "var v = 1\n\nfunc Set() { v = 2 }\n\nfunc F(a int) int { return a + v }", "7", "a package variable is not read"},
 		{"standard library call", "import \"math/bits\"\n\nfunc F(a uint) int { return bits.Len(a) }", "5", "a call of bits.Len, which is outside the module, is not read"},
 		{"no result", "func F(a int) {}", "3", "a function that returns nothing is not read"},
 		{"variadic", "func F(a ...int) int { return 0 }", "3", "a variadic function is not read"},
 		{"panic with a value", "func F(a int) int {\n\tpanic(a)\n}", "4", "panic with a value that is not a constant is not read"},
-		{"break", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tbreak\n\t}\n\treturn a\n}", "6", "break in a switch is not read"},
-		{"break with a label", "func F(a int) int {\nouter:\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t\tif j > i {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t}\n\t}\n\treturn a\n}", "4", "a label is not read"},
-		{"break in a switch in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tswitch i {\n\t\tcase 1:\n\t\t\tbreak\n\t\t}\n\t}\n\treturn a\n}", "7", "break in a switch is not read"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -404,7 +392,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 		"calc/calc.go":     "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 		"lib/lib.go":       "package lib\n\nimport \"example.com/m/calc\"\n\nfunc F(n int) int { return calc.Double(n) + 1 }\n",
 		"deep/deep.go":     "package deep\n\nimport \"example.com/m/lib\"\n\nfunc G(n int) int { return lib.F(n) }\n",
-		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor i := 0; ; i++ {\n\t\tif i >= n {\n\t\t\treturn i\n\t\t}\n\t}\n}\n",
+		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tgo Loop(n)\n\treturn n\n}\n",
 		"viabad/viabad.go": "package viabad\n\nimport \"example.com/m/bad\"\n\nfunc H(n int) int { return bad.Loop(n) }\n",
 		"viastd/viastd.go": "package viastd\n\nimport \"math/bits\"\n\nfunc S(n int) int { return bits.Len(7) }\n",
 	})
@@ -424,7 +412,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 	if rej == nil {
 		t.Fatal("a function calling a rejected one is rejected")
 	}
-	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a loop without a condition is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
+	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a go statement is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
 		t.Errorf("the reason points into the inner function: %q", rej.Error())
 	}
 

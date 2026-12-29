@@ -350,8 +350,9 @@ type outcome struct {
 	// counterexample found so, the inputs that did not break it, or why it
 	// was not tried.
 	trial string
-	// goRun says that the function calls Go that is not read and is only run
-	// (checker.TypeInfo.GoRun), itself or in a function it calls, so that its
+	// goRun says that the function calls Go that is not read and is only run,
+	// or that is read and that a proof is often not found through
+	// (checker.Mentions.GoRun), itself or in a function it calls, so that its
 	// contract can only be tried: what a proof finds of it rests on what those
 	// functions promise and not on what they do. held says that the trial was
 	// made and broke nothing.
@@ -924,7 +925,7 @@ func promises(fn *ast.FuncStmt) bool { return len(fn.Ensures) > 0 }
 // and neither can the caller's, which is tried as the callee's is.
 func skippedCallee(callee string, o *outcome) string {
 	if o.goRun {
-		return fmt.Sprintf("it relies on %s, which is not proved: it calls Go that is not read", callee)
+		return fmt.Sprintf("it relies on %s, which is not proved: it calls Go that can only be tried", callee)
 	}
 	return fmt.Sprintf("it calls %s, which is skipped", callee)
 }

@@ -144,6 +144,12 @@ func (g *goPackages) ReadGo(path, name string) (*goreader.Func, *goreader.Reject
 	return g.reader.Read(path, name)
 }
 
+// HardToProve implements types.GoHard.
+func (g *goPackages) HardToProve(path, name string) bool {
+	f, rej := g.ReadGo(path, name)
+	return rej == nil && f.HardToProve()
+}
+
 // BuildDir is the directory of the build module the packages are read in, and
 // a go command to run in a directory in its environment: verify builds the
 // Go functions it reads there, to compare them with their model. The directory

@@ -564,7 +564,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		switch s := s.(type) {
 		case *goreader.Return:
 			if t.loop != nil && len(t.loop.accs) > 0 && !t.loop.sum && !t.loop.direct {
-				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+				return "", unsup("%s: the loop %s, and also returns, which is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
 			}
 			x, err := t.returned(s)
 			if err != nil {
@@ -765,6 +765,8 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return c, t.e.goError, err
 		}
 		return "", "", unsup("%s: the constant %s is not supported", x.At, x.T.Go)
+	case *goreader.TableRef:
+		return t.table(x)
 	case *goreader.Var:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
@@ -822,6 +824,12 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 				return t.st.place(term, rt), rt, nil
 			}
 			return wrap(term, precApp), rt, nil
+		}
+		if t.loop != nil && (callee == t.g || slices.Contains(x.Func.Reached(), t.g.f)) {
+			// The loop's definition and the function's would call each
+			// other, and the termination proof written under the loop's is
+			// of the loop alone.
+			return "", "", unsup("%s: a call, in a loop, of %s, which calls %s in turn, is not written yet", x.At, x.Func.Qualified, t.g.f.Qualified)
 		}
 		t.b.calls[callee.name] = true
 		if callee == t.g {

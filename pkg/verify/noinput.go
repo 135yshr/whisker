@@ -125,6 +125,9 @@ func (v *Verification) unmet(t *translator, z3 string, failed map[string]bool, l
 		}
 		script := finish(t.head(t.fn.Name, "requires", terms, reached), "true")
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, share)
+		if isCrash(err) {
+			err = nil
+		}
 		return verdict == "unsat", err
 	}
 	if len(t.pendings) == 0 {

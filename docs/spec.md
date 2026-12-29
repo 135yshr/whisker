@@ -2533,11 +2533,20 @@ Three tools use contracts:
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
-  not written yet; a loop `verify` does not read at all
-  (`for i := 0; ; i++`, `break` with a label) leaves the Go function not read,
+  not written yet; nor is a call, in a loop, of a function that calls the one
+  the loop is in, or of that one itself (`a call, in a loop, of lib.Walk,
+  which calls lib.Walk in turn, is not written yet`), since the termination
+  proof under the loop's definition is of the loop alone. A loop `verify` does
+  not read at all (a range over a map) leaves the Go function not read,
   with the reason `verify` gives, and a function that calls it is skipped.
 
-  A loop with only a condition, `for cond { ... }`, is a definition of its
+  A package variable that is [read as what is written for
+  it](#package-variables-that-are-read) is a definition of its own, before the
+  functions that use it (`def lib.units : ...`); one that is a number or a
+  `Bool` is written where it is used.
+
+  A loop with only a condition, `for cond { ... }`, or of any other form that
+  does not count up to a bound (`for i := n; i > 0; i -= 2`), is a definition of its
   own too, named and numbered as the others are, that takes the variables of
   the function its body reads, then those it carries, and calls itself with
   what an iteration leaves in them; it has no counter:
@@ -4079,7 +4088,8 @@ A Go function that may have a side effect cannot be called from a pure `fn` at
 all, so the file does not check, and `verify` fails on it with the Go file, the
 line and the construct, `-strict` or not. A theorem whose Go arithmetic multiplies and
 divides 64-bit numbers together can be beyond what z3 decides in its steps; it is
-then `unknown`, which fails as any `unknown` does.
+then `unknown`, which fails as any `unknown` does, but over the Go
+[said below](#contracts-over-go-that-is-only-run) that is hard to prove.
 
 A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
@@ -4121,7 +4131,7 @@ When no input breaks it, it is reported as not proved, with why, and with what w
 tried:
 
 ```text
-not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: ...)
+not proved: total (it calls loop.sum, Go that is not read: loop/loop.go:8: a range over anything but an integer or a slice is not read: ...)
   tried: 10000 generated inputs did not break it, seed 1
 ```
 
@@ -4132,6 +4142,30 @@ is a counterexample and fails, as any is, and so does one that could not be trie
 that was tried on too few inputs, most of whose inputs did not end in the [steps a
 run has](#how-much-a-run-is-given) (a `requires` that bounds them helps), or that `-no-try` left untried: it stays
 `skipped`. The inputs are the same each time.
+
+Some Go is read, and a proof of what it does is often not found. A contract over it is
+proved where z3 shows it, and where z3 does not, or `verify` does not support the
+form, it is tried in the same way, with 10,000 inputs, and passes as `not proved` too, with the
+reason z3 or `verify` gives. A contract whose Go is compared with its model
+and differs does not pass so. That Go is a function that has, or calls one that has:
+
+- a loop that neither counts up to a bound (`for i := a; i < b; i++`, a range)
+  nor has only a condition, or one with only a condition inside another loop;
+- a label, a `break` that leaves a `switch`, a `fallthrough`, or a range whose
+  body assigns its variables;
+- a call in a loop of a function that has a loop or calls itself, or a loop in
+  a function that calls itself;
+- a [package variable](#package-variables-that-are-read) read as what is written for it.
+
+```text
+not proved: total (the solver did not decide it in 25000000 steps)
+  tried: 10000 inputs did not break it, 10 of them from z3, seed 1
+  reads Go: lib.Down (lib/lib.go:5)
+```
+
+Over any other Go that is read, a contract that is not proved is `unknown` or `skipped`,
+and fails. A change to Go of these forms after which a contract is no longer
+proved leaves `check` passing, so read its last line.
 
 ##### Types with clauses
 
@@ -4403,7 +4437,7 @@ too), the clauses of a type, an invariant of a Go loop, or a property.
 | a function, a top-level binding or a type that a clause uses, directly or through others | `main.wsk: small changed, which is used by the contract of clamp` |
 | a name of the language that a clause uses (a builtin, `true`), when the program declares it now | `main.wsk: len changed, which is used by the contract of f` |
 | a name a clause uses that was a parameter or a field and is not now, or the other way round | `main.wsk: f: limit is no longer a parameter, which its contract is about` |
-| a pure Go function of the module that a clause calls, or one it calls or a constant it reads; a Go constant or sentinel error that a clause names; a Go function of any module that is [only run](#go-that-is-only-run) and that a clause calls, or a function, a package variable, a constant or a type of a module that it reaches | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
+| a pure Go function of the module that a clause calls, or one it calls or a constant or a package variable it reads; a Go constant or sentinel error that a clause names; a Go function of any module that is [only run](#go-that-is-only-run) and that a clause calls, or a function, a package variable, a constant or a type of a module that it reaches | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
 | the order or the type of the parameters, the type parameters, or the type of the result, of a function with a contract | `main.wsk: f: parameters reordered: x, y, now y, x, which its contract is about` |
 | the type of a parameter, of the result, or of a field a clause names, or a type inside one: a variant or a field removed (`==` no longer compares it), a field of another type | `main.wsk: Kind changed, which is used by the contract of width` |
 | a `requires` added to the type of a parameter, or to a type inside it | `main.wsk: Range: requires added: lo <= hi, which may leave fewer inputs to the contract of width` |
@@ -5063,8 +5097,8 @@ What is read:
   `string(rs)` of a `[]rune`, encoded as `runesToString` does. A `[]rune` the
   function makes with `[]rune(s)` is its own, and may be written to;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
-  without `fallthrough`, a `switch` with no tag (a `default` and several values
-  in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
+  or with no tag (a `default`, several values in a `case`, `break` and
+  `fallthrough` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
 - a loop: `for i := a; i < b; i++ { ... }`, `for i := range n` over an
   integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
@@ -5079,18 +5113,28 @@ What is read:
   of these forms, as deep as you like, whose bounds may read the index of the
   loop around them (`for j := i; j < n; j++`): a variable declared outside
   both that the inner loop assigns is carried by both, and one declared in
-  the outer body by the inner loop alone; no loop inside assigns the index or
-  the element of a loop around it. A body may `break` and `continue`, without
-  a label, in a branch or not: a `continue` ends the iteration, and the next
+  the outer body by the inner loop alone. A body may `break` and `continue`,
+  in a branch or not: a `continue` ends the iteration, and the next
   starts from what the variables it carries hold there; a `break` ends the
   loop, a fold with the variables as they are there and a search having found
-  nothing. Both are of the innermost loop; a `break` in a `switch`, which
-  leaves the `switch`, is not read. A loop with only a condition,
-  `for cond { ... }`, is read outside any loop: its body runs while `cond`
-  holds (a loop with none, `for { ... }`, is read so too, as `for true { ...
+  nothing. A `break` in a `switch` leaves the `switch`, and with the label of a
+  loop around it (`break search`) that loop, as Go's does; a `break` or a `continue`
+  with the label of a loop around the innermost one is read as a `bool` that
+  the inner loop sets before its `break`, looked at after it. So such a loop
+  is a fold, and one that also returns is what `verify` says it does not
+  support yet;
+- any other loop: `for cond { ... }`, `for { ... }`, and `for init; cond;
+  post { ... }` with any of the three left out, whatever the condition and the
+  post statement are, one whose body assigns its index or changes its bound
+  (`i++` in the body, `for i := 0; i < len(xs); i++` that appends to `xs`)
+  included. It is read as one with only a condition:
+  its body runs while `cond` holds (a loop with none is `for true { ...
   }`, which only a `return`, a panic or a `break` ends), each iteration from what the one before left in the variables
-  declared outside it that it assigns, and may `return`, `break` and
-  `continue`;
+  declared outside it that it assigns, the index among them, with the post
+  statement at its end and before each `continue`. That it ends is not known,
+  so `verify` asks it ([below](#go-functions-that-are-pure)). A range is
+  read as it was: `i` and `x` of `for i, x := range xs` are the iteration's
+  own, and assigning them changes no other;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -5175,12 +5219,7 @@ What is read:
   `.wsk` file sits in: a package under a `go.mod` of its own, reached with
   `replace`, is another module and is not read.
 
-What is not read, and the reason the error gives: a loop of another form
-(`for i := 0; ; i++`, a loop with only a condition or none inside a loop,
-`break` or `continue` with a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
-assigns (Go reads it again before each iteration), a condition other than `i <` a
-bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
+What is not read, and the reason the error gives: a `range` over anything but an integer, a slice, an array or a string, a range over a
 string that names its index (`for i, r := range s`: the index is the offset of
 the rune in bytes, which is not read), a conversion
 to or from a string but for `[]rune(s)` and `string(rs)`, writing to
@@ -5210,12 +5249,12 @@ pointers but with `nil` (Go compares a pointer by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
-type of your own, a function that calls itself (directly or through others)
-and has a loop or calls a function that has one, a call in a loop of a
-function that calls itself, floating point, goroutines, channels, `select`,
+type of your own, floating point, goroutines, channels, `select`,
 `defer` and `recover`, function values and closures, a type `switch`,
-`fallthrough`, `goto` and labels, calls through an interface, generics,
-package variables other than sentinel errors and a `Regexp` compiled from a
+`goto`, a label on anything but a loop or a `switch`, more than 200 clauses
+fallen through to in one function, calls through an interface, generics,
+package variables other than [those that are
+read](#package-variables-that-are-read) and a `Regexp` compiled from a
 constant pattern (a function of a package with a
 dot import, `import . "path"`, is not read, since it would make a package
 variable look like a local), cgo (no function of a package with a file that
@@ -5557,9 +5596,60 @@ it must find among all dates slowly, if at all. `February 29` of a year the
 theorem names, at any time of day and in any fixed zone, is decided; of every
 leap year at once, it is not.
 
+###### Package variables that are read
+
+A package variable of your module is read as the value written for it when
+nothing writes it, so that it holds that value from the start of a run to its end:
+
+```go
+var units = map[string]int{"kb": 1000, "mb": 1000000}
+
+func Unit(s string) int {
+	if n, ok := units[s]; ok {
+		return n
+	}
+	return 1
+}
+```
+
+A contract on what `Unit` gives is proved over what `units` holds, and `verify`
+names it (`reads Go: lib.Unit (lib/lib.go:5), lib.units (lib/lib.go:3)`). Three
+things are asked of the variable, and the reason a function is not read says
+which one fails, and where:
+
+- its value is written out of constants alone: a number or a `bool`, or a
+  slice, an array, a map, a struct or a pointer to a struct of a type that is
+  read (`[]tier{{100, 5}, {1000, 3}}`). It holds at most 1024 constants in all, the zero values of
+  the fields and elements left out counted. A variable set by a call, by
+  another variable or by an `init` is not read. Nor is one of type `string`,
+  which `go build -ldflags -X` can set; a string inside a value is fine;
+- every use of it in the module is a read. The uses in its own package are
+  looked at, and those of an exported one in every package of the module, in
+  the files that the build compiles (a `_test.go` file is not one). A value that holds no reference (a number, a struct
+  or an array of numbers) may be copied. One that holds a slice, a map or a
+  pointer may be indexed, ranged over, compared with `nil`, handed to `len`,
+  and handed to a function of the module whose parameter is itself used only
+  so. An assignment to it or through it, its address, slicing an array, a method
+  with a pointer receiver, and handing it to anything else (`sort.Ints`, a
+  `return`, a field) refuse it, whether or not they are ever run;
+- an exported variable, which the program that imports the package can name
+  too, holds nothing through which it could be changed: its type has, all the
+  way down (through the named types, the fields, the elements of arrays and
+  what is embedded), no slice, map, pointer, interface, func or channel, and no
+  named type with a method that has a pointer receiver. So `var Limit = 40` and
+  `var Grid = [2][3]int{...}` are read, and `var Units = map[string]int{...}`
+  is not: name it `units`.
+
+What is not seen is code outside the module, `unsafe`, `go:linkname` and
+assembly that writes the variable: see the [threat model](threat-model.md).
+
+A loop over a table is decided element by element, so a proof that goes over a
+long one is slow: over some hundreds of rows it may end `unknown`. An index or
+a lookup in one is fast at any size.
+
 ###### Sentinel errors and what else is read
 
-A *sentinel error* is the one package variable that is read:
+A *sentinel error* is the other package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your
 module, with a constant string, that nothing in the module assigns, takes the
 address of, or ranges into: no package of the module, and none the program
@@ -5663,10 +5753,10 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:7: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it; loop/loop.go:10: it changes the package variable calls); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:10: a range over anything but an integer or a slice is not read: a loop is read only as for init; cond; post { ... }, for i := range n, or for i, x := range xs; loop/loop.go:13: it changes the package variable calls); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes
+A Go change that makes a function unreadable (a loop that is now written with `goto`) makes
 the contracts over it `not proved` where they were proved, which `check` counts in
 its last line and `check -since` refuses. One that gives it a side effect makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
@@ -5758,7 +5848,8 @@ as Go's integer does: so `for range s { n++ }` is proved to be
 fold whose body also returns or panics is not supported yet (`the loop in
 lib.F assigns s, declared outside it, and also returns or panics, which is not
 supported yet`), and neither is a search inside a fold, which returns from
-the fold. A loop inside a loop is said of where the loops around it are: each
+the fold, nor a loop that returns and that a `break` or a `continue` of a loop
+around it leaves (`the loop in lib.F leaves a loop around it, and also ...`). A loop inside a loop is said of where the loops around it are: each
 of its functions takes, after its own index, the index of each loop around it
 and the variables they carry. A search inside a loop, or one that holds a
 loop, is said by recursion, the first index from the start at which its body
@@ -5787,7 +5878,8 @@ loop at each index of the input instead, and a proof that holds is made as for
 any loop, while a broken one, whose counterexample the solver cannot build, is
 `unknown`.
 
-A loop with only a condition (`for n > 0 { n /= 2; c++ }`) is a fold over the
+A loop with only a condition (`for n > 0 { n /= 2; c++ }`), as any loop that
+does not count up to a bound is read (`for i := len(xs) - 1; i >= 0; i--`), is a fold over the
 count of its iterations, which nothing bounds: each variable it carries is a
 function of the count, and the loop halts at the first count where the
 iteration returns, panics or breaks, `cond` failing among them. What the
@@ -5835,9 +5927,9 @@ as Go does. Where no iteration changes it (`xs = xs[1:]`, or an `append` to a
 slice that is not nil), it is known after a loop over an input the solver does
 not know too.
 
-A loop inside a loop with only a condition is
-not supported yet (`a loop inside a loop with only a condition (in lib.F) is
-not supported yet`). The comparison with Go runs such a loop as it runs the
+A loop with only a condition, or read as one, is supported in no loop and holds none, in its
+body or in a function its body calls (`a loop (in lib.F) inside a loop with
+only a condition is not supported yet`). The comparison with Go runs such a loop as it runs the
 others.
 
 The loop is said once, so it is not said for each
@@ -5927,7 +6019,8 @@ Generics, channels, and functions taking functions are not reached this way.
 
 ##### An invariant of a Go loop
 
-What a loop with only a condition, or with none, leaves is known, on an input the solver does
+What a loop with only a condition, with none, or of another form that does not count up
+to a bound, leaves is known, on an input the solver does
 not know, from an **invariant**: a condition that holds every time the loop's
 condition is tested. It is written in the program, at the top level, not in
 the Go source, which stays as it is:

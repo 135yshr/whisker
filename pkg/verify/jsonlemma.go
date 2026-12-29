@@ -680,7 +680,8 @@ func (v *Verification) jsonFailed(z3 string, limit Limit) (map[string]bool, erro
 				return
 			}
 			verdict, _, err := askOnce(context.Background(), z3, p.script, limit)
-			if err != nil {
+			// A lemma z3 crashed on is one it did not prove.
+			if err != nil && !isCrash(err) {
 				errs[i] = err
 				return
 			}

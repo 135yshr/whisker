@@ -210,6 +210,11 @@ func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 			v.Models = x.Models
 		}
 	}
+	if c, ok := errors.AsType[*crashed](err); ok && rep.Status == Proved {
+		// z3 crashes on the question each time, so that no input may meet the
+		// requires would never be said.
+		rep, err = Report{Func: v.Func, Status: Unknown, Detail: "whether any input meets what it requires is not known: " + c.detail()}, nil
+	}
 	if i, ok := errors.AsType[*Interrupted](err); ok {
 		rep, err = Report{Func: v.Func, Status: Undecided, Detail: i.Detail()}, nil
 	}
@@ -293,7 +298,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			v.undecided[o.key()] = true
 		}
 		if err != nil {
-			if stop(err) {
+			if stop(err) || undecidedBy(&rep, v, o, err) {
 				continue
 			}
 			return Report{}, err
@@ -351,7 +356,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 					again, agree, err = v.finiteModel(z3, o, limit)
 				}
 				if err != nil {
-					if stop(err) {
+					if stop(err) || undecidedBy(&rep, v, o, err) {
 						continue
 					}
 					return Report{}, err
@@ -404,7 +409,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			if checked {
 				answer, found, at, checkErr := v.checkInput(z3, o, model, limit)
 				if checkErr != nil {
-					if stop(checkErr) {
+					if stop(checkErr) || undecidedBy(&rep, v, o, checkErr) {
 						continue
 					}
 					return Report{}, checkErr
@@ -447,7 +452,7 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 			if len(reliesOn) > 0 && !checked {
 				confirmed, opened, ok, confirmErr := v.confirmAsked(z3, o, model, limit, nil)
 				if confirmErr != nil {
-					if stop(confirmErr) {
+					if stop(confirmErr) || undecidedBy(&rep, v, o, confirmErr) {
 						continue
 					}
 					return Report{}, confirmErr
@@ -502,6 +507,17 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 	return rep, nil
 }
 
+// undecidedBy takes err, where it is that z3 crashed on o, as an unknown answer
+// to o: rep is no proof, and the other obligations are still put to the solver.
+// It reports whether err is that.
+func undecidedBy(rep *Report, v *Verification, o Obligation, err error) bool {
+	c, ok := errors.AsType[*crashed](err)
+	if ok && rep.Status == Proved {
+		*rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: c.detail()}
+	}
+	return ok
+}
+
 // vacuous takes the proof of a property back when no input is shown to reach
 // an assertion of it: nothing it asserts was proved of anything. A property
 // with none, or whose every assertion the solver shows no input gets to, is
@@ -510,17 +526,26 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, li
 	if v.assertions == 0 {
 		return Report{Func: v.Func, Status: Unknown, Detail: "it makes no assertion, so there is nothing to prove of it"}, nil
 	}
+	var lost *crashed
 	for _, script := range v.reach {
 		if script == "" {
 			return rep, nil
 		}
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
+		if c, ok := errors.AsType[*crashed](err); ok {
+			// Another assertion may still be shown to be reached.
+			lost = cmp.Or(lost, c)
+			continue
+		}
 		if err != nil {
 			return Report{}, err
 		}
 		if verdict != "unsat" {
 			return rep, nil
 		}
+	}
+	if lost != nil {
+		return Report{Func: v.Func, Status: Unknown, Detail: "whether any input reaches an assertion of it is not known: " + lost.detail()}, nil
 	}
 	return Report{Func: v.Func, Status: Unknown, Detail: "no input reaches an assertion of it, so there is nothing to prove of it"}, nil
 }
@@ -802,7 +827,7 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 		out.WriteString(wrote)
 	} else {
 		runErr = runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", args...)
-		if ctx.Err() == nil && endedEarly(runErr) == nil {
+		if ctx.Err() == nil && endedEarly(runErr) == nil && crashOf(runErr, out.String()) == nil {
 			limit.known.keep(question, out.String())
 		}
 	}
@@ -817,6 +842,9 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	}
 	// What it wrote may be cut short.
 	if err := endedEarly(runErr); err != nil {
+		return "", "", err
+	}
+	if err := crashOf(runErr, out.String()); err != nil {
 		return "", "", err
 	}
 	switch first {
@@ -834,10 +862,7 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	}
 	if strings.TrimSpace(text) == "" && runErr != nil {
 		// Nothing was written, so the run error is the only word on why the
-		// solver gave no answer: its exit, or why it could not be started.
-		if exit := (*exec.ExitError)(nil); errors.As(runErr, &exit) {
-			return "", "", fmt.Errorf("error: z3 ended without an answer: %v", runErr)
-		}
+		// solver gave no answer: why it could not be started.
 		return "", "", fmt.Errorf("error: z3 could not run: %v", runErr)
 	}
 	if runErr != nil || strings.Contains(text, "error") {

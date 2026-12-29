@@ -136,7 +136,7 @@ func (t *fn) ident(e *ast.Ident) Expr {
 			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
 		}
 		if !t.local(obj) {
-			return t.sentinelRef(e.Pos(), obj)
+			return t.packageVar(e.Pos(), obj)
 		}
 		ty := t.convert(e.Pos(), obj.Type())
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
@@ -160,7 +160,7 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 				if obj.Pkg() != nil && obj.Pkg().Path() == "time" {
 					return t.timeVar(e.Pos(), obj)
 				}
-				return t.sentinelRef(e.Pos(), obj)
+				return t.packageVar(e.Pos(), obj)
 			case *types.Func:
 				t.reject(e.Pos(), "a function value is not read")
 			}
@@ -197,9 +197,9 @@ func (t *fn) field(e *ast.SelectorExpr, sel *types.Selection) Expr {
 	return x
 }
 
-// sentinelRef reads a package variable, which is read only as a sentinel
-// error (see Sentinel).
-func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
+// packageVar reads a package variable: an error only as a sentinel error (see
+// Sentinel), and any other as a table (see Table).
+func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if v.Pkg() == nil || !t.r.InModule(v.Pkg().Path()) {
 		t.reject(pos, "a package variable is not read")
 	}
@@ -209,6 +209,9 @@ func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
 		if p.err != nil {
 			t.reject(pos, "a package variable is not read")
 		}
+	}
+	if !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
+		return t.tableRef(pos, p, v)
 	}
 	res := t.r.sentinel(p, v)
 	if res.s == nil {
@@ -323,7 +326,7 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
 	}
-	under := t.p.info.TypeOf(e).Underlying()
+	under := pointee(t.p.info.TypeOf(e)).Underlying()
 	st, ok := under.(*types.Struct)
 	if !ok {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
@@ -360,24 +363,70 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 }
 
 // sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
-// its elements in order, and of an array the zero value for each that is not
-// written. An element written with its index is refused.
+// its elements in order, and the zero value for each that is not written. An
+// element may be written with its index, [...]T{2: a, 0: b}, where each is a
+// constant: Go evaluates those that are not in the order they are written, not
+// in that of their indexes.
 func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	at := t.pos(e.Pos())
+	if slices.ContainsFunc(e.Elts, func(el ast.Expr) bool { _, isKV := el.(*ast.KeyValueExpr); return isKV }) {
+		return t.keyedLit(e, ty)
+	}
+	t.countCells(e)
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
-		if _, isKV := el.(*ast.KeyValueExpr); isKV {
-			t.reject(el.Pos(), "an element of a slice or an array written with its index is not read")
-		}
-		if _, nested := el.(*ast.CompositeLit); nested {
-			// []S{{...}} leaves the element's type out, which typeOf finds.
-			elems[i] = t.composite(el.(*ast.CompositeLit), *ty.Elem)
-			continue
-		}
-		elems[i] = t.valueFor(el, *ty.Elem)
+		elems[i] = t.element(el, *ty.Elem)
 	}
 	for len(elems) < ty.Len {
 		elems = append(elems, zeroOf(*ty.Elem, at))
+	}
+	return &Composite{Fields: elems, T: ty, At: at}
+}
+
+// maxWritten is the most values a slice or an array written out stands for.
+const maxWritten = 1 << 16
+
+// countCells refuses a slice or an array written out that stands for more
+// values than are read, before any is built: those not written are zero
+// values, which a few written can make more of than memory holds.
+func (t *fn) countCells(e *ast.CompositeLit) {
+	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxWritten) > maxWritten {
+		t.reject(e.Pos(), "a slice or an array written out that stands for more than %d values, those not written among them, is not read", maxWritten)
+	}
+}
+
+// keyedLit is sliceLit where an element is written with its index, each a
+// constant.
+func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
+	at := t.pos(e.Pos())
+	if bad := notConstant(t.p.info, e); bad != nil {
+		t.reject(bad.Pos(), "an element of a slice or an array written with its index is read only where every element is a constant")
+	}
+	t.countCells(e)
+	var elems []Expr
+	next := int64(0)
+	for _, el := range e.Elts {
+		val := el
+		if kv, isKV := el.(*ast.KeyValueExpr); isKV {
+			i, ok := constant.Int64Val(constant.ToInt(t.p.info.Types[kv.Key].Value))
+			if !ok || i < 0 || i >= maxCells {
+				t.reject(kv.Key.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
+			}
+			next, val = i, kv.Value
+		}
+		for int64(len(elems)) <= next {
+			elems = append(elems, nil)
+		}
+		elems[next] = t.element(val, *ty.Elem)
+		next++
+	}
+	for len(elems) < ty.Len {
+		elems = append(elems, nil)
+	}
+	for i, el := range elems {
+		if el == nil {
+			elems[i] = zeroOf(*ty.Elem, at)
+		}
 	}
 	return &Composite{Fields: elems, T: ty, At: at}
 }
@@ -403,14 +452,23 @@ func (t *fn) mapLit(e *ast.CompositeLit, ty Type) Expr {
 			dynamic = true
 		}
 		out.Keys = append(out.Keys, t.valueFor(kv.Key, keyType))
-		if c, nested := kv.Value.(*ast.CompositeLit); nested && c.Type == nil {
-			// map[string]S{"a": {...}} leaves the value's type out.
-			out.Fields = append(out.Fields, t.composite(c, *ty.Elem))
-			continue
-		}
-		out.Fields = append(out.Fields, t.valueFor(kv.Value, *ty.Elem))
+		out.Fields = append(out.Fields, t.element(kv.Value, *ty.Elem))
 	}
 	return out
+}
+
+// element reads an element of a slice, an array or a map written out, put where
+// a value of the type want goes. A literal whose type is left out is of that
+// type, and of a pointer it is &T{...}, a pointer of its own.
+func (t *fn) element(e ast.Expr, want Type) Expr {
+	lit, ok := e.(*ast.CompositeLit)
+	switch {
+	case !ok:
+		return t.valueFor(e, want)
+	case lit.Type == nil && want.Kind == PointerKind && want.Elem.Kind == Struct:
+		return &Ref{X: t.composite(lit, *want.Elem), T: want, At: t.pos(lit.Pos())}
+	}
+	return t.composite(lit, want)
 }
 
 // isMap reports whether go/types says e is a map.
@@ -452,7 +510,7 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.stringsRead = true
+		t.loop.stringsRead = true
 	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
@@ -476,7 +534,7 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.stringsRead = true
+		t.loop.stringsRead = true
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}
@@ -752,13 +810,10 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			t.reject(a.Pos(), "%s appends to its parameter %s, and this slice could share its elements: it is read only when it is called with a slice made there, or with a variable that is itself appended to or written to, and handed over once", callee.Qualified, callee.Params[p].Name)
 		}
 	}
-	if callee.Recursive && t.loop != nil {
-		t.reject(e.Pos(), "a call, in a loop, of %s, which calls itself, is not read", callee.Qualified)
+	if t.loop != nil && (callee.Loops || callee.Recursive) {
+		t.f.Hard = true
 	}
 	if callee.Loops {
-		if t.loop != nil {
-			t.reject(e.Pos(), "a call, in a loop, of %s, which has a loop of its own, is not read", callee.Qualified)
-		}
 		t.f.Loops = true
 	}
 	for _, s := range callee.Sentinels {

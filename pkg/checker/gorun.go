@@ -16,7 +16,8 @@ type Mentions struct {
 	// GoRun are the Go functions that only a run tells anything of, each once
 	// and in order: those of TypeInfo.GoRun and, in a function that takes a
 	// struct of a Go package, those that are read, since a caller may give it
-	// one that is not.
+	// one that is not. So are those read that a proof is often not found
+	// through (types.GoHard).
 	GoRun []types.GoMember
 	// Strings, Runes and Ints are the literals, each once and in order.
 	Strings []string
@@ -65,10 +66,12 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 		}
 		note := func(m *ast.MemberExpr) {
 			member, runs := info.GoRun[m]
-			if !runs && takesGo {
-				if member, runs = info.GoReadFuncs[m]; !runs {
-					member, runs = info.GoReadMethods[m]
+			if !runs {
+				read := false
+				if member, read = info.GoReadFuncs[m]; !read {
+					member, read = info.GoReadMethods[m]
 				}
+				runs = read && (takesGo || info.hardToProve(member))
 			}
 			if runs {
 				o.goRun[member.Path+"\x00"+member.Name] = member
@@ -207,6 +210,13 @@ func typeNames(t ast.TypeExpr) []string {
 	}
 	look(t)
 	return names
+}
+
+// hardToProve reports whether the Go function member, which is read, is one a
+// proof is often not found through (types.GoHard).
+func (info *TypeInfo) hardToProve(member types.GoMember) bool {
+	hard, ok := info.GoPackages.(types.GoHard)
+	return ok && hard.HardToProve(member.Path, member.Name)
 }
 
 // NotRead says that the Go function member, one of GoRun, is Go that is not

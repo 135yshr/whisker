@@ -166,6 +166,11 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		// element would find what one of them finds.
 		return "", nil, nil, unsup("a loop of Go (in %s, %s) in a function given to map, filter or fold is not supported: the loop is said once, not for each element", fr.f.Qualified, s.At)
 	}
+	if t.goWhiles > 0 {
+		// Its functions would be of where that loop is, and what it asks at
+		// an index of its own would be asked of each count of that loop.
+		return "", nil, nil, unsup("%s: a loop (in %s) inside a loop with only a condition is not supported yet", s.At, fr.f.Qualified)
+	}
 	n := t.nest()
 	pc0 := t.pc
 	lo, err := t.goExpr(fr, s.From, env)
@@ -348,7 +353,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		return nil, err
 	}
 	if flow.done != "false" {
-		return nil, unsup("%s: the loop in %s assigns %s, declared outside it, and also returns or panics, which is not supported yet", s.At, fr.f.Qualified, s.Accs[0])
+		return nil, unsup("%s: the loop in %s %s, and also returns or panics, which is not supported yet", s.At, fr.f.Qualified, goreader.Carries(s.Accs))
 	}
 	end := t.iterationEnd(fr, flow)
 

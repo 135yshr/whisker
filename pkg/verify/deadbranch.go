@@ -106,6 +106,10 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 			continue
 		}
 		no, err := unsat(v.branchScript(b.path, b.reached, proved))
+		if isCrash(err) {
+			// It is not shown to be dead.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -118,6 +122,10 @@ func (v *Verification) DeadBranches(z3 string, limit Limit, proved bool) ([]Dead
 		// Where no input meets the requires, every branch is dead, and
 		// that is not said branch by branch.
 		none, err := unsat(v.branchScript("true", v.requiresReached, proved))
+		if isCrash(err) {
+			// Every branch may be dead because no input meets the requires.
+			return nil, nil
+		}
 		if err != nil || none {
 			return nil, err
 		}

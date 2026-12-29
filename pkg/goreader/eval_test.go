@@ -1,0 +1,663 @@
+package goreader_test
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math/big"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+)
+
+// The functions read here are run twice: as Go runs them, and by evaluator,
+// which runs what the reader read of them as its documentation says it means. An
+// iteration of a loop is given of the one before only what the loop is said to
+// carry (For.Accs, While.Accs), so a variable left out of that is seen.
+
+// A value is an int64, a bool, or a []int64.
+type evaluator struct{ steps int }
+
+var errPanic = errors.New("panic")
+
+// how a list of statements ends.
+type ending int
+
+const (
+	runsOff ending = iota
+	returned
+	broke
+	continued
+)
+
+type stopped struct{ why string }
+
+func (ev *evaluator) call(f *goreader.Func, args []any) (out any, err error) {
+	env := map[string]any{}
+	for i, p := range f.Params {
+		env[p.Name] = args[i]
+	}
+	how, vals, err := ev.run(f.Body, env)
+	if err != nil {
+		return nil, err
+	}
+	if how != returned {
+		panic(stopped{f.Qualified + " ends without returning"})
+	}
+	return vals[0], nil
+}
+
+func (ev *evaluator) run(list []goreader.Stmt, env map[string]any) (ending, []any, error) {
+	for _, s := range list {
+		ev.steps++
+		if ev.steps > 1_000_000 {
+			panic(stopped{"it does not end"})
+		}
+		switch s := s.(type) {
+		case *goreader.Assign:
+			vals := make([]any, len(s.Values))
+			for i, e := range s.Values {
+				v, err := ev.expr(e, env)
+				if err != nil {
+					return 0, nil, err
+				}
+				vals[i] = v
+			}
+			for i, n := range s.Targets {
+				env[n] = vals[i]
+			}
+		case *goreader.If:
+			c, err := ev.expr(s.Cond, env)
+			if err != nil {
+				return 0, nil, err
+			}
+			branch := s.Else
+			if c.(bool) {
+				branch = s.Then
+			}
+			if how, vals, err := ev.run(branch, env); err != nil || how != runsOff {
+				return how, vals, err
+			}
+		case *goreader.Return:
+			vals := make([]any, len(s.Values))
+			for i, e := range s.Values {
+				v, err := ev.expr(e, env)
+				if err != nil {
+					return 0, nil, err
+				}
+				vals[i] = v
+			}
+			return returned, vals, nil
+		case *goreader.Panic:
+			return 0, nil, errPanic
+		case *goreader.Break:
+			return broke, nil, nil
+		case *goreader.Continue:
+			return continued, nil, nil
+		case *goreader.For:
+			from, err := ev.expr(s.From, env)
+			if err != nil {
+				return 0, nil, err
+			}
+			to, err := ev.expr(s.To, env)
+			if err != nil {
+				return 0, nil, err
+			}
+			for i := from.(int64); i < to.(int64); i++ {
+				turn := maps.Clone(env)
+				turn[s.Var] = i
+				how, vals, err := ev.run(s.Body, turn)
+				if err != nil || how == returned {
+					return how, vals, err
+				}
+				carry(s.Accs, turn, env)
+				if how == broke {
+					break
+				}
+			}
+		case *goreader.While:
+			for {
+				turn := maps.Clone(env)
+				c, err := ev.expr(s.Cond, turn)
+				if err != nil {
+					return 0, nil, err
+				}
+				if !c.(bool) {
+					break
+				}
+				how, vals, err := ev.run(s.Body, turn)
+				if err != nil || how == returned {
+					return how, vals, err
+				}
+				carry(s.Accs, turn, env)
+				if how == broke {
+					break
+				}
+			}
+		default:
+			panic(stopped{fmt.Sprintf("a statement %T", s)})
+		}
+	}
+	return runsOff, nil, nil
+}
+
+func carry(names []string, from, to map[string]any) {
+	for _, n := range names {
+		if _, ok := to[n]; !ok {
+			panic(stopped{"a loop carries " + n + ", which has no value before it"})
+		}
+		to[n] = from[n]
+	}
+}
+
+func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
+	sub := func(es ...goreader.Expr) ([]any, error) {
+		out := make([]any, len(es))
+		for i, x := range es {
+			v, err := ev.expr(x, env)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = v
+		}
+		return out, nil
+	}
+	switch e := e.(type) {
+	case *goreader.Lit:
+		if e.T.Kind == goreader.Bool {
+			return e.Bool, nil
+		}
+		return e.Int.Int64(), nil
+	case *goreader.Var:
+		v, ok := env[e.Name]
+		if !ok {
+			panic(stopped{e.At.String() + ": " + e.Name + " has no value"})
+		}
+		return v, nil
+	case *goreader.TableRef:
+		return ev.expr(e.Table.Value, env)
+	case *goreader.Unary:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		if e.Op == "!" {
+			return !v[0].(bool), nil
+		}
+		return -v[0].(int64), nil
+	case *goreader.Binary:
+		if e.Op == "&&" || e.Op == "||" {
+			x, err := ev.expr(e.X, env)
+			if err != nil || x.(bool) == (e.Op == "||") {
+				return x, err
+			}
+			return ev.expr(e.Y, env)
+		}
+		v, err := sub(e.X, e.Y)
+		if err != nil {
+			return nil, err
+		}
+		if b, ok := v[0].(bool); ok {
+			return (b == v[1].(bool)) == (e.Op == "=="), nil
+		}
+		return binary(e.Op, v[0].(int64), v[1].(int64))
+	case *goreader.Call:
+		v, err := sub(e.Args...)
+		if err != nil {
+			return nil, err
+		}
+		return ev.call(e.Func, v)
+	case *goreader.Len:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		return int64(len(v[0].([]int64))), nil
+	case *goreader.Index:
+		v, err := sub(e.X, e.I)
+		if err != nil {
+			return nil, err
+		}
+		xs, i := v[0].([]int64), v[1].(int64)
+		if i < 0 || i >= int64(len(xs)) {
+			return nil, errPanic
+		}
+		return xs[i], nil
+	case *goreader.Composite:
+		v, err := sub(e.Fields...)
+		if err != nil {
+			return nil, err
+		}
+		return ints(v), nil
+	case *goreader.Append:
+		v, err := sub(append([]goreader.Expr{e.X}, e.Elems...)...)
+		if err != nil {
+			return nil, err
+		}
+		return append(append([]int64{}, v[0].([]int64)...), ints(v[1:])...), nil
+	case *goreader.Update:
+		v, err := sub(e.X, e.I, e.V)
+		if err != nil {
+			return nil, err
+		}
+		xs, i := append([]int64{}, v[0].([]int64)...), v[1].(int64)
+		if i < 0 || i >= int64(len(xs)) {
+			return nil, errPanic
+		}
+		xs[i] = v[2].(int64)
+		return xs, nil
+	}
+	panic(stopped{fmt.Sprintf("an expression %T", e)})
+}
+
+func ints(vs []any) []int64 {
+	out := make([]int64, len(vs))
+	for i, v := range vs {
+		out[i] = v.(int64)
+	}
+	return out
+}
+
+func binary(op string, x, y int64) (any, error) {
+	switch op {
+	case "+":
+		return x + y, nil
+	case "-":
+		return x - y, nil
+	case "*":
+		return x * y, nil
+	case "/", "%":
+		if y == 0 {
+			return nil, errPanic
+		}
+		if op == "/" {
+			return x / y, nil
+		}
+		return x % y, nil
+	case "==":
+		return x == y, nil
+	case "!=":
+		return x != y, nil
+	case "<":
+		return x < y, nil
+	case "<=":
+		return x <= y, nil
+	case ">":
+		return x > y, nil
+	case ">=":
+		return x >= y, nil
+	}
+	panic(stopped{"the operator " + op})
+}
+
+// evalInputs are what each function, of a, b int and xs []int, is run on.
+func evalInputs() (out [][3]any) {
+	for _, a := range []int64{-1, 0, 1, 2, 3, 5} {
+		for _, b := range []int64{0, 1, 2, 4} {
+			for _, xs := range [][]int64{{}, {3}, {0, 2, 1}, {1, 1, 4, 2, 7}} {
+				out = append(out, [3]any{a, b, xs})
+			}
+		}
+	}
+	return out
+}
+
+// sameAsGo reads the functions names of src, each of a, b int and xs []int and
+// giving an int, and runs what is read of each and Go's own on evalInputs.
+func sameAsGo(t *testing.T, src string, names []string) {
+	t.Helper()
+	files := map[string]string{"lib/lib.go": "package lib\n\n" + src + "\n"}
+	r := newReader(t, files)
+	dir := t.TempDir()
+	var main strings.Builder
+	main.WriteString("package main\n\nimport (\n\t\"fmt\"\n\n\t\"" + libPath + "\"\n)\n\n" +
+		"func try(f func(int, int, []int) int, a, b int, xs []int) {\n\tdefer func() {\n\t\tif recover() != nil {\n\t\t\tfmt.Println(\"panic\")\n\t\t}\n\t}()\n\tfmt.Println(f(a, b, xs))\n}\n\nfunc main() {\n")
+	for _, n := range names {
+		fmt.Fprintf(&main, "\tfor _, a := range []int{-1, 0, 1, 2, 3, 5} {\n\t\tfor _, b := range []int{0, 1, 2, 4} {\n\t\t\tfor _, xs := range [][]int{{}, {3}, {0, 2, 1}, {1, 1, 4, 2, 7}} {\n\t\t\t\ttry(lib.%s, a, b, xs)\n\t\t\t}\n\t\t}\n\t}\n", n)
+	}
+	main.WriteString("}\n")
+	for name, text := range map[string]string{"go.mod": files["go.mod"], "lib/lib.go": files["lib/lib.go"], "main.go": main.String()} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "run", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go run: %v\n%s\n%s", err, stderr.String(), src)
+	}
+	want := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	inputs := evalInputs()
+	if len(want) != len(names)*len(inputs) {
+		t.Fatalf("Go gave %d lines for %d functions on %d inputs", len(want), len(names), len(inputs))
+	}
+	for i, n := range names {
+		f, rej := r.Read(libPath, n)
+		if rej != nil {
+			t.Errorf("%s is not read: %v", n, rej)
+			continue
+		}
+		for k, in := range inputs {
+			if got := evaluated(f, in); got != want[i*len(inputs)+k] {
+				t.Errorf("%s(%v) is read as %s, and Go gives %s:\n%s", n, in, got, want[i*len(inputs)+k], funcText(src, n))
+				break
+			}
+		}
+	}
+}
+
+func evaluated(f *goreader.Func, in [3]any) (out string) {
+	defer func() {
+		if v := recover(); v != nil {
+			s, ok := v.(stopped)
+			if !ok {
+				panic(v)
+			}
+			out = s.why
+		}
+	}()
+	v, err := (&evaluator{}).call(f, in[:])
+	if err != nil {
+		return err.Error()
+	}
+	return big.NewInt(v.(int64)).String()
+}
+
+// funcText is the text of the function name in src.
+func funcText(src, name string) string {
+	_, rest, _ := strings.Cut(src, "func "+name+"(")
+	body, _, _ := strings.Cut(rest, "\n}\n")
+	return "func " + name + "(" + body + "\n}"
+}
+
+// loopForms are the forms of loops and jumps, each a body of
+// func(a, b int, xs []int) int.
+var loopForms = map[string]string{
+	"Down":            "s := 0\n\tfor i := len(xs) - 1; i >= 0; i-- {\n\t\ts = s*3 + xs[i]\n\t}\n\treturn s",
+	"Step":            "s := 0\n\tfor i := 0; i < len(xs); i += 2 {\n\t\ts = s*3 + xs[i]\n\t}\n\treturn s",
+	"AtMost":          "s := 0\n\tfor i := 1; i <= b; i++ {\n\t\ts = s*2 + i\n\t}\n\treturn s",
+	"TwoVars":         "s := 0\n\tfor i, j := 0, len(xs)-1; i < j; i, j = i+1, j-1 {\n\t\ts = s*5 + xs[i] - xs[j]\n\t}\n\treturn s",
+	"BodySkips":       "s := 0\n\tfor i := 0; i < len(xs); i++ {\n\t\tif xs[i] == 1 {\n\t\t\ti++\n\t\t}\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"BodyMovesBound":  "s, n := 0, b\n\tfor i := 0; i < n; i++ {\n\t\tif i == 1 {\n\t\t\tn--\n\t\t}\n\t\ts = s*3 + i\n\t}\n\treturn s*10 + n",
+	"ContinuePosts":   "s := 0\n\tfor i := 0; i <= b; i++ {\n\t\tif i == a {\n\t\t\tcontinue\n\t\t}\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"ContinueSwitch":  "s := 0\n\tfor i := b; i >= 0; i-- {\n\t\tswitch i {\n\t\tcase a:\n\t\t\tcontinue\n\t\tcase 0:\n\t\t\ts += 100\n\t\t}\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"NoPost":          "s := 0\n\tfor i := 0; i < b; {\n\t\ti += 2\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"NoInit":          "s, i := 0, a\n\tfor ; i < b; i++ {\n\t\ts = s*3 + i\n\t}\n\treturn s*10 + i",
+	"NoCond":          "s := 0\n\tfor i := a; ; i++ {\n\t\tif i >= b {\n\t\t\treturn s*10 + i\n\t\t}\n\t\ts = s*3 + i\n\t}",
+	"ShadowedIndex":   "i := a\n\tfor i := 0; i <= b; i++ {\n\t\ti := i * 2\n\t\ti++\n\t\ta += i\n\t}\n\treturn a*100 + i",
+	"RangeKey":        "s := 0\n\tfor i := range xs {\n\t\ti *= 2\n\t\ti++\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"RangeInt":        "s := 0\n\tfor i := range b {\n\t\tif i == a {\n\t\t\ti = 9\n\t\t}\n\t\ts = s*3 + i\n\t}\n\treturn s",
+	"RangeValue":      "s := 0\n\tfor i, x := range xs {\n\t\tif x > a {\n\t\t\tx -= a\n\t\t}\n\t\ts = s*3 + x + i\n\t}\n\treturn s",
+	"RangeInner":      "s := 0\n\tfor i, x := range xs {\n\t\tfor range b {\n\t\t\tx++\n\t\t\ti--\n\t\t}\n\t\ts = s*3 + x*i\n\t}\n\treturn s",
+	"SliceWritten":    "ys := []int{a, b, 3}\n\tfor i := 0; i < len(ys); i++ {\n\t\tys[i] += i\n\t\tif ys[0] == 2 {\n\t\t\tys[0] = 0\n\t\t}\n\t}\n\treturn ys[0]*100 + ys[1]*10 + ys[2]",
+	"SliceGrows":      "ys := []int{a, b}\n\tfor i := 0; i < len(ys); i++ {\n\t\tif len(ys) < 5 {\n\t\t\tys = append(ys, ys[i]+1)\n\t\t}\n\t}\n\treturn ys[4]*100 + ys[2]",
+	"BreakLabel":      "s := 0\nouter:\n\tfor i := range b {\n\t\tfor _, x := range xs {\n\t\t\tif x == i {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t\ts = s*2 + x\n\t\t}\n\t\ts += 10\n\t}\n\treturn s",
+	"ContinueLabel":   "s := 0\nouter:\n\tfor i := 0; i < b; i++ {\n\t\tfor _, x := range xs {\n\t\t\tif x == i {\n\t\t\t\tcontinue outer\n\t\t\t}\n\t\t\ts = s*2 + x\n\t\t}\n\t\ts += 10\n\t}\n\treturn s",
+	"ContinueLowered": "s := 0\nouter:\n\tfor i := b; i > 0; i-- {\n\t\tfor _, x := range xs {\n\t\t\tif x == i {\n\t\t\t\tcontinue outer\n\t\t\t}\n\t\t\ts = s*2 + x\n\t\t}\n\t\ts += 10\n\t}\n\treturn s",
+	"ThreeDeep":       "s := 0\nouter:\n\tfor i := range b {\n\tmiddle:\n\t\tfor j := range 3 {\n\t\t\tfor _, x := range xs {\n\t\t\t\tswitch {\n\t\t\t\tcase x == i+j:\n\t\t\t\t\tcontinue outer\n\t\t\t\tcase x == a:\n\t\t\t\t\tbreak middle\n\t\t\t\tcase x == 7:\n\t\t\t\t\tbreak outer\n\t\t\t\t}\n\t\t\t\ts = s*2 + x\n\t\t\t}\n\t\t\ts += 10\n\t\t}\n\t\ts++\n\t}\n\treturn s",
+	"OwnLabel":        "s := 0\nloop:\n\tfor _, x := range xs {\n\t\tswitch x {\n\t\tcase 1:\n\t\t\tcontinue loop\n\t\tcase 4:\n\t\t\tbreak loop\n\t\t}\n\t\ts = s*3 + x\n\t}\n\treturn s",
+	"LabelSwitch":     "s := a\nout:\n\tswitch {\n\tcase a > 0:\n\t\tfor _, x := range xs {\n\t\t\tif x == b {\n\t\t\t\tbreak out\n\t\t\t}\n\t\t\ts += x\n\t\t}\n\t\ts *= 2\n\tdefault:\n\t\ts--\n\t}\n\treturn s",
+	"LabelInner":      "s := a\nout:\n\tswitch {\n\tcase a >= 0:\n\t\tswitch b {\n\t\tcase 1:\n\t\t\tbreak out\n\t\tcase 2:\n\t\t\tbreak\n\t\tdefault:\n\t\t\ts += 3\n\t\t}\n\t\ts *= 2\n\t}\n\treturn s",
+	"BreakSwitch":     "s := 0\n\tfor _, x := range xs {\n\t\tswitch {\n\t\tcase x > a:\n\t\t\tif x == b {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\ts += 10\n\t\tcase x == a:\n\t\t\tbreak\n\t\tdefault:\n\t\t\ts++\n\t\t}\n\t\ts *= 2\n\t}\n\treturn s",
+	"BreakBothRunOn":  "s := 0\n\tswitch {\n\tcase a > 0:\n\t\tif b > 0 {\n\t\t\tif b == 2 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\ts++\n\t\t} else {\n\t\t\ts += 2\n\t\t}\n\t\ts *= 5\n\t\tif a == 5 {\n\t\t\tbreak\n\t\t}\n\t\ts += 7\n\t}\n\treturn s",
+	"Fallthrough":     "s := 1\n\tswitch a {\n\tcase 0:\n\t\ts *= 2\n\t\tfallthrough\n\tcase 1:\n\t\ts *= 3\n\t\tif b == 1 {\n\t\t\tbreak\n\t\t}\n\t\tfallthrough\n\tdefault:\n\t\ts *= 5\n\t\tfallthrough\n\tcase 2:\n\t\tt := s\n\t\ts = t * 7\n\tcase 3:\n\t\ts = 9\n\t}\n\treturn s",
+	"FallInLoop":      "s := 1\n\tfor i := 0; i < 6; i++ {\n\t\tswitch {\n\t\tcase i == a:\n\t\t\ts += 2\n\t\t\tfallthrough\n\t\tcase i == b:\n\t\t\tfor _, x := range xs {\n\t\t\t\ts = s*2 + x\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\ts++\n\t}\n\treturn s",
+	"WhileInFor":      "s := 0\n\tfor _, x := range xs {\n\t\tfor x > 0 {\n\t\t\tx /= 2\n\t\t\ts++\n\t\t}\n\t\ts *= 2\n\t}\n\treturn s",
+	"ForeverInFor":    "s := 0\n\tfor i := range b {\n\t\tfor {\n\t\t\tif s%3 == i {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\ts++\n\t\t\tif s > 50 {\n\t\t\t\treturn -1\n\t\t\t}\n\t\t}\n\t\ts++\n\t}\n\treturn s",
+	"ReturnInner":     "for i := b; i >= 0; i-- {\n\t\tfor j, x := range xs {\n\t\t\tif x == i {\n\t\t\t\treturn i*10 + j\n\t\t\t}\n\t\t}\n\t}\n\treturn -1",
+	"CallsLoops":      "s := 0\n\tfor _, x := range xs {\n\t\ts = s*2 + sum(x, b) + depth(x)\n\t}\n\treturn s",
+	"RecursesInLoop":  "if a <= 0 {\n\t\treturn 1\n\t}\n\ts := b\n\tfor i := range a {\n\t\ts += RecursesInLoop(i, b, xs)\n\t}\n\treturn s",
+	"RecursesAndLoop": "s := 0\n\tfor _, x := range xs {\n\t\ts += x\n\t}\n\tif a <= 0 {\n\t\treturn s\n\t}\n\treturn s*2 + RecursesAndLoop(a-1, b, xs)",
+	"PanicsInPost":    "s := 0\n\tfor i := 0; i < b; i += 4 / a {\n\t\ts++\n\t\tif s > 9 {\n\t\t\treturn s\n\t\t}\n\t}\n\treturn s",
+	"NamedResult":     "return named(a, b)",
+}
+
+const loopHelpers = "func sum(n, b int) int {\n\ts := 0\n\tfor i := n; i > 0; i-- {\n\t\ts += i * b\n\t}\n\treturn s\n}\n\n" +
+	"func depth(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn 1 + depth(n/2)\n}\n\n" +
+	"func named(a, b int) (r int) {\nloop:\n\tfor {\n\t\tswitch {\n\t\tcase r > a:\n\t\t\tbreak loop\n\t\tcase r == b:\n\t\t\tr += 2\n\t\t\treturn\n\t\t}\n\t\tr++\n\t}\n\treturn\n}\n"
+
+// Each form of a loop, a jump, a switch and a call in a loop that is read does
+// what Go does.
+func TestLoopsAreReadAsGoRunsThem(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	src.WriteString(loopHelpers)
+	var names []string
+	for n, body := range loopForms {
+		names = append(names, n)
+		fmt.Fprintf(&src, "\nfunc %s(a, b int, xs []int) int {\n\t%s\n}\n", n, body)
+	}
+	sameAsGo(t, src.String(), names)
+}
+
+// generator writes functions of loops, switches and jumps at random.
+type generator struct {
+	r      *rand.Rand
+	b      strings.Builder
+	labels int
+	vars   int
+	// scope are the variables that may be read and assigned, and targets what
+	// a jump may name.
+	scope   []string
+	targets []genTarget
+	size    int
+}
+
+type genTarget struct {
+	label      string
+	loop, used bool
+}
+
+func (g *generator) line(depth int, format string, args ...any) {
+	g.b.WriteString(strings.Repeat("\t", depth) + fmt.Sprintf(format, args...) + "\n")
+}
+
+func (g *generator) variable() string { return g.scope[g.r.IntN(len(g.scope))] }
+
+func (g *generator) operand() string {
+	switch g.r.IntN(5) {
+	case 0, 1:
+		return fmt.Sprint(g.r.IntN(6))
+	case 2:
+		return "len(xs)"
+	}
+	return g.variable()
+}
+
+func (g *generator) cond() string {
+	return g.operand() + " " + []string{"<", "<=", "==", "!=", ">"}[g.r.IntN(5)] + " " + g.operand()
+}
+
+// block writes statements, and reports whether the last one jumps away.
+func (g *generator) block(depth int) {
+	inScope := len(g.scope)
+	for range 1 + g.r.IntN(3) {
+		if g.stmt(depth) {
+			break
+		}
+	}
+	g.scope = g.scope[:inScope]
+}
+
+func (g *generator) stmt(depth int) (jumps bool) {
+	g.size++
+	pick := g.r.IntN(12)
+	if g.size > 40 || depth > 6 {
+		pick = g.r.IntN(4)
+	}
+	switch pick {
+	case 0, 1:
+		g.line(depth, "%s = (%s*%d + %s) %% 97", g.variable(), g.variable(), 1+g.r.IntN(3), g.operand())
+	case 2:
+		g.line(depth, "%s%s", g.variable(), []string{"++", "--"}[g.r.IntN(2)])
+	case 3:
+		return g.jump(depth)
+	case 4:
+		g.vars++
+		v := fmt.Sprintf("v%d", g.vars)
+		g.line(depth, "%s := %s", v, g.operand())
+		g.line(depth, "_ = %s", v)
+		g.scope = append(g.scope, v)
+	case 5, 6:
+		g.line(depth, "if %s {", g.cond())
+		g.block(depth + 1)
+		if g.r.IntN(2) == 0 {
+			g.line(depth, "} else {")
+			g.block(depth + 1)
+		}
+		g.line(depth, "}")
+	case 7, 8:
+		g.choice(depth)
+	default:
+		g.loop(depth)
+	}
+	return false
+}
+
+// jump writes a break, a continue or a return.
+func (g *generator) jump(depth int) bool {
+	if len(g.targets) == 0 || g.r.IntN(6) == 0 {
+		g.line(depth, "if %s {", g.cond())
+		g.line(depth+1, "return %s", g.variable())
+		g.line(depth, "}")
+		return false
+	}
+	i := g.r.IntN(len(g.targets))
+	to := &g.targets[i]
+	word := "break"
+	if to.loop && g.r.IntN(2) == 0 {
+		word = "continue"
+	}
+	label := " " + to.label
+	if i == len(g.targets)-1 && g.r.IntN(2) == 0 {
+		label = ""
+	} else {
+		to.used = true
+	}
+	if g.r.IntN(3) > 0 {
+		g.line(depth, "if %s {", g.cond())
+		g.line(depth+1, "%s%s", word, label)
+		g.line(depth, "}")
+		return false
+	}
+	g.line(depth, "%s%s", word, label)
+	return true
+}
+
+// target writes, with write, a statement a jump may name, with its label where
+// one does.
+func (g *generator) target(depth int, loop bool, write func()) {
+	g.labels++
+	outer := g.b
+	g.b = strings.Builder{}
+	g.targets = append(g.targets, genTarget{label: fmt.Sprintf("l%d", g.labels), loop: loop})
+	write()
+	to := g.targets[len(g.targets)-1]
+	g.targets = g.targets[:len(g.targets)-1]
+	text := g.b.String()
+	g.b = strings.Builder{}
+	g.b.WriteString(outer.String())
+	if to.used {
+		g.line(depth-1, "%s:", to.label)
+	}
+	g.b.WriteString(text)
+}
+
+func (g *generator) choice(depth int) {
+	g.target(depth, false, func() {
+		tag := g.r.IntN(2) == 0
+		if tag {
+			g.line(depth, "switch %s {", g.variable())
+		} else {
+			g.line(depth, "switch {")
+		}
+		n := 2 + g.r.IntN(3)
+		deflt := g.r.IntN(n + 1)
+		for i := range n {
+			switch {
+			case i == deflt:
+				g.line(depth, "default:")
+			case tag:
+				g.line(depth, "case %d:", i)
+			default:
+				g.line(depth, "case %s:", g.cond())
+			}
+			g.block(depth + 1)
+			if i < n-1 && g.r.IntN(3) == 0 {
+				g.line(depth+1, "fallthrough")
+			}
+		}
+		g.line(depth, "}")
+	})
+}
+
+func (g *generator) loop(depth int) {
+	g.target(depth, true, func() {
+		inScope := len(g.scope)
+		g.vars++
+		v := fmt.Sprintf("v%d", g.vars)
+		switch g.r.IntN(8) {
+		case 0:
+			g.line(depth, "for %s := range xs {", v)
+		case 1:
+			g.line(depth, "for _, %s := range xs {", v)
+		case 2:
+			g.line(depth, "for %s := range %s {", v, g.operand())
+		case 3:
+			g.line(depth, "for %s := %s; %s > 0; %s-- {", v, g.operand(), v, v)
+		case 4:
+			g.line(depth, "for %s := 0; %s < %s; %s += 2 {", v, v, g.operand(), v)
+		case 5:
+			g.line(depth, "for %s {", g.cond())
+			v = ""
+		case 6:
+			g.line(depth, "for {")
+			v = ""
+		default:
+			g.line(depth, "for %s := 0; %s < %s; %s++ {", v, v, g.operand(), v)
+		}
+		if v != "" {
+			g.line(depth+1, "_ = %s", v)
+			g.scope = append(g.scope, v)
+		}
+		// fuel ends the function where the loops do not.
+		g.line(depth+1, "if fuel--; fuel < 0 {")
+		g.line(depth+2, "return s")
+		g.line(depth+1, "}")
+		g.block(depth + 1)
+		g.line(depth, "}")
+		g.scope = g.scope[:inScope]
+	})
+}
+
+// Functions of loops, switches, labels and jumps written at random do what is
+// read of them.
+func TestLoopsWrittenAtRandomAreReadAsGoRunsThem(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	var names []string
+	for i := range 300 {
+		g := &generator{r: rand.New(rand.NewPCG(uint64(i), 7)), scope: []string{"a", "b", "s"}}
+		for range 2 {
+			g.stmt(1)
+		}
+		g.loop(1)
+		name := fmt.Sprintf("R%d", i)
+		names = append(names, name)
+		fmt.Fprintf(&src, "func %s(a, b int, xs []int) int {\n\ts, fuel := 0, 200\n\t_ = fuel\n%s\treturn s*1000 + a*10 + b\n}\n\n", name, g.b.String())
+	}
+	sameAsGo(t, src.String(), names)
+}

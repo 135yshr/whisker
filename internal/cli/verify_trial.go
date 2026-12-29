@@ -209,7 +209,9 @@ func (o *outcome) triedAs(name string, trials *compiler.ContractTrials, alone bo
 		// function does is not known on most of those its requires takes.
 		// One with no parameters has a single input.
 		few := t.Cases < rttesting.DefaultPropCount && !alone
-		o.held = o.goRun && !few && t.Cases > t.Slow
+		// A model that differs from Go is a mistake to see, and not a proof
+		// that is only not found.
+		o.held = o.goRun && !few && t.Cases > t.Slow && len(o.differs) == 0
 		o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 		if t.Solved > 0 {
 			o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)

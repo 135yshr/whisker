@@ -15,7 +15,7 @@ func TestArraysAreReadAsValues(t *testing.T) {
 		{"slicing", "func F(a [3]int) int {\n\treturn len(a[1:])\n}", "slicing an array is not read: the slice would share it"},
 		{"comparing", "func F(a, b [3]int) bool {\n\treturn a == b\n}", "comparing arrays is not read"},
 		{"a long one", "func F(a [65]int) int {\n\treturn a[0]\n}", "an array of more than 64 elements is not read"},
-		{"an index written", "func F() int {\n\ta := [3]int{2: 1}\n\treturn a[2]\n}", "an element of a slice or an array written with its index is not read"},
+		{"an index written", "func F() int {\n\tn := 1\n\ta := [3]int{2: n}\n\treturn a[2]\n}", "an element of a slice or an array written with its index is read only where every element is a constant"},
 		{"of errors", "func F(a [2]error) bool {\n\treturn a[0] == nil\n}", "an array of errors is not read"},
 		{"a pointer to one", "func F(a *[2]int) int {\n\treturn a[0]\n}", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
 		{"converted from a slice", "func F(xs []int) int {\n\ta := [2]int(xs)\n\treturn a[0]\n}", "a conversion of a slice to an array is not read"},

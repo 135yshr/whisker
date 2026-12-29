@@ -199,12 +199,13 @@ func importsFiles(path string) bool {
 }
 
 // defChanged says whether the text of d is not what it was: its own, or that
-// of one of its loops or of its requires, which export lean writes apart.
+// of one of its loops, of a table it uses or of its requires, which export lean
+// writes apart.
 func defChanged(d leanexport.Def, was, now map[string]string) bool {
 	if was[d.Name] != now[d.Name] || d.Requires != "" && was[d.Requires] != now[d.Requires] {
 		return true
 	}
-	for _, l := range d.Loops {
+	for _, l := range slices.Concat(d.Loops, d.Tables) {
 		if was[l] != now[l] {
 			return true
 		}
