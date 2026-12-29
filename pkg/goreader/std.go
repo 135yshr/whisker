@@ -258,7 +258,7 @@ func (t *fn) stdFunc(e ast.Expr, q string) StdFunc {
 		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
 		panic(stop{&rej})
 	}
-	if res.f.Recursive || res.f.Loops || len(res.f.Calls) > 0 {
+	if res.f.Recursive || res.f.Loops || len(res.f.Calls) > 0 || len(res.f.InOut) > 0 {
 		t.reject(e.Pos(), "the function %s given to %s is read only when it calls nothing and has no loop", res.f.Qualified, q)
 	}
 	return StdFunc{Func: res.f}

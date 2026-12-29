@@ -70,6 +70,8 @@ type goDiffPkg struct {
 	// exprs are how the package writes each of funcs, by name: a method
 	// with a pointer receiver as (*T).M.
 	exprs map[string]string
+	// inouts are the parameters each of funcs writes through, by name.
+	inouts map[string][]int
 }
 
 // BuildGoRunner builds the comparison program for funcs.
@@ -88,6 +90,9 @@ type goDiffPkg struct {
 func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	byPkg := map[string][]string{}
 	exprs := map[string]string{}
+	// inouts are the parameters each function writes through, which the
+	// program gives it by pointer.
+	inouts := map[string][]int{}
 	var paths []string
 	for _, f := range funcs {
 		if _, ok := byPkg[f.Pkg]; !ok {
@@ -96,6 +101,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		if n := runnerName(f); !slices.Contains(byPkg[f.Pkg], n) {
 			byPkg[f.Pkg] = append(byPkg[f.Pkg], n)
 			exprs[f.Pkg+"."+n] = funcExpr(f)
+			if len(f.InOut) > 0 {
+				inouts[f.Pkg+"."+n] = f.InOut
+			}
 		}
 	}
 	slices.Sort(paths)
@@ -128,7 +136,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 			continue
 		}
 		files := slices.Concat(lp.GoFiles, lp.CgoFiles)
-		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath], exprs: exprs})
+		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath], exprs: exprs, inouts: inouts})
 	}
 	if len(pkgs) != len(paths) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
@@ -362,6 +370,11 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		overlay[freeName(p.dir)] = file
 		fmt.Fprintf(&main, "\tp%d %q\n", n, p.path)
 		fmt.Fprintf(&tables, "\tadd(%q, %#v, p%d.%s)\n", p.path, p.funcs, n, name)
+		for _, fn := range p.funcs {
+			if at := p.inouts[p.path+"."+fn]; at != nil {
+				fmt.Fprintf(&tables, "\tinouts[%q] = %#v\n", p.path+"."+fn, at)
+			}
+		}
 	}
 	main.WriteString(")\n\nfunc init() {\n")
 	main.WriteString(tables.String())
@@ -412,7 +425,9 @@ func funcExpr(f *goreader.Func) string {
 		typ, method, _ := strings.Cut(f.Name, ".")
 		return fmt.Sprintf("func(x %s, b []byte) (%s, error) { err := x.%s(b); return x, err }", typ, typ, method)
 	}
-	if f.Recv != nil && f.Recv.Type.Kind == goreader.PointerKind {
+	// The receiver of a method that writes through it is read as what it
+	// points at (see goreader.Func.InOut).
+	if f.Recv != nil && (f.Recv.Type.Kind == goreader.PointerKind || slices.Contains(f.InOut, 0)) {
 		typ, method, _ := strings.Cut(f.Name, ".")
 		return "(*" + typ + ")." + method
 	}
@@ -777,6 +792,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"runtime"
@@ -792,6 +808,11 @@ import (
 )
 
 var funcs = map[string]reflect.Value{}
+
+// inouts are the parameters of a function that it writes through, counted
+// with no context: each is given a pointer to the value of its line, and what
+// that holds after is written before the results.
+var inouts = map[string][]int{}
 
 // add makes the functions of the package path callable by path.name: the
 // table holds them in the order of names.
@@ -839,7 +860,7 @@ func main() {
 			continue
 		}
 		steps.Reset()
-		said := call(fn, fields[1:])
+		said := call(fn, fields[1:], inouts[fields[0]])
 		if steps.Spent() {
 			said = "slow"
 		}
@@ -1237,7 +1258,7 @@ func write(v reflect.Value) (string, error) {
 	return "", errors.New("a result of kind " + v.Kind().String())
 }
 
-func call(fn reflect.Value, args []string) (line string) {
+func call(fn reflect.Value, args []string, inout []int) (line string) {
 	t := fn.Type()
 	// A context is given to a function that takes one, and is no argument: it
 	// comes first, or after the receiver of a method.
@@ -1254,13 +1275,31 @@ func call(fn reflect.Value, args []string) (line string) {
 			in[i] = reflect.ValueOf(context.Background())
 			continue
 		}
+		k := i
+		if at >= 0 && i > at {
+			k--
+		}
 		v := reflect.New(t.In(i)).Elem()
-		rest, err := parse(v, a)
+		to := v
+		var buffer io.StringWriter
+		if slices.Contains(inout, k) {
+			p := reflect.New(t.In(i).Elem())
+			v.Set(p)
+			to = p.Elem()
+			if isBuffer(to.Type()) {
+				buffer = p.Interface().(io.StringWriter)
+				to = reflect.New(reflect.TypeFor[string]()).Elem()
+			}
+		}
+		rest, err := parse(to, a)
 		if err != nil {
 			return "error " + err.Error()
 		}
 		if rest != "" {
 			return "error more than a value: " + a
+		}
+		if buffer != nil {
+			buffer.WriteString(to.String())
 		}
 		in[i] = v
 	}
@@ -1281,7 +1320,20 @@ func call(fn reflect.Value, args []string) (line string) {
 		}
 	}()
 	parts := []string{"ok"}
-	for _, o := range fn.Call(in) {
+	results := fn.Call(in)
+	var written []reflect.Value
+	for _, k := range inout {
+		i := k
+		if at >= 0 && i >= at {
+			i++
+		}
+		p := in[i].Elem()
+		if isBuffer(p.Type()) {
+			p = reflect.ValueOf(in[i].Interface().(fmt.Stringer).String())
+		}
+		written = append(written, p)
+	}
+	for _, o := range append(written, results...) {
 		p, err := write(o)
 		if err != nil {
 			return "error " + err.Error()
@@ -1289,5 +1341,10 @@ func call(fn reflect.Value, args []string) (line string) {
 		parts = append(parts, p)
 	}
 	return strings.Join(parts, " ")
+}
+
+// isBuffer reports whether t is strings.Builder or bytes.Buffer.
+func isBuffer(t reflect.Type) bool {
+	return t.PkgPath() == "bytes" && t.Name() == "Buffer" || t.PkgPath() == "strings" && t.Name() == "Builder"
 }
 `

@@ -376,7 +376,7 @@ func (t *fn) changes(body *ast.BlockStmt, v *types.Var) change {
 			if t.isBuiltin(n, "delete") || t.isBuiltin(n, "clear") {
 				assigned(n.Args[0])
 			}
-			if t.writesBuffer(n, v) {
+			if t.writesBuffer(n, v) || slices.Contains(t.outRoots(n), v) {
 				most = changed
 			}
 		}

@@ -260,7 +260,7 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, fresh f
 			return true
 		}
 		tv, ok := t.p.info.Types[p]
-		if !ok || p.Fun == id {
+		if !ok || p.Fun == id || t.mayKeep(p) {
 			return false
 		}
 		return !goHoldsSlice(tv.Type, map[types.Type]bool{})
@@ -298,6 +298,37 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, fresh f
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// mayKeep reports whether call could keep a slice or a map it is given in
+// what a parameter written through points at.
+func (t *fn) mayKeep(call *ast.CallExpr) bool {
+	fo, _ := staticCallee(t.p.info, call)
+	if fo == nil {
+		return false
+	}
+	w := t.r.written(fo)
+	if w == nil {
+		return false
+	}
+	sig := fo.Type().(*types.Signature)
+	var params []*types.Var
+	if r := sig.Recv(); r != nil {
+		params = append(params, r)
+	}
+	for v := range sig.Params().Variables() {
+		params = append(params, v)
+	}
+	for i, v := range params {
+		if i >= len(w) || !w[i] {
+			continue
+		}
+		p, ok := v.Type().Underlying().(*types.Pointer)
+		if _, isBuffer := bufferTypeOf(v.Type()); !ok || !isBuffer && goHoldsSlice(p.Elem(), map[types.Type]bool{}) {
+			return true
+		}
 	}
 	return false
 }

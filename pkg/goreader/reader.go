@@ -104,6 +104,8 @@ type Reader struct {
 	// stdSentinels are the variables of the standard library asked about as
 	// sentinel errors, by package and name.
 	stdSentinels map[string]sentinelResult
+	// writes are the parameters each function writes through (see written).
+	writes map[*types.Func][]bool
 	// tables are the package variables asked about as tables (see table.go).
 	tables map[*types.Var]tableResult
 	// parsed are the files of other packages of the module, parsed but not
@@ -160,6 +162,7 @@ func New(cfg Config) *Reader {
 		sentinels:    make(map[*types.Var]sentinelResult),
 		stdSentinels: make(map[string]sentinelResult),
 		tables:       make(map[*types.Var]tableResult),
+		writes:       make(map[*types.Func][]bool),
 		parsed:       make(map[string][]*ast.File),
 	}
 }
@@ -184,6 +187,14 @@ func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 	}
 	res := r.read(importPath, name)
 	if res.f != nil {
+		if len(res.f.InOut) > 0 {
+			what := "it writes through the pointer %s it is given, and a Whisker value is not written"
+			// A pointer to a buffer counts as written whatever is done with it.
+			if slices.ContainsFunc(res.f.InOut, func(i int) bool { return isBufferName(res.f.Params[i].Type.Go) }) {
+				what = "it takes the pointer to a buffer %s, which a Whisker value cannot be"
+			}
+			return nil, &Rejection{At: res.f.At, Reason: fmt.Sprintf(what+": it is read only where Go calls it", outNames(res.f)), Via: []string{res.f.Qualified}}
+		}
 		for _, p := range append(slices.Clone(res.f.Params), res.f.Results...) {
 			if holdsBytes(p.Type) {
 				return nil, &Rejection{At: res.f.At, Reason: "a slice of bytes is not read where Whisker hands one to Go or Go one to Whisker, which reads a nil one as no value", Via: []string{res.f.Qualified}}
@@ -450,4 +461,9 @@ func (r *Reader) maxMake(elem types.Type) uint64 {
 		return most
 	}
 	return min(most, limit/size)
+}
+
+// isBufferName reports whether goType is a pointer to a buffer.
+func isBufferName(goType string) bool {
+	return goType == "*bytes.Buffer" || goType == "*strings.Builder"
 }

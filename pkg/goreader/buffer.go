@@ -73,11 +73,7 @@ func (t *fn) findBuffers(decl *ast.FuncDecl) {
 		if id, ok := n.(*ast.Ident); ok {
 			if v, ok := t.p.info.Defs[id].(*types.Var); ok && !v.IsField() {
 				if b, ok := bufferTypeOf(v.Type()); ok {
-					if t.buffers == nil {
-						t.buffers = map[*types.Var]bufferType{}
-						t.bufMakes = map[*types.Var]bool{}
-					}
-					t.buffers[v] = b
+					t.addBuffer(v, b)
 				}
 			}
 		}
@@ -310,6 +306,10 @@ func (t *fn) bufferUse(id *ast.Ident, v *types.Var, b bufferType, stack []ast.No
 				arg, at = u, up[1]
 			}
 		}
+		// A buffer handed to a parameter that writes it (see pointer.go).
+		if c, ok := at.(*ast.CallExpr); ok && t.handsBuffer(c, arg) {
+			return
+		}
 		// The buffer that fmt.Fprintf writes to.
 		if c, ok := at.(*ast.CallExpr); ok && t.stdName(c.Fun) == "fmt.Fprintf" && len(c.Args) >= 2 && ast.Unparen(c.Args[0]) == arg {
 			return
@@ -321,6 +321,26 @@ func (t *fn) bufferUse(id *ast.Ident, v *types.Var, b bufferType, stack []ast.No
 		}
 	}
 	t.reject(id.Pos(), "%s is a buffer, and here it is used otherwise: %s", id.Name, bufferIs)
+}
+
+// handsBuffer reports whether call hands arg to a parameter that is a pointer
+// to a buffer.
+func (t *fn) handsBuffer(call *ast.CallExpr, arg ast.Expr) bool {
+	fo, recv := staticCallee(t.p.info, call)
+	if fo == nil {
+		return false
+	}
+	w := t.r.written(fo)
+	off := 0
+	if recv != nil {
+		off = 1
+	}
+	for i, a := range call.Args {
+		if ast.Unparen(a) == arg {
+			return i+off < len(w) && w[i+off]
+		}
+	}
+	return false
 }
 
 // bufferCall answers the buffer and the method of call, when it is a call of a

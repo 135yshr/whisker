@@ -183,6 +183,12 @@ type Func struct {
 	// the first result is what it points at when the method returns. Nothing
 	// but encoding/json calls a method read so.
 	WritesRecv bool
+	// InOut are the parameters the function writes through, the receiver
+	// among them: each is a pointer in Go, of which Params has the type it
+	// points at. The function takes what the pointer points at, and its first
+	// len(InOut) results are what each then holds, in this order, before the
+	// results Go declares. Only Go calls such a function (see pointer.go).
+	InOut []int
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
 	// Tables are the package variables the function reads as what is written

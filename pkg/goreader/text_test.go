@@ -163,7 +163,7 @@ func TestOtherFormatsAreNotRead(t *testing.T) {
 		{"Sprint", "func F(n int) string {\n\treturn fmt.Sprint(n)\n}", "a call of fmt.Sprint, which is outside the module"},
 		{"Sprintln", "func F(n int) string {\n\treturn fmt.Sprintln(n)\n}", "a call of fmt.Sprintln, which is outside the module"},
 		{"Fprint", "func F() int {\n\tvar b strings.Builder\n\tfmt.Fprint(&b, \"a\")\n\treturn b.Len()\n}", "is a buffer"},
-		{"Fprintf elsewhere", "func F(b *strings.Builder) {\n\tfmt.Fprintf(b, \"a\")\n}", "is not read"},
+		{"Fprintf elsewhere", "func F(b *strings.Builder) {\n\tfmt.Fprintf(b, \"a\")\n}", "it takes the pointer to a buffer b"},
 		{"Fprintf as a value", "func F() (int, error) {\n\tvar b strings.Builder\n\treturn fmt.Fprintf(&b, \"a\")\n}", "is read only"},
 		{"a buffer as an operand", "func F() string {\n\tvar b strings.Builder\n\treturn fmt.Sprintf(\"%v\", &b)\n}", "is a buffer"},
 		{"a buffer formatted into itself", "func F() int {\n\tvar b strings.Builder\n\tfmt.Fprintf(&b, \"%v\", &b)\n\treturn b.Len()\n}", "is a buffer"},

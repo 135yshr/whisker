@@ -5161,11 +5161,38 @@ What is read:
   when what it gives holds no pointer (one could be that address, which sees
   what the variable is given later), and one of a value receiver on what a
   pointer points at. Nothing writes
-  through a pointer and nothing takes the address of a variable, so a pointer
+  through a pointer and nothing takes the address of a variable, but as the
+  next item says, so a pointer
   shares nothing: it is nil or the value it points at. A result that crosses
   to Whisker holds at most one pointer to a struct: two may be one
   (`p := &S{}; return T{A: p, B: p}`), and the bridge reads a pointer it meets
   a second time as a handle, whose fields Whisker cannot read;
+- writing through a pointer, where nothing else reaches what it points at
+  until the call is over. A function (or a method with a pointer receiver)
+  writes through a parameter of type `*T`, `T` a struct, an integer, a `bool`
+  or a `string`, where it assigns `*p` or `p.f`, hands `p` to a parameter that
+  is written through, or calls on `p` a method that writes; a parameter
+  `*strings.Builder` or `*bytes.Buffer` counts as written whatever is done with
+  it. Such a parameter is read as taking what it points at and giving it back,
+  and the function may have no result of its own. Inside it the pointer is
+  only read and written as `*p` and `p.f`, has methods called on it, and is
+  handed to functions of your module: it is not copied, stored, returned,
+  compared (with `nil` either) or captured. It is given `&x` of a local
+  variable, a pointer of the caller's own (`p := &T{...}`, `new(T)`, or `&v` of
+  a variable of the same block that is not used after), such a parameter handed
+  on, or, for a method, a local variable it is called on; a buffer also as the
+  pointer the function made. So it is never `nil`. Two arguments of a call are
+  not the same variable, and no other argument or receiver that could hold a
+  pointer names one of them. The call is a statement, the value of an
+  assignment or of a `var` declaration (in the init of an `if` or a `switch`
+  too), or what a `return` gives: not part of a condition, an operand or an
+  argument, where the order of what is read around it would matter. A pointer
+  of the function's own may be written (`*p = v`, `p.f = v`) and returned, as
+  may `&v` of a local variable. A function that writes through a parameter is
+  read only where Go calls it: a Whisker value is not written, so a `.wsk` file
+  cannot call it from a pure `fn`. `verify` proves of what calls it, but not of
+  a recursion that writes through a pointer, which no `fn` can be a lemma of:
+  a contract that reaches one is tried on generated inputs;
 - maps from strings, `map[string]T`, of what a slice may hold but a slice,
   a slice of bytes or an error, and maps too: a map written out
   (`map[string]T{k: v}`, where no constant key follows one that is not a
@@ -5236,8 +5263,9 @@ What is read:
   of one `bytes.Buffer` into another, which leaves `a` empty, and
   [`fmt.Fprintf`](#formats) into it. A write gives the
   length written and a `nil` error. The variable may only be the receiver of one
-  of these, or the buffer `WriteTo` writes to: it is not copied, passed to a
-  call, returned, captured, held in a struct or a slice, assigned again, and
+  of these, the buffer `WriteTo` writes to, or what is handed to a
+  `*strings.Builder` or `*bytes.Buffer` parameter of a function of your module
+  (above): it is not copied, passed to another call, returned, captured, held in a struct or a slice, assigned again, and
   its address is kept nowhere;
 - for an `error`, `nil`, a sentinel error (below) and a new error made in the
   function ([errors made and text](#errors-made-and-text));
@@ -5273,8 +5301,9 @@ to a map from outside or one that could be shared (`k := m`, `S{M: m}`, a map
 read from another), `clear`, `make` of a map with a size that is not a
 constant, a pointer to anything but a struct, an
 integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice, a
-pointer or a map, the address of a variable (`&x`, which would share it), a conversion
-of a pointer, an assignment to a field or through a pointer, comparing
+pointer or a map, the address of a variable (`&x`, which would share it) but
+where it is written through as above, a conversion
+of a pointer, an assignment to a field or through a pointer but as above, comparing
 structs or arrays, with `==` or in a `switch` on one, and comparing two
 pointers but with `nil` (Go compares a pointer by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
@@ -5867,8 +5896,8 @@ A Go `string` is the solver's `String`, as a Whisker one is, so `len(s)`
 counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
 the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
-fields, and a pointer nil or the value it points at, since nothing writes
-through it and nothing compares two. A Go pointer to a struct that Whisker is
+fields, and a pointer nil or the value it points at, since nothing else reaches
+what is written through one and nothing compares two. A Go pointer to a struct that Whisker is
 given is the struct, the same Go type, so that it is not nil is asked
 (`lib.make gives a Go pointer that is not nil`), and a struct Whisker hands
 to a pointer parameter is a pointer to it. A slice is a `List` of its elements, and a nil slice the empty

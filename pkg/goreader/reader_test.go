@@ -238,7 +238,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"pointer to a slice", "func F(p *[]int) int { return 0 }", "3", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
 		{"address of a variable", "func F(a int) int {\n\tp := &a\n\treturn *p\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
 		{"pointers compared", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\treturn p == &S{X: n}\n}", "7", "comparing pointers is read only with nil"},
-		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "6", "an assignment to anything but a variable is not read"},
+		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "5", "it writes through the pointer p it is given"},
 		{"map with int keys", "func F(p map[int]int) int { return 0 }", "3", "a map whose keys are not strings is not read"},
 		{"map of slices", "func F(p map[string][]int) int { return 0 }", "3", "a map of slices is not read"},
 		{"map of errors", "func F(p map[string]error) int { return 0 }", "3", "a map of errors is not read"},

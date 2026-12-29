@@ -63,7 +63,7 @@ func (t *fn) expr(e ast.Expr) Expr {
 	case *ast.SliceExpr:
 		return t.slice(e)
 	case *ast.StarExpr:
-		if t.isRecv(e.X) {
+		if t.isRoot(e.X) {
 			return t.expr(e.X)
 		}
 		return &Deref{X: t.expr(e.X), T: t.typeOf(e), At: t.pos(e.Pos())}
@@ -139,6 +139,10 @@ func (t *fn) ident(e *ast.Ident) Expr {
 			return t.packageVar(e.Pos(), obj)
 		}
 		ty := t.convert(e.Pos(), obj.Type())
+		if t.through[obj] {
+			// What the pointer points at (see pointer.go).
+			ty = *ty.Elem
+		}
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
 	case *types.Nil:
 		t.reject(e.Pos(), "nil is not read, but as an error or a slice")
@@ -729,8 +733,29 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
 		t.reject(e.Pos(), "passing the results of a call as arguments is not read")
 	}
-	var args []Expr
+	// written says which parameters the callee writes through, the receiver
+	// first: what they are given is read as what it points at.
+	written := t.r.written(fo)
+	if written != nil && e != t.lowering {
+		t.reject(e.Pos(), "a call of %s, %s", fo.Pkg().Name()+"."+name, statementOnly)
+	}
+	off := 0
 	if recv != nil {
+		off = 1
+	}
+	// outs are the variables the call writes, and others what is handed to
+	// the other parameters, with the types they are of. shared are those
+	// given a pointer of the function's own, or the address of a variable,
+	// that they only read.
+	var outs []*types.Var
+	var others []ast.Expr
+	var otherTypes []Type
+	var shared, addressed ast.Expr
+	var args []Expr
+	if recv != nil && written != nil && written[0] {
+		x, v := t.handedOut(recv, true)
+		args, outs = append(args, x), append(outs, v)
+	} else if recv != nil {
 		// Go takes the address of the receiver for a method of a pointer
 		// receiver, and reads what a pointer points at for one of a value
 		// receiver.
@@ -748,10 +773,15 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 				}
 			}
 			x = &Ref{X: x, T: t.convert(recv.Pos(), sig.Recv().Type()), At: at}
+			addressed = recv
+			if v := t.usedVar(recv); v != nil && t.through[v] {
+				shared = recv
+			}
 		case !wantPtr && isPtr:
 			x = &Deref{X: x, T: *x.Type().Elem, At: at}
 		}
 		args = append(args, x)
+		others, otherTypes = append(others, recv), append(otherTypes, x.Type())
 	}
 	handed := map[int]string{}
 	given, first := e.Args, 0
@@ -761,6 +791,11 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		given, first = given[1:], 1
 	}
 	for i, a := range given {
+		if p := i + first + off; p < len(written) && written[p] {
+			x, v := t.handedOut(a, false)
+			args, outs = append(args, x), append(outs, v)
+			continue
+		}
 		if v, ok := t.ifaceRef(a); ok {
 			if t.loop != nil {
 				t.reject(a.Pos(), "handing an interface on in a loop is not read")
@@ -783,7 +818,20 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			args = append(args, t.valueFor(a, want))
 			continue
 		}
-		args = append(args, t.expr(a))
+		x := t.expr(a)
+		if v := t.usedVar(a); v != nil && t.through[v] {
+			// A pointer of the function's own, or a parameter written
+			// through, handed to a parameter that only reads it.
+			want := t.convert(a.Pos(), sig.Params().At(i+first).Type())
+			if want.Kind == PointerKind {
+				x, shared = &Ref{X: x, T: want, At: x.Pos()}, a
+			}
+		}
+		args = append(args, x)
+		others, otherTypes = append(others, a), append(otherTypes, x.Type())
+	}
+	if written != nil {
+		t.checkAliases(e, outs, others, otherTypes)
 	}
 	key := fo.Pkg().Path() + "\x00" + name
 	var callee *Func
@@ -816,6 +864,22 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		if p.Type.Kind == InterfaceKind && i < len(args) && args[i].Type().Kind != InterfaceKind {
 			t.reject(e.Pos(), "a value of a type of the module's, handed over as an interface that has a model, is not read")
 		}
+	}
+	if shared != nil {
+		// Read as a copy of what it points at: the callee must not keep the
+		// pointer, to see what is written through it later.
+		if len(callee.InOut) > 0 || callee.CallsModel || slices.ContainsFunc(callee.Results, func(p Param) bool { return holdsPointer(p.Type) }) {
+			t.reject(shared.Pos(), "a pointer that is written through is handed to %s only to be read where %s writes through no parameter, calls no interface and gives no pointer: it could keep the pointer", callee.Qualified, callee.Qualified)
+		}
+	}
+	if addressed != nil && len(callee.InOut) > 0 {
+		t.reject(addressed.Pos(), "a call of %s, whose receiver is a pointer, on a variable or a field is not read when it writes through a parameter: it could keep the variable's address there", callee.Qualified)
+	}
+	if written != nil {
+		if len(outs) != len(callee.InOut) {
+			t.reject(e.Pos(), "a call of %s is not read", callee.Qualified)
+		}
+		t.outs = outs
 	}
 	if callee.CallsModel {
 		if t.loop != nil {

@@ -18,7 +18,7 @@
 //     the named types whose underlying type is one of these, structs of the
 //     module whose fields are of types that are read, pointers to them and
 //     to integers, bools and strings (nil, or the value they point at, which
-//     nothing writes through), slices and arrays (of at most 64 elements,
+//     nothing writes through but as below), slices and arrays (of at most 64 elements,
 //     and 4096 in all) of these but errors, bytes and strings (not yet)
 //     and, in an array, slices of bytes, outside a type with methods, maps
 //     from strings (of a type without methods) to any of these but slices
@@ -68,6 +68,12 @@
 //     nothing (see checkWrites); for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
 //     string(rs) of a []rune (RunesString); s + t
+//   - writes through a pointer that nothing else reaches: a parameter *T that
+//     is written through is read as taking the T and giving it back as one
+//     more result (Func.InOut), and so is a pointer receiver that writes. The
+//     call is a statement, an assignment, a var declaration or a return, given
+//     &x of a local variable or a pointer of the function's own; &v of a local
+//     variable may be returned (see pointer.go, which lists the rules)
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being
 //     the one byte WriteByte writes (see buffer.go, which lists the uses)
@@ -104,11 +110,11 @@
 // or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
 // capacity (xs[i:j:k]), cap, any use of a buffer but those above (Bytes,
-// Truncate, handing it on), slicing or comparing an array, a range over a map,
+// Truncate, handing it on but to a buffer pointer of the module's), slicing or comparing an array, a range over a map,
 // writing to a map from outside or one that could be shared, clear, pointers to anything
-// but a struct, an integer, a bool or a string, the address of a variable,
-// comparing two pointers but with nil, assignments to fields or through
-// pointers, comparing structs,
+// but a struct, an integer, a bool or a string, the address of a variable and
+// assignments to fields or through pointers but as above, comparing two
+// pointers but with nil, comparing structs,
 // methods of anything but a struct, method values, comparing two errors made in
 // a function, wrapping, error types of the module,
 // floating point, goroutines, channels, select, defer, recover,
