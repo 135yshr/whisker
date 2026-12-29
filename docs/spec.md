@@ -5113,7 +5113,11 @@ What is read:
   integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
   or left out; `xs` is evaluated once), or `for _, r := range s` over a
   string, which is a range over `[]rune(s)`, whose bound does not read `i` and whose
-  body assigns neither `i` nor `x`. A body that assigns nothing declared
+  body assigns neither `i` nor `x`. `for i, r := range s` or `for i := range s`
+  over a string is read too, `i` the byte offset at which `r` starts, a byte
+  that encodes no rune taking one: such a loop carries the offset, so `verify`
+  does not prove of one that also returns or panics, whose contracts are tried
+  on generated inputs, and `prove` does not write it. A body that assigns nothing declared
   outside it (its own locals are fine) may `return`: the loop is a search, the
   first `i` at which the body returns, or none. A body that assigns variables
   declared outside it (`total += x`, under an `if` or not) makes the loop a

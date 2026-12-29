@@ -127,6 +127,8 @@ func goOperands(x goreader.Expr) []goreader.Expr {
 		return []goreader.Expr{x.X}
 	case *goreader.RunesString:
 		return []goreader.Expr{x.X}
+	case *goreader.RuneWidth:
+		return []goreader.Expr{x.X, x.At}
 	case *goreader.ByteString:
 		return []goreader.Expr{x.X}
 	case *goreader.Index:

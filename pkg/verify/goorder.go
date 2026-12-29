@@ -79,6 +79,8 @@ func goKids(e goreader.Expr) []goreader.Expr {
 		return []goreader.Expr{e.X}
 	case *goreader.RunesString:
 		return []goreader.Expr{e.X}
+	case *goreader.RuneWidth:
+		return []goreader.Expr{e.X, e.At}
 	case *goreader.ByteString:
 		return []goreader.Expr{e.X}
 	case *goreader.Call:

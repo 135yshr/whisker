@@ -195,7 +195,6 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, src, line, reason string }{
-		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, arrays or pointers is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},

@@ -95,3 +95,74 @@ func TestAConvertedCallThatWritesThroughAPointer(t *testing.T) {
 		"narrow": {"", `lib.narrow(0)`, "Int", "true", "result == 44088200", "result == 300600200"},
 	})
 }
+
+// offsetsGo ranges over strings naming the byte offset of each rune.
+const offsetsGo = `func Offsets(s string) int {
+	h := 0
+	for i, r := range s {
+		h = (h*31 + i*7 + int(r)) % 100003
+	}
+	return h
+}
+
+func Fixed() int { return Offsets("a\xffé\uFFFD\xef\xbf\U0001F600\xed\xa0\x80z") }
+
+func Around(s string) int { return Offsets("\xef" + s + "\uFFFD" + s + "\x80") }
+
+func Last(s string) (int, int) {
+	last, n := -1, 0
+	for i := range s {
+		if i > 6 {
+			break
+		}
+		if i%2 == 1 {
+			continue
+		}
+		i += 100
+		last = i
+		n++
+	}
+	return last, n
+}
+
+func Marks(s string) string {
+	out := ""
+	for i, r := range s {
+		if r == 0xFFFD {
+			out += "?"
+			continue
+		}
+		out += s[i : i+1]
+	}
+	return out
+}
+
+func First(s string) int {
+	for i, r := range s {
+		if r == 'x' {
+			return i
+		}
+	}
+	return -1
+}
+`
+
+func TestARangeOverAStringThatNamesTheOffset(t *testing.T) {
+	t.Parallel()
+	theModelAgreesWithGo(t, offsetsGo, "lib.Offsets", "lib.Fixed", "lib.Around", "lib.Last", "lib.Marks")
+	isProvedAndNot(t, offsetsGo, map[string]provedAndNot{
+		"ascii":   {"", `lib.offsets("ab")`, "Int", "true", "result == 3112", "result == 3111"},
+		"invalid": {"", `lib.marks("a�b")`, "String", "true", `result == "a?b"`, `result == "a??b"`},
+		"empty":   {"s String", "lib.offsets(s)", "Int", `s == ""`, "result == 0", "result == 1"},
+	})
+}
+
+// A loop that carries the offset and returns is not proved: the contract is
+// left to be tried.
+func TestAReturnInARangeThatNamesTheOffsetIsNotProved(t *testing.T) {
+	t.Parallel()
+	_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + offsetsGo}, "amd64", "fn f() Int\n  ensures result == 1\n{\n  lib.first(\"ax\")\n}\n", "f")
+	if err == nil || !strings.Contains(err.Error(), "also returns or panics, which is not supported yet") {
+		t.Errorf("got %v", err)
+	}
+}

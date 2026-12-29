@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 )
@@ -286,6 +287,30 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 			return nil, err
 		}
 		return v[0].(pointer).to, nil
+	case *goreader.Slice:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		x, ok := v[0].(string)
+		if !ok {
+			panic(stopped{"a slice of anything but a string"})
+		}
+		bounds := []int64{0, int64(len(x))}
+		for i, b := range []goreader.Expr{e.Lo, e.Hi} {
+			if b == nil {
+				continue
+			}
+			n, err := ev.expr(b, env)
+			if err != nil {
+				return nil, err
+			}
+			bounds[i] = n.(int64)
+		}
+		if bounds[0] < 0 || bounds[0] > bounds[1] || bounds[1] > int64(len(x)) {
+			return nil, errPanic
+		}
+		return x[bounds[0]:bounds[1]], nil
 	case *goreader.Select:
 		v, err := sub(e.X)
 		if err != nil {
@@ -309,6 +334,9 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if s, ok := v[0].(string); ok {
+			return s, nil
+		}
 		// The low bits, with the sign of a signed type.
 		x := v[0].(int64)
 		if e.T.Bits < 64 {
@@ -318,6 +346,17 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 			}
 		}
 		return x, nil
+	case *goreader.RuneWidth:
+		v, err := sub(e.X, e.At)
+		if err != nil {
+			return nil, err
+		}
+		x, at := v[0].(string), v[1].(int64)
+		if at < 0 || at >= int64(len(x)) {
+			panic(stopped{"the width of a rune is asked past the end"})
+		}
+		_, n := utf8.DecodeRuneInString(x[at:])
+		return int64(n), nil
 	case *goreader.ByteString:
 		v, err := sub(e.X)
 		if err != nil {
@@ -660,6 +699,9 @@ type generator struct {
 	// buffers is set where the buffers w, p and q of bufferStart are in
 	// scope.
 	buffers bool
+	// strings is set where the helper pick is, and a loop may range over
+	// the string it gives.
+	strings bool
 	// calls, where set, writes in place of a statement one that calls what
 	// writes through a pointer, and reports whether it did.
 	calls func(depth int) bool
@@ -835,7 +877,17 @@ func (g *generator) loop(depth int) {
 		inScope := len(g.scope)
 		g.vars++
 		v := fmt.Sprintf("v%d", g.vars)
-		switch g.r.IntN(8) {
+		kind := g.r.IntN(8)
+		if g.strings && g.r.IntN(2) == 0 {
+			kind = 8 + g.r.IntN(3)
+		}
+		switch kind {
+		case 8:
+			g.line(depth, "for %s := range pick(%s) {", v, g.operand())
+		case 9, 10:
+			r := v + "r"
+			g.line(depth, "for %s, %s := range pick(%s) + pick(%s) {", v, r, g.operand(), g.operand())
+			g.line(depth+1, "s = (s*31 + int(%s) + %s*7) %% 997", r, v)
 		case 0:
 			g.line(depth, "for %s := range xs {", v)
 		case 1:

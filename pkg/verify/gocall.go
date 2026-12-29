@@ -1098,6 +1098,19 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, err
 		}
 		return t.utf8Encode(x), nil
+	case *goreader.RuneWidth:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		at, err := t.goExpr(fr, e.At, env)
+		if err != nil {
+			return val{}, err
+		}
+		t.declareUTF8()
+		t.tieBytes(x.term)
+		t.bytesTaken++
+		return val{term: fmt.Sprintf("(u8_w %s %s)", x.term, at.term), sort: t.goSort(e.T)}, nil
 	case *goreader.ByteString:
 		x, err := t.goExpr(fr, e.X, env)
 		if err != nil {

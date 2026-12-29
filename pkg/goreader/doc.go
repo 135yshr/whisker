@@ -47,7 +47,9 @@
 //     switch, and a break or continue of a loop around the innermost one, are
 //     taken out: what they skip is put under the other branches, and an inner
 //     loop that one leaves sets a bool that is looked at after it (see
-//     jump.go).
+//     jump.go). for i, r := range s over a string is such a For too, which
+//     carries the byte offset of the next rune, i being it at the start of
+//     an iteration (see RuneWidth and rangeString).
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
@@ -106,8 +108,7 @@
 //     it calls back was still being read is rejected with that function.
 //
 // Everything else is refused with a reason: a range that assigns variables
-// declared before it (for i = range n), a range over a string
-// that names its index (an offset in bytes), conversions to
+// declared before it (for i = range n), conversions to
 // or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
 // capacity (xs[i:j:k]), cap, any use of a buffer but those above (Bytes,

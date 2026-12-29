@@ -487,6 +487,21 @@ type RunesString struct {
 	At Pos
 }
 
+// RuneWidth is how many bytes the rune that starts at the byte At of the
+// string X takes, as a range over X has it: 1 to 4, and 1 for a byte that
+// starts no encoding, which the range reads as U+FFFD. At is below len(X).
+type RuneWidth struct {
+	X, At Expr
+	T     Type
+	Loc   Pos
+}
+
+// Type implements Expr.
+func (e *RuneWidth) Type() Type { return e.T }
+
+// Pos implements Expr.
+func (e *RuneWidth) Pos() Pos { return e.Loc }
+
 // ByteString is the string of the one byte X, a uint8: what WriteByte appends
 // to a buffer (see buffer.go). It is not string(X), which is the UTF-8 of the
 // code point.

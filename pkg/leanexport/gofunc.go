@@ -963,6 +963,8 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 // goExprKind says what an expression that is not written is.
 func goExprKind(x goreader.Expr) string {
 	switch x := x.(type) {
+	case *goreader.RuneWidth:
+		return "the width of a rune in a range over a string"
 	case *goreader.Composite:
 		return "of a " + x.T.Go + " written out"
 	case *goreader.Index:
