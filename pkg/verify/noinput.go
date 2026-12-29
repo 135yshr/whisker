@@ -48,10 +48,6 @@ func (v *Verification) noInput(z3 string, limit Limit) (*Verification, string, e
 			}
 		}
 		verdict, model, _, err := solve(z3, o.Script, x.Params, x.bytesArgs, limit)
-		if isCrash(err) {
-			// Not shown to have no input, as with an unknown answer.
-			return nil, "", nil
-		}
 		if err != nil {
 			return nil, "", err
 		}

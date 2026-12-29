@@ -210,6 +210,11 @@ func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 			v.Models = x.Models
 		}
 	}
+	if c, ok := errors.AsType[*crashed](err); ok && rep.Status == Proved {
+		// z3 crashes on the question each time, so that no input may meet the
+		// requires would never be said.
+		rep, err = Report{Func: v.Func, Status: Unknown, Detail: "whether any input meets its requires is not known: " + c.detail()}, nil
+	}
 	if i, ok := errors.AsType[*Interrupted](err); ok {
 		rep, err = Report{Func: v.Func, Status: Undecided, Detail: i.Detail()}, nil
 	}
@@ -526,8 +531,10 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, li
 			return rep, nil
 		}
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
-		// A crash is no answer that no input gets there, as unknown is none.
-		if err != nil && !isCrash(err) {
+		if c, ok := errors.AsType[*crashed](err); ok {
+			return Report{Func: v.Func, Status: Unknown, Detail: "whether any input reaches an assertion of it is not known: " + c.detail()}, nil
+		}
+		if err != nil {
 			return Report{}, err
 		}
 		if verdict != "unsat" {

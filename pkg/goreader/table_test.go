@@ -293,13 +293,15 @@ func TestATableIsCountedBeforeItIsBuilt(t *testing.T) {
 	}
 }
 
-// A literal in a function that writes a few elements at far indexes is not
-// built where it stands for too much.
-func TestAKeyedLiteralIsCountedBeforeItIsBuilt(t *testing.T) {
+// A literal in a function that writes a few elements is not built where they
+// stand for too much.
+func TestALiteralIsCountedBeforeItIsBuilt(t *testing.T) {
 	t.Parallel()
-	_, rej := lib(t, "func F(n int) int { return n + len([][64]int{4095: {}}) }").Read(libPath, "F")
-	if rej == nil || !strings.Contains(rej.Reason, "written out to more than 4096 elements") {
-		t.Errorf("got %v", rej)
+	for _, lit := range []string{"[][64]int{4095: {}}", "[][64][32]int{{}, {}, {}}"} {
+		_, rej := lib(t, "func F(n int) int { return n + len("+lit+") }").Read(libPath, "F")
+		if rej == nil || !strings.Contains(rej.Reason, "written out to more than 4096 elements") {
+			t.Errorf("%s: got %v", lit, rej)
+		}
 	}
 }
 

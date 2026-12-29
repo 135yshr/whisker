@@ -372,6 +372,7 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	if slices.ContainsFunc(e.Elts, func(el ast.Expr) bool { _, isKV := el.(*ast.KeyValueExpr); return isKV }) {
 		return t.keyedLit(e, ty)
 	}
+	t.countCells(e)
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
 		elems[i] = t.element(el, *ty.Elem)
@@ -382,6 +383,15 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	return &Composite{Fields: elems, T: ty, At: at}
 }
 
+// countCells refuses a slice or an array written out that stands for more
+// elements than are read, before any is built: those not written are zero
+// values, which a few written can make more of than memory holds.
+func (t *fn) countCells(e *ast.CompositeLit) {
+	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxCells) > maxCells {
+		t.reject(e.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
+	}
+}
+
 // keyedLit is sliceLit where an element is written with its index, each a
 // constant.
 func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
@@ -389,11 +399,7 @@ func (t *fn) keyedLit(e *ast.CompositeLit, ty Type) Expr {
 	if bad := notConstant(t.p.info, e); bad != nil {
 		t.reject(bad.Pos(), "an element of a slice or an array written with its index is read only where every element is a constant")
 	}
-	// The elements not written are zero values, which a few indexes can
-	// make more of than memory holds.
-	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxCells) > maxCells {
-		t.reject(e.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
-	}
+	t.countCells(e)
 	var elems []Expr
 	next := int64(0)
 	for _, el := range e.Elts {

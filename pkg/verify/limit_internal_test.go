@@ -135,6 +135,36 @@ echo 'ASSERTION VIOLATION'; exit 1`)
 	}
 }
 
+// What z3 crashed on before it said whether anything meets the requires, or
+// reaches an assertion, may be proved of nothing, and is not said to be proved.
+func TestACrashWhereAnInputIsLookedForProvesNothing(t *testing.T) {
+	// Not parallel: it runs a script it has just written.
+	z3 := fakeSolver(t, `case "$script" in
+*"; goal"*) echo unsat; exit 0 ;;
+esac
+echo 'ASSERTION VIOLATION'; exit 1`)
+	marked := func(v *Verification) *Verification {
+		for i, o := range v.Obligations {
+			v.Obligations[i].Script, v.Obligations[i].head = "; goal\n"+o.Script, "; goal\n"+o.head
+		}
+		return v
+	}
+	property := marked(intParam())
+	property.property, property.assertions, property.reach = true, 1, []string{"(check-sat)\n"}
+	for _, c := range []struct {
+		v    *Verification
+		want string
+	}{
+		{marked(translated(t, "fn f(n Int) Int\n  requires n > 3 && n < 2\n  ensures result == 7\n{\n  n\n}\n")), "whether any input meets its requires is not known: z3 crashed"},
+		{property, "whether any input reaches an assertion of it is not known: z3 crashed"},
+	} {
+		rep, err := Run(c.v, z3, Limit{})
+		if err != nil || rep.Status != Unknown || !strings.HasPrefix(rep.Detail, c.want) {
+			t.Errorf("got %+v, %v, want %q", rep, err, c.want)
+		}
+	}
+}
+
 // A script z3 will not read is an error, though it crashes on it after.
 func TestAScriptTheSolverWillNotReadStaysAnError(t *testing.T) {
 	// Not parallel: it runs a script it has just written.
