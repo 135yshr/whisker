@@ -5880,13 +5880,17 @@ read in `fmt.Errorf` alone, quoted as `strconv.Quote` does, as above. Any other
 verb or operand, `%w`, a slice passed with `...`, and `Sprint`, `Sprintln`,
 `Fprint` and a `Fprintf` elsewhere are not read.
 
-A text the solver would not end on is not translated, and the contract is
-tried: one a function builds longer than 65,536 bytes written out (a string
-added to itself again and again), one a loop makes of more than one copy of
-what it carries (`s += s`, or a buffer written with its own content), and one
-given to a function of `strings` other than `Contains`, `HasPrefix`,
-`HasSuffix`, `Index`, `Cut`, `CutPrefix`, `CutSuffix`, `TrimPrefix`,
-`TrimSuffix` and `Clone` where a part of it is quoted as above.
+The steps do not bound what z3 takes to work out a long text, so some are
+not translated, and the contract is tried: one a function builds that is
+longer than 65,536 bytes written out (a string added to itself again and
+again); in a function with a buffer, or another of the [forms that are only
+tried where not decided](#contracts-over-go-that-is-only-run), one a loop
+makes of more than one copy of what it carries (a buffer written with its own
+content); and one given to a function of `strings` other than `Contains`,
+`HasPrefix`, `HasSuffix`, `Index`, `Cut`, `CutPrefix`, `CutSuffix`,
+`TrimPrefix`, `TrimSuffix` and `Clone` where a part of it is quoted as above.
+These are not all the texts z3 is slow on. Over the others it is stopped by
+its steps or [its memory](#how-much-z3-is-given), however long the steps take.
 
 A call of these from Whisker is not changed: it is Go that is not read. A Go
 function that calls one is [hard to
