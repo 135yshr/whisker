@@ -231,9 +231,9 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 }
 
 // foundElsewhere looks in every package of the module but skip for what find
-// finds of name, an exported variable of the package path, called pkgName, as
+// finds of name, an exported variable of the package at of, called pkgName, as
 // writesElsewhere does.
-func (r *Reader) foundElsewhere(path, pkgName, name, skip string, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
+func (r *Reader) foundElsewhere(of, pkgName, name, skip string, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
 	if err := r.list(name); err != nil {
 		return "", err
 	}
@@ -255,14 +255,14 @@ func (r *Reader) foundElsewhere(path, pkgName, name, skip string, find func([]*a
 			}
 			switch o := info.Uses[id].(type) {
 			case *types.PkgName:
-				return o.Imported().Path() == path
+				return o.Imported().Path() == of
 			case *types.Var:
-				return o.Pkg() != nil && o.Pkg().Path() == path && o.Name() == name
+				return o.Pkg() != nil && o.Pkg().Path() == of && o.Name() == name
 			}
 			return false
 		}
 		for _, f := range files {
-			locals, dot := importedAs(f, path, pkgName)
+			locals, dot := importedAs(f, of, pkgName)
 			if len(locals) == 0 && !dot {
 				continue
 			}

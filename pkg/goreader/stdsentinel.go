@@ -80,9 +80,9 @@ func (r *Reader) readStdSentinel(v *types.Var) sentinelResult {
 	for _, n := range found.Names {
 		file := filepath.Join(found.Dir, n)
 		r.shown[file] = path + "/" + n
-		f, err := parser.ParseFile(r.fs, file, nil, 0)
-		if err != nil {
-			return refuse("%s cannot be parsed: %v", path, err)
+		f, perr := parser.ParseFile(r.fs, file, nil, 0)
+		if perr != nil {
+			return refuse("%s cannot be parsed: %v", path, perr)
 		}
 		files = append(files, f)
 	}
@@ -135,7 +135,7 @@ func declaredNew(files []*ast.File, name string) (string, bool) {
 					if !ok || sel.Sel.Name != "New" {
 						return "", false
 					}
-					if id, ok := sel.X.(*ast.Ident); !ok || !locals["errors"] || id.Name != "errors" {
+					if id, isID := sel.X.(*ast.Ident); !isID || !locals["errors"] || id.Name != "errors" {
 						return "", false
 					}
 					lit, ok := call.Args[0].(*ast.BasicLit)

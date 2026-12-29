@@ -97,8 +97,8 @@ func (t *fn) findBuffers(decl *ast.FuncDecl) {
 		if !ok {
 			return true
 		}
-		if v, ok := t.p.info.Defs[id].(*types.Var); ok {
-			if b, isBuffer := t.buffers[v]; isBuffer {
+		if v, isDef := t.p.info.Defs[id].(*types.Var); isDef {
+			if b, declared := t.buffers[v]; declared {
 				if from := t.bufferDef(id, stack[len(stack)-2], b); from != nil {
 					made = append(made, from)
 				}
