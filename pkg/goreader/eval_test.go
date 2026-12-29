@@ -41,6 +41,8 @@ type stopped struct{ why string }
 
 type pointer struct{ to any }
 
+type nilPointer struct{}
+
 // values evaluates es, a call that gives several values being all of them.
 func (ev *evaluator) values(es []goreader.Expr, want int, env map[string]any) ([]any, error) {
 	if c, ok := es[0].(*goreader.Call); ok && len(es) == 1 && len(c.Results) > 1 {
@@ -286,7 +288,20 @@ func (ev *evaluator) expr(e goreader.Expr, env map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return v[0].(pointer).to, nil
+		p, ok := v[0].(pointer)
+		if !ok {
+			return nil, errPanic
+		}
+		return p.to, nil
+	case *goreader.Nil:
+		return nilPointer{}, nil
+	case *goreader.IsNil:
+		v, err := sub(e.X)
+		if err != nil {
+			return nil, err
+		}
+		_, ok := v[0].(nilPointer)
+		return ok, nil
 	case *goreader.Slice:
 		v, err := sub(e.X)
 		if err != nil {

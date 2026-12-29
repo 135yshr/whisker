@@ -63,7 +63,7 @@ func (t *fn) counted(s *ast.ForStmt) (id *ast.Ident, obj *types.Var, bound ast.E
 	if !ok || cond.Op != token.LSS || !t.isVar(cond.X, v) || t.reads(cond.Y, v) || !t.increments(s.Post, v) {
 		return nil, nil, nil
 	}
-	if t.changes(s.Body, v) != unchanged || !t.steady(cond.Y, s.Body) {
+	if t.changes(s.Body, v) != unchanged || !t.steady(cond.Y, s.Body) || t.readsLocalPointer(cond.Y) {
 		return nil, nil, nil
 	}
 	return id, v, cond.Y
@@ -128,7 +128,7 @@ func (t *fn) visible(pos token.Pos) []Visible {
 	out := make([]Visible, 0, len(inner))
 	for _, name := range slices.Sorted(maps.Keys(inner)) {
 		v := inner[name]
-		if _, isBuffer := t.buffers[v]; isBuffer || t.bufMakes[v] || t.through[v] {
+		if _, isBuffer := t.buffers[v]; isBuffer || t.bufMakes[v] || t.through[v] || t.localPtrs[v] != nil {
 			// No invariant names a buffer: the checker has it as Go's type,
 			// and it is read as the string of what is written to it.
 			continue
@@ -180,7 +180,15 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	to := t.expr(s.X)
 	vt := to.Type()
 	name := "_"
-	var head []Stmt
+	var before, head []Stmt
+	if t.readsLocalPointer(s.X) {
+		// Held, as what the pointer points at may be assigned in the body.
+		t.temps++
+		held := fmt.Sprintf("range#%d.to", t.temps)
+		at := t.pos(s.Pos())
+		before = []Stmt{&Assign{Targets: []string{held}, Values: []Expr{to}, At: at}}
+		to = &Var{Name: held, T: vt, At: at}
+	}
 	own := map[*types.Var]bool{}
 	if !blank(s.Key) {
 		id := s.Key.(*ast.Ident)
@@ -189,7 +197,7 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		name, head = t.rangeKey(s, id, fmt.Sprintf("range#%d.i", t.temps), vt, own)
 	}
 	loop, _ := t.loopBody(s.Pos(), name, vt, zeroLit(vt, t.pos(s.Pos())), to, s.Body, head, own)
-	return []Stmt{loop}
+	return append(before, loop)
 }
 
 // rangeSlice reads `for i, x := range xs` over a slice, xs as read. xs is evaluated once,

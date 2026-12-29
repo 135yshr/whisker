@@ -66,3 +66,58 @@ func TestMethodsOfGoTypesThatAreNoStructsEvaluateAsInGo(t *testing.T) {
 		[2]string{"lib.Narrow 0", "44100"},
 	)
 }
+
+// pointedGo holds functions with a local pointer to one of their variables.
+const pointedGo = `
+func Later(a, b int) int {
+	x, y := a, b
+	p := &x
+	if a > b {
+		p = &y
+	}
+	x += 10
+	y += 20
+	return *p*100 + x
+}
+
+func Maybe(a int) int {
+	var p *int
+	x := a
+	if a > 0 {
+		p = &x
+	}
+	x++
+	return *p
+}
+
+func Looped(s string) int {
+	x, y := 0, 0
+	p := &x
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == 'y' {
+			p = &y
+		}
+		x++
+		y += 2
+		n += *p
+	}
+	return n
+}
+`
+
+func TestALocalGoPointerEvaluatesAsInGo(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t, pointedGo,
+		"fn later(a Int, b Int) Int { lib.later(a, b) }\n\nfn maybe(a Int) Int { lib.maybe(a) }\n\n"+
+			"fn looped(s String) Int { lib.looped(s) }\n")
+	wants(t, r, "def lib.Later ", "def lib.Maybe ", "def lib.Looped ")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Later 3 0", "Except.ok 2013"},
+		[2]string{"lib.Later 1 5", "Except.ok 1111"},
+		[2]string{"lib.Maybe 3", "Except.ok 4"},
+		[2]string{"lib.Maybe 0", "Except.error (Whisker.Defect.nil)"},
+		[2]string{"lib.Looped [97, 121, 97]", "Except.ok 11"},
+	)
+}

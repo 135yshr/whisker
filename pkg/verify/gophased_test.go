@@ -214,3 +214,137 @@ func TestAMethodOfATypeThatIsNoStruct(t *testing.T) {
 		"an array": {"", `lib.cleared(5)`, "Int", "true", "result == 502", "result == 2"},
 	})
 }
+
+// localPtrGo holds functions with a local pointer to one of their variables.
+const localPtrGo = `import "strconv"
+
+type T struct {
+	N int
+	S string
+}
+
+func (t *T) add() { t.N++ }
+
+func Limits(a, b string) (int64, bool) {
+	var (
+		soft int64
+		hard = &soft
+		temp int64
+		err  error
+	)
+	switch {
+	case b != "":
+		temp, err = strconv.ParseInt(b, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		hard = &temp
+		fallthrough
+	default:
+		soft, err = strconv.ParseInt(a, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+	}
+	if *hard != -1 && soft > *hard {
+		return 0, false
+	}
+	return soft*1000 + *hard, true
+}
+
+func Later(a, b int) int {
+	x, y := a, b
+	p := &x
+	if a > b {
+		p = &y
+	}
+	x += 10
+	y += 20
+	return *p*100 + x
+}
+
+func Maybe(a int) int {
+	var p *int
+	x := a
+	if a > 0 {
+		p = &x
+	}
+	x++
+	return *p
+}
+
+func Guarded(a int) bool {
+	var p *int
+	x := a
+	if a > 3 {
+		p = &x
+	}
+	return p != nil && *p > 5
+}
+
+func Field(a int) int {
+	v := T{N: a}
+	p := &v
+	before := *p
+	v.add()
+	return p.N*100 + before.N
+}
+
+func Looped(s string) int {
+	x, y := 0, 0
+	p := &x
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == 'y' {
+			p = &y
+		}
+		x++
+		y += 2
+		n += *p
+	}
+	return n
+}
+
+func Bound(a int) int {
+	n := a
+	p := &n
+	s := 0
+	for i := 0; i < *p && i < 100; i++ {
+		s += i + 1
+		n--
+	}
+	return s*100 + *p
+}
+
+func Counted() int {
+	n := 6
+	p := &n
+	s := 0
+	for i := 0; i < *p; i++ {
+		s += i + 1
+		n--
+	}
+	return s*100 + *p
+}
+`
+
+func TestALocalPointerToAVariable(t *testing.T) {
+	t.Parallel()
+	theModelAgreesWithGo(t, localPtrGo, "lib.Limits", "lib.Later", "lib.Maybe", "lib.Guarded", "lib.Field", "lib.Looped", "lib.Counted")
+	isProvedAndNot(t, localPtrGo, map[string]provedAndNot{
+		"a number":  {"a Int", "lib.later(a, 0)", "Int", "a > 0 && a < 9", "result == 2000 + a + 10", "result == a * 100 + a + 10"},
+		"not nil":   {"a Int", "lib.maybe(a)", "Int", "a > 0 && a < 9", "result == a + 1", "result == a"},
+		"guarded":   {"a Int", "lib.guarded(a)", "Bool", "a >= 0 && a < 4", "result == false", "result == true"},
+		"a field":   {"a Int", "lib.field(a)", "Int", "a >= 0 && a < 9", "result == (a + 1) * 100 + a", "result == a * 101"},
+		"a default": {"", `lib.limits("5", "")`, "(Int, Bool)", "true", "result == (5005, true)", "result == (5000, true)"},
+	})
+}
+
+// A nil pointer read is a panic, which nothing is proved past.
+func TestANilLocalPointerReadIsNotProved(t *testing.T) {
+	t.Parallel()
+	r := goRun(t, localPtrGo, "fn f(a Int) Int\n  requires a > -5 && a < 5\n  ensures result > 0\n{\n  lib.maybe(a)\n}\n", "f")
+	if r.Status != verify.Counterexample {
+		t.Errorf("%s (%s)", r.Status, r.Detail)
+	}
+}

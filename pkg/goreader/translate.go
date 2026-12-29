@@ -73,6 +73,9 @@ type fn struct {
 	// last writes.
 	lowering *ast.CallExpr
 	outs     []*types.Var
+	// localPtrs are the local pointers that are read as which variable they
+	// point at (see localptr.go).
+	localPtrs map[*types.Var]*localPtr
 	// ctx is the parameter that is a context (see Func.Context), nil when the
 	// function has none.
 	ctx *types.Var
@@ -144,12 +147,14 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	}
 	t.findBuffers(decl)
 	t.findThrough(decl)
+	t.findLocalPointers(decl)
 	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	if p.info.Defs[decl.Name].(*types.Func).Signature().Results().Len() == 0 && runsOn(f.Body) {
 		// A function that returns nothing ends where its body does.
 		f.Body = append(f.Body, &Return{Values: t.withRecv(nil, f.At), At: f.At})
 	}
+	f.Body = t.syncPointers(f.Body)
 	if f.Recursive && (t.held || f.CallsModel) {
 		t.reject(decl.Name.Pos(), "a function that calls itself and takes an interface is not read")
 	}
@@ -729,6 +734,13 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		}
 		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{v}, At: at}}
 	}
+	if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+		if id, ok := ast.Unparen(s.Lhs[0]).(*ast.Ident); ok {
+			if out, ok := t.pointerGiven(id, s.Rhs[0], at); ok {
+				return out
+			}
+		}
+	}
 	if len(s.Rhs) == 1 {
 		if call, wrap, converted, ok := t.convertedOutCall(s.Rhs[0]); ok {
 			return t.outAssign(s.Lhs, call, wrap, converted, at)
@@ -811,6 +823,16 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 		for _, spec := range gd.Specs {
 			vs := spec.(*ast.ValueSpec)
 			at := t.pos(vs.Pos())
+			if len(vs.Names) == 1 && len(vs.Values) <= 1 {
+				var value ast.Expr
+				if len(vs.Values) == 1 {
+					value = vs.Values[0]
+				}
+				if stmts, ok := t.pointerGiven(vs.Names[0], value, at); ok {
+					out = append(out, stmts...)
+					continue
+				}
+			}
 			if len(vs.Values) == 1 {
 				if call, wrap, converted, ok := t.convertedOutCall(vs.Values[0]); ok {
 					lhs := make([]ast.Expr, len(vs.Names))

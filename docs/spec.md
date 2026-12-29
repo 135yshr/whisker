@@ -5203,6 +5203,13 @@ What is read:
   cannot call it from a pure `fn`. `verify` proves of what calls it, but not of
   a recursion that writes through a pointer, which no `fn` can be a lemma of:
   a contract that reaches one is tried on generated inputs;
+- a local pointer to a string, an integer, a `bool` or a struct that is only
+  ever `nil` or `&x` of a local variable `x` (a parameter too) and is only
+  compared with `nil` and read, as `*p` and `p.f`: `*p` is what `x` holds when
+  it is read, and reading it while `p` is `nil` panics, as in Go. Such a
+  pointer is not written through, copied, handed on, returned, captured,
+  compared with a pointer or has a method called on it, and neither it nor what
+  it points at is declared in a loop;
 - maps from strings, `map[string]T`, of what a slice may hold but a slice,
   a slice of bytes or an error, and maps too: a map written out
   (`map[string]T{k: v}`, where no constant key follows one that is not a

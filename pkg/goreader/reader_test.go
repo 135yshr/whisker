@@ -235,7 +235,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
 		{"method", "type S int\n\nfunc (s *S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is read only with a value receiver"},
 		{"pointer to a slice", "func F(p *[]int) int { return 0 }", "3", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
-		{"address of a variable", "func F(a int) int {\n\tp := &a\n\treturn *p\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
+		{"address of a variable", "func F(a int) int {\n\treturn *&a\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
 		{"pointers compared", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\treturn p == &S{X: n}\n}", "7", "comparing pointers is read only with nil"},
 		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "5", "it writes through the pointer p it is given"},
 		{"map with int keys", "func F(p map[int]int) int { return 0 }", "3", "a map whose keys are not strings is not read"},

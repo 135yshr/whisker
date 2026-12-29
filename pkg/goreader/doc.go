@@ -79,6 +79,9 @@
 //     &x of a local variable or a pointer of the function's own, and may be
 //     the only operand of a conversion there; &v of a local
 //     variable may be returned (see pointer.go, which lists the rules)
+//   - a local pointer that is only ever nil or &x of a local variable, and is
+//     only compared with nil and read, as *p and p.F (see localptr.go, which
+//     lists the rules)
 //   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
 //     is read as a String variable that writing assigns to, ByteString being
 //     the one byte WriteByte writes (see buffer.go, which lists the uses)
