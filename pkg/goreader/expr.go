@@ -383,12 +383,15 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	return &Composite{Fields: elems, T: ty, At: at}
 }
 
+// maxWritten is the most values a slice or an array written out stands for.
+const maxWritten = 1 << 16
+
 // countCells refuses a slice or an array written out that stands for more
-// elements than are read, before any is built: those not written are zero
+// values than are read, before any is built: those not written are zero
 // values, which a few written can make more of than memory holds.
 func (t *fn) countCells(e *ast.CompositeLit) {
-	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxCells) > maxCells {
-		t.reject(e.Pos(), "a slice or an array written out to more than %d elements is not read", maxCells)
+	if writtenCells(t.p.info, e, t.p.info.TypeOf(e), maxWritten) > maxWritten {
+		t.reject(e.Pos(), "a slice or an array written out that stands for more than %d values, those not written among them, is not read", maxWritten)
 	}
 }
 

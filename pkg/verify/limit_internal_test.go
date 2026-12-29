@@ -141,6 +141,7 @@ func TestACrashWhereAnInputIsLookedForProvesNothing(t *testing.T) {
 	// Not parallel: it runs a script it has just written.
 	z3 := fakeSolver(t, `case "$script" in
 *"; goal"*) echo unsat; exit 0 ;;
+*"; reached"*) echo sat; exit 0 ;;
 esac
 echo 'ASSERTION VIOLATION'; exit 1`)
 	marked := func(v *Verification) *Verification {
@@ -151,15 +152,23 @@ echo 'ASSERTION VIOLATION'; exit 1`)
 	}
 	property := marked(intParam())
 	property.property, property.assertions, property.reach = true, 1, []string{"(check-sat)\n"}
+	// One z3 crashed on the first assertion of is reached at the second.
+	reached := marked(intParam())
+	reached.property, reached.assertions, reached.reach = true, 2, []string{"(check-sat)\n", "; reached\n(check-sat)\n"}
 	for _, c := range []struct {
 		v    *Verification
 		want string
 	}{
-		{marked(translated(t, "fn f(n Int) Int\n  requires n > 3 && n < 2\n  ensures result == 7\n{\n  n\n}\n")), "whether any input meets its requires is not known: z3 crashed"},
+		{marked(translated(t, "fn f(n Int) Int\n  requires n > 3 && n < 2\n  ensures result == 7\n{\n  n\n}\n")), "whether any input meets what it requires is not known: z3 crashed"},
 		{property, "whether any input reaches an assertion of it is not known: z3 crashed"},
+		{reached, ""},
 	} {
 		rep, err := Run(c.v, z3, Limit{})
-		if err != nil || rep.Status != Unknown || !strings.HasPrefix(rep.Detail, c.want) {
+		status := Unknown
+		if c.want == "" {
+			status = Proved
+		}
+		if err != nil || rep.Status != status || !strings.HasPrefix(rep.Detail, c.want) {
 			t.Errorf("got %+v, %v, want %q", rep, err, c.want)
 		}
 	}

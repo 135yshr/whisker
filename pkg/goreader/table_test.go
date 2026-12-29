@@ -299,11 +299,23 @@ func TestATableIsCountedBeforeItIsBuilt(t *testing.T) {
 // stand for too much.
 func TestALiteralIsCountedBeforeItIsBuilt(t *testing.T) {
 	t.Parallel()
-	for _, lit := range []string{"[][64]int{4095: {}}", "[][64][32]int{{}, {}, {}}"} {
+	for _, lit := range []string{"[][64]int{4095: {}}", "[][64][64]int{" + strings.Repeat("{}, ", 17) + "}"} {
 		_, rej := lib(t, "func F(n int) int { return n + len("+lit+") }").Read(libPath, "F")
-		if rej == nil || !strings.Contains(rej.Reason, "written out to more than 4096 elements") {
+		if rej == nil || !strings.Contains(rej.Reason, "stands for more than 65536 values") {
 			t.Errorf("%s: got %v", lit, rej)
 		}
+	}
+	rows := "type R struct{ A, B, C, D, E, F, G, H, I, J int }\n\nfunc F(n int) int { return n + len([]R{" + strings.Repeat("{A: 1}, ", 410) + "}) }"
+	if _, rej := lib(t, rows).Read(libPath, "F"); rej != nil {
+		t.Errorf("410 rows of ten fields: %v", rej)
+	}
+	twice := "type S0 struct{ A, B int }\n\n"
+	for i := range 22 {
+		twice += fmt.Sprintf("type S%d struct{ A, B S%d }\n\n", i+1, i)
+	}
+	_, rej := lib(t, twice+"func F(n int) int { return n + len(map[string]S22{\"a\": {}}) }").Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Reason, "a struct of more than 4096 fields in all") {
+		t.Errorf("a struct doubled 22 times: got %v", rej)
 	}
 }
 

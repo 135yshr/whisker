@@ -213,7 +213,7 @@ func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 	if c, ok := errors.AsType[*crashed](err); ok && rep.Status == Proved {
 		// z3 crashes on the question each time, so that no input may meet the
 		// requires would never be said.
-		rep, err = Report{Func: v.Func, Status: Unknown, Detail: "whether any input meets its requires is not known: " + c.detail()}, nil
+		rep, err = Report{Func: v.Func, Status: Unknown, Detail: "whether any input meets what it requires is not known: " + c.detail()}, nil
 	}
 	if i, ok := errors.AsType[*Interrupted](err); ok {
 		rep, err = Report{Func: v.Func, Status: Undecided, Detail: i.Detail()}, nil
@@ -526,13 +526,16 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, li
 	if v.assertions == 0 {
 		return Report{Func: v.Func, Status: Unknown, Detail: "it makes no assertion, so there is nothing to prove of it"}, nil
 	}
+	var lost *crashed
 	for _, script := range v.reach {
 		if script == "" {
 			return rep, nil
 		}
 		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, limit)
 		if c, ok := errors.AsType[*crashed](err); ok {
-			return Report{Func: v.Func, Status: Unknown, Detail: "whether any input reaches an assertion of it is not known: " + c.detail()}, nil
+			// Another assertion may still be shown to be reached.
+			lost = cmp.Or(lost, c)
+			continue
 		}
 		if err != nil {
 			return Report{}, err
@@ -540,6 +543,9 @@ func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, li
 		if verdict != "unsat" {
 			return rep, nil
 		}
+	}
+	if lost != nil {
+		return Report{Func: v.Func, Status: Unknown, Detail: "whether any input reaches an assertion of it is not known: " + lost.detail()}, nil
 	}
 	return Report{Func: v.Func, Status: Unknown, Detail: "no input reaches an assertion of it, so there is nothing to prove of it"}, nil
 }

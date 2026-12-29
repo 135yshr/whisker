@@ -438,6 +438,9 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 	if u.NumFields() == 0 {
 		return Type{}, "a struct with no fields is not read"
 	}
+	if zeroCells(t, maxCells) > maxCells {
+		return Type{}, fmt.Sprintf("a struct of more than %d fields in all, counting those of the structs and arrays it holds, is not read", maxCells)
+	}
 	out := Type{Kind: Struct, Go: spell, Key: types.TypeString(unaliased(t), nil)}
 	held := false
 	for f := range u.Fields() {
