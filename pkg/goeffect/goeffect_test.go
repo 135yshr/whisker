@@ -247,7 +247,8 @@ func TestAVariableOfAnotherPackageThatIsChanged(t *testing.T) {
 
 // The digest of what a function runs follows each part of it, and nothing else.
 func TestSource(t *testing.T) {
-	const lib = `type T struct{ N int }
+	const lib = `import enc "encoding/base64"
+type T struct{ N int }
 const c = 2
 var a = []int{1}
 var b = []int{2}
@@ -256,7 +257,7 @@ func init() { tab[0] = 1 }
 func init() { tab[0] = tab[0] * 2 }
 // F gives a number.
 func F(t T) int { return g(t) + a[0] - b[0] + tab[0] }
-func g(t T) int { return t.N * c }
+func g(t T) int { return t.N * c + len(enc.StdEncoding.EncodeToString(nil)) }
 func other() int { return 1 }`
 	digest := func(src string) string {
 		j, eff := analyzer(t, map[string]string{"lib": src}).Func("m/lib", "F")
@@ -275,6 +276,7 @@ func other() int { return 1 }`
 		{"T struct{ N int }", "T struct{ M, N int }", false},
 		{"T struct{ N int }", "T struct{ N int; in in }\ntype in struct{ n int8 }", false},
 		{"c = 2", "c = 3", false},
+		{"encoding/base64", "encoding/base32", false},
 		{"t.N * c", "t.N + c", false},
 		{"var a = []int{1}\nvar b = []int{2}", "var b = []int{1}\nvar a = []int{2}", false},
 		{"func init() { tab[0] = 1 }\nfunc init() { tab[0] = tab[0] * 2 }", "func init() { tab[0] = tab[0] * 2 }\nfunc init() { tab[0] = 1 }", false},

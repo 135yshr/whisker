@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/runtime/rt"
+	"github.com/135yshr/whisker/runtime/steps"
 )
 
 // A function that keeps something between calls does not pass, though no input
@@ -32,6 +33,32 @@ func TestTrialOfAFunctionThatChangesBetweenCalls(t *testing.T) {
 		calls = 0
 		got := TrialContract("f", []string{"n"}[:len(c.types)], c.types, c.fn, 1, 200)
 		if c.want == "" && got.Outcome != TrialPassed || c.want != "" && (got.Outcome != TrialSkipped || !strings.Contains(got.Message, c.want)) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// The inputs are run again though the trial made all of its steps, and one that
+// then does not end is not the same.
+func TestTrialThatMadeItsStepsRunsAgain(t *testing.T) {
+	withNamed(t, `{}`)
+	calls := 0
+	turn := func(n int) {
+		for range n {
+			steps.Step()
+		}
+	}
+	for name, c := range map[string]struct {
+		fn   func(args ...rt.Value) rt.Value
+		want string
+	}{
+		"the same":      {func(...rt.Value) rt.Value { turn(TrialSteps / 100); return rt.NewInt(1) }, ""},
+		"another":       {func(...rt.Value) rt.Value { calls++; turn(TrialSteps / 100); return rt.NewInt(int64(calls / 101)) }, "0, and then 1"},
+		"one no longer": {func(...rt.Value) rt.Value { calls++; turn(TrialSteps / 100 * (1 + calls/101*9)); return rt.NewInt(1) }, "1, and then no end"},
+	} {
+		calls = 0
+		got := trialContract("f", []string{"n"}, []string{"int"}, c.fn, 1, 10_000, false, &budget{left: TrialSteps}, nil)
+		if c.want == "" && (got.Outcome != TrialPassed || got.Cases < 100) || c.want != "" && (got.Outcome != TrialSkipped || !strings.Contains(got.Message, c.want)) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

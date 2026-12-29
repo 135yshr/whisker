@@ -220,7 +220,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		again.keep(args)
 	}
-	if why := again.differs(names, b); why != "" {
+	if why := again.differs(names, b != nil); why != "" {
 		trial.Outcome, trial.Message = TrialSkipped, why
 		return trial
 	}

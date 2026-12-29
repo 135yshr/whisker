@@ -284,6 +284,23 @@ func F() int { return n[0] }`},
 var xs = []int{1}
 func Inc() int { reflect.ValueOf(xs).Index(0).SetInt(2); return 1 }
 func F() int { return xs[0] }`},
+		{"a regexp that is given another value", `import "regexp"
+var r = regexp.MustCompile("a")
+func F(s string) bool { old := r.MatchString(s); p := r; *p = *regexp.MustCompile("b"); return old }`},
+		{"a part that is a regexp", `import "regexp"
+type T struct{ R regexp.Regexp }
+var t = &T{*regexp.MustCompile("a")}
+func F(s string) bool { old := t.R.MatchString(s); p := t; p.R = *regexp.MustCompile("b"); return old }`},
+		{"a table that hash/crc32 keeps", `import "hash/crc32"
+func F() int { t := crc32.MakeTable(crc32.IEEE); t[0]++; return int(t[0]) }`},
+		{"a table that hash/crc64 keeps", `import "hash/crc64"
+func F() int { t := crc64.MakeTable(crc64.ISO); set(t); return int(t[0]) }
+func set(t *crc64.Table) { t[0]++ }`},
+		{"a map with keys that may be NaN", `import ("fmt"; "math")
+func F() string { return fmt.Sprint(map[float64]int{math.NaN(): 1, math.NaN(): 2}) }`},
+		{"a map with keys that hold a float", `import ("fmt"; "math")
+type k struct{ x complex128; n int }
+func F() string { return fmt.Sprintf("%v", []map[k]int{{k{complex(math.NaN(), 0), 1}: 1}}) }`},
 	} {
 		if _, eff := analyzer(t, map[string]string{"lib": c.src}).Func("m/lib", "F"); eff == nil {
 			t.Errorf("%s: no effect found", c.name)

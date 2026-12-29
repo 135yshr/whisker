@@ -267,6 +267,55 @@ func TestCheckTriesBesideAGenericGoType(t *testing.T) {
 	}
 }
 
+// What a trial builds holds when a property that is not tried is called, and
+// when a Go package is named only by the type of an input.
+func TestWhatIsTriedIsBuiltBesideWhatIsNot(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed)
+	test := strings.TrimSuffix(path, ".wsk") + "_test.wsk"
+	writeGuardFile(t, filepath.Dir(path), filepath.Base(test), "import go \"image\"\n\nfn propFn(f fn(Int) Int) {\n  assert(lib.sum(1) == f(1))\n}\n"+
+		"\neffect fn helper() {\n  propFn(fn(x Int) { x })\n}\n"+
+		"\nfn propPoint(p image.Point) {\n  assert(p.x * p.x != 1000003 * p.y + 5 || p.x == p.x)\n}\n"+
+		"\nfn propSum(n Int) {\n  if n >= 0 && n <= 1000 { assert(lib.sum(n) >= n) }\n}\n")
+	out, errs, _ := checkIn(t, path, test)
+	if !strings.Contains(out, "not proved: property propSum (") || strings.Contains(out+errs, "undefined: ") {
+		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// A function declared inside another has effects of its own, not those of the
+// top-level function of its name; and one that makes a value whose clauses call
+// Go that is only run is tried.
+func TestWhatAFunctionOverGoNames(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, sumIsClosed+"\neffect fn loud() {\n  effect fn quiet() { print(1) }\n  quiet()\n}\n"+
+		"\nfn quiet(n Int) Int\n  ensures result == 1\n{\n  lib.sum(1)\n}\n"+
+		"\ntype Small struct {\n  n Int\n} requires lib.sum(1) == 1 && n >= 0\n"+
+		"\nfn small(n Int) Small\n  requires n >= 0\n  ensures result.n == n\n{\n  Small(n)\n}\n")
+	out, errs, code := checkIn(t, path)
+	if !strings.Contains(out, "not proved: quiet (") || !strings.Contains(out, "not proved: small (") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// That no input meets a requires is not said when that rests on what a function
+// over such Go promises.
+func TestNoInputDoesNotRestOnWhatIsOnlyTried(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := runGoApp(t, "fn two(n Int) Int\n  ensures result == 2\n{\n  lib.sum(1)\n}\n"+
+		"\nfn needs(n Int) Int\n  requires two(n) == 1\n  ensures result == n\n{\n  n\n}\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 || strings.Contains(out+errs, "no input") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
 // guard follows the Go that is only run, through the functions, the variables
 // and the constants of the modules it reaches, and not its comments.
 func TestGuardFollowsTheGoThatIsOnlyRun(t *testing.T) {

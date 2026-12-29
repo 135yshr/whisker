@@ -262,7 +262,7 @@ func (m *memory) meets(wr write) types.Type {
 		}
 	}
 	for _, t := range wr.path {
-		if has(m.direct, t) && !stdStays(t) {
+		if has(m.direct, t) {
 			return t
 		}
 	}
@@ -276,7 +276,7 @@ func (m *memory) meets(wr write) types.Type {
 	if wr.isSlice {
 		held = m.inArray
 	}
-	if last := wr.path[len(wr.path)-1]; has(held, last) && !stdStays(last) {
+	if last := wr.path[len(wr.path)-1]; has(held, last) {
 		return last
 	}
 	return nil
@@ -285,7 +285,7 @@ func (m *memory) meets(wr write) types.Type {
 // meetsPart answers a part of a value of type t that a reference in m may be to:
 // writing the whole writes it. inArray says that t is in an array.
 func (m *memory) meetsPart(t types.Type, inArray bool) types.Type {
-	if (has(m.pointed, t) || inArray && has(m.direct, t)) && !stdStays(t) {
+	if has(m.pointed, t) || inArray && has(m.direct, t) {
 		return t
 	}
 	if isClosed(t) {

@@ -115,8 +115,8 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	case c.inContractClause:
 		c.addError(pos, "a contract clause must be pure, so it cannot %s", what)
 	case f != nil && !f.pure:
-		if _, noted := c.info.Effects[f.name]; !noted {
-			c.info.Effects[f.name] = what
+		if _, noted := c.info.Effects[c.topFunc]; !noted {
+			c.info.Effects[c.topFunc] = what
 		}
 	case f != nil:
 		c.doubt(f)

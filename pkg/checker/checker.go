@@ -112,8 +112,9 @@ type TypeInfo struct {
 	// have no side effects (types.GoEffects): a pure function may call it, and
 	// what it does is known by running it alone.
 	GoRun map[*ast.MemberExpr]types.GoMember
-	// Effects says, of each function that may have side effects, an effect fn or
-	// one a test runner runs, what it was first found to do that has some.
+	// Effects says, of each top-level function that may have side effects, an
+	// effect fn or one a test runner runs, what it, or a function declared in
+	// it, was first found to do that has some.
 	// An assertion is not said: it does nothing but stop a run.
 	Effects map[string]string
 	// Unshown says, of each top-level function, what it was first found to do

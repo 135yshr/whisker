@@ -42,20 +42,28 @@ func (p *repeater) keep(args []rt.Value) {
 	}
 }
 
-// differs makes the calls again, within the steps of b, and says how one of
-// them came to something else, or "".
-func (p *repeater) differs(names []string, b *budget) string {
+// differs makes the calls again, and says how one of them came to something
+// else, or "". They have steps of their own when counted, as many as a trial
+// has: the calls fitted in those once, so that each is made again at least once
+// unless they now make more.
+func (p *repeater) differs(names []string, counted bool) string {
+	var b *budget
+	if counted {
+		b = &budget{left: TrialSteps}
+	}
 	for made := 0; len(p.calls) > 0 && made < max(repeatCalls, len(p.calls)); {
 		for _, c := range p.calls {
-			if b.spent() {
+			if made >= len(p.calls) && b.spent() {
 				return ""
 			}
 			made++
 			f, slow := b.call(p.call, c.args)
 			now := "what breaks its contract"
 			switch {
+			case slow && made > len(p.calls) && b.spent():
+				return "" // cut short by the end of the steps, not of its own
 			case slow:
-				continue
+				now = "no end within the steps a run has"
 			case f == nil && p.last != nil:
 				now = formatValue(p.last)
 			}

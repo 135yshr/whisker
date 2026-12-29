@@ -205,6 +205,10 @@ func (w *walk) source() string {
 			case *types.TypeName:
 				typed(o.Type())
 			}
+			// Which package a name is of is written in the imports of the file.
+			if o := it.p.info.ObjectOf(id); o != nil && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
+				parts[fmt.Sprintf("%s is of %s", o.Name(), o.Pkg().Path())] = true
+			}
 			return true
 		})
 	}

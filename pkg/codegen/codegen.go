@@ -488,6 +488,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 			if dialect.HasPrefix(fn.Name, prefixes.Prop) {
 				if err := g.addPropFunc(fn); err != nil && g.tryProps {
 					g.notTried[fn.Name] = strings.TrimPrefix(err.Error(), "error: ")
+					g.funcs = append(g.funcs, g.genFuzzBodyFunc(fn)) // others may call it
 				} else if err != nil {
 					return "", err
 				}

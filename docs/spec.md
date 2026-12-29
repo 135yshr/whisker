@@ -4094,12 +4094,15 @@ command says how to install it and exits 1.
 A function that calls Go that is not read but is
 [only run](#go-that-is-only-run), itself or through a function it calls, is never
 proved, since nothing but a run tells what that Go does. Neither is one that takes
-a struct of a Go package, which may be a nil pointer from Go. Its contract is
-tried as one that is not proved is, with these differences:
+a struct of a Go package and calls Go, since that may be a nil pointer from Go (one
+that only reads the fields of such a struct is `skipped`, and `check` fails on it).
+Its contract is tried as one that is not proved is, with these differences:
 
 - it is given 10,000 inputs, or as many as `WHISKER_PROP_COUNT` sets when that is
-  more. The trial counts when at least 100 of them met its `requires` and ended,
-  however many were dropped, and says so when they were fewer;
+  more. A trial ends sooner when it has made the [steps a run
+  has](#how-much-a-run-is-given), so what it says it tried may be less. The trial
+  counts when at least 100 of them met its `requires` and ended, and more ended
+  than did not, however many were dropped, and says so when they were fewer;
 - part of the inputs are made of the strings, characters and numbers written in
   the Go it reaches and in the Whisker functions and clauses it reads, and of
   characters that code reading text often treats apart, since those are what its
@@ -4109,8 +4112,8 @@ tried as one that is not proved is, with these differences:
   fields is exported and is a number, a `Bool`, a string, or a slice or a struct of
   these. A nil pointer is not tried;
 - once they are run, up to 100 of the inputs are run again. A function that gives
-  another result then, or breaks its contract, keeps something between calls, and
-  counts as not tried;
+  another result then, breaks its contract or does not end, keeps something
+  between calls, and counts as not tried;
 - a function with no parameters has a single input, and one with a `requires` alone is
   tried for whether it stops on a defect.
 

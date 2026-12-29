@@ -218,6 +218,9 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 	if path == "fmt" {
 		w.formatted(it, fn, call)
 	}
+	if name == "MakeTable" { // of hash/crc32 and hash/crc64, which keep the tables they give
+		w.roots.add(sig.Results().At(0).Type())
+	}
 	for i, arg := range call.Args {
 		var param types.Type
 		switch last := sig.Params().Len() - 1; {
@@ -383,12 +386,16 @@ func (w *walk) formatted(it *item, fn *types.Func, call *ast.CallExpr) {
 }
 
 // tellsItself reports whether fmt writes a value of type t by verb without an
-// address: a value with none in it, or one that says what it is written as.
+// address, and the same each time: a value with none in it, or one that says
+// what it is written as. fmt sorts the keys of a map, which leaves those that
+// are NaN in any order.
 func tellsItself(t types.Type, verb rune) bool {
 	hidden := holds(t, func(t types.Type) bool {
-		switch t.Underlying().(type) {
+		switch u := t.Underlying().(type) {
 		case *types.Pointer, *types.Interface:
 			return true
+		case *types.Map:
+			return holds(u.Key(), isFloat)
 		case *types.Struct:
 			n, ok := types.Unalias(t).(*types.Named)
 			return ok && IsStdPath(pkgPath(n))
@@ -396,6 +403,11 @@ func tellsItself(t types.Type, verb rune) bool {
 		return isFuncOrChan(t)
 	})
 	return !hidden || strings.ContainsRune("vsqwxXT", verb) && hasText(t)
+}
+
+func isFloat(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&(types.IsFloat|types.IsComplex) != 0
 }
 
 // hasText reports whether t has the method Error or String.

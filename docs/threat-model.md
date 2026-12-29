@@ -43,8 +43,8 @@ it, not that it is what was wanted.
 - **A contract on an `effect fn`.** It is checked when the program runs and is
   never proved. `check` passes, names it, and says in its last line how many
   contracts are not proved.
-- **A contract that was only tried.** 10,000 inputs that did not break it are not
-  every input, and none of them is a nil pointer from Go. `check` passes, so read
+- **A contract that was only tried.** The inputs that did not break it, 10,000 at
+  most unless more are asked for and 100 at least, are not every input, and none of them is a nil pointer from Go. `check` passes, so read
   its last line: `All checks passed, but ...` is not a proof of those it counts.
 - **Go that is wrongly taken to have no side effects.** Go that is only run is gone
   over in source for effects, and the standard library by a list. What the list says

@@ -696,6 +696,9 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 					if skip == "" {
 						skip = skippedCallee(callee, c)
 					}
+					if promises(cf) {
+						o.rep.NoInput = false // it may rest on what the callee promises
+					}
 				case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 					reason = fmt.Sprintf("it relies on the contract of %s, which is %s", callee, c.notProved())
 				}
@@ -714,7 +717,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			skip = typeSkip
 		}
 		// That there is no input rests on nothing a skipped callee or type
-		// says, since it says nothing, so it stands.
+		// that promises nothing says, so it stands.
 		if !o.rep.NoInput {
 			o.skipped = skip
 		}

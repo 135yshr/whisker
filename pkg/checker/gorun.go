@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/types"
@@ -37,19 +38,31 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 		effect  bool
 	}
 	owns := map[string]*own{}
+	newOwn := func(effect bool) *own {
+		return &own{map[string]types.GoMember{}, map[string]bool{}, map[rune]bool{}, map[int64]bool{}, map[string]bool{}, effect}
+	}
+	// Making a value of a type runs its clauses, so a type is as a function
+	// that names what they do, under its name after typeMark, and what makes a
+	// value of it, or is given one, names it.
+	const typeMark = "type "
 	for _, stmt := range prog.Stmts {
-		if fn, ok := stmt.(*ast.FuncStmt); ok {
-			owns[fn.Name] = &own{map[string]types.GoMember{}, map[string]bool{}, map[rune]bool{}, map[int64]bool{}, map[string]bool{},
-				info.Effects[fn.Name] != "" || info.Unshown[fn.Name] != ""}
+		switch s := stmt.(type) {
+		case *ast.FuncStmt:
+			owns[s.Name] = newOwn(info.Effects[s.Name] != "" || info.Unshown[s.Name] != "")
+		case *ast.StructStmt:
+			owns[typeMark+s.Name] = newOwn(false)
+		case *ast.AliasStmt:
+			owns[typeMark+s.Name] = newOwn(false)
+		case *ast.NewTypeStmt:
+			owns[typeMark+s.Name] = newOwn(false)
 		}
 	}
-	for _, stmt := range prog.Stmts {
-		fn, ok := stmt.(*ast.FuncStmt)
-		if !ok {
-			continue
+	lookIn := func(o *own, takesGo bool, nodes ...ast.Node) {
+		nameType := func(name string) {
+			if owns[typeMark+name] != nil {
+				o.funcs[typeMark+name] = true
+			}
 		}
-		o := owns[fn.Name]
-		takesGo := info.takesGoStruct(fn.Name)
 		note := func(m *ast.MemberExpr) {
 			member, runs := info.GoRun[m]
 			if !runs && takesGo {
@@ -67,6 +80,7 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 				case *ast.MemberExpr:
 					note(n)
 				case *ast.Ident:
+					nameType(n.Name)
 					if info.FuncRefs[n] && owns[n.Name] != nil {
 						o.funcs[n.Name] = true
 					}
@@ -91,9 +105,48 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 				}
 			}
 		}
-		look(fn)
-		for _, c := range slices.Concat(fn.Requires, fn.Ensures) {
-			look(c)
+		for _, n := range nodes {
+			if t, ok := n.(ast.TypeExpr); ok {
+				for _, name := range typeNames(t) {
+					nameType(name)
+				}
+				continue
+			}
+			look(n)
+		}
+	}
+	for _, stmt := range prog.Stmts {
+		switch s := stmt.(type) {
+		case *ast.FuncStmt:
+			nodes := []ast.Node{s}
+			for _, c := range slices.Concat(s.Requires, s.Ensures) {
+				nodes = append(nodes, c)
+			}
+			for _, p := range s.Params {
+				if p.TypeAnn != nil {
+					nodes = append(nodes, p.TypeAnn)
+				}
+			}
+			lookIn(owns[s.Name], info.takesGoStruct(s.Name), nodes...)
+		case *ast.StructStmt:
+			var nodes []ast.Node
+			for _, c := range s.Requires {
+				nodes = append(nodes, c)
+			}
+			fields := slices.Clone(s.Fields)
+			for _, v := range s.Variants {
+				fields = append(fields, v.Fields...)
+			}
+			for _, f := range fields {
+				if f.TypeAnn != nil {
+					nodes = append(nodes, f.TypeAnn)
+				}
+			}
+			lookIn(owns[typeMark+s.Name], false, nodes...)
+		case *ast.AliasStmt:
+			lookIn(owns[typeMark+s.Name], false, s.Original)
+		case *ast.NewTypeStmt:
+			lookIn(owns[typeMark+s.Name], false, s.Wrapped)
 		}
 	}
 	for changed := true; changed; {
@@ -116,6 +169,9 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 	}
 	out := make(map[string]Mentions, len(owns))
 	for name, o := range owns {
+		if strings.HasPrefix(name, typeMark) {
+			continue
+		}
 		m := Mentions{Strings: sorted(o.strings), Runes: sorted(o.runes), Ints: sorted(o.ints), Effect: o.effect}
 		for _, key := range slices.Sorted(maps.Keys(o.goRun)) {
 			m.GoRun = append(m.GoRun, o.goRun[key])
@@ -123,6 +179,30 @@ func (info *TypeInfo) MentionsOf(prog *ast.Program) map[string]Mentions {
 		out[name] = m
 	}
 	return out
+}
+
+// typeNames are the names written in a type, of a program's own types and of
+// others.
+func typeNames(t ast.TypeExpr) []string {
+	var names []string
+	var look func(t ast.TypeExpr)
+	look = func(t ast.TypeExpr) {
+		switch t := t.(type) {
+		case *ast.NamedType:
+			if t.Pkg == "" {
+				names = append(names, t.Name)
+			}
+			for _, a := range t.Args {
+				look(a)
+			}
+		case *ast.TupleTypeExpr:
+			for _, e := range t.Elems {
+				look(e)
+			}
+		}
+	}
+	look(t)
+	return names
 }
 
 // NotRead says that the Go function member, one of GoRun, is Go that is not

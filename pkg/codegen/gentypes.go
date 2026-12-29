@@ -95,6 +95,9 @@ func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) 
 		if !g.genDeclared[d.name] {
 			g.genDeclared[d.name] = true
 			g.genDecls = append(g.genDecls, d)
+			if d.goRef != "" { // declareCall names it, once the imports are written
+				g.markPackageUsed(d.goPkg)
+			}
 		}
 	}
 	return name, ""
@@ -372,7 +375,6 @@ func (g *Generator) declareCall() string {
 	b.WriteString("rt_testing.Declare(\n")
 	for _, d := range g.genDecls {
 		if d.goRef != "" {
-			g.markPackageUsed(d.goPkg)
 			fmt.Fprintf(&b, "\t\trt_testing.GoStruct[%s](%q),\n", d.goRef, d.name)
 			continue
 		}
