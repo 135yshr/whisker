@@ -607,6 +607,7 @@ github.com/135yshr/whisker/pkg/verify TestTheModelEvaluatesCallsBeforeTheOtherOp
 github.com/135yshr/whisker/pkg/verify TestTheModelOfALoopOverStringsAgreesWithGo 17.1
 github.com/135yshr/whisker/pkg/verify TestTheModelOfAppendsToAParameterAgreesWithGo 18.6
 github.com/135yshr/whisker/pkg/verify TestTheModelOfArraysAgreesWithGo 11.0
+github.com/135yshr/whisker/pkg/verify TestTheModelOfBuffersAgreesWithGo 13.0
 github.com/135yshr/whisker/pkg/verify TestTheModelOfFoldsAgreesWithGo 12.7
 github.com/135yshr/whisker/pkg/verify TestTheModelOfLoopsInsideLoopsAgreesWithGo 25.2
 github.com/135yshr/whisker/pkg/verify TestTheModelOfLoopsThatBreakOrContinueAgreesWithGo 20.7
