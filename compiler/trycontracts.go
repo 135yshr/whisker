@@ -99,6 +99,9 @@ type trialRun struct {
 	count int
 	// values are what the inputs are made of, "" for none in particular.
 	values string
+	// counting has the trial count the inputs that break the contract (see
+	// rttesting.EnvTrialCount).
+	counting bool
 }
 
 // maxTrialValues is how many bytes the text of the values of a trial may be:
@@ -125,14 +128,20 @@ func (c *Compiler) trialRun(site *buildSite, m checker.Mentions, seed uint64, co
 	slices.Sort(v.Runes)
 	slices.Sort(v.Ints)
 	v.Strings, v.Runes, v.Ints = slices.Compact(v.Strings), slices.Compact(v.Runes), slices.Compact(v.Ints)
+	run.values = trialValuesText(v)
+	return run
+}
+
+// trialValuesText writes v as the environment of a trial holds it, leaving
+// values out until it fits, and "" when it cannot be written.
+func trialValuesText(v rttesting.TrialValues) string {
 	for {
 		text, err := json.Marshal(v)
 		if err != nil {
-			return run
+			return ""
 		}
 		if len(text) <= maxTrialValues {
-			run.values = string(text)
-			return run
+			return string(text)
 		}
 		// Every other one is left out, so that what is kept is from all of them.
 		v.Strings, v.Runes, v.Ints = half(v.Strings), half(v.Runes), half(v.Ints)
@@ -180,12 +189,16 @@ func runTrials(bin string, tried []string, given func(fn string) trialRun, out *
 // a run that could not be made at all, or a *verify.Interrupted.
 func runTrial(bin, fn string, given trialRun) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer
-	err = runAlone(bin, []string{
+	env := []string{
 		rttesting.EnvPropSeed + "=" + strconv.FormatUint(given.seed, 10),
 		rttesting.EnvPropCount + "=" + strconv.Itoa(given.count),
 		rttesting.EnvTrialFunc + "=" + fn,
 		rttesting.EnvTrialValues + "=" + given.values,
-	}, &stdout, &stderr)
+	}
+	if given.counting {
+		env = append(env, rttesting.EnvTrialCount+"=1")
+	}
+	err = runAlone(bin, env, &stdout, &stderr)
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
 		return nil, "", stopped
 	}

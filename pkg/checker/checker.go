@@ -661,6 +661,26 @@ func (c *Checker) nearHint(name string) string {
 	return "; did you mean " + strings.Join(best[:min(len(best), 3)], " or ") + "?"
 }
 
+// Nearest are the names, of names, that name may have been meant as: those
+// fewest edits away, letter case apart, and no more than two, at most three
+// of them in order.
+func Nearest(name string, names []string) []string {
+	if utf8.RuneCountInString(name) > 64 {
+		return nil
+	}
+	best, bestAt := []string{}, 2
+	for _, other := range names {
+		switch d := editDistance(strings.ToLower(name), strings.ToLower(other)); {
+		case d < bestAt:
+			best, bestAt = []string{other}, d
+		case d == bestAt:
+			best = append(best, other)
+		}
+	}
+	slices.Sort(best)
+	return best[:min(len(best), 3)]
+}
+
 // editDistance is how many characters must be added, removed or changed, or
 // neighbors swapped, to turn a into b.
 func editDistance(a, b string) int {
