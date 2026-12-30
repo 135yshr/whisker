@@ -129,11 +129,11 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	}
 	parts := []string{d.name}
 	for _, p := range d.fixed {
-		parts = append(parts, p.name)
+		parts = append(parts, varRef(p.name))
 	}
 	parts = append(parts, atom(hi), atom(lo))
 	for _, a := range d.accs {
-		parts = append(parts, a.name)
+		parts = append(parts, varRef(a.name))
 	}
 	call := strings.Join(parts, " ")
 	t.b.calls[d.name] = true
@@ -324,7 +324,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	}
 	args := make([]string, 0, len(d.fixed)+1)
 	for _, p := range d.fixed {
-		args = append(args, p.name)
+		args = append(args, varRef(p.name))
 	}
 	args = append(args, l.hi)
 	text = strings.ReplaceAll(text, loopArgs, strings.Join(args, " "))
@@ -397,7 +397,7 @@ func (l *goLoop) end() string {
 	}
 	names := make([]string, len(l.accs))
 	for i, a := range l.accs {
-		names[i] = a.name
+		names[i] = varRef(a.name)
 	}
 	out := names[0]
 	if len(names) > 1 {
@@ -419,7 +419,7 @@ func (t *goTranslator) next() string {
 		parts = append(parts, "("+l.counter+" + 1)")
 	}
 	for _, a := range l.accs {
-		parts = append(parts, a.name)
+		parts = append(parts, varRef(a.name))
 	}
 	return t.lines(t.st.take()) + strings.Join(parts, " ")
 }

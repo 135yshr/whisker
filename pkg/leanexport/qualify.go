@@ -3,6 +3,7 @@ package leanexport
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +33,7 @@ var (
 	// funBinder is a parameter of a lambda, and patternBinders the pattern of
 	// an arm, whose names it binds, used or not.
 	funBinder      = regexp.MustCompile(`\((«[^»]*»|[\p{L}_][^\s().:]*) : `)
-	patternBinders = regexp.MustCompile(`\| ([^|\n]*?) =>`)
+	patternBinders = regexp.MustCompile(`(?m)(?:^|[^|])\| ([^|\n]*?) =>`)
 )
 
 // bindings are the names the term of a definition or of a clause binds, with
@@ -42,12 +43,15 @@ func bindings(term string, params []param) map[string]bool {
 	for _, p := range params {
 		bound[name(p.name)] = true
 	}
-	for _, re := range []*regexp.Regexp{letBinder, funBinder, patternBinders} {
+	for _, re := range []*regexp.Regexp{letBinder, funBinder} {
 		for _, m := range re.FindAllStringSubmatch(term, -1) {
 			for _, v := range leanName.FindAllString(m[1], -1) {
 				bound[v] = true
 			}
 		}
+	}
+	for _, at := range patternNames(term) {
+		bound[term[at[0]:at[1]]] = true
 	}
 	// A variable the term reads is bound where it reads it.
 	for _, at := range leanName.FindAllStringIndex(term, -1) {
@@ -56,6 +60,26 @@ func bindings(term string, params []param) map[string]bool {
 		}
 	}
 	return bound
+}
+
+// patternNames are where the patterns of the term's arms bind names: not the
+// constructors they name, nor the types their literals are said to be of.
+func patternNames(term string) [][]int {
+	var out [][]int
+	for _, m := range patternBinders.FindAllStringSubmatchIndex(term, -1) {
+		for _, at := range leanName.FindAllStringIndex(term[m[2]:m[3]], -1) {
+			from, to := m[2]+at[0], m[2]+at[1]
+			w, before := term[from:to], term[:from]
+			// `some x` and `| none` are Option's, where (some, none) binds two
+			// variables of those names.
+			ctor := w == "some" && strings.HasPrefix(term[to:], " ") || w == "none" && strings.HasSuffix(before, "| ")
+			if ctor || strings.Contains(w, ".") || strings.HasSuffix(before, ".") || strings.HasSuffix(before, " : ") {
+				continue
+			}
+			out = append(out, []int{from, to})
+		}
+	}
+	return out
 }
 
 // qualified is the term of the definition n, with each name of the file that
@@ -82,6 +106,12 @@ func (e *exporter) fromNamespace(term string, params []param, n string, calls ma
 		globals[t.name] = true
 	}
 	maps.Copy(globals, e.modelsUsed)
+	hidden := e.hiddenIn(n)
+	for v := range bound {
+		if e.fromRoot(v) != "" {
+			hidden[v] = true
+		}
+	}
 	var out strings.Builder
 	done := 0
 	for _, at := range leanName.FindAllStringIndex(term, -1) {
@@ -101,26 +131,93 @@ func (e *exporter) fromNamespace(term string, params []param, n string, calls ma
 		}
 	}
 	out.WriteString(term[done:])
-	return strings.ReplaceAll(out.String(), varMark, "")
+	return strings.ReplaceAll(e.rooted(out.String(), hidden), varMark, "")
 }
 
-// sumType is Lean's type Sum, or a constructor of it, where a definition names
-// it: no part of a longer name.
-var sumType = regexp.MustCompile(`(^|[^.\p{L}\p{N}_'«])Sum($|\.inl\b|\.inr\b|[^.\p{L}\p{N}_'»])`)
+// The file writes names of Lean's own too: types, the constructors of Option
+// and Sum, pure, and the file's namespace. A declaration of a Go package, a
+// function, a struct or a field of one named as one of them, hides it in what
+// is written inside that package, and so does a variable named as one of them.
+// Where one does, Lean's is written from the root, _root_.Sum; where none
+// does, as it is.
 
-// unshadowedSum is the text of the definition n with Lean's Sum written from
-// the root where a Go function named Sum hides it: in the definitions of its
-// package from its own on, declared being those written so far.
-func unshadowedSum(n string, declared map[string]bool, text string) string {
-	for d := range declared {
-		pkg, found := strings.CutSuffix(d, ".Sum")
-		if found && (n == d || strings.HasPrefix(n, pkg+".")) {
-			// Twice, as two of them can share the character between.
-			for range 2 {
-				text = sumType.ReplaceAllString(text, "${1}_root_.Sum${2}")
-			}
-			return text
+// coreNames are those names, each with how it is written from the root.
+var coreNames = map[string]string{"some": "_root_.Option.some", "none": "_root_.Option.none", "pure": "_root_.Pure.pure"}
+
+func init() {
+	for n := range strings.FieldsSeq(`Sum Option Except List Bool Int Nat Unit Prod Pure Int8 Int16 Int32 Int64
+		UInt8 UInt16 UInt32 UInt64`) {
+		coreNames[n] = "_root_." + n
+	}
+}
+
+// fromRoot is how the name w of Lean's is written from the root, "" when it
+// is not one.
+func (e *exporter) fromRoot(w string) string {
+	if w == e.lang {
+		return "_root_." + w
+	}
+	return coreNames[w]
+}
+
+// hiddenIn are the names of Lean's that a declaration written so far hides in
+// the declaration n: one inside a namespace n is in, or n itself.
+func (e *exporter) hiddenIn(n string) map[string]bool {
+	hidden := map[string]bool{}
+	for d := range e.declared {
+		at := strings.LastIndex(d, ".")
+		if at < 0 {
+			// What the program declares is in no package.
+			continue
+		}
+		if last := d[at+1:]; e.fromRoot(last) != "" && (n == d || strings.HasPrefix(n, d[:at+1])) {
+			hidden[last] = true
 		}
 	}
-	return text
+	return hidden
+}
+
+// funHead is the parameters of a lambda, up to its arrow.
+var funHead = regexp.MustCompile(`\bfun \([^\n]*?=>`)
+
+// rooted is the term with each name of Lean's that hidden has written from
+// the root. A variable, which is marked, a field, and what the term binds are
+// left as they are.
+func (e *exporter) rooted(term string, hidden map[string]bool) string {
+	if len(hidden) == 0 {
+		return term
+	}
+	heads := funHead.FindAllStringIndex(term, -1)
+	lets := letBinder.FindAllStringSubmatchIndex(term, -1)
+	patterns := patternNames(term)
+	binds := func(at []int) bool {
+		if slices.ContainsFunc(patterns, func(p []int) bool { return p[0] == at[0] }) {
+			return true
+		}
+		rest := term[at[1]:]
+		before := term[:at[0]]
+		if strings.HasPrefix(rest, " := ") && (strings.HasSuffix(before, "{ ") || strings.HasSuffix(before, ", ") || strings.HasSuffix(before, " with ")) {
+			return true // a field of a structure written out
+		}
+		if slices.ContainsFunc(lets, func(l []int) bool { return l[2] <= at[0] && at[1] <= l[3] }) {
+			return true
+		}
+		return strings.HasPrefix(rest, " : ") && slices.ContainsFunc(heads, func(h []int) bool { return h[0] <= at[0] && at[1] <= h[1] })
+	}
+	var out strings.Builder
+	done := 0
+	for _, at := range leanName.FindAllStringIndex(term, -1) {
+		if strings.HasSuffix(term[:at[0]], ".") || strings.HasPrefix(term[at[1]:], varMark) {
+			continue
+		}
+		head, _, dotted := strings.Cut(term[at[0]:at[1]], ".")
+		if !hidden[head] || !dotted && binds(at) {
+			continue
+		}
+		out.WriteString(term[done:at[0]])
+		out.WriteString(e.fromRoot(head))
+		done = at[0] + len(head)
+	}
+	out.WriteString(term[done:])
+	return out.String()
 }

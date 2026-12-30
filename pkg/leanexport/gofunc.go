@@ -198,9 +198,20 @@ func (e *exporter) goStructOf(t goreader.Type) *goStruct {
 func (e *exporter) structure(s *goStruct) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "structure %s where\n", s.name)
+	// A field hides Lean's name from those after it.
+	hidden := e.hiddenIn(s.name + ".")
+	var fields []string
 	for _, f := range s.t.Fields {
 		ty, _ := e.goType(f.Type)
-		fmt.Fprintf(&b, "  %s : %s\n", goIdent(f.Name), ty)
+		n := goIdent(f.Name)
+		fmt.Fprintf(&b, "  %s : %s\n", n, e.rooted(ty, hidden))
+		if e.fromRoot(n) != "" {
+			hidden[n] = true
+		}
+		fields = append(fields, s.name+"."+n)
+	}
+	for _, f := range append(fields, s.name) {
+		e.declared[f] = true
 	}
 	b.WriteString("  deriving Repr, Inhabited, DecidableEq\n")
 	return b.String()

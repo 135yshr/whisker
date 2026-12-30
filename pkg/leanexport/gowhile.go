@@ -55,13 +55,15 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 	}
 	parts := []string{d.name}
 	for _, p := range d.fixed {
-		parts = append(parts, p.name)
+		parts = append(parts, varRef(p.name))
 	}
 	names := make([]string, len(d.accs))
 	for i, a := range d.accs {
 		names[i] = a.name
 	}
-	parts = append(parts, names...)
+	for _, n := range names {
+		parts = append(parts, varRef(n))
+	}
 	call := strings.Join(parts, " ")
 	t.b.calls[d.name] = true
 	stops := t.e.stops[d.name]
@@ -199,7 +201,7 @@ func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 	}
 	args := ""
 	for _, p := range d.fixed {
-		args += " " + p.name
+		args += " " + varRef(p.name)
 	}
 	text = strings.ReplaceAll(text, " "+loopArgs, args)
 

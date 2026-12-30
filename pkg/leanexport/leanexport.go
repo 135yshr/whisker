@@ -487,6 +487,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var defs strings.Builder
 	// The structs of the Go functions written come first, each after those
 	// it holds.
+	// e.declared are the names declared so far, which hide Lean's of the
+	// same name (see hiddenIn).
+	e.declared = map[string]bool{}
 	for _, s := range e.goStructOrder {
 		if s.why == "" {
 			defs.WriteString("\n" + e.structure(s))
@@ -498,12 +501,13 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	// Then the tables of the Go packages.
 	for _, g := range e.tablesOf(bodies, names...) {
-		defs.WriteString("\n" + g.text)
+		hidden := e.hiddenIn(g.name)
+		defs.WriteString("\n" + e.rooted(g.text, hidden))
+		e.declared[g.name] = true
 	}
-	written := map[string]bool{}
 	for _, g := range groups {
 		for _, n := range g {
-			written[n] = true
+			e.declared[n] = true
 		}
 		defs.WriteString("\n")
 		if len(g) > 1 {
@@ -514,7 +518,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				defs.WriteString("\n")
 			}
 			bodies[n].fixpoint = bodies[n].run && (len(g) > 1 || bodies[n].recursive || bodies[n].calls[n])
-			defs.WriteString(unshadowedSum(n, written, e.def(n, bodies[n])))
+			defs.WriteString(e.def(n, bodies[n]))
 			if bodies[n].requiresOf != nil {
 				continue
 			}
@@ -575,7 +579,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	// Whether a definition or a theorem written is of Whisker.Run, which the
 	// file then imports.
-	usesRun := strings.Contains(defs.String(), " : "+lang+".Run ") || strings.Contains(defs.String(), "Run.Ends (")
+	usesRun := strings.Contains(defs.String(), " : "+lang+".Run ") || strings.Contains(defs.String(), " : _root_."+lang+".Run ") || strings.Contains(defs.String(), "Run.Ends (")
 	if usesRun {
 		notes = append(notes, noteRun)
 	}
@@ -734,6 +738,8 @@ type exporter struct {
 	resultName string
 	using      map[string]bool
 	typeParams map[int]string
+	// declared are the names of the declarations written so far.
+	declared map[string]bool
 }
 
 // nameDeclared reports whether the file declares n, or a name inside n: a
@@ -1958,8 +1964,8 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		// A name or an expression as a pattern is compared with the subject
 		// as == compares them.
 		if p, ok := a.Pattern.(*ast.LiteralPattern); ok {
-			if err := t.errorsCompared(p.Value, e.Subject, st, p.Value, ""); err != nil {
-				return "", "", err
+			if cerr := t.errorsCompared(p.Value, e.Subject, st, p.Value, ""); cerr != nil {
+				return "", "", cerr
 			}
 		}
 		arms.tests = append(arms.tests, t.st.aside(func() { cond, err = t.patternTest(a.Pattern, binder) }))
@@ -2386,8 +2392,13 @@ func (e *exporter) def(n string, b *body) string {
 		n = name(n)
 	}
 	fmt.Fprintf(&head, "def %s", n)
+	// A parameter hides Lean's name from the types after it.
+	hidden := e.hiddenIn(n)
 	for _, p := range b.params {
-		fmt.Fprintf(&head, " (%s : %s)", name(p.name), p.typ)
+		fmt.Fprintf(&head, " (%s : %s)", name(p.name), e.rooted(p.typ, hidden))
+		if v := name(p.name); e.fromRoot(v) != "" {
+			hidden[v] = true
+		}
 	}
 	term := e.qualified(n, b)
 	measure := ""
@@ -2395,21 +2406,21 @@ func (e *exporter) def(n string, b *body) string {
 		measure = b.measure + "\n"
 	}
 	if b.run {
-		fmt.Fprintf(&head, " : %s.Run %s := do", e.lang, atom(b.ret))
+		head.WriteString(e.rooted(fmt.Sprintf(" : %s.Run %s", e.lang, atom(b.ret)), hidden) + " := do")
 		if b.fixpoint {
 			measure = "partial_fixpoint\n"
 		}
 		return head.String() + "\n" + indent(term) + "\n" + measure
 	}
 	if b.monadic {
-		fmt.Fprintf(&head, " : Except %s %s := do", e.defect, atom(b.ret))
+		head.WriteString(e.rooted(fmt.Sprintf(" : Except %s %s", e.defect, atom(b.ret)), hidden) + " := do")
 		held, failed := "__h", "__e"
 		for e.funcs[held] != nil || mentionsAny(term, []string{held, failed}) {
 			held, failed = held+"_", failed+"_"
 		}
 		return head.String() + "\n" + indent(nest(term, held, failed)) + "\n" + measure
 	}
-	fmt.Fprintf(&head, " : %s :=", b.ret)
+	head.WriteString(e.rooted(" : "+b.ret, hidden) + " :=")
 	if !strings.Contains(term, "\n") {
 		return head.String() + " " + term + "\n" + measure
 	}
@@ -2447,7 +2458,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	local := map[string]bool{}
 	for _, p := range b.params {
 		fmt.Fprintf(&binders, " (%s : %s)", name(p.name), p.typ)
-		args = append(args, name(p.name))
+		args = append(args, varRef(name(p.name)))
 		vars[p.name] = p.typ
 		local[p.name] = true
 	}
@@ -2608,7 +2619,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		}
 		taken[tn] = true
 		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i, Stops: clauseStops},
-			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
+			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), strings.ReplaceAll(s, varMark, ""))})
 	}
 	maps.Copy(used, mine)
 	return out, stops, calls, ""

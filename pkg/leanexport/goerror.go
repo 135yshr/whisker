@@ -163,7 +163,7 @@ func (t *fnTranslator) mayHoldGoError(x ast.Expr, typ string) bool {
 // errorsCompared says why a comparison of x with y, the terms of the types xt
 // and yt, is not written: each may hold a Go error. It is nil where one of
 // them holds none.
-func (t *fnTranslator) errorsCompared(of ast.Expr, x ast.Expr, xt string, y ast.Expr, yt string) *unsupported {
+func (t *fnTranslator) errorsCompared(of, x ast.Expr, xt string, y ast.Expr, yt string) *unsupported {
 	if t.errorFree(x, xt) || t.errorFree(y, yt) {
 		return nil
 	}
