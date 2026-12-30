@@ -34,14 +34,20 @@ Whisker's Lean library has these, in the namespace `Whisker`.
 | --- | --- |
 | runs | `Run.Ends.pure`, `bind`, `check`, `mono`, `ite`, `lift`, `loop` |
 | checks of a slice bound or an index | `slice_ok`, `index_ok` |
-| Go's `int` | `i64_len`, `i64_ofNat`, `i64_add`, `i64_sub` |
+| Go's `int` | `i64_len`, `i64_ofNat`, `i64_add`, `i64_sub`, `i64_succ` (one past an index) |
+| a `len` compared with a number | `i64_len_eq` |
 | `take`, `drop` and indexing | `getElem!_take_of_lt`, `getElem!_drop'`, `getElem!_zero_cons`, `eq_cons_getElem!` |
 | the width of a rune | `utf8.decode_width`, `utf8.DecodeRuneInString_width`, `utf8.DecodeLastRuneInString_width` |
 | ASCII | `utf8.decode_ascii`, `utf8.decode_lt_0x80_iff`, `utf8.byte_eq_of_decode`, `utf8.decodeLast_ascii_first`, `utf8.first_rune` |
 | trimming runes off the end | `utf8.Trimmed` (`refl`, `step`, `first`, `length_le`), `utf8.decode_add_decodeLast_le`, `utf8.decode_take` |
-| runes | `utf8.runes_nil`, `runes_cons`, `runes_ascii`, `runes_encode_append`, `decode_encode` |
+| runes | `utf8.runes_nil`, `runes_cons`, `runes_ascii`, `runes_encode_append`, `runes_encodeRunes`, `decode_encode` |
+| the rune at an index | `utf8.runes_drop`, `utf8.DecodeRuneInString_drop_ascii`, `utf8.DecodeRuneInString_drop_encodeRunes` |
+| valid strings and encodings | `utf8.valid_encodeRunes`, `utf8.DecodeRuneInString_encodeRunes`, `utf8.DecodeLastRuneInString_encodeRunes`, `utf8.decodeLast_encode` |
+| how many parts or bytes | `strings.Split_length`, `strings.SplitN_length`, `strings.SplitN_length_le`, `strings.TrimSpace_length` |
+| joining parts back | `strings.Join_Split`, `strings.Join_SplitN` |
+| parsing a number | `strconv.Atoi_ok`, `strconv.ParseInt_ok` |
 
-The `utf8` lemmas are in `Whisker.Std`, and `Run.Ends.loop` in `Whisker.Run`; a file that calls what they are about imports them.
+The `utf8`, `strings` and `strconv` lemmas are in `Whisker.Std`, and `Run.Ends.loop` in `Whisker.Run`; a file that calls what they are about imports them.
 
 ## Traps
 

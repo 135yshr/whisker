@@ -67,6 +67,8 @@ Lemmas of the library for this (the file is in namespace Whisker):
 - i64_len s h : (Int64.ofNat s.length).toInt = s.length for h : s.length < 2^63; i64_ofNat n h;
   i64_add a b lo hi and i64_sub a b lo hi: toInt of a + b and a - b where it does not overflow. Compare
   Int64 by Int64.lt_iff_toInt_lt and Int64.le_iff_toInt_le, and literals by Int64.reduceToInt.
+- i64_succ k : Int64.ofNat k + 1 = Int64.ofNat (k + 1); i64_len_eq l h k : (Int64.ofNat l.length == k) =
+  decide ((l.length : Int) = k.toInt) for h : l.length < 2^63, of a list's len compared with a number.
 - getElem!_take_of_lt, getElem!_drop', getElem!_zero_cons, eq_cons_getElem!.
 `
 
@@ -79,6 +81,12 @@ const loopStdLemmas = `- Runes: utf8.decode_width s (the width is at most s.leng
   (one more trim), .first (t ≠ [] keeps the first rune) and .length_le.
 - utf8.runes_nil, runes_cons, runes_ascii, runes_ascii_append, runes_encode_append, runes_encodeRunes,
   decode_encode.
+- The rune at an index i < s.length: utf8.runes_drop s i (the runes from i are the one decoded there, then
+  those past its width, 1 or more and inside s), utf8.DecodeRuneInString_drop_ascii (s[i]! < 0x80: that
+  byte, width 1), utf8.DecodeRuneInString_drop_encodeRunes p q r (a valid string, at a rune's start).
+- A valid string: utf8.valid_encodeRunes s h gives rs of code points with s = utf8.encodeRunes rs; its first
+  and last rune are utf8.DecodeRuneInString_encodeRunes and utf8.DecodeLastRuneInString_encodeRunes (of
+  utf8.decodeLast, utf8.decodeLast_encode).
 `
 
 // guideDefinitions and guideAnswer are the guide's example.

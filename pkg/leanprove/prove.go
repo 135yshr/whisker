@@ -657,7 +657,10 @@ they are, with no open, set_option or attribute:
 const stdPrompt = `The file also imports Whisker.Std (import Whisker.Std): the models of the functions of Go's strings,
 unicode and unicode/utf8 and of the string builtins, written over a string's bytes and named as the file
 calls them (Whisker.strings.Index, Whisker.utf8.RuneLen), which simp and unfold can open. Among their
-lemmas: Whisker.strings.Join_Split : strings.Join (strings.Split s sep) sep = s.
+lemmas: Whisker.strings.Join_Split : strings.Join (strings.Split s sep) sep = s; strings.Join_SplitN s sep n
+(n ≠ 0), the same of SplitN; strings.Split_length and strings.SplitN_length (at most s.length + 1 parts),
+strings.SplitN_length_le (0 ≤ n.toInt: at most n parts) and strings.TrimSpace_length; strconv.Atoi_ok and
+strconv.ParseInt_ok (no error: the text is a sign and digits, their value is v.toInt, inside the range).
 
 `
 
