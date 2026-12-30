@@ -1,0 +1,199 @@
+package suggest_test
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/formatter"
+	"github.com/135yshr/whisker/pkg/suggest"
+)
+
+var (
+	text   = suggest.Type{Kind: suggest.String}
+	number = suggest.Type{Kind: suggest.Int}
+)
+
+func names(cs []suggest.Candidate) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func source(t *testing.T, cs []suggest.Candidate, name string) string {
+	t.Helper()
+	for _, c := range cs {
+		if c.Name == name {
+			return c.Source
+		}
+	}
+	t.Fatalf("no candidate %s in %v", name, names(cs))
+	return ""
+}
+
+// The claims written for a function follow from its types alone.
+func TestCandidatesFollowTheTypes(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		f    suggest.Func
+		want []string
+		not  []string
+	}{
+		{"text to text", suggest.Func{Name: "Clean", Params: []suggest.Type{text}, Result: &text},
+			[]string{"cleanDoesNotStop", "cleanKeepsLowercase", "cleanKeepsLowercaseWithMarks", "cleanKeepsInk", "cleanLeavesNoHyphen"},
+			[]string{"cleanFitsTheLimit", "cleanIsNotNegative"}},
+		{"text and a width", suggest.Func{Name: "Wrap", Params: []suggest.Type{text, number}, Result: &text},
+			[]string{"wrapFitsTheLimit", "wrapLinesFitTheLimit", "wrapKeepsDigits"}, nil},
+		{"a number alone is not a limit", suggest.Func{Name: "Show", Params: []suggest.Type{number}, Result: &text},
+			[]string{"showDoesNotStop"}, []string{"showFitsTheLimit", "showKeepsDigits"}},
+		{"text to a number", suggest.Func{Name: "Width", Params: []suggest.Type{text}, Result: &number},
+			[]string{"widthIsNotNegative", "widthIsAtMostTwiceTheLength"}, []string{"widthKeepsInk"}},
+		{"a result no claim is written of", suggest.Func{Name: "Parse", Params: []suggest.Type{text}},
+			[]string{"parseDoesNotStop"}, []string{"parseKeepsInk"}},
+	}
+	for _, c := range cases {
+		got := names(suggest.Candidates("example.com/m", "m", c.f))
+		for _, w := range c.want {
+			if !slices.Contains(got, w) {
+				t.Errorf("%s: no %s in %v", c.name, w, got)
+			}
+		}
+		for _, w := range c.not {
+			if slices.Contains(got, w) {
+				t.Errorf("%s: %s is in %v", c.name, w, got)
+			}
+		}
+	}
+}
+
+func TestAFunctionLeftOutHasNoCandidate(t *testing.T) {
+	t.Parallel()
+	f := suggest.Func{Name: "Save", Params: []suggest.Type{text}, LeftOut: suggest.MayHaveEffects}
+	if got := suggest.Candidates("example.com/m", "m", f); len(got) != 0 {
+		t.Errorf("got %v", names(got))
+	}
+}
+
+func TestNumbersAreKeptInRange(t *testing.T) {
+	t.Parallel()
+	small := suggest.Type{Kind: suggest.Int, Bits: 8, Unsigned: true}
+	cs := suggest.Candidates("example.com/m", "m", suggest.Func{Name: "Pad", Params: []suggest.Type{text, number}, Result: &text})
+	if got := source(t, cs, "padDoesNotStop"); !strings.Contains(got, "requires n >= -64\n  requires n <= 64\n") {
+		t.Errorf("the claim that it does not stop takes negative numbers:\n%s", got)
+	}
+	if got := source(t, cs, "padKeepsDigits"); !strings.Contains(got, "requires n >= 0\n  requires n <= 64\n  requires len(toRunes(s)) <= n\n") {
+		t.Errorf("only what fits comes back:\n%s", got)
+	}
+	cs = suggest.Candidates("example.com/m", "m", suggest.Func{Name: "Level", Params: []suggest.Type{small}, Result: &text})
+	if got := source(t, cs, "levelDoesNotStop"); !strings.Contains(got, "requires n >= 0\n  requires n <= 255\n") {
+		t.Errorf("a narrow Go integer:\n%s", got)
+	}
+}
+
+// A keyword, or a path that does not end in the package's name, is imported
+// under a name a program can write.
+func TestThePackageIsNamedAsAProgramCanWriteIt(t *testing.T) {
+	t.Parallel()
+	f := suggest.Func{Name: "Run", Params: []suggest.Type{text}}
+	for _, c := range []struct{ path, pkg, line, call string }{
+		{"example.com/go-things", "things", `import go things "example.com/go-things"`, "things.run(s)"},
+		{"example.com/match", "match", `import go matchPackage "example.com/match"`, "matchPackage.run(s)"},
+		{"example.com/plain", "plain", `import go "example.com/plain"`, "plain.run(s)"},
+	} {
+		got := suggest.Candidates(c.path, c.pkg, f)[0]
+		if !slices.Contains(got.Imports, c.line) || !strings.Contains(got.Source, c.call) {
+			t.Errorf("%s: %v\n%s", c.path, got.Imports, got.Source)
+		}
+	}
+}
+
+// What is printed and written is what `whisker fmt` gives.
+func TestTheProgramIsFormatted(t *testing.T) {
+	t.Parallel()
+	var all []suggest.Candidate
+	for _, f := range []suggest.Func{
+		{Name: "Wrap", Params: []suggest.Type{text, number}, Result: &text},
+		{Name: "Decode", Params: []suggest.Type{text}, Result: &text, Fails: true},
+		{Name: "Width", Params: []suggest.Type{{Kind: suggest.Rune}}, Result: &number},
+	} {
+		all = append(all, suggest.Candidates("example.com/m", "m", f)...)
+	}
+	got := suggest.Program(all)
+	if again := formatter.FormatSource(got, "x.wsk"); again != got {
+		t.Errorf("formatting it again changes it:\n%s", again)
+	}
+}
+
+func TestUniqueRenamesWhatIsTaken(t *testing.T) {
+	t.Parallel()
+	all := [][]suggest.Candidate{
+		{{Name: "aKeepsInk", Source: "fn aKeepsInk() Bool {}\n"}},
+		{{Name: "aKeepsInk", Source: "fn aKeepsInk() Bool {}\n"}},
+	}
+	suggest.Unique(all)
+	if all[1][0].Name != "aKeepsInk2" || !strings.HasPrefix(all[1][0].Source, "fn aKeepsInk2(") {
+		t.Errorf("got %+v", all[1][0])
+	}
+}
+
+func TestClassify(t *testing.T) {
+	t.Parallel()
+	claim := suggest.Candidate{Name: "c"}
+	stops := suggest.Candidate{Name: "c", Stops: true}
+	cases := []struct {
+		name string
+		c    suggest.Candidate
+		t    suggest.Trial
+		want suggest.Class
+	}{
+		{"no input broke it", claim, suggest.Trial{Cases: 100}, suggest.Held},
+		{"one did", claim, suggest.Trial{Cases: 10000, Broken: 1}, suggest.Look},
+		{"five in a hundred", claim, suggest.Trial{Cases: 1000, Broken: 50}, suggest.Look},
+		{"more than that", claim, suggest.Trial{Cases: 1000, Broken: 51}, suggest.Often},
+		{"too few", claim, suggest.Trial{Cases: 99}, suggest.Few},
+		{"too few, though one broke it", claim, suggest.Trial{Cases: 99, Broken: 1}, suggest.Few},
+		{"a stop is not a break of the claim", claim, suggest.Trial{Cases: 1000, Stops: 10}, suggest.Stopping},
+		{"nor one of those tried", claim, suggest.Trial{Cases: 150, Stops: 100}, suggest.Few},
+		{"a stop breaks the claim that it does not stop", stops, suggest.Trial{Cases: 1000, Stops: 10}, suggest.Look},
+		{"not tried", claim, suggest.Trial{Not: "why"}, suggest.Untried},
+		{"stopped by the time limit", claim, suggest.Trial{Undecided: "why"}, suggest.Undecided},
+	}
+	for _, c := range cases {
+		if got := suggest.Classify(c.c, c.t); got != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// Nothing is said to be proved, and a claim a few inputs broke is in the file
+// as a comment, so that `whisker check` passes on the file as it is.
+func TestTheReportAndTheFile(t *testing.T) {
+	t.Parallel()
+	f := suggest.Func{Name: "Clean", Params: []suggest.Type{text}, Result: &text}
+	cs := suggest.Candidates("example.com/m", "m", f)
+	trials := make([]suggest.Trial, len(cs))
+	for i := range trials {
+		trials[i] = suggest.Trial{Cases: 1000, Broken: 900}
+	}
+	trials[0] = suggest.Trial{Cases: 1000}
+	trials[1] = suggest.Trial{Cases: 1000, Broken: 2, Args: "s = \"e\u0301\"", Said: "x:1:1: broke\n  result = \"e\""}
+	r := suggest.Result{Path: "example.com/m", Seed: 1, Count: 1000, Tried: []suggest.Tried{{Func: f, Candidates: cs, Trials: trials}}}
+	var out bytes.Buffer
+	r.Write(&out)
+	for _, want := range []string{"broke on 2 of 1000 inputs (0.20%)", `input: s = "e\u{301}"`, `gives: "e"`, "held on 1000 inputs", "which is not a proof", "cleanKeepsInk 90.00%"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+	file := r.File()
+	if !strings.Contains(file, "\nfn cleanDoesNotStop(") || !strings.Contains(file, "\n// fn cleanKeepsLowercase(") || strings.Contains(file, "cleanKeepsInk") {
+		t.Errorf("file:\n%s", file)
+	}
+	if formatter.FormatSource(file, "x.wsk") != file {
+		t.Errorf("the file is not formatted:\n%s", file)
+	}
+}
