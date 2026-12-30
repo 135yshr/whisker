@@ -560,3 +560,50 @@ func TestGuardLendsNoModuleBelowTheOwnOne(t *testing.T) {
 		})
 	}
 }
+
+// A package that the revision has a copy of is read from the copy, though the
+// go.mod there is now requires it as a module of its own.
+func TestGuardReadsTheCopyOfAModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": {
+			"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+			"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+		},
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"calc/c.go": "package calc\n\nfunc Two() int { return 2 }\n",
+		"sub/s.go":  "package sub\n\nfunc One() int { return 11 }\n",
+		"main.wsk":  "print(1)\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/app/sub v1.0.0\n")
+	for name, imports := range map[string]string{
+		"alone":        "import go \"example.com/app/sub\"\n\nprint(sub.one())\n",
+		"with another": "import go \"example.com/app/sub\"\nimport go \"example.com/app/calc\"\n\nprint(sub.one() + calc.two())\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, err := newGoSince(dir, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { g.release() }()
+			defer g.letGo()
+			prog, errs := whisker.Parse(imports, "main.wsk")
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			gp, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range compiler.GoModulesRead(gp) {
+				if m.Path == "example.com/app/sub" {
+					t.Errorf("read the published %s %s, not the copy", m.Path, m.Version)
+				}
+			}
+		})
+	}
+}

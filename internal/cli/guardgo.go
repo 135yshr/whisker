@@ -293,6 +293,29 @@ func (g *goSince) checkout() (string, error) {
 	return tree, nil
 }
 
+// copyOf reports whether root, the directory of the module, has the package
+// pkg: a directory with Go in it, which no go.mod below root makes a part of
+// another module.
+func copyOf(root, module, pkg string) bool {
+	rel, ok := strings.CutPrefix(pkg, module+"/")
+	if !ok || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return false
+	}
+	dir := filepath.Join(root, filepath.FromSlash(rel))
+	entries, err := os.ReadDir(dir)
+	if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go")
+	}) {
+		return false
+	}
+	for ; dir != filepath.Clean(root); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // lendGoMod answers the revision's tree to read the file at rel from. It is
 // another than oldTree where a go.mod is what says that a copy of a library is
 // that library: the revision had none above the file, and the module of the one
@@ -345,9 +368,13 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 	}
 	under := func(pkg, module string) bool { return pkg == module || strings.HasPrefix(pkg, module+"/") }
 	// elsewhere answers the module below the go.mod's own, one it requires and
-	// has no directory for, that holds the package of spec, or "".
+	// has no directory for, that holds the package of spec, or "". A package the
+	// revision has a copy of is read from that.
 	elsewhere := func(spec string) (module string) {
-		pkg, _, _ := strings.Cut(spec, "@")
+		pkg, _, pinned := strings.Cut(spec, "@")
+		if !pinned && copyOf(filepath.Join(tree, at), now.Module.Path, pkg) {
+			return ""
+		}
 		for _, r := range now.Require {
 			local := slices.ContainsFunc(now.Replace, func(x struct {
 				Old, New struct{ Path, Version string }
