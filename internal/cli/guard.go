@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -97,6 +98,9 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		g, err := newGoSince(top, since)
 		if err != nil {
 			return nil, err
+		}
+		g.said = func(read []compiler.GoModule, old bool) {
+			sayModules(&e.modules, stderr, since, g.trees(), read, old)
 		}
 		sinces[top] = g
 		return g, nil

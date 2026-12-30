@@ -58,6 +58,7 @@ type listed struct {
 	ImportMap       map[string]string
 	Module          *struct{ Path string }
 	Error           *struct{ Err string }
+	DepsErrors      []*struct{ Err string }
 }
 
 // Load asks lister about paths in one call and returns what it found, by
@@ -92,6 +93,9 @@ func Load(lister Lister, paths ...string) (map[string]Info, error) {
 		}
 		if l.Error != nil {
 			info.Err = l.Error.Err
+		}
+		for _, e := range l.DepsErrors {
+			info.DepsErrs = append(info.DepsErrs, e.Err)
 		}
 		infos[l.ImportPath] = info
 	}

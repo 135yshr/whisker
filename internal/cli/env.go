@@ -39,6 +39,8 @@ type runEnv struct {
 	// goPerCall is the time a run of a function on one input is given in
 	// Go before it is interrupted: verify.RunTime when 0.
 	goPerCall time.Duration
+	// modules has the Go modules this command said it read.
+	modules moduleNotes
 }
 
 // env reads the variable name of the environment.

@@ -75,8 +75,8 @@ const (
 const NewlyReadSteps = 12_000_000
 
 // memoryMB is the megabytes one z3 is given, several times what the proofs of
-// the tests take at most (under 450). Up to four are asked at once for one
-// question.
+// the tests take at most (under 450). Several are asked at once for one
+// question, and no more run at once than the memory holds (see solvers).
 const memoryMB = 2048
 
 // steps is how many steps z3 is given for script.

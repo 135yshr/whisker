@@ -210,12 +210,85 @@ func namedIn(file string, read *linked, names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !named[n] })
 }
 
+// sameGoImported holds the files that file imports to the Go it is built with,
+// as verify does (see sameGo): a theorem is of the file as this program builds
+// it, and the theorems of a file it imports, which are its own export's, are of
+// that file alone.
+func sameGoImported(files *reader, read *linked, file string, deps map[string]string, stderr io.Writer) bool {
+	for _, u := range read.imported {
+		alone, err := files.program(u.source)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return false
+		}
+		written, typed := promisesAlone(alone)
+		if !written && !typed {
+			continue // nothing of it is proved, so nothing is proved with other Go
+		}
+		gp, release, err := compiler.New(nil).GoPackages(alone.prog, u.source)
+		if err != nil {
+			report(stderr, err)
+			return false
+		}
+		if !written {
+			written = makesTyped(alone, gp)
+		}
+		release()
+		if !written {
+			continue
+		}
+		if why := differentGo(u.source, compiler.GoDeps(gp), file, deps); why != nil {
+			report(stderr, why)
+			return false
+		}
+	}
+	return true
+}
+
+// promisesAlone says whether the file of p, its imports aside, writes
+// something that is proved of it alone: a contract, a property or a type with
+// requires clauses. typed says that it may still make a value of such a type
+// that is declared in a file it imports (see makesTyped).
+func promisesAlone(p *linked) (written, typed bool) {
+	constrained := func(s ast.Stmt) bool {
+		ks, isStruct := s.(*ast.StructStmt)
+		return isStruct && len(ks.Requires) > 0
+	}
+	written = slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return p.own(s) && (constrained(s) || isFunc && (hasContract(fn) || verify.IsProperty(fn)))
+	})
+	return written, slices.ContainsFunc(p.prog.Stmts, constrained)
+}
+
+// makesTyped says whether a pure function of the file of p makes, or may make,
+// a value of a type with requires clauses, which verify proves it for. A
+// program that does not check counts as one that does.
+func makesTyped(p *linked, gp types.GoPackages) bool {
+	var opts []checker.Option
+	if gp != nil {
+		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+	}
+	info, errs := checker.New(opts...).Check(p.prog)
+	return len(errs) > 0 || slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return isFunc && p.own(s) && !fn.Effect && len(verify.Makes(p.prog, info, fn)) > 0
+	})
+}
+
 // exportLeanKeeping is exportLean, answering as well the bytes of the files it
 // read, the program and the Go packages it was checked with, which are kept
 // until release is called: prove builds the Whisker functions from the same
 // bytes, and the Go functions where they were read, and verifies the
 // functions the theorems are about. release is never nil, and ex neither.
 func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release func(), ok bool) {
+	return exportLeanReading(file, stderr, false)
+}
+
+// exportLeanReading is exportLeanKeeping, where old says that file is in the
+// tree of a revision, whose Go is read as guard reads it (see ReadAsRevision),
+// and only to compare definitions, not to report a theorem.
+func exportLeanReading(file string, stderr io.Writer, old bool) (ex *leanExport, release func(), ok bool) {
 	ex, release = &leanExport{files: &reader{}}, func() {}
 	read, under, err := leanProgram(ex.files, file, stderr)
 	if err != nil {
@@ -241,7 +314,11 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
 	// pure Go functions of the user's module say, is known only from them.
-	gp, rel, gerr := compiler.New(nil).GoPackages(prog, file)
+	c := compiler.New(nil)
+	if old {
+		c.ReadAsRevision()
+	}
+	gp, rel, gerr := c.GoPackages(prog, file)
 	if gerr != nil {
 		report(stderr, gerr)
 		return ex, release, false
@@ -258,6 +335,10 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 	}
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+	}
+	new(moduleNotes).say(stderr, compiler.GoModulesRead(gp))
+	if !old && !sameGoImported(ex.files, read, file, compiler.GoDeps(gp), stderr) {
+		return ex, release, false
 	}
 	info, terrs := checker.New(opts...).Check(prog)
 	if len(terrs) > 0 {

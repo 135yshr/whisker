@@ -271,6 +271,8 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		c.SetPropSeed(n)
 	}
 
+	var modules moduleNotes
+	c.OnGoModules(func(read []compiler.GoModule) { modules.say(errOut, read) })
 	if fuzz {
 		if len(files) == 0 {
 			var err error

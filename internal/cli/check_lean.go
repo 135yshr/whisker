@@ -154,13 +154,30 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		fmt.Fprintf(stderr, "error: cannot read the tree at %s: %v\n", s.since, err)
 		return false
 	}
-	now, ok := exportedDefs(path)
+	now, ok := exportedDefs(path, false)
 	if !ok {
 		return true // prove -check reports why
 	}
 	// A program the export cannot write at the revision had none of the
 	// definitions: each is new since, and so changed.
-	was, _ := exportedDefs(filepath.Join(tree, filepath.FromSlash(rel)))
+	// Its Go is read as guard reads it.
+	old := filepath.Join(tree, filepath.FromSlash(rel))
+	files := []string{old}
+	if isTestFile(old) {
+		if src := inferSourceFile(old); fileExists(src) {
+			files = []string{src, old}
+		}
+	}
+	var imports []string
+	if read, rerr := (&reader{}).program(files...); rerr == nil {
+		imports = guardGoImports(read.prog)
+	}
+	lent, err := gs.lendGoMod(rel, path, imports)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return false
+	}
+	was, _ := exportedDefs(filepath.Join(lent, filepath.FromSlash(rel)), true)
 	f, err := leanprove.Read(now.res.Source)
 	if err != nil {
 		return true
@@ -222,9 +239,10 @@ type leanDefs struct {
 }
 
 // exportedDefs exports the program at path as prove does, and answers its
-// definitions; ok is false when it cannot be exported.
-func exportedDefs(path string) (d leanDefs, ok bool) {
-	ex, release, ok := exportLeanKeeping(path, io.Discard)
+// definitions; ok is false when it cannot be exported. old is as
+// exportLeanReading takes it.
+func exportedDefs(path string, old bool) (d leanDefs, ok bool) {
+	ex, release, ok := exportLeanReading(path, io.Discard, old)
 	release()
 	if !ok {
 		return d, false
@@ -282,4 +300,10 @@ func leanReads(text string, bodies map[string]string) map[string]bool {
 	}
 	walk(text)
 	return read
+}
+
+// fileExists says whether there is a file, and no directory, at path.
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }

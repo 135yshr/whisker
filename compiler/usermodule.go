@@ -23,6 +23,11 @@ type userModule struct {
 	dir      string // the directory holding its go.mod, absolute
 	replaces []userReplace
 	requires []string // the module paths of its require directives
+	// requireVersions is the version each of them is required at.
+	requireVersions map[string]string
+	// excludes are the versions the module's go.mod excludes, path and
+	// version.
+	excludes [][2]string
 }
 
 // userReplace is one replace directive of the user's go.mod.
@@ -73,6 +78,19 @@ func importsModule(paths []string, module string) bool {
 // switch, so nothing is looked up for a go line the local toolchain does not
 // know.
 func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
+	um, err := c.readGoMod(buildDir, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !validModulePath(um.path) {
+		return nil, fmt.Errorf("error: %s: the module path %q is not one that can be used", um.goMod(), um.path)
+	}
+	return um, nil
+}
+
+// readGoMod is readUserModule with no rule for the module path, for a program
+// that imports nothing of the module and takes only its requirements.
+func (c *Compiler) readGoMod(buildDir, dir string) (*userModule, error) {
 	gomod := filepath.Join(dir, "go.mod")
 	cmd := c.goCommand(buildDir, "mod", "edit", "-json", gomod)
 	cmd.Env = append(cmd.Env, "GOTOOLCHAIN=local")
@@ -83,7 +101,8 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	}
 	var mod struct {
 		Module  struct{ Path string }
-		Require []struct{ Path string }
+		Require []struct{ Path, Version string }
+		Exclude []struct{ Path, Version string }
 		Replace []struct {
 			Old struct{ Path, Version string }
 			New struct{ Path, Version string }
@@ -92,10 +111,7 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	if err := json.Unmarshal(out.Bytes(), &mod); err != nil {
 		return nil, fmt.Errorf("error: Cannot read %s: %w", gomod, err)
 	}
-	if !validModulePath(mod.Module.Path) {
-		return nil, fmt.Errorf("error: %s: the module path %q is not one that can be used", gomod, mod.Module.Path)
-	}
-	um := &userModule{path: mod.Module.Path, dir: dir}
+	um := &userModule{path: mod.Module.Path, dir: dir, requireVersions: map[string]string{}}
 	for _, r := range mod.Replace {
 		rep := userReplace{r.Old.Path, r.Old.Version, r.New.Path, r.New.Version}
 		if err := rep.check(); err != nil {
@@ -103,11 +119,18 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 		}
 		um.replaces = append(um.replaces, rep)
 	}
+	for _, x := range mod.Exclude {
+		um.excludes = append(um.excludes, [2]string{x.Path, x.Version})
+	}
 	for _, r := range mod.Require {
 		um.requires = append(um.requires, r.Path)
+		um.requireVersions[r.Path] = r.Version
 	}
 	return um, nil
 }
+
+// goMod is the path of the module's go.mod.
+func (um *userModule) goMod() string { return filepath.Join(um.dir, "go.mod") }
 
 // namedModules are the module paths the user's go.mod names in its require
 // and replace directives, its own excepted.
@@ -230,6 +253,58 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nrequire %s %s\n\nreplace %s => %s\n", um.path, requiredVersion(um.path), um.path, strconv.Quote(um.dir))
+	um.writeReplaces(&b, skip)
+	if err := um.writeExcludes(&b); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// requirementsAddition is what is added to the build module's go.mod for a
+// program that imports nothing of the user's module but something the module's
+// go.mod requires or replaces: every requirement, the indirect ones included,
+// so that Go settles on the versions it does for the module itself, and every
+// replace.
+func (um *userModule) requirementsAddition(skip ...string) (string, error) {
+	if !validDirectory(um.dir) {
+		return "", fmt.Errorf("error: %s: the directory %q is not one that can be used", um.goMod(), um.dir)
+	}
+	var b strings.Builder
+	b.WriteString("\n")
+	for _, path := range um.requires {
+		// The runtime is required at whisker's own version, and a module
+		// does not require itself.
+		if path == um.path || path == whiskerModulePath {
+			continue
+		}
+		version := um.requireVersions[path]
+		if !validModulePath(path) || !semverLike.MatchString(version) {
+			return "", fmt.Errorf("error: %s: require %q %q is not one that can be used", um.goMod(), path, version)
+		}
+		fmt.Fprintf(&b, "require %s %s\n", path, version)
+	}
+	um.writeReplaces(&b, skip)
+	if err := um.writeExcludes(&b); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// writeExcludes writes the module's exclude directives to b: without them a
+// version the module does not take could be the one selected.
+func (um *userModule) writeExcludes(b *strings.Builder) error {
+	for _, x := range um.excludes {
+		if !validModulePath(x[0]) || !semverLike.MatchString(x[1]) {
+			return fmt.Errorf("error: %s: exclude %q %q is not one that can be used", um.goMod(), x[0], x[1])
+		}
+		fmt.Fprintf(b, "exclude %s %s\n", x[0], x[1])
+	}
+	return nil
+}
+
+// writeReplaces writes the module's replace directives to b, but for those of
+// the modules in skip and of the module itself.
+func (um *userModule) writeReplaces(b *strings.Builder, skip []string) {
 	for _, r := range um.replaces {
 		if r.oldPath == um.path || slices.Contains(skip, r.oldPath) {
 			continue
@@ -248,9 +323,20 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 		if r.newVersion != "" {
 			target += " " + r.newVersion
 		}
-		fmt.Fprintf(&b, "replace %s => %s\n", old, target)
+		fmt.Fprintf(b, "replace %s => %s\n", old, target)
 	}
-	return b.String(), nil
+}
+
+// providerOf answers the module that the go.mod requires or replaces and that
+// holds the import path p, the longest such, or "".
+func (um *userModule) providerOf(p string) string {
+	best := ""
+	for _, m := range um.namedModules() {
+		if len(m) > len(best) && (p == m || strings.HasPrefix(p, m+"/")) {
+			best = m
+		}
+	}
+	return best
 }
 
 // buildModulePath is the module path of the build module when the user's module

@@ -202,6 +202,9 @@ func (e *TypeError) Error() string {
 type Checker struct {
 	// testFile is set for a test file (WithTestFile).
 	testFile bool
+	// namedForRunner holds the functions that have side effects for their
+	// names alone (see keptName).
+	namedForRunner map[string]bool
 	// strict is set by WithStrict: what cannot be shown to have no side
 	// effects counts as having them (see effects.go).
 	strict bool
@@ -424,6 +427,17 @@ func (c *Checker) define(name string, t types.Type) {
 // current one.
 func (c *Checker) declaredInOuterScope(name string) bool {
 	for i := len(c.scopes) - 2; i >= 0; i-- {
+		if _, ok := c.scopes[i][name]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// shadowed reports whether name is bound inside a body here, so that it no
+// longer means what is declared at the top level.
+func (c *Checker) shadowed(name string) bool {
+	for i := len(c.scopes) - 1; i >= 1; i-- {
 		if _, ok := c.scopes[i][name]; ok {
 			return true
 		}
@@ -1149,6 +1163,12 @@ func (c *Checker) funcSignatureType(fn *ast.FuncStmt) types.FuncType {
 	leave()
 	ft.TypeParams = vars
 	ft.Effect = c.declEffect(fn) || c.doubted(fn)
+	if !fn.Effect && c.isEffectName(fn.Name) {
+		if c.namedForRunner == nil {
+			c.namedForRunner = map[string]bool{}
+		}
+		c.namedForRunner[fn.Name] = true
+	}
 	return ft
 }
 

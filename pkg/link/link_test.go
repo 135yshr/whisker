@@ -288,7 +288,7 @@ func TestErrorsOfAProgramOfSeveralFiles(t *testing.T) {
 		}, []string{"main.wsk:3:…: error: …a.Money but assigned b.Money"}},
 		"a function named as a test": {files{
 			"main.wsk": "import \"a\"\nfn f() Int { a.testRate(1) }\n", "a.wsk": "fn testRate(n Int) Int { n }\n",
-		}, []string{"main.wsk:2:…: error: function f is pure, so it cannot call a.testRate, which has side effects…"}},
+		}, []string{"main.wsk:2:…: error: function f is pure, so it cannot call a.testRate, which its name makes a test…"}},
 		"what is not bound yet": {files{
 			"main.wsk": "import \"a\"\nprint(a.a)\n", "a.wsk": "a := f(1)\nfn f(x Int) Int { x + b }\nb := 2\n",
 		}, []string{"…error: b is used before it is bound…"}},

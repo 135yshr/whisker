@@ -96,6 +96,30 @@ func (c *Checker) isEffectName(name string) bool {
 	return false
 }
 
+// keptName says what calling fn, a function that has side effects for its name
+// alone, does: the name is kept for what the test runner calls. It is "" for
+// any other function.
+func (c *Checker) keptName(fn string) string {
+	// A parameter or a binding of the name is what a call there reaches, and
+	// renaming the top-level function changes nothing about it.
+	if !c.namedForRunner[fn] || c.shadowed(fn) {
+		return ""
+	}
+	name := dialect.Unqualified(fn)
+	kind, _ := c.testFuncKind(name)
+	p := dialect.Whisker.Prefixes
+	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
+		if dialect.HasPrefix(name, prefix) {
+			a := "a"
+			if kind == "example" {
+				a = "an"
+			}
+			return fmt.Sprintf("%s, which its name makes %s %s: a name that starts with %s is kept for what the test runner calls, in any file, and counts as having side effects (give the function another name to call it here)", fn, a, kind, prefix)
+		}
+	}
+	return ""
+}
+
 // declEffect reports whether a declared function has effects: it is
 // marked so, or it is a test.
 func (c *Checker) declEffect(fn *ast.FuncStmt) bool {
@@ -240,6 +264,10 @@ func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName
 	}
 	if calleeName == "" {
 		calleeName = ast.ExprString(e.Fn)
+	}
+	if kept := c.keptName(calleeName); kept != "" {
+		c.noteEffect(e.Token.Pos, "call "+kept)
+		return
 	}
 	c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", calleeName))
 }
@@ -457,6 +485,12 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 	}
 	for _, arg := range c.callArgs(e) {
 		if _, ok := c.isEffectValue(arg); ok {
+			if id, isIdent := arg.(*ast.Ident); isIdent {
+				if kept := c.keptName(id.Name); kept != "" {
+					c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s with %s", name, kept))
+					return
+				}
+			}
 			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s with a function that has side effects", name))
 			return
 		}

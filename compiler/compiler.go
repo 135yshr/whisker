@@ -68,6 +68,11 @@ type Compiler struct {
 	// go.mod is written. An import with no pin is left for the toolchain to
 	// resolve like any other.
 	goPins map[string]string
+	// onModules is told the modules each build reads its Go imports from.
+	onModules func([]GoModule)
+	// asIs is set for a compiler that reads a revision's tree (see
+	// ReadAsRevision).
+	asIs bool
 	// newGoSource, when set, replaces the go list reader of the build
 	// directory, so that a test can see when the directory is read from and
 	// answer without a toolchain.
@@ -244,6 +249,15 @@ func (c *Compiler) generate(filename string, typeInfo *checker.TypeInfo, goSrc g
 	return string(formatted), nil
 }
 
+// OnGoModules has f told the modules that each program built from here reads its
+// Go imports from.
+func (c *Compiler) OnGoModules(f func([]GoModule)) { c.onModules = f }
+
+// ReadAsRevision has c read a program of an earlier revision, to compare with:
+// what it reads is not refused for Go files beside it (see refuseCopyBeside),
+// which is said of the program as it is now.
+func (c *Compiler) ReadAsRevision() { c.asIs = true }
+
 // recordGoPins reads the versions the program pinned its Go imports to.
 //
 // One path pinned twice to two versions is a mistake rather than a choice,
@@ -274,9 +288,9 @@ func (c *Compiler) recordGoPins(prog *ast.Program) error {
 // it. All the pins go in one call, in a settled order, so that two packages
 // of one module are a conflict the toolchain reports rather than a race
 // between two calls whose winner is whatever the map handed over first.
-func (c *Compiler) fetchGoPins(dir string) error {
+func (c *Compiler) fetchGoPins(dir string) (said string, err error) {
 	if len(c.goPins) == 0 {
-		return nil
+		return "", nil
 	}
 	specs := make([]string, 0, len(c.goPins))
 	for path, version := range c.goPins {
@@ -286,10 +300,10 @@ func (c *Compiler) fetchGoPins(dir string) error {
 
 	c.logger.Debug("fetching pinned packages", "specs", specs)
 	cmd := c.goCommand(dir, append([]string{"get"}, specs...)...)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error: Cannot fetch %s: %w", strings.Join(specs, " "), err)
+	if said, err := runSaying(cmd); err != nil {
+		return said, fmt.Errorf("error: Cannot fetch %s: %w", strings.Join(specs, " "), err)
 	}
-	return nil
+	return "", nil
 }
 
 // ReadError is a file the compiler could not read.

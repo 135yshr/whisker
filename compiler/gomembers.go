@@ -3,7 +3,9 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,12 +44,21 @@ type buildSite struct {
 	userDir string
 	// userPath is the module path of the user's module, set with userDir.
 	userPath string
+	// goMod is the user's go.mod when its versions are used, or nil.
+	goMod *userModule
 	// prepared is set once go.mod is written and the pins are fetched, so that
 	// finishing the directory does not do it twice.
 	prepared bool
 	// effects judges the Go of the build, once it is prepared for a program
 	// that imports some.
 	effects *goeffect.Analyzer
+	// modules are the modules the program's Go imports are read from, and deps
+	// the packages they are built from (see GoDeps).
+	modules []GoModule
+	deps    map[string]string
+	// file is the user's go.mod, whether or not its versions are used, for
+	// what is said of the modules read; nil when there is none to read.
+	file *userModule
 }
 
 // startsPlainly reports whether the package path, of a module, does nothing
@@ -117,6 +128,8 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		target = targetOf()
 		site.effects = newEffects(site.userPath, paths, target, lister, load)
 		pkgs.(*goPackages).effects = site.effects
+		pkgs.(*goPackages).modules = site.modules
+		pkgs.(*goPackages).deps = site.deps
 	}
 	switch {
 	case site != nil && site.userPath != "":
@@ -156,8 +169,8 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 			return err
 		}
 	}
-	if err := c.fetchGoPins(dir); err != nil {
-		return err
+	if said, err := c.fetchGoPins(dir); err != nil {
+		return site.blame(said, err)
 	}
 	var stub strings.Builder
 	stub.WriteString("package main\n\n")
@@ -168,10 +181,28 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(stub.String()), 0o644); err != nil {
 		return fmt.Errorf("error: Cannot write main.go: %w", err)
 	}
-	if err := c.tidy(dir); err != nil {
+	if said, err := c.tidy(dir); err != nil {
+		return site.blame(said, err)
+	}
+	if err := c.checkImportsAllowed(dir); err != nil {
 		return err
 	}
-	return c.checkImportsAllowed(dir)
+	listed, listErr := c.listDeps(dir, paths)
+	if listErr != nil {
+		return listErr
+	}
+	if refused := c.checkPins(dir, listed); refused != nil {
+		return refused
+	}
+	if refused := c.refuseCopyBeside(site.srcPath, listed, paths); refused != nil {
+		return refused
+	}
+	site.deps = depsOf(listed)
+	site.modules = c.modulesRead(listed, paths, um, site.goMod, site.file)
+	if c.onModules != nil {
+		c.onModules(site.modules)
+	}
+	return nil
 }
 
 // checkImportsAllowed refuses an import that Go finds but does not let the
@@ -193,87 +224,200 @@ func (c *Compiler) checkImportsAllowed(dir string) error {
 	return nil
 }
 
-// writeSiteGoMod writes the build module's go.mod for site, and records the
-// user's module in the site when the go.mod holds it. It answers that module,
-// or nil.
+// writeSiteGoMod writes the build module's go.mod for site, and records in the
+// site the user's module when the go.mod holds it, and the user's go.mod when
+// what it requires is used. It answers that module, or nil.
 //
 // The directory is recorded as soon as the program is known to import the
 // module, before its go.mod is read, so that a go.mod that cannot be read
 // still gets the word on go.work (see withGoWorkNote).
 func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) (*userModule, error) {
-	um, userDir, err := c.writeBuildMod(site.dir, site.srcPath, paths)
-	site.userDir = userDir
-	if um != nil {
-		site.userPath = um.path
+	mod, err := c.writeBuildMod(site.dir, site.srcPath, paths)
+	site.userDir = mod.dir
+	site.goMod = mod.goMod
+	site.file = mod.goMod
+	if site.file == nil && len(paths) > 0 {
+		// Only to say where a version differs from what it requires, so one
+		// that cannot be read is passed over, and nothing is said of it.
+		if found := findUserModuleDir(site.srcPath); found != "" {
+			quiet := c.goStderr
+			c.goStderr = &bytes.Buffer{}
+			if um, unread := c.readGoMod(site.dir, found); unread == nil {
+				site.file = um
+			}
+			c.goStderr = quiet
+		}
 	}
-	return um, err
+	if mod.module != nil {
+		site.userPath = mod.module.path
+	}
+	return mod.module, err
 }
 
 // writeGoMod writes the build module's go.mod into dir, for a program in
 // srcPath that imports the Go packages paths.
 func (c *Compiler) writeGoMod(dir, srcPath string, paths []string) error {
-	_, _, err := c.writeBuildMod(dir, srcPath, paths)
+	_, err := c.writeBuildMod(dir, srcPath, paths)
 	return err
 }
 
+// buildMod is what a build module's go.mod took from the user's.
+type buildMod struct {
+	// module is the user's module when the program imports it, and dir is its
+	// directory once it is known to, even when its go.mod then cannot be read
+	// or used.
+	module *userModule
+	dir    string
+	// goMod is the user's go.mod when its versions are used, or nil.
+	goMod *userModule
+}
+
 // writeBuildMod writes go.mod into dir. When the program imports packages of
-// the Go module its .wsk sits in, that module is added (see userModule), with
-// the user's go.sum beside it, so that go mod tidy does not have to fetch again
-// what the user already has. The user's module is read and never written. It
-// answers the module that was added, or nil, and the directory of the user's
-// module once the program is known to import it, even when its go.mod then
-// cannot be read or used.
-func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userModule, userDir string, err error) {
+// the Go module its .wsk sits in, that module is added (see userModule). When
+// it imports none, but imports with no @version a package of a module that
+// go.mod requires or replaces, those requirements are added without the module
+// (see requirementsAddition). Either way the user's go.sum goes beside it, and
+// the user's module is read and never written.
+func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (mod buildMod, err error) {
 	modRoot := c.findModuleRoot()
 	// The user's go.mod is read by the Go toolchain only once the program is
-	// known to import the module: its path is taken from the text first.
+	// known to need it: the module path is taken from the text first.
 	if found := findUserModuleDir(srcPath); found != "" && len(paths) > 0 {
-		// A go.mod that cannot be read is no user module: the build goes on as
-		// it did before, and fails by itself if the import really needed it.
-		if text, readErr := os.ReadFile(filepath.Join(found, "go.mod")); readErr == nil && importsModule(paths, modulePath(string(text))) {
-			userDir = found
-			if um, err = c.readUserModule(dir, userDir); err != nil {
-				return nil, userDir, err
+		var unpinned []string
+		for _, p := range paths {
+			if c.goPins[p] == "" && !goeffect.IsStdPath(p) {
+				unpinned = append(unpinned, p)
+			}
+		}
+		// Where every import names its version, a go.mod that cannot be read
+		// is no user module: the build goes on, and fails by itself if an
+		// import really needed it.
+		text, readErr := os.ReadFile(filepath.Join(found, "go.mod"))
+		switch {
+		case readErr != nil && len(unpinned) > 0:
+			// What it says of them is not known, and the latest version
+			// may not be it.
+			return mod, fmt.Errorf("error: Cannot read %s: %w\nerror: it says which version to read of what is imported with no @version; make it readable, or name a version with @", filepath.Join(found, "go.mod"), readErr)
+		case readErr != nil:
+		case importsModule(paths, modulePath(string(text))):
+			mod.dir = found
+			if mod.module, err = c.readUserModule(dir, found); err != nil {
+				return mod, err
+			}
+			mod.goMod = mod.module
+		case len(unpinned) > 0:
+			// Which version of them to read is what go.mod says, so one that
+			// cannot be read is an error and not the latest version.
+			um, readErr := c.readGoMod(dir, found)
+			if readErr != nil {
+				return mod, fmt.Errorf("%w\nerror: it says which version to read of what is imported with no @version; correct it, or name a version with @", readErr)
+			}
+			if slices.ContainsFunc(unpinned, func(p string) bool { return um.providerOf(p) != "" }) {
+				mod.goMod = um
 			}
 		}
 	}
 	module := buildModuleName
-	if um != nil {
-		module = um.buildModulePath(srcPath)
+	if mod.module != nil {
+		module = mod.module.buildModulePath(srcPath)
 	}
 	modContent, err := buildModContentFor(module, goVersionFor(modRoot), modRoot)
 	if err != nil {
-		return nil, userDir, err
+		return mod, err
 	}
-	if um != nil {
+	if um := mod.goMod; um != nil {
 		var skip []string
 		if modRoot != "" {
 			skip = append(skip, whiskerModulePath)
 		}
-		add, err := um.goModAddition(skip...)
+		// A version named with @ is read, whatever go.mod replaces it with.
+		pinned, err := c.pinnedReplaces(um, modRoot)
 		if err != nil {
-			return nil, userDir, err
+			return mod, err
 		}
-		modContent += add
+		skip = append(skip, pinned...)
+		add := um.requirementsAddition
+		if mod.module != nil {
+			add = um.goModAddition
+		}
+		lines, err := add(skip...)
+		if err != nil {
+			return mod, err
+		}
+		modContent += lines
 		if sum, err := os.ReadFile(filepath.Join(um.dir, "go.sum")); err == nil {
 			if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
-				return nil, userDir, fmt.Errorf("error: Cannot write go.sum: %w", err)
+				return mod, fmt.Errorf("error: Cannot write go.sum: %w", err)
 			}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modContent), 0o644); err != nil {
-		return nil, userDir, fmt.Errorf("error: Cannot write go.mod: %w", err)
+		return mod, fmt.Errorf("error: Cannot write go.mod: %w", err)
 	}
-	return um, userDir, nil
+	return mod, nil
 }
 
-// tidy runs go mod tidy in dir, which also writes go.sum.
-func (c *Compiler) tidy(dir string) error {
-	cmd := c.goCommand(dir, "mod", "tidy")
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error: go mod tidy failed: %w", err)
+// pinnedReplaces answers the modules that um replaces and that an import with
+// an @ is read from. Which module that is, go says for the version named, in a
+// directory that knows nothing of um: the start of the path does not, since a
+// module may lie below another. It asks only where a replace could be one.
+func (c *Compiler) pinnedReplaces(um *userModule, modRoot string) ([]string, error) {
+	var specs, paths []string
+	for p, v := range c.goPins {
+		if slices.ContainsFunc(um.replaces, func(r userReplace) bool { return importsModule([]string{p}, r.oldPath) }) {
+			specs, paths = append(specs, p+"@"+v), append(paths, p)
+		}
 	}
-	return nil
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	slices.Sort(specs)
+	slices.Sort(paths)
+	dir, err := os.MkdirTemp("", "whisker-pins-*")
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	content := fmt.Sprintf("module whisker_pins\n\ngo %s\n", goVersionFor(modRoot))
+	if werr := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content), 0o644); werr != nil {
+		return nil, fmt.Errorf("error: Cannot write go.mod: %w", werr)
+	}
+	if gerr := c.goCommand(dir, append([]string{"get"}, specs...)...).Run(); gerr != nil {
+		return nil, fmt.Errorf("error: Cannot fetch %s: %w", strings.Join(specs, " "), gerr)
+	}
+	listed, err := c.listDeps(dir, paths)
+	if err != nil {
+		return nil, err
+	}
+	var modules []string
+	for m := range c.pinnedModules(listed) {
+		modules = append(modules, m)
+	}
+	slices.Sort(modules)
+	return modules, nil
+}
+
+// tidy runs go mod tidy in dir, which also writes go.sum. It answers what the
+// command wrote of an error too.
+func (c *Compiler) tidy(dir string) (said string, err error) {
+	said, err = runSaying(c.goCommand(dir, "mod", "tidy"))
+	if err != nil {
+		return said, fmt.Errorf("error: go mod tidy failed: %w", err)
+	}
+	return said, nil
+}
+
+// runSaying runs cmd, and answers what it wrote to its error stream, which
+// still goes where it did.
+func runSaying(cmd *exec.Cmd) (string, error) {
+	var said bytes.Buffer
+	if cmd.Stderr == nil {
+		cmd.Stderr = &said
+	} else {
+		cmd.Stderr = io.MultiWriter(cmd.Stderr, &said)
+	}
+	err := cmd.Run()
+	return said.String(), err
 }
 
 // buildFile is a file of the generated program.
@@ -294,9 +438,42 @@ func (c *Compiler) finishBuildDir(site *buildSite, files ...buildFile) error {
 		if _, err := c.writeSiteGoMod(site, nil); err != nil {
 			return err
 		}
-		if err := c.fetchGoPins(site.dir); err != nil {
-			return site.withGoWorkNote(err)
+		if said, err := c.fetchGoPins(site.dir); err != nil {
+			return site.withGoWorkNote(site.blame(said, err))
 		}
 	}
-	return site.withGoWorkNote(c.tidy(site.dir))
+	if said, err := c.tidy(site.dir); err != nil {
+		return site.withGoWorkNote(site.blame(said, err))
+	}
+	return nil
+}
+
+// blame adds to the error of a go command what of the user's go.mod it comes
+// from. said is what the command wrote. A requirement of go.mod that could not
+// be read is named: it may be one that nothing of the program imports, since
+// all of them are taken, so that Go settles on the versions it does for the
+// module. Otherwise, where the versions of a module the program imports
+// nothing of were used, that is said.
+func (s *buildSite) blame(said string, err error) error {
+	um := s.goMod
+	if um == nil {
+		return err
+	}
+	for _, path := range um.requires {
+		version := um.requireVersions[path]
+		// How go starts what it says of a module it cannot read.
+		if !strings.Contains(said, path+"@"+version+": ") && !strings.Contains(said, path+"@"+version+" (replaced by ") {
+			continue
+		}
+		otherwise := ""
+		if s.userPath == "" {
+			otherwise = "; or name a version with @ on every import of a module that go.mod requires or replaces, and go.mod is not read"
+		}
+		return fmt.Errorf("%w\nerror: go.mod requires %s %s, which could not be read. Every requirement of go.mod is read, imported or not, so that the versions are the module's\n"+
+			"error: make it readable, or take the requirement out of go.mod if nothing needs it%s", err, path, version, otherwise)
+	}
+	if s.userPath != "" {
+		return err
+	}
+	return fmt.Errorf("%w (the versions go.mod requires are used; name a version with @ to use another)", err)
 }
