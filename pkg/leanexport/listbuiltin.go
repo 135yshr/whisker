@@ -62,7 +62,8 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 		term, typ, bad = t.strBuiltin(e, sb, parent)
 		return term, typ, bad, true
 	}
-	arity := map[string]int{"len": 1, "toBytes": 1, "map": 2, "parMap": 2, "filter": 2, "fold": 3, "toRunes": 1, "runesToString": 1, "runeToInt": 1, "intToRune": 1}
+	arity := map[string]int{"len": 1, "toBytes": 1, "map": 2, "parMap": 2, "filter": 2, "fold": 3, "toRunes": 1, "runesToString": 1, "runeToInt": 1, "intToRune": 1,
+		"toString": 1, "parseInt": 1, "toUInt": 1, "toInt": 1}
 	n, written := arity[id.Name]
 	if !written {
 		return "", "", unsup("it calls the builtin %s, which is not written yet", id.Name), true
@@ -81,6 +82,10 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 		term, typ, bad = t.filterList(e, parent)
 	case "fold":
 		term, typ, bad = t.foldList(e, parent)
+	case "toString":
+		term, typ, bad = t.toString(e, parent)
+	case "parseInt", "toUInt", "toInt":
+		term, typ, bad = t.convBuiltin(e, id.Name, parent)
 	case "toRunes", "runesToString", "runeToInt", "intToRune":
 		term, typ, bad = t.runeBuiltin(e, id.Name, parent)
 	}

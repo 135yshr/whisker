@@ -74,7 +74,7 @@ func TestAFunctionThatWasSkippedHasNoTheorem(t *testing.T) {
 	r := export(t, `fn f(n Int) Int
   ensures result >= 0
 {
-  t := toString(n)
+  t := sort([n])
   n
 }
 `, withTheorems)

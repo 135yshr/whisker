@@ -362,6 +362,12 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 		at := ns + "." + s.Name
 		arms := []string{fmt.Sprintf(`| %s.nil => "nil"`, at)}
 		for _, c := range s.Errors {
+			if c.Key == "" {
+				v := fresh()
+				msg := encoder(ns, leanexport.Shape{Kind: leanexport.ShapeBytes}, v, n)
+				arms = append(arms, fmt.Sprintf(`| %s.%s%s %s => "error(" ++ %s ++ ")"`, at, c.Name, strings.Repeat(" _", c.Before), v, msg))
+				continue
+			}
 			arms = append(arms, fmt.Sprintf("| %s.%s => %q", at, c.Name, "sentinel("+strconv.Quote(c.Key)+")"))
 		}
 		return fmt.Sprintf("(match (%s : %s) with %s)", x, at, strings.Join(arms, " "))

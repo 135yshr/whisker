@@ -15,7 +15,7 @@ func TestABranchWithoutAReturnIsStillRead(t *testing.T) {
 	if !strings.Contains(r.Source, "if d == 0 then .error .divByZero") {
 		t.Errorf("the division in the branch can stop the function:\n%s", r.Source)
 	}
-	r = export(t, "fn g(b Bool, n Int) Int {\n  if b {\n    t := toString(n)\n  }\n  1\n}\n", leanexport.Options{})
+	r = export(t, "fn g(b Bool, n Int) Int {\n  if b {\n    t := sort([n])\n  }\n  1\n}\n", leanexport.Options{})
 	if !strings.Contains(skipped(r)["g"], "builtin") {
 		t.Errorf("the builtin call in the branch should be refused: %v\n%s", r.Skipped, r.Source)
 	}

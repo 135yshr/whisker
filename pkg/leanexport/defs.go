@@ -133,9 +133,12 @@ type ShapeField struct {
 }
 
 // ErrorCtor is a constructor of GoError: its name inside GoError, and the key
-// of the sentinel error it is, its import path and name.
+// of the sentinel error it is, its import path and name. One with no key is of
+// an error a function makes, whose message is its argument after Before
+// others.
 type ErrorCtor struct {
 	Name, Key string
+	Before    int
 }
 
 // ShapeVariant is a variant of a sum type: the name its values carry at run
@@ -216,9 +219,17 @@ func (e *exporter) errorShapes(s *Shape, ctors []ErrorCtor) {
 	}
 }
 
-// errorCtors are the constructors of GoError but nil.
-func (e *exporter) errorCtors() []ErrorCtor {
+// errorCtors are the constructors of GoError but nil: those of the errors a
+// function makes, where made and parsed say the file has them, and of the
+// sentinels.
+func (e *exporter) errorCtors(made, parsed bool) []ErrorCtor {
 	var out []ErrorCtor
+	if made {
+		out = append(out, ErrorCtor{Name: madeCtor, Before: 0})
+	}
+	if parsed {
+		out = append(out, ErrorCtor{Name: parseCtor, Before: 1})
+	}
 	for _, s := range e.sentinels {
 		out = append(out, ErrorCtor{Name: s.name, Key: s.key})
 	}

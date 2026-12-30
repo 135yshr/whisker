@@ -294,7 +294,7 @@ func TestAGoLoopThatCarriesAndReturnsIsWritten(t *testing.T) {
 func TestAGoLoopThatCallsWhatCannotBeWrittenGoesWithItsFunction(t *testing.T) {
 	t.Parallel()
 	r := exportGo(t,
-		"import \"strconv\"\n\nfunc F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool { return len(strconv.Itoa(i)) > i }\n",
+		"import \"regexp\"\n\nfunc F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool {\n\tok, _ := regexp.MatchString(\"a\", \"a\")\n\treturn ok && i > 0\n}\n",
 		"fn f(n Int) Int { lib.f(n) }\n")
 	var got []string
 	for _, s := range r.Skipped {

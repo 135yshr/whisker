@@ -2729,6 +2729,29 @@ Three tools use contracts:
   with Go on strings that are not valid UTF-8, empty strings and separators,
   and matches that overlap, and the builtins of strings with the runtime.
 
+  The functions of `strconv` that `verify` reads (see [Sentinel errors and
+  what else is read](#sentinel-errors-and-what-else-is-read)) are models in
+  `Whisker.Std` too (`strconv.Atoi`, `strconv.ParseInt`, `strconv.Itoa`),
+  each exact for every string, the text of its error included: `verify` knows
+  `strconv.Quote` of printable ASCII alone, and the model quotes every string.
+  A function that can give a `*NumError` is handed the two constructors it
+  answers with, `Whisker.GoError.nil` and `Whisker.GoError.parseError`, the
+  latter of whether the parse was out of range and of the message. The
+  program's `e == strconv.errRange` (and `errSyntax`) is true of such an error,
+  as `errorIs` follows its wrapping, and Go's own `err == strconv.ErrRange`,
+  in the Go written, is not. `errors.New` called in a function, and
+  `fmt.Errorf`, are `Whisker.GoError.made` of the message, which is no
+  sentinel error. `fmt.Sprintf` in Go is its parts put together. A
+  `fmt.Sprintf` or `fmt.Errorf` with an `error` operand is not written: the
+  function is skipped. The builtins `parseInt`, `toString` (of an `Int`, a
+  `UInt`, a `Bool`, a `String` or a `Rune`), `toUInt` and `toInt` are written
+  as the runtime runs them (`rt.ParseInt`, `strconv.itoa`). The library proves
+  that a printed `Int` is read back (`rt.ParseInt_itoa`, `strconv.Atoi_Itoa`)
+  and what a successful parse says of the text (`strconv.Atoi_ok`). Each model
+  is compared with Go, or the runtime, by a test. A field of a named string
+  type of Go (`type Tag string`) is read as its string. `strings.fields`
+  called from Whisker stays skipped, as its `[]string` may be `nil`.
+
   A recursive Go function needs
   its termination shown in Lean, as a Whisker one does; `prove` names it as
   the file does, `### termination lib.Depth`. One that calls itself in a loop

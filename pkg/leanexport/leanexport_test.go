@@ -134,7 +134,7 @@ fn low(x Int) Int { x }
 func TestWhatCannotBeExportedSaysWhy(t *testing.T) {
 	t.Parallel()
 	r := export(t, `fn show(n Int) Int {
-  t := toString(n)
+  t := sort([n])
   n
 }
 fn lst(xs List) Int { 1 }

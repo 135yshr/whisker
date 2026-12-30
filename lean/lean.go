@@ -43,7 +43,7 @@ var Names = []string{
 const StdModule = "Whisker.Std"
 
 // StdNames are the first parts of the names StdModule declares.
-var StdNames = []string{"strings", "unicode", "utf8", "rt"}
+var StdNames = []string{"strings", "unicode", "utf8", "rt", "strconv"}
 
 // RunModule is the module of the library with Run, what a definition that may
 // not end is written into: a file with one imports it too. RunNames are the

@@ -39,11 +39,17 @@ type sentinelCtor struct {
 
 // goErrorDecl declares GoError, named goErrorName, inside the file's
 // namespace.
-func (e *exporter) goErrorDecl() string {
+func (e *exporter) goErrorDecl(made, parsed bool) string {
 	var b strings.Builder
 	b.WriteString("-- A Go error: nil, or a sentinel error of the module, which is the same only as itself.\n")
 	b.WriteString("inductive " + e.goErrorName + " where\n")
 	b.WriteString("  | nil\n")
+	if made {
+		fmt.Fprintf(&b, "  | %s (message : %s) -- errors.New of a message a function makes: no sentinel error\n", madeCtor, e.bytes)
+	}
+	if parsed {
+		fmt.Fprintf(&b, "  | %s (range : Bool) (message : %s) -- strconv's *NumError, which wraps ErrRange or else ErrSyntax\n", parseCtor, e.bytes)
+	}
 	for _, s := range e.sentinels {
 		fmt.Fprintf(&b, "  | %s -- errors.New(%s)\n", s.name, strconv.Quote(s.message))
 	}
@@ -116,6 +122,18 @@ func (t *fnTranslator) errorIs(e *ast.BinaryExpr, parent int) (term, typ string,
 		op = "!="
 	}
 	out := sides[0] + " " + op + " " + sides[1]
+	for i := range sides {
+		ranged, wraps := t.e.wrappedBy(sides[i])
+		if !wraps {
+			continue
+		}
+		other := sides[1-i]
+		out = fmt.Sprintf("(match %s with | %s.%s %t _ => true | _ => %s == %s)", other, t.e.goError, parseCtor, ranged, other, sides[i])
+		if e.Op == token.NEQ {
+			out = "(!" + out + ")"
+		}
+		return out, "Bool", nil
+	}
 	if parent > binPrec(e.Op) {
 		out = "(" + out + ")"
 	}

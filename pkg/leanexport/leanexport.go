@@ -206,6 +206,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	e.bytes = lang + ".Bytes"
 	e.goError = lang + ".GoError"
 	first, _ := e.translateAll(order)
+	e.parses = slices.ContainsFunc(e.goModels, func(g *goFunc) bool {
+		return g.model.std.Pkg == "strconv" && slices.Contains(parseFuncs, g.model.std.Name)
+	})
 	e.run = needRun(first, e.goLoops)
 	e.stops = canStop(first)
 	for n := range e.run {
@@ -597,11 +600,15 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if strings.Contains(defs.String(), e.bytes) && !e.library {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
 	}
+	// Which errors a definition makes is read off the text written, so that
+	// a function left out declares nothing.
+	made := strings.Contains(defs.String(), e.goError+"."+madeCtor+" ")
+	parsed := strings.Contains(defs.String(), e.goError+"."+parseCtor)
 	for i := range res.Defs {
-		e.errorShapes(&res.Defs[i].Result, e.errorCtors())
+		e.errorShapes(&res.Defs[i].Result, e.errorCtors(made, parsed))
 	}
 	if strings.Contains(defs.String(), e.goError) {
-		b.WriteString("\n" + e.goErrorDecl())
+		b.WriteString("\n" + e.goErrorDecl(made, parsed))
 	}
 	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
@@ -659,6 +666,9 @@ type exporter struct {
 	goByMember map[*ast.MemberExpr]*goFunc
 	goByFunc   map[*goreader.Func]*goFunc
 	goOrder    []*goFunc
+	// parses says that a call of a parse of strconv was met, so that a Go
+	// error may be a parse error.
+	parses bool
 	// goModels are the calls of models met, one of each key, and
 	// modelsUsed the names of the models the file may call (see
 	// stdcall.go).
@@ -911,6 +921,11 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		// A Go error held from Go is nil or a sentinel error (see goerror.go).
 		if types.IsHeldError(tt) {
 			return e.goError, ""
+		}
+		// A named string type of Go, as a field of a struct may be of, is
+		// read as a string, unless it is a Go error.
+		if _, text := tt.Repr.(types.StringType); text && tt.Pkg != "time" && tt.Pointee == nil && !types.IsGoError(tt) {
+			return e.bytes, ""
 		}
 		// A struct of the module that a Go function written here was read
 		// with: its structure. A pointer to one is held as the struct.

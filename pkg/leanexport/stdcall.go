@@ -22,7 +22,7 @@ import (
 var leftToIssues = map[string]bool{"regexp": true, "encoding/json": true, "time": true}
 
 // textPkgs are the packages whose functions that make an error or a string
-// have no model in Lean (see goreader/text.go).
+// are written by stdtext.go (see goreader/text.go).
 var textPkgs = map[string]bool{"errors": true, "fmt": true, "strconv": true}
 
 // stdModelFunc is the model a goFunc made for a call of a function of the
@@ -46,7 +46,7 @@ func (e *exporter) goRegisterModel(f *goreader.Func, std *goreader.Std) *goFunc 
 	m.model = model
 	switch {
 	case textPkgs[std.Pkg]:
-		m.static = fmt.Sprintf("%s.%s is not written in Lean", pkg, std.Name)
+		m.static = e.textFits(g.name, std)
 	case leftToIssues[std.Pkg]:
 		m.static = fmt.Sprintf("%s is not written in Lean yet: its model is left to an issue of its own", g.name)
 	case !ok:
@@ -54,7 +54,9 @@ func (e *exporter) goRegisterModel(f *goreader.Func, std *goreader.Std) *goFunc 
 	default:
 		m.static = e.modelFits(g.name, model, std)
 	}
-	if m.static == "" {
+	// errors.New and fmt.Sprintf name what they call of the library where
+	// they are written, if anything.
+	if m.static == "" && std.Pkg != "errors" && std.Pkg != "fmt" {
 		m.static = e.useModels(g.name)
 	}
 	e.goByFunc[f] = g
@@ -202,6 +204,10 @@ func (e *exporter) modelName(key string) string {
 func (t *goTranslator) modelCall(g *goFunc, x *goreader.Call) (term string, stops bool, bad *unsupported) {
 	t.b.calls[g.key] = true
 	std := g.model.std
+	if textPkgs[std.Pkg] {
+		term, bad = t.textCall(g, x)
+		return term, false, bad
+	}
 	parts := []string{g.name}
 	// The functions and tables of the unicode package handed to it are
 	// models too.

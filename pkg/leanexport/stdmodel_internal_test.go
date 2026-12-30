@@ -355,6 +355,7 @@ func TestTheModelsAreGos(t *testing.T) {
 	checks := stdChecks()
 	ofStrings := len(checks)
 	checks = append(checks, runeChecks(t)...)
+	checks = append(checks, convChecks()...)
 	// Every function of strings, unicode and unicode/utf8 that verify
 	// models, and that takes no slice of bytes, is compared.
 	compared := map[string]bool{}

@@ -1,6 +1,7 @@
 /-
-The models of the functions of Go's strings and unicode/utf8 that `verify`
-models, and of the functions of the runtime the string builtins call, with
+The models of the functions of Go's strings, unicode/utf8 and strconv that
+`verify` models, and of the functions of the runtime the string and
+conversion builtins call, with
 their lemmas: what an exported file that calls one imports, beside the models
 of unicode in Whisker.Unicode.
 
@@ -402,6 +403,380 @@ def rt.Pad (s : Bytes) (n : Int) : Bytes :=
   if missing ≤ 0 then s
   else if n ≥ 0 then s ++ List.replicate missing.toNat 32
   else List.replicate missing.toNat 32 ++ s
+
+/- strconv, and the runtime's parseInt, toUInt and toInt. -/
+
+/-- The decimal text of a natural number, as strconv writes it. -/
+def strconv.utoa (n : Nat) : Bytes :=
+  if n < 10 then [UInt8.ofNat (48 + n)] else strconv.utoa (n / 10) ++ [UInt8.ofNat (48 + n % 10)]
+termination_by n
+decreasing_by omega
+
+def strconv.itoa (n : Int) : Bytes := if n < 0 then 45 :: strconv.utoa (-n).toNat else strconv.utoa n.toNat
+
+def strconv.Itoa (i : Int64) : Bytes := strconv.itoa i.toInt
+
+/-- strconv.FormatInt in base 10, the one base read. -/
+def strconv.FormatInt (i : Int64) : Bytes := strconv.itoa i.toInt
+
+/-- strconv.FormatUint in base 10. -/
+def strconv.FormatUint (i : UInt64) : Bytes := strconv.utoa i.toNat
+
+def strconv.FormatBool (b : Bool) : Bytes := if b then "true".toUTF8.toList else "false".toUTF8.toList
+
+def strconv.hex (n : Nat) : UInt8 := UInt8.ofNat (if n < 10 then 48 + n else 87 + n)
+
+/-- What strconv.Quote writes of a rune it has decoded. strconv.IsPrint is
+defined as unicode.IsPrint is. -/
+def strconv.quoteRune (r : Int32) : Bytes :=
+  if r = 34 || r = 92 then [92, UInt8.ofNat r.toInt.toNat]
+  else if unicode.IsPrint r then utf8.encode r
+  else if r = 7 then [92, 97]
+  else if r = 8 then [92, 98]
+  else if r = 12 then [92, 102]
+  else if r = 10 then [92, 110]
+  else if r = 13 then [92, 114]
+  else if r = 9 then [92, 116]
+  else if r = 11 then [92, 118]
+  else
+    let c := r.toInt.toNat
+    let h (k : Nat) := strconv.hex (c / 16 ^ k % 16)
+    if c < 32 || c = 127 then [92, 120, h 1, h 0]
+    else if c < 0x10000 then [92, 117, h 3, h 2, h 1, h 0]
+    else [92, 85, h 7, h 6, h 5, h 4, h 3, h 2, h 1, h 0]
+
+/-- strconv.Quote of a piece of a string as utf8.pieces gives it: a byte that
+starts no valid sequence, U+FFFD of one byte, is written \x and its value. -/
+def strconv.quotePiece (p : Int32 × Bytes) : Bytes :=
+  if p.1 = 0xFFFD && p.2.length = 1 then
+    [92, 120, strconv.hex ((p.2.getD 0 0).toNat / 16), strconv.hex ((p.2.getD 0 0).toNat % 16)]
+  else strconv.quoteRune p.1
+
+def strconv.Quote (s : Bytes) : Bytes := 34 :: (utf8.pieces s).flatMap strconv.quotePiece ++ [34]
+
+/-- The digits of s read after the number acc, as strconv.ParseUint reads
+them: left to right, `.error true` at the first that takes the number past
+most, and `.error false` at the first byte that is no digit. -/
+def strconv.scan (most : Nat) : Nat → Bytes → Except Bool Nat
+  | acc, [] => .ok acc
+  | acc, c :: s =>
+    if c < 48 || 57 < c then .error false
+    else if acc * 10 + (c.toNat - 48) > most then .error true
+    else strconv.scan most (acc * 10 + (c.toNat - 48)) s
+
+def strconv.parseNat (most : Nat) (s : Bytes) : Except Bool Nat :=
+  if s.isEmpty then .error false else strconv.scan most 0 s
+
+/-- Whether s begins with -, and s without the + or - it begins with. -/
+def strconv.sign : Bytes → Bool × Bytes
+  | [] => (false, [])
+  | c :: s => if c = 43 then (false, s) else if c = 45 then (true, s) else (false, c :: s)
+
+/-- strconv.ParseInt of s in base 10 into an integer of bits bits: the value
+Go gives, on failure too, and none where it parses, else whether it is out of
+range. -/
+def strconv.parseInt (bits : Nat) (s : Bytes) : Int × Option Bool :=
+  let neg := (strconv.sign s).1
+  let half := 2 ^ (bits - 1)
+  match strconv.parseNat (2 ^ bits - 1) (strconv.sign s).2 with
+  | .error false => (0, some false)
+  | .error true => (if neg then -(half : Int) else (half : Int) - 1, some true)
+  | .ok u =>
+    if neg then (if u > half then (-(half : Int), some true) else (-(u : Int), none))
+    else (if u ≥ half then ((half : Int) - 1, some true) else ((u : Int), none))
+
+/-- The message of the *strconv.NumError a failed parse gives. -/
+def strconv.message (func : String) (s : Bytes) (range : Bool) : Bytes :=
+  ("strconv." ++ func ++ ": parsing ").toUTF8.toList ++ strconv.Quote s ++
+    (if range then ": value out of range" else ": invalid syntax").toUTF8.toList
+
+/-- What a parse gives: the value, and ok, Go's nil, or what err makes of
+whether it is out of range and the message. -/
+def strconv.parsed {α ε : Type} (ok : ε) (err : Bool → Bytes → ε) (func : String) (s : Bytes) (v : α) :
+    Option Bool → α × ε
+  | none => (v, ok)
+  | some range => (v, err range (strconv.message func s range))
+
+def strconv.Atoi {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (s : Bytes) : Int64 × ε :=
+  strconv.parsed ok err "Atoi" s (Int64.ofInt (strconv.parseInt 64 s).1) (strconv.parseInt 64 s).2
+
+/-- strconv.ParseInt in base 10 and the bit size bits, the size of int where
+Go writes 0. -/
+def strconv.ParseInt {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (bits : Nat) (s : Bytes) : Int64 × ε :=
+  strconv.parsed ok err "ParseInt" s (Int64.ofInt (strconv.parseInt bits s).1) (strconv.parseInt bits s).2
+
+def strconv.ParseUint {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (bits : Nat) (s : Bytes) : UInt64 × ε :=
+  match strconv.parseNat (2 ^ bits - 1) s with
+  | .ok u => (UInt64.ofNat u, ok)
+  | .error range =>
+    strconv.parsed ok err "ParseUint" s (UInt64.ofNat (if range then 2 ^ bits - 1 else 0)) (some range)
+
+def strconv.ParseBool {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (s : Bytes) : Bool × ε :=
+  if ["1", "t", "T", "TRUE", "true", "True"].any (fun w => s == w.toUTF8.toList) then (true, ok)
+  else if ["0", "f", "F", "FALSE", "false", "False"].any (fun w => s == w.toUTF8.toList) then (false, ok)
+  else strconv.parsed ok err "ParseBool" s false (some false)
+
+/-- The runtime's parseInt: strconv.ParseInt of the text without the spaces
+around it, in base 10 and 64 bits. -/
+def rt.ParseInt (s : Bytes) : Option Int :=
+  match (strconv.parseInt 64 (strings.TrimSpace s)).2 with
+  | none => some (strconv.parseInt 64 (strings.TrimSpace s)).1
+  | some _ => none
+
+def rt.ToUInt (n : Int) : Option Nat := if n < 0 then none else some n.toNat
+
+def rt.UIntToInt (n : Nat) : Option Int := if n > 9223372036854775807 then none else some (n : Int)
+
+/-- The number the decimal digits of s write. -/
+def strconv.value (s : Bytes) : Nat := s.foldl (fun a c => a * 10 + (c.toNat - 48)) 0
+
+def strconv.isDigit (c : UInt8) : Bool := 48 ≤ c && c ≤ 57
+
+theorem strconv.scan_append (most : Nat) : ∀ (a b : Bytes) (acc : Nat),
+    strconv.scan most acc (a ++ b) = (strconv.scan most acc a).bind (fun x => strconv.scan most x b)
+  | [], b, acc => rfl
+  | c :: a, b, acc => by
+    simp only [List.cons_append, strconv.scan]
+    split
+    · rfl
+    · split
+      · rfl
+      · exact strconv.scan_append most a b _
+
+theorem strconv.utoa_ne_nil (n : Nat) : strconv.utoa n ≠ [] := by
+  unfold strconv.utoa; split <;> simp
+
+theorem strconv.digit_byte (d : Nat) (h : d < 10) :
+    ¬ (UInt8.ofNat (48 + d) < 48 || 57 < UInt8.ofNat (48 + d)) = true ∧ (UInt8.ofNat (48 + d)).toNat = 48 + d := by
+  have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 ∨ d = 9 := by omega
+  rcases this with h | h | h | h | h | h | h | h | h | h <;> subst h <;> decide
+
+/-- Every byte of a number's text is a digit. -/
+theorem strconv.utoa_digits (n : Nat) : ∀ c ∈ strconv.utoa n, strconv.isDigit c = true := by
+  have digit : ∀ d, d < 10 → strconv.isDigit (UInt8.ofNat (48 + d)) = true := by
+    intro d h
+    have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 ∨ d = 9 := by omega
+    rcases this with h | h | h | h | h | h | h | h | h | h <;> subst h <;> decide
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro c hc
+    unfold strconv.utoa at hc
+    split at hc
+    · simp only [List.mem_singleton] at hc
+      subst hc; exact digit n ‹_›
+    · simp only [List.mem_append, List.mem_singleton] at hc
+      rcases hc with hc | hc
+      · exact ih (n / 10) (by omega) c hc
+      · subst hc; exact digit (n % 10) (by omega)
+
+theorem strconv.scan_utoa (most n : Nat) (h : n ≤ most) : strconv.scan most 0 (strconv.utoa n) = .ok n := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    have one : ∀ acc d, d < 10 → acc * 10 + d ≤ most →
+        strconv.scan most acc [UInt8.ofNat (48 + d)] = .ok (acc * 10 + d) := by
+      intro acc d hd hm
+      have ⟨h1, h2⟩ := strconv.digit_byte d hd
+      simp only [strconv.scan, h1, h2, Nat.add_sub_cancel_left]
+      rw [if_neg (by simp), if_neg (by omega)]
+    unfold strconv.utoa
+    split
+    · rw [one 0 n ‹_› (by omega)]
+      simp
+    · rw [strconv.scan_append, ih (n / 10) (by omega) (by omega)]
+      show strconv.scan most (n / 10) _ = _
+      rw [one (n / 10) (n % 10) (by omega) (by omega)]
+      congr 1; omega
+
+theorem strconv.parseNat_utoa (most n : Nat) (h : n ≤ most) : strconv.parseNat most (strconv.utoa n) = .ok n := by
+  unfold strconv.parseNat
+  rw [if_neg (by simp [List.isEmpty_iff, strconv.utoa_ne_nil])]
+  exact strconv.scan_utoa most n h
+
+theorem strconv.sign_utoa (n : Nat) : strconv.sign (strconv.utoa n) = (false, strconv.utoa n) := by
+  cases h : strconv.utoa n with
+  | nil => rfl
+  | cons c s =>
+    have hc := strconv.utoa_digits n c (by simp [h])
+    simp only [strconv.isDigit, Bool.and_eq_true, decide_eq_true_eq] at hc
+    have h1 : c ≠ 43 := by intro e; subst e; exact absurd hc.1 (by decide)
+    have h2 : c ≠ 45 := by intro e; subst e; exact absurd hc.1 (by decide)
+    simp [strconv.sign, h1, h2]
+
+/-- The parse of a printed integer gives it back. -/
+theorem strconv.parseInt_itoa (n : Int) (lo : -2 ^ 63 ≤ n) (hi : n < 2 ^ 63) :
+    strconv.parseInt 64 (strconv.itoa n) = (n, none) := by
+  unfold strconv.itoa strconv.parseInt
+  split
+  · have hs : strconv.sign (45 :: strconv.utoa (-n).toNat) = (true, strconv.utoa (-n).toNat) := by
+      simp [strconv.sign]
+    simp only [hs]
+    rw [strconv.parseNat_utoa _ _ (by omega)]
+    simp only [if_true]
+    rw [if_neg (by omega)]
+    simp; omega
+  · simp only [strconv.sign_utoa]
+    rw [strconv.parseNat_utoa _ _ (by omega)]
+    simp only [Bool.false_eq_true, ite_false]
+    rw [if_neg (by omega)]
+    simp; omega
+
+theorem strconv.Atoi_Itoa {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (i : Int64) :
+    strconv.Atoi ok err (strconv.Itoa i) = (i, ok) := by
+  have h := strconv.parseInt_itoa i.toInt (Int64.le_toInt i) (Int64.toInt_lt i)
+  unfold strconv.Atoi strconv.Itoa
+  rw [h]
+  simp [strconv.parsed]
+
+theorem strconv.scan_ok (most : Nat) : ∀ (s : Bytes) (acc u : Nat), acc ≤ most → strconv.scan most acc s = .ok u →
+    (∀ c ∈ s, strconv.isDigit c = true) ∧ u = s.foldl (fun a c => a * 10 + (c.toNat - 48)) acc ∧ u ≤ most
+  | [], acc, u, ha, h => by
+    simp only [strconv.scan, Except.ok.injEq] at h
+    subst h; simpa using ha
+  | c :: s, acc, u, ha, h => by
+    simp only [strconv.scan] at h
+    split at h
+    · simp at h
+    · next hd =>
+      split at h
+      · simp at h
+      · have ⟨h1, h2, h3⟩ := strconv.scan_ok most s _ u (by omega) h
+        refine ⟨?_, by simpa using h2, h3⟩
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, UInt8.not_lt] at hd
+          simp [strconv.isDigit, hd.1, hd.2]
+        · exact h1 x hx
+
+theorem strconv.sign_spec (s : Bytes) :
+    s = (strconv.sign s).2 ∧ (strconv.sign s).1 = false ∨
+    s = 43 :: (strconv.sign s).2 ∧ (strconv.sign s).1 = false ∨
+    s = 45 :: (strconv.sign s).2 ∧ (strconv.sign s).1 = true := by
+  cases s with
+  | nil => simp [strconv.sign]
+  | cons c t =>
+    simp only [strconv.sign]
+    split
+    · next h => subst h; simp
+    · split
+      · next h => subst h; simp
+      · simp
+
+/-- What a parse that succeeds was given, and what it gives: one digit or
+more, after at most one + or -, their number with the sign, in the range. -/
+theorem strconv.parseInt_ok (bits : Nat) (s : Bytes) (v : Int) (h : strconv.parseInt bits s = (v, none)) :
+    (strconv.sign s).2 ≠ [] ∧ (∀ c ∈ (strconv.sign s).2, strconv.isDigit c = true) ∧
+    v = (if (strconv.sign s).1 then -(strconv.value (strconv.sign s).2 : Int) else (strconv.value (strconv.sign s).2 : Int)) ∧
+    -((2 ^ (bits - 1) : Nat) : Int) ≤ v ∧ v < ((2 ^ (bits - 1) : Nat) : Int) := by
+  unfold strconv.parseInt at h
+  simp only [] at h
+  generalize hneg : (strconv.sign s).1 = neg at h ⊢
+  generalize hrest : (strconv.sign s).2 = rest at h ⊢
+  generalize hhalf : 2 ^ (bits - 1) = half at h ⊢
+  have hpos : 0 < half := by subst hhalf; exact Nat.two_pow_pos _
+  have hcast : (2 : Int) ^ (bits - 1) = (half : Int) := by subst hhalf; simp
+  split at h
+  · simp at h
+  · simp at h
+  · next u hu =>
+    unfold strconv.parseNat at hu
+    split at hu
+    · simp at hu
+    · next hne =>
+      have ⟨h1, h2, _⟩ := strconv.scan_ok _ rest 0 u (Nat.zero_le _) hu
+      have h2' : u = strconv.value rest := h2
+      refine ⟨by simpa [List.isEmpty_iff] using hne, h1, ?_⟩
+      cases neg
+      · simp only [Bool.false_eq_true, ite_false] at h ⊢
+        split at h
+        · simp at h
+        · simp only [Prod.mk.injEq, and_true] at h; refine ⟨by omega, by omega, by omega⟩
+      · simp only [ite_true] at h ⊢
+        split at h
+        · simp at h
+        · simp only [Prod.mk.injEq, and_true] at h; refine ⟨by omega, by omega, by omega⟩
+
+/-- Atoi gives no error only of a number: its digits, value and range. -/
+theorem strconv.Atoi_ok {ε : Type} (ok : ε) (err : Bool → Bytes → ε) (hne : ∀ r m, err r m ≠ ok) (s : Bytes) (v : Int64)
+    (h : strconv.Atoi ok err s = (v, ok)) :
+    (strconv.sign s).2 ≠ [] ∧ (∀ c ∈ (strconv.sign s).2, strconv.isDigit c = true) ∧
+    v.toInt = (if (strconv.sign s).1 then -(strconv.value (strconv.sign s).2 : Int) else (strconv.value (strconv.sign s).2 : Int)) := by
+  unfold strconv.Atoi at h
+  cases hp : strconv.parseInt 64 s with
+  | mk x f =>
+    rw [hp] at h
+    cases f with
+    | some r =>
+      simp only [strconv.parsed, Prod.mk.injEq] at h
+      exact absurd h.2 (hne _ _)
+    | none =>
+      simp only [strconv.parsed, Prod.mk.injEq, and_true] at h
+      have ⟨h1, h2, h3, h4, h5⟩ := strconv.parseInt_ok 64 s x hp
+      refine ⟨h1, h2, ?_⟩
+      rw [← h3, ← h, Int64.toInt_ofInt_of_le]
+      · exact Int.le_trans (by decide) h4
+      · exact Int.lt_of_lt_of_le h5 (by decide)
+
+/-- TrimSpace leaves a text whose first and last bytes are ASCII and no space. -/
+theorem strings.TrimSpace_of_ends (s : Bytes) (c d : UInt8) (hc : s.head? = some c) (hd : s.getLast? = some d)
+    (ac : c < 0x80) (ad : d < 0x80) (sc : unicode.IsSpace (Int32.ofNat c.toNat) = false)
+    (sd : unicode.IsSpace (Int32.ofNat d.toNat) = false) : strings.TrimSpace s = s := by
+  have left : strings.TrimLeftFunc s unicode.IsSpace = s := by
+    cases s with
+    | nil => simp at hc
+    | cons a t =>
+      simp only [List.head?_cons, Option.some.injEq] at hc
+      subst hc
+      have r : utf8.rest a t = (Int32.ofNat a.toNat, 0) := by
+        unfold utf8.rest; simp only []; rw [if_pos ac]
+      simp [strings.TrimLeftFunc, strings.posBy, r, sc]
+  have right : strings.TrimRightFunc s unicode.IsSpace = s := by
+    have hne : s.length ≠ 0 := by cases s <;> simp at hd ⊢
+    have last : s.getD (s.length - 1) 0 = d := by
+      rw [List.getLast?_eq_getElem?] at hd
+      simp [List.getD_eq_getElem?_getD, hd]
+    have dl : utf8.decodeLast s = (Int32.ofNat d.toNat, 1) := by
+      unfold utf8.decodeLast; simp only []
+      rw [if_neg hne, last, if_pos ad]
+    have lb : strings.lastBy (fun r => !unicode.IsSpace r) s s.length = some (s.length - 1) := by
+      unfold strings.lastBy
+      rw [dif_neg hne, List.take_length, dl]
+      simp [sd]
+    unfold strings.TrimRightFunc
+    rw [lb]
+    simp only [last, if_pos ad]
+    rw [show s.length - 1 + 1 = s.length by omega, List.take_length]
+  unfold strings.TrimSpace strings.TrimFunc
+  rw [left, right]
+
+/-- The runtime's parseInt of a printed Int of the program gives it back. -/
+theorem rt.ParseInt_itoa (n : Int) (lo : -2 ^ 63 ≤ n) (hi : n < 2 ^ 63) : rt.ParseInt (strconv.itoa n) = some n := by
+  have plain : ∀ b, strconv.isDigit b = true ∨ b = 45 → b < 0x80 ∧ unicode.IsSpace (Int32.ofNat b.toNat) = false := by
+    intro b h
+    have : b = 45 ∨ b = 48 ∨ b = 49 ∨ b = 50 ∨ b = 51 ∨ b = 52 ∨ b = 53 ∨ b = 54 ∨ b = 55 ∨ b = 56 ∨ b = 57 := by
+      rcases h with h | h
+      · simp only [strconv.isDigit, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h
+        simp only [← UInt8.toNat_inj, show (48 : UInt8).toNat = 48 by decide, show (57 : UInt8).toNat = 57 by decide, show (45 : UInt8).toNat = 45 by decide, show (49 : UInt8).toNat = 49 by decide, show (50 : UInt8).toNat = 50 by decide, show (51 : UInt8).toNat = 51 by decide, show (52 : UInt8).toNat = 52 by decide, show (53 : UInt8).toNat = 53 by decide, show (54 : UInt8).toNat = 54 by decide, show (55 : UInt8).toNat = 55 by decide, show (56 : UInt8).toNat = 56 by decide] at h ⊢
+        omega
+      · exact Or.inl h
+    rcases this with h | h | h | h | h | h | h | h | h | h | h <;> subst h <;> decide
+  have all : ∀ b ∈ strconv.itoa n, strconv.isDigit b = true ∨ b = 45 := by
+    intro b hb
+    unfold strconv.itoa at hb
+    split at hb
+    · rcases List.mem_cons.mp hb with h | h
+      · exact Or.inr h
+      · exact Or.inl (strconv.utoa_digits _ b h)
+    · exact Or.inl (strconv.utoa_digits _ b hb)
+  have ne : strconv.itoa n ≠ [] := by
+    unfold strconv.itoa; split <;> simp [strconv.utoa_ne_nil]
+  have trim : strings.TrimSpace (strconv.itoa n) = strconv.itoa n := by
+    have hc := List.head?_eq_some_head ne
+    have hd := List.getLast?_eq_some_getLast ne
+    have pc := plain _ (all _ (List.head_mem ne))
+    have pd := plain _ (all _ (List.getLast_mem ne))
+    exact strings.TrimSpace_of_ends _ _ _ hc hd pc.1 pd.1 pc.2 pd.2
+  unfold rt.ParseInt
+  rw [trim, strconv.parseInt_itoa n lo hi]
 
 theorem strings.find_spec (sub : Bytes) : ∀ (s : Bytes) (m : Nat), strings.find sub s = some m → s = s.take m ++ sub ++ s.drop (m + sub.length)
   | [], m, h => by
