@@ -63,7 +63,7 @@ func (t *fn) counted(s *ast.ForStmt) (id *ast.Ident, obj *types.Var, bound ast.E
 	if !ok || cond.Op != token.LSS || !t.isVar(cond.X, v) || t.reads(cond.Y, v) || !t.increments(s.Post, v) {
 		return nil, nil, nil
 	}
-	if t.changes(s.Body, v) != unchanged || !t.steady(cond.Y, s.Body) {
+	if t.changes(s.Body, v) != unchanged || !t.steady(cond.Y, s.Body) || t.readsLocalPointer(cond.Y) {
 		return nil, nil, nil
 	}
 	return id, v, cond.Y
@@ -128,7 +128,18 @@ func (t *fn) visible(pos token.Pos) []Visible {
 	out := make([]Visible, 0, len(inner))
 	for _, name := range slices.Sorted(maps.Keys(inner)) {
 		v := inner[name]
-		out = append(out, Visible{Go: name, Name: t.names[v], Var: v})
+		if _, isBuffer := t.buffers[v]; isBuffer || t.bufMakes[v] || t.through[v] || t.localPtrs[v] != nil || t.funcVars[v] != nil {
+			// No invariant names a buffer: the checker has it as Go's type,
+			// and it is read as the string of what is written to it.
+			continue
+		}
+		known := t.names[v]
+		// What a pointer to v has written is under the pointer's name, and
+		// v's own holds what it did when its address was taken.
+		if s, ok := t.stoodIn[v]; ok && s.from <= pos {
+			known = t.names[s.p]
+		}
+		out = append(out, Visible{Go: name, Name: known, Var: v})
 	}
 	return out
 }
@@ -137,15 +148,15 @@ func (t *fn) visible(pos token.Pos) []Visible {
 // `for i := 0; i < n; i++`; `for i, x := range xs` with xs a slice, which is
 // xs held once, then `for i := 0; i < len(xs); i++ { x := xs[i]; ... }`; and
 // `for _, r := range s` with s a string, which is the same over []rune(s): Go
-// decodes s as []rune does. The byte offset such a range gives is not read. A
+// decodes s as []rune does, and one that names its index is rangeString. A
 // range over anything else is not read.
 func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	xt := t.p.info.TypeOf(s.X)
 	if b, ok := xt.Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
-		if !blank(s.Key) {
-			t.reject(s.Pos(), "the byte offset a range over a string gives is not read: write for _, r := range s for its runes, or for i := 0; i < len(s); i++ for its bytes")
-		}
 		x := t.expr(s.X)
+		if !blank(s.Key) {
+			return t.rangeString(s, x)
+		}
 		rs := t.convert(s.Pos(), types.NewSlice(types.Universe.Lookup("rune").Type()))
 		return t.rangeSlice(s, &Runes{X: x, T: rs, At: t.pos(s.Pos())})
 	}
@@ -175,7 +186,15 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	to := t.expr(s.X)
 	vt := to.Type()
 	name := "_"
-	var head []Stmt
+	var before, head []Stmt
+	if t.readsLocalPointer(s.X) {
+		// Held, as what the pointer points at may be assigned in the body.
+		t.temps++
+		held := fmt.Sprintf("range#%d.to", t.temps)
+		at := t.pos(s.Pos())
+		before = []Stmt{&Assign{Targets: []string{held}, Values: []Expr{to}, At: at}}
+		to = &Var{Name: held, T: vt, At: at}
+	}
 	own := map[*types.Var]bool{}
 	if !blank(s.Key) {
 		id := s.Key.(*ast.Ident)
@@ -184,7 +203,7 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		name, head = t.rangeKey(s, id, fmt.Sprintf("range#%d.i", t.temps), vt, own)
 	}
 	loop, _ := t.loopBody(s.Pos(), name, vt, zeroLit(vt, t.pos(s.Pos())), to, s.Body, head, own)
-	return []Stmt{loop}
+	return append(before, loop)
 }
 
 // rangeSlice reads `for i, x := range xs` over a slice, xs as read. xs is evaluated once,
@@ -243,6 +262,57 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 	// assigns it does not change the loop.
 	loop, _ := t.loopBody(s.Pos(), index, intT, zeroLit(intT, at), to, s.Body, head, own)
 	return []Stmt{hold, loop}
+}
+
+// rangeString reads `for i, r := range s` over a string s: a loop over
+// []rune(s), with s held once, and the byte offset of the next rune, which the
+// loop carries and i is at the start of an iteration. A rune takes in s what
+// its encoding takes, but for U+FFFD, which is also what a byte that starts no
+// encoding is read as, and that takes one byte: which of the two it was, the
+// bytes of s at the offset say.
+func (t *fn) rangeString(s *ast.RangeStmt, x Expr) []Stmt {
+	if s.Tok != token.DEFINE {
+		t.reject(s.Pos(), "a range that assigns variables declared outside it is not read: %s", searchLoop)
+	}
+	at := t.pos(s.Pos())
+	t.temps++
+	// range is a keyword, so no variable has a name that starts so.
+	held := fmt.Sprintf("range#%d", t.temps)
+	str, off, index := held+".s", held+".off", held+".i"
+	intT := t.convert(s.Pos(), types.Typ[types.Int])
+	runeT := t.convert(s.Pos(), types.Universe.Lookup("rune").Type())
+	rs := Type{Kind: SliceKind, Go: "[]rune", Elem: &runeT}
+	sv := &Var{Name: str, T: x.Type(), At: at}
+	rv := &Var{Name: held, T: rs, At: at}
+	offv := &Var{Name: off, T: intT, At: at}
+	binary := func(op string, x, y Expr, ty Type) Expr { return &Binary{Op: op, X: x, Y: y, T: ty, At: at} }
+	before := []Stmt{
+		&Assign{Targets: []string{str}, Values: []Expr{x}, At: at},
+		&Assign{Targets: []string{held}, Values: []Expr{&Runes{X: sv, T: rs, At: at}}, At: at},
+		&Assign{Targets: []string{off}, Values: []Expr{zeroLit(intT, at)}, At: at},
+	}
+	own := map[*types.Var]bool{}
+	key, _ := t.p.info.Defs[s.Key.(*ast.Ident)].(*types.Var)
+	if key == nil {
+		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
+	}
+	own[key] = true
+	head := []Stmt{&Assign{Targets: []string{t.name(key)}, Values: []Expr{offv}, At: at}}
+	r := &Index{X: rv, I: &Var{Name: index, T: intT, At: at}, T: runeT, At: at}
+	if !blank(s.Value) {
+		obj, _ := t.p.info.Defs[s.Value.(*ast.Ident)].(*types.Var)
+		if obj == nil {
+			t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
+		}
+		own[obj] = true
+		head = append(head, &Assign{Targets: []string{t.name(obj)}, Values: []Expr{r}, At: at})
+	}
+	// The offset moves on before the body, which may leave the iteration.
+	head = append(head, &Assign{Targets: []string{off}, Values: []Expr{binary("+", offv, &RuneWidth{X: sv, At: offv, T: intT, Loc: at}, intT)}, At: at})
+	t.newForm()
+	loop, _ := t.loopBody(s.Pos(), index, intT, zeroLit(intT, at), &Len{X: rv, T: intT, At: at}, s.Body, head, own)
+	loop.Accs = append([]string{off}, loop.Accs...)
+	return append(before, loop)
 }
 
 // hasCall reports whether e holds a call that is not a constant, or a receive:

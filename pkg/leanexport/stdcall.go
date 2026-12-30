@@ -21,6 +21,10 @@ import (
 // of their own: a call of one of their functions skips the function.
 var leftToIssues = map[string]bool{"regexp": true, "encoding/json": true, "time": true}
 
+// textPkgs are the packages whose functions that make an error or a string
+// have no model in Lean (see goreader/text.go).
+var textPkgs = map[string]bool{"errors": true, "fmt": true, "strconv": true}
+
 // stdModelFunc is the model a goFunc made for a call of a function of the
 // standard library is: the call goreader read, and the model in Lean.
 type stdModelFunc struct {
@@ -41,6 +45,8 @@ func (e *exporter) goRegisterModel(f *goreader.Func, std *goreader.Std) *goFunc 
 	model, ok := stdModels[g.name]
 	m.model = model
 	switch {
+	case textPkgs[std.Pkg]:
+		m.static = fmt.Sprintf("%s.%s is not written in Lean", pkg, std.Name)
 	case leftToIssues[std.Pkg]:
 		m.static = fmt.Sprintf("%s is not written in Lean yet: its model is left to an issue of its own", g.name)
 	case !ok:

@@ -79,6 +79,10 @@ func goKids(e goreader.Expr) []goreader.Expr {
 		return []goreader.Expr{e.X}
 	case *goreader.RunesString:
 		return []goreader.Expr{e.X}
+	case *goreader.RuneWidth:
+		return []goreader.Expr{e.X, e.At}
+	case *goreader.ByteString:
+		return []goreader.Expr{e.X}
 	case *goreader.Call:
 		return e.Args
 	case *goreader.IfaceCall:
@@ -96,7 +100,8 @@ func goKids(e goreader.Expr) []goreader.Expr {
 	case *goreader.Append:
 		return append([]goreader.Expr{e.X}, e.Elems...)
 	case *goreader.Make:
-		return []goreader.Expr{e.N}
+		// Cap is nil where there is none.
+		return []goreader.Expr{e.N, e.Cap}
 	case *goreader.Update:
 		return []goreader.Expr{e.X, e.I, e.V}
 	case *goreader.Ref:

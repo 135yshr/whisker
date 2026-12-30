@@ -53,6 +53,21 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 			}
 			return goreader.Files{Dir: info.Dir, Names: info.GoFiles}, nil
 		},
+		Std: func(importPath string) (goreader.Files, error) {
+			if target.overlay {
+				return goreader.Files{}, errors.New("the build uses an overlay (-overlay in GOFLAGS), so the files it compiles may not be the ones on disk, which are what is read")
+			}
+			infos, err := gopkg.Load(lister, importPath)
+			if err != nil {
+				return goreader.Files{}, err
+			}
+			info, ok := infos[importPath]
+			// The standard library is in no module.
+			if !ok || info.Err != "" || info.Module != "" || info.Dir == "" {
+				return goreader.Files{}, fmt.Errorf("%s is not a package of the standard library that go list finds", importPath)
+			}
+			return goreader.Files{Dir: info.Dir, Names: info.GoFiles}, nil
+		},
 		Packages: func() ([]string, error) {
 			if target.overlay {
 				return nil, errors.New("the build uses an overlay (-overlay in GOFLAGS)")

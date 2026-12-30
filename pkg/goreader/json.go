@@ -691,6 +691,9 @@ func (t *fn) readMethod(pos token.Pos, fo *types.Func, of string, writes bool) *
 		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
 		panic(stop{&rej})
 	}
+	if len(res.f.InOut) > 0 {
+		t.reject(pos, "%s, which encoding/json calls, writes through a pointer, which is not read", res.f.Qualified)
+	}
 	if res.f.Loops || res.f.Recursive {
 		t.reject(pos, "%s, which encoding/json calls, is read only when it has no loop and does not call itself", res.f.Qualified)
 	}

@@ -64,10 +64,18 @@ var boolType = Type{Kind: Bool, Go: "bool"}
 // message: it assigns the first variable of them, or, where they are flags
 // alone, is left by a jump to a loop or a switch it is inside of.
 func Carries(accs []string) string {
+	offset := false
 	for _, n := range accs {
-		if !strings.HasPrefix(n, "break#") && !strings.HasPrefix(n, "continue#") {
+		switch {
+		case strings.HasPrefix(n, "range#"):
+			// The offset the reader keeps for a range over a string.
+			offset = true
+		case !strings.HasPrefix(n, "break#") && !strings.HasPrefix(n, "continue#"):
 			return "assigns " + n + ", declared outside it"
 		}
+	}
+	if offset {
+		return "names the byte offset of a range over a string"
 	}
 	return "is left by a break or a continue of what it is inside of"
 }
@@ -375,6 +383,9 @@ func (t *fn) changes(body *ast.BlockStmt, v *types.Var) change {
 		case *ast.CallExpr:
 			if t.isBuiltin(n, "delete") || t.isBuiltin(n, "clear") {
 				assigned(n.Args[0])
+			}
+			if t.writesBuffer(n, v) || slices.Contains(t.outRoots(n), v) {
+				most = changed
 			}
 		}
 		return true

@@ -22,6 +22,11 @@ import (
 // busy, nor the other way round. How long the steps take depends on the
 // machine and the question.
 //
+// Memory is bounded too, since the steps do not count it: a z3 can take
+// gigabytes in the seconds a few steps last. One that needs more than
+// memoryMB ends, and its question is not decided. It needs as much each time,
+// on every machine with the same z3 and that much to give.
+//
 // Time is there so that verify ends whatever becomes of z3, which does not
 // count every step it makes. It depends on the machine, so running into it
 // decides nothing (see Interrupted), and the default is set far enough off
@@ -32,6 +37,8 @@ type Limit struct {
 	Steps uint32
 	Time  time.Duration
 
+	// memory is the megabytes z3 is given, memoryMB when zero.
+	memory uint32
 	// part is in how many equal parts the steps are split, of which this is
 	// one (see Share), and least the fewest there are (see atLeast).
 	part, least uint32
@@ -41,6 +48,9 @@ type Limit struct {
 	short *atomic.Bool
 	// known are the answers kept (see Remembering), nil when none are.
 	known *answers
+	// newly is set for a question of a contract over what is newly read (see
+	// Verification.Newly), which has NewlyReadSteps unless Steps says more.
+	newly bool
 }
 
 // DefaultSteps is what z3 is given for a question on bit vectors alone, and
@@ -57,6 +67,18 @@ const (
 	DefaultTime       = 30 * time.Minute
 )
 
+// NewlyReadSteps is what z3 is given instead, when Steps is zero, for a question
+// of a contract over what is newly read (see Verification.Newly). One that is
+// not decided is tried on inputs or skipped, and fails nothing, so it does not
+// hold up the run as long: it is over twice what the proofs over such a
+// contract needed.
+const NewlyReadSteps = 12_000_000
+
+// memoryMB is the megabytes one z3 is given, several times what the proofs of
+// the tests take at most (under 450). Up to four are asked at once for one
+// question.
+const memoryMB = 2048
+
 // steps is how many steps z3 is given for script.
 func (l Limit) steps(script string) uint32 {
 	n := l.Steps
@@ -64,6 +86,9 @@ func (l Limit) steps(script string) uint32 {
 		n = DefaultMixedSteps
 		if bitVectorsAlone(script) {
 			n = DefaultSteps
+		}
+		if l.newly {
+			n = NewlyReadSteps
 		}
 	}
 	return max(n/max(l.part, 1)/max(l.early, 1), l.least, 1)
@@ -103,6 +128,12 @@ func (l Limit) whole() Limit {
 	return l
 }
 
+// of is l for the questions of v.
+func (l Limit) of(v *Verification) Limit {
+	l.newly = v.Newly
+	return l
+}
+
 // apart is l for one of the ways a question is asked in at once, and what to
 // call when none of them decided it. Of a question one way decided, whether
 // another had run out of its steps by then would depend on the machine.
@@ -139,12 +170,15 @@ func (l Limit) atLeast(steps uint32) Limit {
 }
 
 // args are the arguments of a z3 that reads script from its standard input:
-// the steps, and a time to end itself at, a minute after it would have been
+// the steps, the memory, and a time to end itself at, a minute after it would have been
 // stopped, so that none is left running for good when whisker itself was
 // killed.
 func (l Limit) args(script string) []string {
 	own := min(l.time(), longestTime) + time.Minute
-	return []string{fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("-T:%d", int64(own/time.Second)), "-in"}
+	return []string{
+		fmt.Sprintf("rlimit=%d", l.steps(script)), fmt.Sprintf("memory_max_size=%d", cmp.Or(l.memory, memoryMB)),
+		fmt.Sprintf("-T:%d", int64(own/time.Second)), "-in",
+	}
 }
 
 // longestTime is the most z3 is told to end itself after: it counts the
@@ -201,12 +235,17 @@ func interrupted(err error) error {
 type crashed struct {
 	// why is how it ended, as in "exit status 107".
 	why string
+	// memory is set where it ended for needing more than it is given.
+	memory bool
 }
 
 func (e *crashed) Error() string { return "error: z3 ended without an answer: " + e.why }
 
 // detail is the crash as a report says it.
 func (e *crashed) detail() string {
+	if e.memory {
+		return "z3 needed more memory than it is given (" + e.why + "), so it was not decided"
+	}
 	return "z3 crashed before it answered (" + e.why + "), so it was not decided"
 }
 
@@ -218,6 +257,13 @@ func isCrash(err error) bool {
 
 // assertionLines start what z3 writes where it fails a check of its own.
 var assertionLines = []string{"ASSERTION VIOLATION", "UNEXPECTED CODE WAS REACHED", "Failed to verify:", "NOT IMPLEMENTED YET!"}
+
+// outOfMemory is what z3 writes where it needs more memory than it is given,
+// before it exits with memoryStatus.
+const (
+	outOfMemory  = `(error "out of memory")`
+	memoryStatus = 101
+)
 
 // crashOf is the error of a z3 that crashed, where runErr is what running it
 // came to and out what it wrote, and nil where it did not. A z3 that could not
@@ -242,6 +288,8 @@ func crashOf(runErr error, out string) error {
 		return nil
 	}
 	switch code := exit.ExitCode(); {
+	case code == memoryStatus && strings.Contains(out, outOfMemory):
+		return &crashed{why: runErr.Error(), memory: true}
 	case code == 126 || code == 127:
 		// A shell's: the solver was not run.
 		return nil

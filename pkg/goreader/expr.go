@@ -63,7 +63,7 @@ func (t *fn) expr(e ast.Expr) Expr {
 	case *ast.SliceExpr:
 		return t.slice(e)
 	case *ast.StarExpr:
-		if t.isRecv(e.X) {
+		if t.isRoot(e.X) {
 			return t.expr(e.X)
 		}
 		return &Deref{X: t.expr(e.X), T: t.typeOf(e), At: t.pos(e.Pos())}
@@ -139,6 +139,10 @@ func (t *fn) ident(e *ast.Ident) Expr {
 			return t.packageVar(e.Pos(), obj)
 		}
 		ty := t.convert(e.Pos(), obj.Type())
+		if t.through[obj] {
+			// What the pointer points at (see pointer.go).
+			ty = *ty.Elem
+		}
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
 	case *types.Nil:
 		t.reject(e.Pos(), "nil is not read, but as an error or a slice")
@@ -201,7 +205,10 @@ func (t *fn) field(e *ast.SelectorExpr, sel *types.Selection) Expr {
 // Sentinel), and any other as a table (see Table).
 func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if v.Pkg() == nil || !t.r.InModule(v.Pkg().Path()) {
-		t.reject(pos, "a package variable is not read")
+		if v.Pkg() == nil || !isPackageVar(v) || !isErrorType(v.Type()) {
+			t.reject(pos, "a package variable is not read")
+		}
+		return t.sentinelRef(pos, t.r.stdSentinel(v))
 	}
 	p := t.p
 	if v.Pkg() != t.p.types {
@@ -213,9 +220,16 @@ func (t *fn) packageVar(pos token.Pos, v *types.Var) Expr {
 	if !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
 		return t.tableRef(pos, p, v)
 	}
-	res := t.r.sentinel(p, v)
+	return t.sentinelRef(pos, t.r.sentinel(p, v))
+}
+
+// sentinelRef reads a package variable that is the sentinel error res.
+func (t *fn) sentinelRef(pos token.Pos, res sentinelResult) Expr {
 	if res.s == nil {
 		t.reject(pos, "%s", res.why)
+	}
+	if !t.r.InModule(res.s.Pkg) {
+		t.newForm()
 	}
 	s := res.s
 	if !t.sentinels[s] {
@@ -551,27 +565,17 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	at := t.pos(e.Pos())
 	fun := ast.Unparen(e.Fun)
+	if x, ok := t.chosen[e]; ok {
+		return x
+	}
+	if _, v := t.funcCall(e); v != nil {
+		t.reject(e.Pos(), "%s holds a function, and here the call is part of something: %s", v.Name(), funcVarIs)
+	}
+	if x, ok := t.bufferExpr(e); ok {
+		return x
+	}
 	if tv, ok := t.p.info.Types[fun]; ok && tv.IsType() {
-		to := t.convert(e.Pos(), tv.Type)
-		x := t.expr(e.Args[0])
-		if (to.Kind == String) != (x.Type().Kind == String) {
-			switch {
-			case to.Kind == SliceKind && isRune(*to.Elem):
-				return &Runes{X: x, T: to, At: at}
-			case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
-				return &RunesString{X: x, T: to, At: at}
-			}
-			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
-		}
-		if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
-			t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
-		}
-		if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
-			// Go panics on a slice shorter than the array, and keeps its
-			// first elements of a longer one: the model has neither.
-			t.reject(e.Pos(), "a conversion of a slice to an array is not read")
-		}
-		return &Convert{X: x, T: to, At: at}
+		return t.conversion(e, t.expr(e.Args[0]))
 	}
 	var obj types.Object
 	switch f := fun.(type) {
@@ -633,11 +637,16 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				}
 				return &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
 			}
-			if ty.Kind != SliceKind || len(e.Args) != 2 {
-				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity, or as make(map[string]T)")
+			if ty.Kind != SliceKind || len(e.Args) != 2 && len(e.Args) != 3 {
+				t.reject(e.Pos(), "make is read only as make([]T, n) or make([]T, n, c), of a slice, or as make(map[string]T)")
 			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
-			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+			m := &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+			if len(e.Args) == 3 {
+				m.Cap = t.expr(e.Args[2])
+				t.newForm()
+			}
+			return m
 		}
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).
@@ -658,6 +667,30 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	}
 	t.reject(e.Pos(), "a function value is not read")
 	return nil
+}
+
+// conversion reads the conversion e of x, what its operand is read as.
+func (t *fn) conversion(e *ast.CallExpr, x Expr) Expr {
+	at := t.pos(e.Pos())
+	to := t.convert(e.Pos(), t.p.info.Types[ast.Unparen(e.Fun)].Type)
+	if (to.Kind == String) != (x.Type().Kind == String) {
+		switch {
+		case to.Kind == SliceKind && isRune(*to.Elem):
+			return &Runes{X: x, T: to, At: at}
+		case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
+			return &RunesString{X: x, T: to, At: at}
+		}
+		t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
+	}
+	if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
+		t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
+	}
+	if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
+		// Go panics on a slice shorter than the array, and keeps its
+		// first elements of a longer one: the model has neither.
+		t.reject(e.Pos(), "a conversion of a slice to an array is not read")
+	}
+	return &Convert{X: x, T: to, At: at}
 }
 
 // call reads a call of the function fo, which has to be in the module and read
@@ -689,6 +722,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)
 	}
+	if fo.Pkg() != nil && recv == nil && slices.Contains(textFuncs[fo.Pkg().Path()], fo.Name()) {
+		return t.textCall(e, fo)
+	}
 	if fo.Pkg() == nil || !t.r.InModule(fo.Pkg().Path()) {
 		where := fo.Name()
 		if fo.Pkg() != nil {
@@ -708,8 +744,29 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
 		t.reject(e.Pos(), "passing the results of a call as arguments is not read")
 	}
-	var args []Expr
+	// written says which parameters the callee writes through, the receiver
+	// first: what they are given is read as what it points at.
+	written := t.r.written(fo)
+	if written != nil && e != t.lowering {
+		t.reject(e.Pos(), "a call of %s, %s", fo.Pkg().Name()+"."+name, statementOnly)
+	}
+	off := 0
 	if recv != nil {
+		off = 1
+	}
+	// outs are the variables the call writes, and others what is handed to
+	// the other parameters, with the types they are of. shared are those
+	// given a pointer of the function's own, or the address of a variable,
+	// that they only read.
+	var outs []*types.Var
+	var others []ast.Expr
+	var otherTypes []Type
+	var shared, addressed ast.Expr
+	var args []Expr
+	if recv != nil && written != nil && written[0] {
+		x, v := t.handedOut(recv, true)
+		args, outs = append(args, x), append(outs, v)
+	} else if recv != nil {
 		// Go takes the address of the receiver for a method of a pointer
 		// receiver, and reads what a pointer points at for one of a value
 		// receiver.
@@ -727,10 +784,15 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 				}
 			}
 			x = &Ref{X: x, T: t.convert(recv.Pos(), sig.Recv().Type()), At: at}
+			addressed = recv
+			if v := t.usedVar(recv); v != nil && t.through[v] {
+				shared = recv
+			}
 		case !wantPtr && isPtr:
 			x = &Deref{X: x, T: *x.Type().Elem, At: at}
 		}
 		args = append(args, x)
+		others, otherTypes = append(others, recv), append(otherTypes, x.Type())
 	}
 	handed := map[int]string{}
 	given, first := e.Args, 0
@@ -740,6 +802,11 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		given, first = given[1:], 1
 	}
 	for i, a := range given {
+		if p := i + first + off; p < len(written) && written[p] {
+			x, v := t.handedOut(a, false)
+			args, outs = append(args, x), append(outs, v)
+			continue
+		}
 		if v, ok := t.ifaceRef(a); ok {
 			if t.loop != nil {
 				t.reject(a.Pos(), "handing an interface on in a loop is not read")
@@ -762,7 +829,20 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			args = append(args, t.valueFor(a, want))
 			continue
 		}
-		args = append(args, t.expr(a))
+		x := t.expr(a)
+		if v := t.usedVar(a); v != nil && t.through[v] {
+			// A pointer of the function's own, or a parameter written
+			// through, handed to a parameter that only reads it.
+			want := t.convert(a.Pos(), sig.Params().At(i+first).Type())
+			if want.Kind == PointerKind {
+				x, shared = &Ref{X: x, T: want, At: x.Pos()}, a
+			}
+		}
+		args = append(args, x)
+		others, otherTypes = append(others, a), append(otherTypes, x.Type())
+	}
+	if written != nil {
+		t.checkAliases(e, outs, others, otherTypes)
 	}
 	key := fo.Pkg().Path() + "\x00" + name
 	var callee *Func
@@ -795,6 +875,22 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		if p.Type.Kind == InterfaceKind && i < len(args) && args[i].Type().Kind != InterfaceKind {
 			t.reject(e.Pos(), "a value of a type of the module's, handed over as an interface that has a model, is not read")
 		}
+	}
+	if shared != nil {
+		// Read as a copy of what it points at: the callee must not keep the
+		// pointer, to see what is written through it later.
+		if len(callee.InOut) > 0 || callee.CallsModel || slices.ContainsFunc(callee.Results, func(p Param) bool { return holdsPointer(p.Type) }) {
+			t.reject(shared.Pos(), "a pointer that is written through is handed to %s only to be read where %s writes through no parameter, calls no interface and gives no pointer: it could keep the pointer", callee.Qualified, callee.Qualified)
+		}
+	}
+	if addressed != nil && len(callee.InOut) > 0 {
+		t.reject(addressed.Pos(), "a call of %s, whose receiver is a pointer, on a variable or a field is not read when it writes through a parameter: it could keep the variable's address there", callee.Qualified)
+	}
+	if written != nil {
+		if len(outs) != len(callee.InOut) {
+			t.reject(e.Pos(), "a call of %s is not read", callee.Qualified)
+		}
+		t.outs = outs
 	}
 	if callee.CallsModel {
 		if t.loop != nil {

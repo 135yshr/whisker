@@ -343,3 +343,25 @@ func TestGuardReadsAReplaceOfAModuleInAnUnderscoreDirectory(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// An error of the module that becomes the name of another error of the
+// standard library is another error: a theorem that names it is reported.
+func TestGuardReportsAnErrorThatNamesAnotherOne(t *testing.T) {
+	// Not parallel: offlineGo sets the environment, which is the whole process's.
+	offlineGo(t)
+	lib := func(decl string) string {
+		return "package calc\n\nimport (\n\t\"io\"\n\t\"path\"\n)\n\nvar (\n\t_ = io.EOF\n\t_ = path.ErrBadPattern\n)\n\n" + decl + "\n\n" +
+			"// Check refuses a negative n.\nfunc Check(n int) (int, error) {\n\tif n < 0 {\n\t\treturn 0, ErrNegative\n\t}\n\treturn n, nil\n}\n"
+	}
+	dir := guardRepo(t, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"calc/calc.go": lib("var ErrNegative = path.ErrBadPattern"),
+		"main.wsk": "import go \"example.com/app/calc\"\n\nfn check(n Int) Result[Int, error]\n  requires n < 0\n  ensures result == Err(calc.errNegative)\n" +
+			"{\n  calc.check(n)\n}\n",
+	})
+	commitGo(t, dir, lib("var ErrNegative = io.EOF"))
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 1 || !strings.Contains(out, "calc.ErrNegative changed") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

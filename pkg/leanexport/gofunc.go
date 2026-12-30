@@ -883,6 +883,15 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
 	case *goreader.RunesString:
 		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+	case *goreader.ByteString:
+		v, _, err := t.expr(x.X, 0)
+		if err != nil {
+			return "", "", err
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return fmt.Sprintf("([%s] : %s)", v, ty), ty, nil
 	case *goreader.Composite:
 		if x.T.Kind != goreader.Struct {
 			break
@@ -954,6 +963,8 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 // goExprKind says what an expression that is not written is.
 func goExprKind(x goreader.Expr) string {
 	switch x := x.(type) {
+	case *goreader.RuneWidth:
+		return "the width of a rune in a range over a string"
 	case *goreader.Composite:
 		return "of a " + x.T.Go + " written out"
 	case *goreader.Index:

@@ -17,7 +17,7 @@ import (
 
 // slowOnLarge is skipped by verify, and makes far more steps than a run has on
 // a large n, as one that counts Fibonacci numbers does.
-const slowOnLarge = "fn fib(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n" +
+const slowOnLarge = "fn fib(n Int) Int\n  ensures result >= 0\n{\n  t := toString([n])\n" +
 	"  if n < 2 { if n < 0 { 0 } else { n } } else { fib(n - 1) + fib(n - 2) }\n}\n"
 
 // With no -seed two runs try the same inputs, from seed 1, and an input the
@@ -178,7 +178,7 @@ func TestATrialThatFillsTheStackIsNotTried(t *testing.T) {
 	// Bindings enough that a call takes so much stack that the stack is full
 	// before the steps of an input are made.
 	out, code := verifyFile(t, dialect.Whisker, "fn walk(n Int) Int\n  ensures result >= 0\n{\n"+
-		"  if n <= 0 { len(toString(n)) - 1 } else {\n    a1 := toString(n)\n    a2 := toString(n)\n    a3 := toString(n)\n    a4 := toString(n)\n    a5 := toString(n)\n    a6 := toString(n)\n    a7 := toString(n)\n    a8 := toString(n)\n    a9 := toString(n)\n    a10 := toString(n)\n    a11 := toString(n)\n    a12 := toString(n)\n    a13 := toString(n)\n    a14 := toString(n)\n    a15 := toString(n)\n    a16 := toString(n)\n"+
+		"  if n <= 0 { len(toString([n])) - 1 } else {\n    a1 := toString([n])\n    a2 := toString([n])\n    a3 := toString([n])\n    a4 := toString([n])\n    a5 := toString([n])\n    a6 := toString([n])\n    a7 := toString([n])\n    a8 := toString([n])\n    a9 := toString([n])\n    a10 := toString([n])\n    a11 := toString([n])\n    a12 := toString([n])\n    a13 := toString([n])\n    a14 := toString([n])\n    a15 := toString([n])\n    a16 := toString([n])\n"+
 		"    walk(n - 1) + len(a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16) * 0\n  }\n}\n")
 	if code != 0 || !strings.Contains(out, "not tried") || strings.Contains(out, "counterexample") {
 		t.Errorf("code %d\n%s", code, out)

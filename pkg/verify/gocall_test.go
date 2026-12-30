@@ -3,6 +3,7 @@ package verify_test
 import (
 	"errors"
 	"fmt"
+	"go/build"
 	"go/importer"
 	"go/token"
 	gotypes "go/types"
@@ -118,6 +119,13 @@ func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *go
 			}
 			sort.Strings(names)
 			return goreader.Files{Dir: dir, Names: names}, nil
+		},
+		Std: func(importPath string) (goreader.Files, error) {
+			p, err := build.Default.Import(importPath, "", 0)
+			if err != nil || !p.Goroot {
+				return goreader.Files{}, fmt.Errorf("%s is not of the standard library: %v", importPath, err)
+			}
+			return goreader.Files{Dir: p.Dir, Names: p.GoFiles}, nil
 		},
 		Import: func(p string) (*gotypes.Package, error) { return std.Import(p) },
 		// Every directory that holds Go files, which the test wrote.

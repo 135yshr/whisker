@@ -2454,7 +2454,9 @@ Three tools use contracts:
   elements), or `i > j`. A slice the function makes is written out
   (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
   with `.error .index` where `n` is negative or longer than `verify` lets
-  `make` make) or `nil` (`[]`); `xs[i] = v` binds `xs` to `xs.set
+  `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
+  `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
+  `Whisker.Bytes` written to it (`WriteRune` is not written); `xs[i] = v` binds `xs` to `xs.set
   i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
@@ -2620,8 +2622,7 @@ Three tools use contracts:
   `verify` does not read either, and a Go error the program reads as its
   message (`"failed: " + e`, a binding, an argument) are not written yet: the
   function is skipped with the reason. An error that `verify` does not read
-  (an error made in a function, `errors.New` in a body or `fmt.Errorf`, a
-  wrapped error, a value of an error type of the module) leaves the Go
+  (a wrapped error, a value of an error type of the module) leaves the Go
   function not pure, and the program does not check, with the reason `verify`
   gives.
 
@@ -3407,12 +3408,19 @@ one has a length `len` is assumed to give between 0 and 2^62, as any list does.
 A function that calls itself in a clause without a contract of its own
 (`contains(result, x)`) promises nothing of what it returns.
 
-Besides `len`, only `append`, `map`, `filter` and `fold`
+<a id="translated-builtins"></a>Besides `len`, only `append`, `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
 `pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get`, `put` and
-`remove` of a dict are translated (below); no other builtin is.
+`remove` of a dict are translated (below), as are the builtins that convert a
+value: `toString` of an `Int`, a `Bool` or a `String`, `parseInt`, `toUInt`,
+`toInt` and `reverse` of a list. Each is translated as the runtime runs it
+(`parseInt` leaves out the spaces around the text, then reads it in base 10 and
+64 bits, and is `None` past what an `Int` holds) and compared with the
+runtime's function by a test. No other builtin is translated. A function that
+uses one of these and that the solver does not decide is reported as
+`skipped`, as it was when the builtin was not translated.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -3480,7 +3488,8 @@ either way. So `contains(s, sub) == strings.contains(s, sub)` and
 `join(split(s, sep), sep) == s` are proved for every string. Each builtin is
 compared with the runtime on strings with invalid UTF-8, empty strings and
 separators, and matches that overlap. Of the builtins that take or give a string,
-`toString`, `parseInt` and `parseFloat` are not translated.
+`parseFloat` is not translated, nor is `toString` of anything but an `Int`, a
+`Bool` or a `String`.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
@@ -3599,7 +3608,7 @@ returns a tuple, a fold that starts from a tuple, a list of tuples, and a
 function value that is none of the three above are refused, and the reason names
 the builtin as the program writes it. `contains`, `any` and `all` over a list do
 not exist as builtins (`contains` is a test on a string), and the other builtins
-over lists (`flatMap`, `partition`, `slice`, `sort`, `reverse`, ...) are still
+over lists (`flatMap`, `partition`, `slice`, `sort`, ...) are still
 refused.
 
 `append(xs, v)` is `xs` with `v` added at its end, defined over the list
@@ -3766,9 +3775,21 @@ The same code gets the same answer on any machine, busy or idle, with the same
 release of z3. So what decides when z3 gives up on a question is not time but
 steps, which z3 counts itself (its `rlimit`). A question on integers and `Bool`s
 alone is given 50 million, and one with strings, lists, records, floats or Go
-loops, whose steps take longer, 25 million. `-steps` gives every question as
-many as it says instead, in `verify`, `check` and `guard`: `-steps 200M` is 200
+loops, whose steps take longer, 25 million. A contract that translates the Go
+[that is tried where not decided and skipped where not tried](#contracts-over-go-that-is-only-run)
+(a `strings.Builder`, a write through a pointer and the others named there with
+them), another name of an error of the standard library, or one of the
+[builtins that convert a value](#translated-builtins)
+(`toString`, `parseInt`, `toUInt`, `toInt`, `reverse`), in itself or in the Go it
+calls, is given 12 million instead, for either kind of question: not being
+proved fails nothing of it, so z3 is not left long on it. `-steps` gives every question as
+many as it says instead, this one's too (raise it where such a contract is not
+decided), in `verify`, `check` and `guard`: `-steps 200M` is 200
 million, and the most is `4294M`.
+Two questions beside the proof have the usual steps, such a contract's too:
+whether any input meets the `requires` of a contract that was proved is given
+the 50 or 25 million, and each search for a branch no input reaches a part of
+them.
 A question z3 gives up on is given up on at the same step each time. How long
 that takes depends on the machine and the question: seconds as a rule, and a
 minute or more for a few that z3 does not decide. Two things z3 is used for prove nothing, and are given less: `prove` looks
@@ -3776,6 +3797,21 @@ for a counterexample in 10 million for each question, and the inputs a contract
 is tried on are looked for in 10 million at most for each function. Where z3 is asked a question in two ways at once, which way it
 answers first changes nothing either. One about the length of a string is also
 asked with the lengths as integers, which is given half the steps.
+
+Nor do the steps count the memory z3 takes, which a few of them can make
+gigabytes: a text the model builds by adding to itself is one way. Each z3 is
+given 2,048 MB (its `memory_max_size`), several times what the proofs of the
+tests take. A question it needs more for is not decided, as one it runs out of
+steps on is not, and is never proved; the others are asked as ever. z3 says the
+same where the machine has less than that to give it, so this line can also
+come of the machine's memory, and another machine may then decide the question:
+
+```text
+unknown: f (z3 needed more memory than it is given (exit status 101), so it was not decided)
+```
+
+`-steps` does not give more. Up to four z3 are asked at once for one question,
+and a model is compared with Go on one per processor.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
 that would not end: `-timeout`, by default `30m` for each question. A z3 that
@@ -4155,13 +4191,26 @@ and differs does not pass so. That Go is a function that has, or calls one that 
   body assigns its variables;
 - a call in a loop of a function that has a loop or calls itself, or a loop in
   a function that calls itself;
-- a [package variable](#package-variables-that-are-read) read as what is written for it.
+- a [package variable](#package-variables-that-are-read) read as what is written for it,
+  or an error of the standard library named;
+- a `strings.Builder` or a `bytes.Buffer`, `make` with a capacity, a call of
+  `errors`, `fmt` or `strconv` that is read, a write through a pointer, the
+  address of a variable returned, a range over a string that names the byte
+  offset, a method of a type that is no struct, a local pointer, a local
+  variable that holds a function, or a struct of more than 4096 fields in all.
 
 ```text
 not proved: total (the solver did not decide it in 25000000 steps)
   tried: 10000 inputs did not break it, 10 of them from z3, seed 1
   reads Go: lib.Down (lib/lib.go:5)
 ```
+
+A contract over the Go of the last of these forms, or over another name of an
+error of the standard library, that is not decided and not tried (`-no-try`,
+fewer inputs than the 100 it passes on, a model that could not be compared with
+Go, a solver that crashed or was stopped) is `skipped`, with the reason, and so
+is a function that relies on it: none of them fails. A counterexample, and a
+model that differs from Go, still do.
 
 Over any other Go that is read, a contract that is not proved is `unknown` or `skipped`,
 and fails. A change to Go of these forms after which a contract is no longer
@@ -4701,7 +4750,7 @@ program runs. A Go type maps to a Whisker type like this:
 | `map[string]T` | `Dict[T]` |
 | `any`, `interface{}` | `Dynamic` |
 | a trailing `error` | `Result[…, error]`, the Go error read as its message (see [Errors held from Go](#errors-held-from-go)) |
-| a sentinel error of your module (`var ErrX = errors.New("…")`) | `error`, the sentinel, read as its message |
+| a sentinel error of your module (`var ErrX = errors.New("…")`, or another name of one of the standard library) | `error`, the sentinel, read as its message |
 | several results | a tuple |
 | a struct, a pointer to one, an interface with methods | the Go type, written `pkg.Type` |
 
@@ -5080,7 +5129,10 @@ What is read:
   your module, with a value receiver or a pointer receiver, with one result or
   several, named results and a bare `return` included. A method read
   completely is pure as a function is, so a pure `fn` may call it on a value
-  of its type, as `p.string()`;
+  of its type, as `p.string()`. A method with a value receiver of a type of
+  your module whose underlying type is a string, an integer, a `bool` or an
+  array is read too where Go calls it, as a function whose first parameter is
+  the receiver;
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
   `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
   these; a struct of your module whose fields are of types that are read, and
@@ -5104,7 +5156,11 @@ What is read:
   integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
   or left out; `xs` is evaluated once), or `for _, r := range s` over a
   string, which is a range over `[]rune(s)`, whose bound does not read `i` and whose
-  body assigns neither `i` nor `x`. A body that assigns nothing declared
+  body assigns neither `i` nor `x`. `for i, r := range s` or `for i := range s`
+  over a string is read too, `i` the byte offset at which `r` starts, a byte
+  that encodes no rune taking one: such a loop carries the offset, so `verify`
+  does not prove of one that also returns or panics, whose contracts are tried
+  on generated inputs, and `prove` does not write it. A body that assigns nothing declared
   outside it (its own locals are fine) may `return`: the loop is a search, the
   first `i` at which the body returns, or none. A body that assigns variables
   declared outside it (`total += x`, under an `if` or not) makes the loop a
@@ -5152,11 +5208,58 @@ What is read:
   when what it gives holds no pointer (one could be that address, which sees
   what the variable is given later), and one of a value receiver on what a
   pointer points at. Nothing writes
-  through a pointer and nothing takes the address of a variable, so a pointer
+  through a pointer and nothing takes the address of a variable, but as the
+  next item says, so a pointer
   shares nothing: it is nil or the value it points at. A result that crosses
   to Whisker holds at most one pointer to a struct: two may be one
   (`p := &S{}; return T{A: p, B: p}`), and the bridge reads a pointer it meets
   a second time as a handle, whose fields Whisker cannot read;
+- writing through a pointer, where nothing else reaches what it points at
+  until the call is over. A function (or a method with a pointer receiver)
+  writes through a parameter of type `*T`, `T` a struct, an integer, a `bool`
+  or a `string`, where it assigns `*p` or `p.f`, hands `p` to a parameter that
+  is written through, or calls on `p` a method that writes; a parameter
+  `*strings.Builder` or `*bytes.Buffer` counts as written whatever is done with
+  it. Such a parameter is read as taking what it points at and giving it back,
+  and the function may have no result of its own. Inside it the pointer is
+  only read and written as `*p` and `p.f`, has methods called on it, and is
+  handed to functions of your module: it is not copied, stored, returned,
+  compared (with `nil` either) or captured. It is given `&x` of a local
+  variable, a pointer of the caller's own (`p := &T{...}`, `new(T)`, or `&v` of
+  a variable of the same block that is not used after), such a parameter handed
+  on, or, for a method, a local variable it is called on; a buffer also as the
+  pointer the function made. So it is never `nil`. Two arguments of a call are
+  not the same variable, and no other argument or receiver that could hold a
+  pointer names one of them. The call is a statement, the value of an
+  assignment or of a `var` declaration (in the init of an `if` or a `switch`
+  too), or what a `return` gives: not part of a condition, an operand or an
+  argument, where the order of what is read around it would matter. There it
+  may be the only operand of a conversion or of parentheses
+  (`x := Tag(cut(&s, "-"))`), and what it gives is then assigned to a variable
+  or returned, not written through a pointer. A pointer
+  of the function's own may be written (`*p = v`, `p.f = v`) and returned, as
+  may `&v` of a local variable. A function that writes through a parameter is
+  read only where Go calls it: a Whisker value is not written, so a `.wsk` file
+  cannot call it from a pure `fn`. `verify` proves of what calls it, but not of
+  a recursion that writes through a pointer, which no `fn` can be a lemma of:
+  a contract that reaches one is tried on generated inputs;
+- a local pointer to a string, an integer, a `bool` or a struct that is only
+  ever `nil` or `&x` of a local variable `x` (a parameter too) and is only
+  compared with `nil` and read, as `*p` and `p.f`: `*p` is what `x` holds when
+  it is read, and reading it while `p` is `nil` panics, as in Go. Such a
+  pointer is not written through, copied, handed on, returned, captured,
+  compared with a pointer or has a method called on it, and neither it nor what
+  it points at is declared in a loop;
+- a local variable of a function type that is only ever set to a function
+  named there, one of the module or one of the standard library that is read
+  (`f := strings.ToLower`, then `if up { f = strings.ToUpper }`), and only
+  called: the call is the whole value of an assignment, of a `var` declaration
+  or of a `return`, or the element of `xs = append(xs, f(a))`, and is read as
+  a call of whichever function the variable holds then. Such a function gives
+  one result, is not a method, generic or variadic, takes no context, writes
+  through no pointer and calls no interface; a variable that is declared with
+  no function, set to `nil` or a closure, compared, copied, stored, handed on
+  or returned, or is a parameter or a result, is not read;
 - maps from strings, `map[string]T`, of what a slice may hold but a slice,
   a slice of bytes or an error, and maps too: a map written out
   (`map[string]T{k: v}`, where no constant key follows one that is not a
@@ -5178,8 +5281,12 @@ What is read:
   a `Dict` handed to Go, are not read;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
-  `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
-  []T`, or `nil`, which are empty. A slice the function makes itself, from a
+  `[]T{a, b}`, `make([]T, n)` (`n` zero values), `make([]T, n, c)` (the same,
+  and `0 <= n <= c` is asked, as Go panics otherwise; `c` is held to the limit
+  `n` is), and the zero value, `var xs
+  []T`, or `nil`, which are empty. A slice made with a capacity counts as one
+  that is written to, whether or not anything writes it: it has room past its
+  elements, which `xs[:j]` and `cap` could see. A slice the function makes itself, from a
   slice written out, with `make` or as `nil`, may be
   written to, `xs[i] = v` (`xs[i] += v` and `xs[i]++` at an index that is a
   variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
@@ -5211,7 +5318,24 @@ What is read:
   `context.Background()` and `context.TODO()`; what a context says (`ctx.Err()`,
   `ctx.Value(k)`) and a context made from another are not read. Nothing is asked
   of it, and Whisker does not pass it, as in any call;
-- for an `error`, `nil` and a sentinel error of the module (below);
+- buffers: a local `strings.Builder` or `bytes.Buffer` (`var w
+  strings.Builder`), or a pointer the function makes once (`&strings.Builder{}`,
+  `new(bytes.Buffer)`, `&bytes.Buffer{}`, `bytes.NewBuffer(nil)`,
+  `bytes.NewBufferString(s)`, and `bytes.NewBuffer` of a
+  `make([]byte, 0, n)` written there or held in a variable used nowhere else).
+  A buffer is the bytes written to it: `WriteString`, `WriteByte`, `WriteRune`
+  (an invalid rune writes U+FFFD), `Write` of a `[]byte` the function reads,
+  `Reset`, `Len`, `String`, `Grow(n)` (which changes nothing; `n < 0` panics
+  and a count past what `make` may make is not proved past) and `a.WriteTo(b)`
+  of one `bytes.Buffer` into another, which leaves `a` empty, and
+  [`fmt.Fprintf`](#formats) into it. A write gives the
+  length written and a `nil` error. The variable may only be the receiver of one
+  of these, the buffer `WriteTo` writes to, or what is handed to a
+  `*strings.Builder` or `*bytes.Buffer` parameter of a function of your module
+  (above): it is not copied, passed to another call, returned, captured, held in a struct or a slice, assigned again, and
+  its address is kept nowhere;
+- for an `error`, `nil`, a sentinel error (below) and a new error made in the
+  function ([errors made and text](#errors-made-and-text));
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
   printing a panic would run its `Error` or `String` method);
@@ -5228,7 +5352,9 @@ of a slice written to, `S{X: xs}`, passing it to a call that could hand it
 back, ranging over it in a loop that writes it), `append` in any other form
 than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
-xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
+xs[i]`), a slice that sets its capacity (`xs[i:j:k]`), `cap`, any other use
+of a buffer (`Bytes`, `Truncate`, `Cap`, `AvailableBuffer`, the `Read` methods,
+`fmt.Fprint` into it), a string made of a `[]byte` (`string(b)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
@@ -5242,15 +5368,18 @@ to a map from outside or one that could be shared (`k := m`, `S{M: m}`, a map
 read from another), `clear`, `make` of a map with a size that is not a
 constant, a pointer to anything but a struct, an
 integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice, a
-pointer or a map, the address of a variable (`&x`, which would share it), a conversion
-of a pointer, an assignment to a field or through a pointer, comparing
+pointer or a map, the address of a variable (`&x`, which would share it) but
+where it is written through as above, a conversion
+of a pointer, an assignment to a field or through a pointer but as above, comparing
 structs or arrays, with `==` or in a `switch` on one, and comparing two
 pointers but with `nil` (Go compares a pointer by its address), a
-method of anything but a struct, a method as a value, a method of an embedded
-field, an `error` as a parameter or anywhere but the last result, an error made
-in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
+method of anything but a struct with a pointer receiver or of a slice or a map
+type, a method as a value, a method of an embedded
+field, an `error` as a parameter or anywhere but the last result, a comparison
+of two errors neither of which is `nil` or a sentinel, a wrapped error, an error
 type of your own, floating point, goroutines, channels, `select`,
-`defer` and `recover`, function values and closures, a type `switch`,
+`defer` and `recover`, closures and function values but the local variables
+above, a type `switch`,
 `goto`, a label on anything but a loop or a `switch`, more than 200 clauses
 fallen through to in one function, calls through an interface, generics,
 package variables other than [those that are
@@ -5261,7 +5390,8 @@ variable look like a local), cgo (no function of a package with a file that
 has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
-module, the standard library included, but for the functions of `strings`,
+module, the standard library included, but for the methods of a buffer
+(above), the functions of `strings`,
 `unicode` and `unicode/utf8`, matching with `regexp`, `Marshal`,
 `MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, and the calendar
 of `time`, below.
@@ -5299,7 +5429,8 @@ expanded as the model. The functions modeled are:
 A negative count given to `strings.Repeat`, or one that makes the result longer
 than Go allows, is a panic, an obligation like an index out of range. Anything
 else of these packages is refused with its reason: `strings.NewReplacer`
-(a `Replacer` is not modeled), `strings.NewReader`, a `strings.Builder`,
+(a `Replacer` is not modeled), `strings.NewReader`, a use of a
+`strings.Builder` other than those of a [buffer](#go-functions-that-are-pure),
 `strings.Lines` and the other functions that give an iterator,
 `strings.Title`, a `unicode.SpecialCase` (`unicode.TurkishCase.ToUpper`) and
 `strings.ToUpperSpecial` and its kind. As a proof cannot read them, the checker
@@ -5663,6 +5794,14 @@ Go](#errors-held-from-go)). So a pure `fn` may read it, since it never
 changes, and compares the error of a `Result` with it by identity, as the
 example there does.
 
+A package variable may also be another name of an error of the standard
+library, `var ErrBadPattern = path.ErrBadPattern`, where the standard library
+declares that one as `errors.New` of a constant string. It is that error, not
+one of its own: two names of it are one error, and `path.ErrBadPattern`
+written in the Go is the same. Nothing in the module may assign either name or
+take its address. What a package outside the module does to it is not looked
+at.
+
 In `verify` a Go error is a number and a message: nil is 0, each sentinel has a
 number of its own, and an error a modeled function of the standard library
 makes has one that is no sentinel's. The Go the reader reads wraps no error,
@@ -5712,6 +5851,69 @@ Go's reason, such as `cannot use ext.C (constant 3 of int type shared.N) as
 shared.N value`. A package of another module whose path is under your module's
 (a `go.mod` of its own, reached with `replace`) is read only for its types and
 constants; none of its functions is read.
+
+###### Errors made and text
+
+`errors.New(e)` of a string, and `fmt.Errorf` of a [format that is
+read](#formats), make a new error in the body of a function. It is not `nil`, it is no sentinel,
+and its message is the string. Two errors made so are never equal in Go, though
+their messages are, and `verify` does not tell one from another: a comparison of
+two errors, with `==`, `!=` or in a `switch`, is read only where one side is
+`nil` or a sentinel. `%w` is not read, and neither are `errors.Is`, `As`,
+`Unwrap` and `Join`. In Whisker, whether such an error is a sentinel
+(`e == pkg.errX`) is left open, as for any error the standard library made.
+
+These functions of `strconv` are read too: `Itoa`, `FormatInt` and
+`FormatUint` with the constant base 10, `FormatBool`, `ParseBool`, `Atoi`, and
+`ParseInt` and `ParseUint` with the constant base 10 and a constant bit size of
+0, 8, 16, 32 or 64. What each gives is Go's exactly, on failure too: a parse
+out of range gives the nearest limit of the bit size, one of what is not a
+number 0, each with an error whose text is `strconv`'s
+(`strconv.Atoi: parsing "4x": invalid syntax`). That text quotes the input as
+`strconv.Quote` does, which is modeled only for printable ASCII without `"`
+and `\`: of any other input, the quoted part is some string of which nothing is
+known, so what is proved of the message holds whatever it is, and a
+counterexample that rests on it is reported only when a run breaks too (the
+`requires` clauses of a type are not run, so for them such a counterexample is
+not reported: the type is `skipped`). Where
+the model is run against Go, input by input, the text is `strconv.Quote`'s of
+every string, so that what the Go code does with it is compared too. Another
+base (0, which reads prefixes and underscores, among them), a base or a bit
+size that is not a constant, and the other functions of `strconv` are not read.
+
+<a id="formats"></a>`fmt.Sprintf`, and `fmt.Fprintf` into a buffer of the
+function (a statement, or the value of an assignment: it writes what `Sprintf`
+gives), are read with a constant format of the verbs `%s`, `%v`, `%d` and `%%`,
+without flags, width, precision or argument index, with one operand for each
+verb. An operand is a string (`%s`, `%v`), an integer (`%d`, `%v`: a `byte` and
+a `rune` are their numbers), a `bool` (`%v`) or an `error` (`%s`, `%v`: its
+message, and of `nil` what `fmt` writes, `<nil>` or `%!s(<nil>)`). A value of a
+type that has a `String`, `Error`, `Format` or `GoString` method would be
+written by it, and is refused unless its type is `error`. `%q` of a string is
+read in `fmt.Errorf` alone, quoted as `strconv.Quote` does, as above. Any other
+verb or operand, `%w`, a slice passed with `...`, and `Sprint`, `Sprintln`,
+`Fprint` and a `Fprintf` elsewhere are not read.
+
+The steps do not bound what z3 takes to work out a long text, so some are
+not translated, and the contract is tried: one a function builds that is
+longer than 65,536 bytes written out (a string added to itself again and
+again); in a contract that translates a buffer, or another of the [forms that
+are only tried where not decided](#contracts-over-go-that-is-only-run),
+anywhere in it, one a loop makes of more than one copy of what it carries (a
+buffer written with its own content), whichever function the loop is in; and
+one given to a function of `strings` other than `Contains`,
+`HasPrefix`, `HasSuffix`, `Index`, `Cut`, `CutPrefix`, `CutSuffix`,
+`TrimPrefix`, `TrimSuffix` and `Clone` where a part of it is quoted as above.
+These are not all the texts z3 is slow on. Over the others it is stopped by
+its steps or [its memory](#how-much-z3-is-given), however long the steps take.
+
+A call of these from Whisker is not changed: it is Go that is not read. A Go
+function that calls one is [hard to
+prove](#contracts-over-go-that-is-only-run), and Lean has no model of them, so
+`export lean` leaves such a function out. A
+contract that translates one, is not decided and is not broken by a run is
+reported as skipped where no input can be generated to try it, as while such Go
+was not read.
 
 ##### Go that is only run
 
@@ -5783,8 +5985,8 @@ A Go `string` is the solver's `String`, as a Whisker one is, so `len(s)`
 counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
 the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
-fields, and a pointer nil or the value it points at, since nothing writes
-through it and nothing compares two. A Go pointer to a struct that Whisker is
+fields, and a pointer nil or the value it points at, since nothing else reaches
+what is written through one and nothing compares two. A Go pointer to a struct that Whisker is
 given is the struct, the same Go type, so that it is not nil is asked
 (`lib.make gives a Go pointer that is not nil`), and a struct Whisker hands
 to a pointer parameter is a pointer to it. A slice is a `List` of its elements, and a nil slice the empty

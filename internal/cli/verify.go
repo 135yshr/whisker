@@ -357,6 +357,8 @@ type outcome struct {
 	// functions promise and not on what they do. held says that the trial was
 	// made and broke nothing.
 	goRun, held bool
+	// newly is verify.Verification.Newly.
+	newly bool
 	// effect says that running the function may have side effects.
 	effect bool
 	// early is that trial, when it was made before the proof and broke nothing
@@ -381,6 +383,7 @@ type outcome struct {
 func (o *outcome) restOn(v *verify.Verification) {
 	o.reads, o.models = v.ReadsGo, v.Models
 	o.calls, o.group, o.types = v.Calls, v.Group, v.Types
+	o.newly = v.Newly
 }
 
 // notProved says what o, which is not proved, is to a proof that rests on it:
@@ -451,7 +454,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			}
 			c := resolveType(ct)
 			switch {
-			case c.skipped != "" && c.err == nil:
+			case (c.skipped != "" || c.newlyUnknown()) && c.err == nil:
 				if skip == "" {
 					skip = fmt.Sprintf("it makes or reads a value of %s, whose requires clauses are skipped", ct.Name)
 				}
@@ -521,7 +524,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				if cf, ok := byName[callee]; ok {
 					c := resolve(cf)
 					switch {
-					case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
+					case (c.skipped != "" || c.newlyUnknown()) && c.err == nil && (!promises(cf) || c.goRun):
 						if skips[i] == "" {
 							skips[i] = skippedCallee(callee, c)
 						}
@@ -546,12 +549,20 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				doubt = v.Func
 			}
 		}
+		doubtSkipped := ""
+		if d := done[doubt]; doubt != "" && d.goRun && d.newlyUnknown() {
+			doubtSkipped = skippedCallee(doubt, d)
+		}
 		for i, v := range g.vs {
 			if outs[i].rep.Status != verify.Proved {
 				continue
 			}
 			reason, skip := reasons[i], skips[i]
-			if reason == "" && doubt != "" {
+			// A member in doubt for what was newly read was skipped before,
+			// and so were those that rest on it.
+			if reason == "" && doubtSkipped != "" {
+				skip = orElse(skip, doubtSkipped)
+			} else if reason == "" && doubt != "" {
 				reason = fmt.Sprintf("it relies on the contract of %s, which is %s", doubt, done[doubt].notProved())
 			}
 			// A member skipped for what it calls leaves the others resting on
@@ -693,7 +704,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			default:
 				c := resolve(cf)
 				switch {
-				case c.skipped != "" && c.err == nil && (!promises(cf) || c.goRun):
+				case (c.skipped != "" || c.newlyUnknown()) && c.err == nil && (!promises(cf) || c.goRun):
 					if skip == "" {
 						skip = skippedCallee(callee, c)
 					}
@@ -755,6 +766,14 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		cmp.unicodeOf(o, v.Unicode)
+		// The clauses of a type are not run on a counterexample, as a
+		// function is (see confirmByRun): one that may rest on a value no
+		// run gives is not said to be one.
+		if o.rep.Status == verify.Counterexample && v.Unsaid {
+			o.rep = verify.Report{Func: ct.Name, Status: verify.Unknown,
+				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but it may rest on a text or an error of which nothing is said, and it was not run, so it is not reported as a counterexample",
+					verify.Found(o.rep.Detail), o.rep.Violates)}
+		}
 		if o.rep.Status == verify.Proved || o.rep.NoInput {
 			settle(o, ct.Name, key, v)
 		}

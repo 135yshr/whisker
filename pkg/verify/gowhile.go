@@ -187,6 +187,9 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		nexts[i] = fun("loop."+name+".next", v.sort, v.term)
 		left[i] = v
 	}
+	if t.doubles(defMark, accs[:len(left)], left) {
+		t.noteDoubles(s.At, fr.f)
+	}
 	// steady is set on a nil flag no iteration changes (see keptFlag).
 	steady := make([]bool, len(accs))
 	for _, i := range slots {

@@ -2,6 +2,7 @@ package goreader_test
 
 import (
 	"fmt"
+	"go/build"
 	"go/importer"
 	"go/token"
 	"go/types"
@@ -71,6 +72,13 @@ func newReaderEnv(t *testing.T, files map[string]string, arch, version, experime
 			}
 			sort.Strings(names)
 			return goreader.Files{Dir: dir, Names: names}, nil
+		},
+		Std: func(importPath string) (goreader.Files, error) {
+			p, err := build.Default.Import(importPath, "", 0)
+			if err != nil || !p.Goroot {
+				return goreader.Files{}, fmt.Errorf("%s is not of the standard library: %v", importPath, err)
+			}
+			return goreader.Files{Dir: p.Dir, Names: p.GoFiles}, nil
 		},
 		Import: func(p string) (*types.Package, error) { return std.Import(p) },
 		Packages: func() ([]string, error) {
@@ -187,7 +195,6 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, src, line, reason string }{
-		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, arrays or pointers is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
@@ -222,16 +229,15 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"written while ranged", "func F(a int) int {\n\txs := []int{1, 2}\n\tfor i, x := range xs {\n\t\txs[1] = x + i\n\t}\n\treturn xs[1]\n}", "5", "xs is written to, and here it could share its elements"},
 		{"slice compared with nil", "func F() bool {\n\treturn []int{} == nil\n}", "4", "comparing a slice with nil is not read"},
 		{"nil compared with a slice", "func F(p []int) bool {\n\treturn nil != p\n}", "4", "comparing a slice with nil is not read"},
-		{"make with a capacity", "func F(n int) int {\n\txs := make([]int, n, 2*n)\n\treturn len(xs)\n}", "4", "make is read only as make([]T, n), of a slice without a capacity"},
 		{"swap", "func F(a int) int {\n\txs := []int{1, 2}\n\txs[0], xs[1] = xs[1], xs[0]\n\treturn xs[0]\n}", "5", "an assignment of several values that writes an element of a slice is not read"},
 		{"element with an operator at a sum", "func F(i int) int {\n\txs := []int{1, 2}\n\txs[i+1] += 3\n\treturn xs[0]\n}", "5", "an element of a slice written with an operator is read only at an index that is a variable or a constant"},
 		{"write to a map of int keys", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "4", "a map whose keys are not strings is not read"},
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
-		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
+		{"method", "type S int\n\nfunc (s *S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is read only with a value receiver"},
 		{"pointer to a slice", "func F(p *[]int) int { return 0 }", "3", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
-		{"address of a variable", "func F(a int) int {\n\tp := &a\n\treturn *p\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
+		{"address of a variable", "func F(a int) int {\n\treturn *&a\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
 		{"pointers compared", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\treturn p == &S{X: n}\n}", "7", "comparing pointers is read only with nil"},
-		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "6", "an assignment to anything but a variable is not read"},
+		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "5", "it writes through the pointer p it is given"},
 		{"map with int keys", "func F(p map[int]int) int { return 0 }", "3", "a map whose keys are not strings is not read"},
 		{"map of slices", "func F(p map[string][]int) int { return 0 }", "3", "a map of slices is not read"},
 		{"map of errors", "func F(p map[string]error) int { return 0 }", "3", "a map of errors is not read"},

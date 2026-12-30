@@ -2,6 +2,8 @@ package verify
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"os/exec"
 	"strings"
@@ -106,7 +108,6 @@ func TestACrashOfTheSolverIsAnUnknownAnswer(t *testing.T) {
 		{"echo unsat; exit 107", "exit status 107"},
 		{"exit 1", "exit status 1"},
 		{"echo nonsense; exit 1", "exit status 1"},
-		{"echo '(error \"out of memory\")'; exit 101", "exit status 101"},
 	} {
 		rep, err := Run(byteScript(), fakeSolver(t, c.body), Limit{})
 		if err != nil || rep.Status != Unknown || rep.Violates != "ensures true" ||
@@ -240,13 +241,13 @@ func TestTheSolverEndsItself(t *testing.T) {
 		limit Limit
 		want  string
 	}{
-		{Limit{Steps: 7, Time: 90 * time.Second}, "rlimit=7 -T:150 -in"},
-		{Limit{Steps: 7, Time: time.Millisecond}, "rlimit=7 -T:60 -in"},
-		{Limit{}, "rlimit=50000000 -T:1860 -in"},
+		{Limit{Steps: 7, Time: 90 * time.Second}, "rlimit=7 memory_max_size=2048 -T:150 -in"},
+		{Limit{Steps: 7, Time: time.Millisecond}, "rlimit=7 memory_max_size=2048 -T:60 -in"},
+		{Limit{}, "rlimit=50000000 memory_max_size=2048 -T:1860 -in"},
 		// z3 counts the milliseconds in 32 bits, and the longest Duration has
 		// no minute left to add.
-		{Limit{Steps: 7, Time: 4294908 * time.Second}, "rlimit=7 -T:3600060 -in"},
-		{Limit{Steps: 7, Time: math.MaxInt64}, "rlimit=7 -T:3600060 -in"},
+		{Limit{Steps: 7, Time: 4294908 * time.Second}, "rlimit=7 memory_max_size=2048 -T:3600060 -in"},
+		{Limit{Steps: 7, Time: math.MaxInt64}, "rlimit=7 memory_max_size=2048 -T:3600060 -in"},
 	} {
 		if got := strings.Join(tc.limit.args(bvScript), " "); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.limit, got, tc.want)
@@ -285,6 +286,55 @@ func TestOnlyAFirstTryOutOfStepsIsAskedAgain(t *testing.T) {
 	} {
 		if got := tc.l.askedAgain(); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.what, got, tc.want)
+		}
+	}
+}
+
+// The steps do not count the memory z3 takes, so it is given only so much. A
+// question it needs more for is not decided, as one it crashes on is not, and
+// is never proved.
+func TestASolverOutOfMemoryDecidesNothing(t *testing.T) {
+	t.Parallel()
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	// A text added to itself 25 times is 256 MB.
+	var b strings.Builder
+	b.WriteString("(define-fun a0 () String \"aaaaaaaa\")\n")
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&b, "(define-fun a%d () String (str.++ a%d a%d))\n", i, i-1, i-1)
+	}
+	b.WriteString("(declare-const n Int)\n(assert (= n (str.len a25)))\n(check-sat)\n")
+	verdict, _, err := askIn(context.Background(), z3, b.String(), Limit{memory: 100})
+	c, ok := errors.AsType[*crashed](err)
+	if !ok || !c.memory || verdict != "" {
+		t.Fatalf("got %q, %v, want that it ran out of memory", verdict, err)
+	}
+	if got := c.detail(); !strings.Contains(got, "z3 needed more memory than it is given") {
+		t.Errorf("detail %q", got)
+	}
+}
+
+// Only a contract over what is newly read has fewer steps, and only where none
+// are asked for.
+func TestStepsOfWhatIsNewlyRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		limit        Limit
+		newly        bool
+		mixed, bytes uint32
+	}{
+		{Limit{}, false, DefaultMixedSteps, DefaultSteps},
+		{Limit{}, true, NewlyReadSteps, NewlyReadSteps},
+		{Limit{Steps: 40_000_000}, true, 40_000_000, 40_000_000},
+	} {
+		l := c.limit.of(&Verification{Newly: c.newly})
+		if got := l.steps(""); got != c.mixed {
+			t.Errorf("%+v, newly %t: %d steps, want %d", c.limit, c.newly, got, c.mixed)
+		}
+		if got := l.steps("(set-logic QF_BV)\n"); got != c.bytes {
+			t.Errorf("%+v, newly %t: %d steps on bit vectors, want %d", c.limit, c.newly, got, c.bytes)
 		}
 	}
 }

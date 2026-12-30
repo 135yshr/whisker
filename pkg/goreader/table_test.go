@@ -314,8 +314,18 @@ func TestALiteralIsCountedBeforeItIsBuilt(t *testing.T) {
 		twice += fmt.Sprintf("type S%d struct{ A, B S%d }\n\n", i+1, i)
 	}
 	_, rej := lib(t, twice+"func F(n int) int { return n + len(map[string]S22{\"a\": {}}) }").Read(libPath, "F")
-	if rej == nil || !strings.Contains(rej.Reason, "a struct of more than 4096 fields in all") {
+	if rej == nil || !strings.Contains(rej.Reason, "a struct of more than 65536 fields in all") {
 		t.Errorf("a struct doubled 22 times: got %v", rej)
+	}
+}
+
+// A struct may hold more fields in all than an array holds elements: an array
+// of the most it holds and one field beside it is read.
+func TestAStructOfAnArrayAndAFieldIsRead(t *testing.T) {
+	t.Parallel()
+	const src = "type S struct {\n\tW int\n\tC [64][64]bool\n}\n\nfunc F(s S) int { return s.W }"
+	if _, rej := lib(t, src).Read(libPath, "F"); rej != nil {
+		t.Errorf("a struct of 4097 fields: %v", rej)
 	}
 }
 

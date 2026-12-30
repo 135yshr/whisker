@@ -68,6 +68,7 @@ type GoTypeSource interface {
 
 // goSort is the sort of a Go value of type ty.
 func (t *translator) goSort(ty goreader.Type) sort {
+	t.newly = t.newly || ty.Large()
 	switch ty.Kind {
 	case goreader.Bool:
 		return boolSort
@@ -302,6 +303,8 @@ func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) 
 	if rej != nil {
 		return val{}, unsup("%s is not supported: %s", written, rej.Error())
 	}
+	// Another name of an error of the standard library was not read before.
+	t.newly = t.newly || s.Pkg != m.Path
 	t.usesStrings = true
 	t.need(errorSort)
 	return val{term: stringLit(s.Message), sort: stringSort, goErr: sentinelErr(s)}, nil
@@ -354,6 +357,7 @@ func (t *translator) errorIs(e *ast.BinaryExpr, env scope) (val, error) {
 	if t.perElement > 0 {
 		return val{}, unsup("%s in a function given to map, filter or fold is not supported: whether an error the standard library made wraps a sentinel is left open once, not for each element", ast.ExprString(e))
 	}
+	t.unsaid = true
 	open := t.declare("error_is", boolSort).term
 	made := bvLit(errorMade, sort{bits: 32})
 	same := func(a, b string) string {

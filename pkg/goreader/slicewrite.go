@@ -60,9 +60,36 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 		}
 		writes[v] = append(writes[v], at)
 	}
+	// A slice made with a capacity counts as written to, whether or not it
+	// is: it has room past its length, which a slice of it (xs[:j]) or an
+	// append through another name would reach.
+	withRoom := func(to ast.Expr, from ast.Expr, at ast.Node) {
+		call, ok := ast.Unparen(from).(*ast.CallExpr)
+		if !ok || !t.isBuiltin(call, "make") || len(call.Args) != 3 {
+			return
+		}
+		id, ok := ast.Unparen(to).(*ast.Ident)
+		if !ok {
+			return
+		}
+		if v, ok := t.p.info.ObjectOf(id).(*types.Var); ok && !params[v] && t.local(v) && !t.bufMakes[v] {
+			writes[v] = append(writes[v], at)
+		}
+	}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.ValueSpec:
+			if len(n.Names) == len(n.Values) {
+				for i, id := range n.Names {
+					withRoom(id, n.Values[i], n)
+				}
+			}
 		case *ast.AssignStmt:
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, l := range n.Lhs {
+					withRoom(l, n.Rhs[i], n)
+				}
+			}
 			for _, l := range n.Lhs {
 				if ix, ok := ast.Unparen(l).(*ast.IndexExpr); ok && !t.isArray(ix.X) {
 					written(t.elementOf(ix), n)
@@ -233,7 +260,7 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, fresh f
 			return true
 		}
 		tv, ok := t.p.info.Types[p]
-		if !ok || p.Fun == id {
+		if !ok || p.Fun == id || t.mayKeep(p) {
 			return false
 		}
 		return !goHoldsSlice(tv.Type, map[types.Type]bool{})
@@ -271,6 +298,37 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, fresh f
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// mayKeep reports whether call could keep a slice or a map it is given in
+// what a parameter written through points at.
+func (t *fn) mayKeep(call *ast.CallExpr) bool {
+	fo, _ := staticCallee(t.p.info, call)
+	if fo == nil {
+		return false
+	}
+	w := t.r.written(fo)
+	if w == nil {
+		return false
+	}
+	sig := fo.Type().(*types.Signature)
+	var params []*types.Var
+	if r := sig.Recv(); r != nil {
+		params = append(params, r)
+	}
+	for v := range sig.Params().Variables() {
+		params = append(params, v)
+	}
+	for i, v := range params {
+		if i >= len(w) || !w[i] {
+			continue
+		}
+		p, ok := v.Type().Underlying().(*types.Pointer)
+		if _, isBuffer := bufferTypeOf(v.Type()); !ok || !isBuffer && goHoldsSlice(p.Elem(), map[types.Type]bool{}) {
+			return true
+		}
 	}
 	return false
 }

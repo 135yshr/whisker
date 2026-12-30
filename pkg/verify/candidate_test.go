@@ -15,7 +15,7 @@ func TestAnUnconfirmedCounterexampleKeepsItsInput(t *testing.T) {
 	v := mustTranslate(t, `fn g(n Int) Int
   ensures result == n
 {
-  t := toString(n)
+  t := sort([n])
   n
 }
 

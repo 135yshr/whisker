@@ -155,6 +155,10 @@ func (t *translator) callGo(f *goreader.Func, args []val, at string) ([]val, err
 		// back at itself, it is refused.
 		return t.openGo(f, args)
 	}
+	if len(lemmas) == 0 && len(f.InOut) > 0 {
+		// No fn calls it: a Whisker value is not written through.
+		return nil, unsup("%s calls itself and writes through a pointer, which is not proved: no fn can be a lemma of it", f.Qualified)
+	}
 	if len(lemmas) == 0 {
 		return nil, unsup("%s calls itself, and no fn is a lemma of it: a lemma is a pure fn whose body is a call of %s alone, on its own parameters, whose requires and ensures are proved by induction", f.Qualified, f.Qualified)
 	}

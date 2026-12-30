@@ -111,6 +111,16 @@ type Verification struct {
 	// when it rests on none: what it proved holds of a Go whose unicode
 	// package is of that version (see UnicodeVersionOf).
 	Unicode string
+	// Newly says that something is translated that was left out before: a
+	// builtin of convbuiltins.go, or Go read with a form that was not read
+	// (see goreader.Func.ReadsNew). What is not decided here is then no
+	// failure.
+	Newly bool
+	// Unsaid says that the translation has a value of which nothing is said
+	// (strconv.Quote of a text that is not plain, whether an error the
+	// standard library made is another): a counterexample may rest on a
+	// value no run gives, so it is one only when a run breaks too.
+	Unsaid bool
 	// Lemmas names the lemmas whose requires and ensures stand in for calls
 	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
 	// in Calls too (see gorec.go). Induction is set when the function is a
@@ -703,6 +713,17 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
+	// newly is Verification.Newly, and unsaid Verification.Unsaid.
+	newly  bool
+	unsaid bool
+	// textSizes is how long the text each symbol defined holds is written
+	// out, where it is more than one part, and longText is set once one is
+	// longer than maxTextSize (see textSize).
+	textSizes map[string]int
+	longText  bool
+	// doubled is why a loop met doubles a text, "" when none does (see
+	// noteDoubles).
+	doubled string
 	// printed is set while a literal that assertEq compares is translated:
 	// what is compared is what each side prints, which is the same for 1 and
 	// 1u, so the literal takes the sort of the other side.
@@ -777,6 +798,13 @@ type translator struct {
 	// goFor): the bound on the length of a string made in one is a length
 	// bound (lenBounds), which the evaluation of the model leaves out.
 	goStrLoop int
+	// strBounds are the other assumptions about the length of a string (see
+	// stringLength). They hold of every string, so the evaluation of a model
+	// of what is newly read, which has the strings, leaves them out too:
+	// asked to satisfy one of a string a loop builds, it searches for what it
+	// could work out. That of other Go keeps them, without which the solver
+	// does not evaluate some it does with them.
+	strBounds map[string]bool
 	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
 	// parameter called x_1 and a local called x do not both become x_1.
@@ -1160,6 +1188,9 @@ func (t *translator) run() (*Verification, error) {
 		}
 		return nil, err
 	}
+	if why := t.refuseDoubled(); why != "" {
+		return nil, &Unsupported{Func: t.fn.Name, Reason: why}
+	}
 	v.prog, v.info, v.fn = t.program, t.info, t.fn
 	return v, nil
 }
@@ -1386,6 +1417,7 @@ func (t *translator) define(base string, v val) val {
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	t.sizeText(name, v)
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
@@ -1407,6 +1439,7 @@ func (t *translator) defineAs(name string, v val) val {
 	t.used[name] = true
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	t.sizeText(name, v)
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
@@ -1453,7 +1486,7 @@ func eq(a, b val) string {
 func (t *translator) finishVerification(v *Verification) {
 	t.noteInductions(v)
 	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-	v.Models = t.models
+	v.Models, v.Newly, v.Unsaid = t.models, t.newly, t.unsaid
 	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
 	if t.unicode {
 		v.Unicode = unicodeVersion
@@ -1777,7 +1810,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)\n", r)
 	}
 	for _, a := range t.assumptions {
-		if t.lenBounds[a] {
+		// Those of a string are left out only of what was not read before:
+		// a model that was compared with them is compared with them.
+		if t.lenBounds[a] || t.newly && t.strBounds[a] {
 			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
 			continue
 		}
@@ -2830,6 +2865,10 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		if isStringBuiltin(id.Name) {
 			return t.stringBuiltin(id.Name, e, shown, env)
 		}
+		// A function of the program's own may have one of these names.
+		if isConvBuiltin(id.Name) && t.prog[id.Name] == nil {
+			return t.convBuiltin(id.Name, e, shown, env, hint)
+		}
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.listBuiltin(id.Name, e, env)
@@ -2864,7 +2903,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		return val{}, unsup("it calls %s, a function the test runner runs, whose assertions are not read", id.Name)
 	}
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, append, map, parMap, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, toString, parseInt, toInt, toUInt, reverse, append, map, parMap, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
@@ -3422,6 +3461,10 @@ func (t *translator) stringLength(a val) val {
 	if !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
+		if t.strBounds == nil {
+			t.strBounds = map[string]bool{}
+		}
+		t.strBounds[bound] = true
 		if t.goStrLoop > 0 {
 			if t.lenBounds == nil {
 				t.lenBounds = map[string]bool{}
@@ -3433,7 +3476,9 @@ func (t *translator) stringLength(a val) val {
 			// solver knows it of the numbers it counts in, but is slow to
 			// carry it over to bit vectors.
 			l, r := t.stringLength(parts[0]), t.stringLength(parts[1])
-			t.assumptions = append(t.assumptions, fmt.Sprintf("(= %s (bvadd %s %s))", term, l.term, r.term))
+			sum := fmt.Sprintf("(= %s (bvadd %s %s))", term, l.term, r.term)
+			t.strBounds[sum] = true
+			t.assumptions = append(t.assumptions, sum)
 		}
 	}
 	return val{term: term, sort: n}

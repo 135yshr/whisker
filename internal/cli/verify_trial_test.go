@@ -19,10 +19,10 @@ import (
 
 // skippedBreaks is skipped by verify (it calls toString), and its contract
 // breaks on every negative n.
-const skippedBreaks = "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n"
+const skippedBreaks = "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString([n])\n  n\n}\n"
 
 // skippedHolds is skipped by verify too, and its contract holds.
-const skippedHolds = "fn f(n Int) Int\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+const skippedHolds = "fn f(n Int) Int\n  ensures result == n\n{\n  t := toString([n])\n  n\n}\n"
 
 func needTrial(t *testing.T) {
 	t.Helper()
@@ -114,7 +114,7 @@ func TestVerifyLeavesWhatACalleeBreaksToTheCallee(t *testing.T) {
 func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString(n)\n  n\n}\n\n" +
+	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString([n])\n  n\n}\n\n" +
 		"fn h(x Int, n Int) Int\n  requires x > n\n  ensures result == x\n{\n  x\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 5\n{\n  h(f(n), n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-strict")
@@ -128,7 +128,7 @@ func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
 func TestVerifyNamesTheDefectOverTheSolversObligation(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  100 / n\n}\n\n" +
+	src := "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString([n])\n  100 / n\n}\n\n" +
 		"fn h(x Int) Int\n  requires x > 0\n  ensures result == x\n{\n  x\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 0\n{\n  h(f(n))\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-strict")
@@ -142,7 +142,7 @@ func TestVerifyNamesTheDefectOverTheSolversObligation(t *testing.T) {
 func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn h(n Int) Int\n  ensures true\n{\n  t := toString(n)\n  n\n}\n\n" +
+	src := "fn h(n Int) Int\n  ensures true\n{\n  t := toString([n])\n  n\n}\n\n" +
 		"fn f(n Int) Int\n  requires n == 1\n  ensures result > 0\n  ensures result == 0\n{\n  h(n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 1 || !strings.Contains(withoutAt(out), "counterexample: f (n = 1)\n  breaks: ensures result == 0\n") {
@@ -155,7 +155,7 @@ func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
 func TestVerifyNamesWhatStoppedARunOnTheSolversCandidate(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString(n)\n  100 / n\n}\n\n" +
+	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString([n])\n  100 / n\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 0\n  ensures result > n\n{\n  f(n)\n}\n"
 	out, _ := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-no-try")
 	if !strings.Contains(out, "unknown: g (the solver found n = 0") {
@@ -195,11 +195,11 @@ func TestVerifyRunsTheSolversCandidateOfAnUnknownFunction(t *testing.T) {
 func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	src := "fn f(n Int) Int\n  requires len(toString([n])) == 14\n  ensures result == n\n{\n  t := toString([n])\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
 		!strings.Contains(out, "  not tried: too few valid inputs: only 0 of 1000 generated satisfied requires") ||
-		!strings.Contains(out, "most were refused by requires len(toString(n)) == 12") {
+		!strings.Contains(out, "most were refused by requires len(toString([n])) == 14") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
@@ -209,7 +209,7 @@ func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString([n])\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
 		!strings.Contains(out, "  tried: 100 inputs did not break it, 1 of them from z3, seed 7") {
@@ -223,7 +223,7 @@ func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
 	setenv(t, "WHISKER_PROP_COUNT", "10")
-	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString([n])\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "  tried: 10 inputs did not break it, 10 of them from z3, seed 7") {
 		t.Errorf("code %d:\n%s", code, out)
@@ -235,7 +235,7 @@ func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
 func TestVerifySaysWhyAFunctionIsNotTried(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "type Box struct {\n  n Int\n  f fn(Int) Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	src := "type Box struct {\n  n Int\n  f fn(Int) Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString([b.n])\n  b.n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src)
 	if code != 0 || !strings.Contains(out, "  not tried: parameter b has a type (Box, which holds fn(Int) Int) that cannot be generated") {
 		t.Errorf("code %d:\n%s", code, out)
@@ -248,12 +248,12 @@ func TestVerifySaysWhyAFunctionIsNotTried(t *testing.T) {
 func TestVerifyTriesAFunctionOfARecord(t *testing.T) {
 	t.Parallel()
 	needTrial(t)
-	src := "type Box struct {\n  n Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	src := "type Box struct {\n  n Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString([b.n])\n  b.n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "  tried: 100 generated inputs did not break it, seed 7") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
-	bad := "type Box struct {\n  n Int\n}\n\nfn g(b Box) Int\n  ensures result < 10\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	bad := "type Box struct {\n  n Int\n}\n\nfn g(b Box) Int\n  ensures result < 10\n{\n  t := toString([b.n])\n  b.n\n}\n"
 	out, code = verifyFile(t, dialect.Whisker, bad, "-seed", "7")
 	if code != 1 || !strings.Contains(out, "counterexample: g (b = Box(10))") {
 		t.Errorf("code %d:\n%s", code, out)

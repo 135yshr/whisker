@@ -371,6 +371,9 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		}
 		nexts[i] = v
 	}
+	if t.doubles(defMark, accs[:len(nexts)], nexts) {
+		t.noteDoubles(s.At, fr.f)
+	}
 	// steady is set on a nil flag no iteration changes (see keptFlag).
 	steady := make([]bool, len(accs))
 	for _, i := range slots {

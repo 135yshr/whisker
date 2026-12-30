@@ -213,7 +213,7 @@ func TestNoInputsSatisfyAContradiction(t *testing.T) {
 // A requires verify does not translate gives no inputs, and says why.
 func TestInputsOfARequiresThatIsNotTranslated(t *testing.T) {
 	t.Parallel()
-	got, err := inputsOf(t, "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  n\n}\n", "f", 5)
+	got, err := inputsOf(t, "fn f(n Int) Int\n  requires len(sort([n])) == 12\n  ensures result == n\n{\n  n\n}\n", "f", 5)
 	var unsupported *verify.Unsupported
 	if len(got) != 0 || !errors.As(err, &unsupported) {
 		t.Errorf("got %v, %v", got, err)

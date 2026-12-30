@@ -48,7 +48,7 @@ func Fee(n int) int {
 	case n == 7919:
 		return -1
 	}
-	return n % 10 * len(strconv.Itoa(n)) / len(strconv.Itoa(n))
+	return n % 10 * len(strconv.Quote("x")) / len(strconv.Quote("x"))
 }
 
 func Double(n int) int { return n * 2 }
@@ -370,7 +370,7 @@ func TestNoInputDoesNotRestOnWhatIsOnlyTried(t *testing.T) {
 func TestGuardFollowsTheGoThatIsOnlyRun(t *testing.T) {
 	t.Parallel()
 	offlineGo(t)
-	const lib = "package lib\n\nimport \"strconv\"\n\nconst step = 1\n\nvar names = []string{\"a\"}\n\n// Sum adds.\nfunc Sum(n int) int {\n\tt := len(names) - 1\n\tfor i := n; i > 0; i -= step {\n\t\tt += add(i)\n\t}\n\treturn t + len(strconv.Itoa(0)) - 1\n}\n\nfunc add(i int) int { return i }\n\nfunc Other() int { return 1 }\n"
+	const lib = "package lib\n\nimport \"strconv\"\n\nconst step = 1\n\nvar names = []string{\"a\"}\n\n// Sum adds.\nfunc Sum(n int) int {\n\tt := len(names) - 1\n\tfor i := n; i > 0; i -= step {\n\t\tt += add(i)\n\t}\n\treturn t + len(strconv.Quote(\"\")) - 2\n}\n\nfunc add(i int) int { return i }\n\nfunc Other() int { return 1 }\n"
 	for name, tt := range map[string]struct {
 		old, new string
 		changed  bool

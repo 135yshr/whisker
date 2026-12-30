@@ -65,7 +65,7 @@ func TestVerifyStrictChecksTheRequiresOfACalleeWithNoContract(t *testing.T) {
 func TestVerifyStrictReportsASkippedFunctionWithNoContractWithoutFailing(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Whisker, "fn s(x Int) Int {\n  t := toString(x)\n  x\n}\n", "-strict")
+	out, code := verifyFile(t, dialect.Whisker, "fn s(x Int) Int {\n  t := toString([x])\n  x\n}\n", "-strict")
 	if code != 0 || !strings.Contains(out, "skipped: s (") || strings.Contains(out, "-strict refuses") {
 		t.Errorf("code %d:\n%s", code, out)
 	}

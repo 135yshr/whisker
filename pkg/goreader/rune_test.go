@@ -33,8 +33,8 @@ func TestARuneIsReadAsAnInt32(t *testing.T) {
 }
 
 // []rune(s), string(rs) and a range over a string are read: the range is over
-// []rune(s). A range that names the byte offset, and conversions of a string
-// to anything but runes, are not.
+// []rune(s). A range that names the byte offset is read too. Conversions of a
+// string to anything but runes are not.
 func TestRunesOfAStringAreRead(t *testing.T) {
 	t.Parallel()
 	r := newReader(t, map[string]string{
@@ -45,14 +45,13 @@ func TestRunesOfAStringAreRead(t *testing.T) {
 			"func Offset(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}\n" +
 			"func Str(n rune) string { return string(n) }\n",
 	})
-	for _, name := range []string{"Count", "Each", "Back"} {
+	for _, name := range []string{"Count", "Each", "Back", "Offset"} {
 		if _, rej := r.Read(module+"/rn", name); rej != nil {
 			t.Errorf("%s: %v", name, rej)
 		}
 	}
 	for name, want := range map[string]string{
-		"Offset": "rn/rn.go:25: the byte offset a range over a string gives is not read",
-		"Str":    "rn/rn.go:30: a conversion to or from a string is not read, but for []rune(s) and string(rs)",
+		"Str": "rn/rn.go:30: a conversion to or from a string is not read, but for []rune(s) and string(rs)",
 	} {
 		_, rej := r.Read(module+"/rn", name)
 		if rej == nil || !strings.HasPrefix(rej.Error(), want) {

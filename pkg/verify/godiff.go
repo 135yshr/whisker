@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -339,7 +340,7 @@ func modelGoUnrolled(f *goreader.Func) (*goModelOf, error) {
 // unroll calls deep, past which an input is deep.
 func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	t := &translator{
-		goUnroll: unroll, goModel: true,
+		goUnroll: unroll, goModel: true, newly: f.ReadsNew(),
 		bodies: map[string]int{}, measure: -1, goMeasure: -1,
 		prog: map[string]*ast.FuncStmt{}, pc: "true", assume: -1,
 		names: map[string]int{}, applied: map[string]string{},
@@ -362,6 +363,9 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 			return nil, &Unsupported{Func: f.Qualified, Reason: u.reason}
 		}
 		return nil, err
+	}
+	if why := t.refuseDoubled(); why != "" {
+		return nil, &Unsupported{Func: f.Qualified, Reason: why}
 	}
 	for i, r := range results {
 		m.results = append(m.results, t.define(fmt.Sprintf("res%d", i+1), r))
@@ -533,13 +537,24 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		}
 		head = strings.Join(kept, "\n")
 	}
+	// After the ties of bytes are taken out, which the definition is not of.
+	head = withQuote(head)
 	outcomes := make([]GoOutcome, len(cases))
 	errs := make([]error, len(cases))
 	sem := make(chan struct{}, max(runtime.NumCPU(), 2))
 	var wg sync.WaitGroup
+	// failed is the first input the solver gave no answer for. One is enough
+	// to compare none, so no input after it is asked about, which for a
+	// model the solver cannot evaluate would take its steps each time.
+	var failed atomic.Int64
+	failed.Store(int64(len(cases)))
 	for start := 0; start < len(cases); start += casesTogether {
 		wg.Go(func() {
 			sem <- struct{}{}
+			if int64(start) > failed.Load() {
+				<-sem
+				return
+			}
 			batch := make([]evalQuestion, min(casesTogether, len(cases)-start))
 			for i := range batch {
 				batch[i] = m.question(head, cases[start+i], asked, sorts, inLoop)
@@ -555,7 +570,16 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 				wg.Go(func() {
 					sem <- struct{}{}
 					defer func() { <-sem }()
+					if int64(ci) > failed.Load() {
+						return
+					}
 					outcomes[ci], errs[ci] = m.evalOne(z3, q)
+					for errs[ci] != nil {
+						first := failed.Load()
+						if int64(ci) >= first || failed.CompareAndSwap(first, int64(ci)) {
+							break
+						}
+					}
 				})
 			}
 		})

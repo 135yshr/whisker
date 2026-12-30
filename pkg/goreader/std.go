@@ -95,6 +95,12 @@ type Std struct {
 	// Pattern is, of the package regexp, the pattern matched with, a
 	// constant (see regexp.go).
 	Pattern string
+	// Bits is the bit size of strconv's ParseInt, ParseUint and Atoi, the
+	// size of int where 0 is written.
+	Bits int
+	// Format is, of fmt.Sprintf, the format in its parts: the arguments are
+	// the operands of those that have a verb, in order.
+	Format []FormatPart
 	// JSON is, of encoding/json's Marshal, MarshalIndent and Unmarshal, how
 	// the type of the value is encoded and decoded (see json.go).
 	JSON   *JSONType
@@ -103,6 +109,13 @@ type Std struct {
 	Funcs  []StdFunc
 	T      []Type
 	At     Pos
+}
+
+// FormatPart is a run of a format that is written as it is, Text, or a verb
+// with no flags: s, v, d or q.
+type FormatPart struct {
+	Text string
+	Verb byte
 }
 
 // StdFunc is a function given to a function of strings: one of the unicode
@@ -245,7 +258,7 @@ func (t *fn) stdFunc(e ast.Expr, q string) StdFunc {
 		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
 		panic(stop{&rej})
 	}
-	if res.f.Recursive || res.f.Loops || len(res.f.Calls) > 0 {
+	if res.f.Recursive || res.f.Loops || len(res.f.Calls) > 0 || len(res.f.InOut) > 0 {
 		t.reject(e.Pos(), "the function %s given to %s is read only when it calls nothing and has no loop", res.f.Qualified, q)
 	}
 	return StdFunc{Func: res.f}

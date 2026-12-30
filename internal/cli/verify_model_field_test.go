@@ -238,7 +238,7 @@ func TestVerifyRefusesAModelInAFieldItCannotFollow(t *testing.T) {
 	const made = "(st, d) := desk.new(Pens(1), 10)\n  "
 	for _, tc := range []struct{ name, body, want string }{
 		{"a loop", made + "(_, l) := d.loop(st, 1)\n  assertEq(l, 1)", "a call through an interface in a loop is not read"},
-		{"a write to the field", made + "(_, l) := d.swap(st)\n  assertEq(1, 1)", "nil is not read"},
+		{"a write to the field", made + "(_, l) := d.swap(st)\n  assertEq(1, 1)", "writing through a pointer to a struct that holds an interface that has a model is not read"},
 		{"a real one in the struct", "(_, l) := desk.real(1).left(Pens(1))\n  assertEq(l, 1)", "holds a desk.Fixed, not the model of desk.Drawer"},
 		{"a real one handed over in Go", "assertEq(desk.viaReal(), 1)", "not proved: property propIt (it calls desk.viaReal, Go that is not read"},
 		{"a struct in a struct", made + "(_, r) := d.room(st)\n  assertEq(r, 10)", "not inside another value"},

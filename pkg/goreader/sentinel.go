@@ -12,7 +12,8 @@ import (
 	"strconv"
 )
 
-// A sentinel error is the one package variable that is read: it is
+// A sentinel error is a package variable of the type error that is read: one
+// of the standard library (see stdsentinel.go), or one of the module,
 // declared at the top level of a package of the module as
 //
 //	var ErrX = errors.New("a constant message")
@@ -78,7 +79,9 @@ func (r *Reader) sentinel(p *pkgData, v *types.Var) sentinelResult {
 		return res
 	}
 	res := r.readSentinel(p, v)
-	if res.s != nil {
+	// One that is another name of a sentinel of the standard library has its
+	// ID already.
+	if res.s != nil && res.s.ID == 0 {
 		r.ids++
 		res.s.ID = r.ids
 	}
@@ -92,7 +95,8 @@ func (r *Reader) readSentinel(p *pkgData, v *types.Var) sentinelResult {
 		return sentinelResult{why: "a package variable is not read, but for a sentinel error (var ErrX = errors.New(\"...\")): " + why, at: at}
 	}
 	msg, ok := sentinelMessage(p, v)
-	if !ok {
+	alias := r.aliasedError(p, v)
+	if !ok && alias == nil {
 		return refuse(v.Name() + " is not declared so")
 	}
 	if where, found := writes(p.info, p.files, v); found {
@@ -106,6 +110,10 @@ func (r *Reader) readSentinel(p *pkgData, v *types.Var) sentinelResult {
 		if where != "" {
 			return refuse(fmt.Sprintf("%s is assigned at %s", v.Name(), where))
 		}
+	}
+	if alias != nil {
+		// The error it is declared to be, the same whichever name it has.
+		return r.stdSentinel(alias)
 	}
 	return sentinelResult{s: &Sentinel{
 		Pkg: p.types.Path(), Name: v.Name(), Qualified: p.types.Name() + "." + v.Name(),
@@ -219,22 +227,23 @@ func findWrite(files []*ast.File, is func(ast.Expr) bool) (token.Pos, bool) {
 // v as p's name, or the name it gives the import, a dot and v's name; a dot
 // import makes v's own name enough.
 func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
-	return r.foundElsewhere(p, v, findWrite)
+	return r.foundElsewhere(p.types.Path(), p.types.Name(), v.Name(), p.types.Path(), findWrite)
 }
 
-// foundElsewhere looks in every other package of the module for what find
-// finds of v, an exported variable of p, as writesElsewhere does.
-func (r *Reader) foundElsewhere(p *pkgData, v *types.Var, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
-	if err := r.list(v.Name()); err != nil {
+// foundElsewhere looks in every package of the module but skip for what find
+// finds of name, an exported variable of the package at of, called pkgName, as
+// writesElsewhere does.
+func (r *Reader) foundElsewhere(of, pkgName, name, skip string, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
+	if err := r.list(name); err != nil {
 		return "", err
 	}
 	for _, other := range r.listed.paths {
-		if other == p.types.Path() {
+		if other == skip {
 			continue
 		}
 		files, info, err := r.parseOnly(other)
 		if err != nil {
-			return "", fmt.Errorf("the package %s, which could assign %s, cannot be read: %w", other, v.Name(), err)
+			return "", fmt.Errorf("the package %s, which could assign %s, cannot be read: %w", other, name, err)
 		}
 		// imported reports whether id names the import, or a name of the package
 		// a dot import makes visible, and not a local name that hides it.
@@ -246,24 +255,24 @@ func (r *Reader) foundElsewhere(p *pkgData, v *types.Var, find func([]*ast.File,
 			}
 			switch o := info.Uses[id].(type) {
 			case *types.PkgName:
-				return o.Imported().Path() == p.types.Path()
+				return o.Imported().Path() == of
 			case *types.Var:
-				return o.Pkg() != nil && o.Pkg().Path() == p.types.Path() && o.Name() == v.Name()
+				return o.Pkg() != nil && o.Pkg().Path() == of && o.Name() == name
 			}
 			return false
 		}
 		for _, f := range files {
-			locals, dot := importedAs(f, p.types.Path(), p.types.Name())
+			locals, dot := importedAs(f, of, pkgName)
 			if len(locals) == 0 && !dot {
 				continue
 			}
 			is := func(e ast.Expr) bool {
 				switch x := ast.Unparen(e).(type) {
 				case *ast.Ident:
-					return dot && x.Name == v.Name() && imported(x)
+					return dot && x.Name == name && imported(x)
 				case *ast.SelectorExpr:
 					id, ok := x.X.(*ast.Ident)
-					return ok && locals[id.Name] && x.Sel.Name == v.Name() && imported(id)
+					return ok && locals[id.Name] && x.Sel.Name == name && imported(id)
 				}
 				return false
 			}

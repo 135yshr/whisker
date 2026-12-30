@@ -11,14 +11,16 @@
 //
 //   - functions: non-generic, top-level, returning one result or several
 //     (named results and a bare return included), and methods of a struct type
-//     of the module, with a value receiver or a pointer receiver; an
+//     of the module, with a value receiver or a pointer receiver, and methods
+//     with a value receiver of a type whose underlying type is a string, an
+//     integer, a bool or an array; an
 //     UnmarshalJSON or UnmarshalText that encoding/json calls is read as
 //     writing what its receiver points at (see Func.WritesRecv)
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
 //     module whose fields are of types that are read, pointers to them and
 //     to integers, bools and strings (nil, or the value they point at, which
-//     nothing writes through), slices and arrays (of at most 64 elements,
+//     nothing writes through but as below), slices and arrays (of at most 64 elements,
 //     and 4096 in all) of these but errors, bytes and strings (not yet)
 //     and, in an array, slices of bytes, outside a type with methods, maps
 //     from strings (of a type without methods) to any of these but slices
@@ -47,13 +49,16 @@
 //     switch, and a break or continue of a loop around the innermost one, are
 //     taken out: what they skip is put under the other branches, and an inner
 //     loop that one leaves sets a bool that is looked at after it (see
-//     jump.go).
+//     jump.go). for i, r := range s over a string is such a For too, which
+//     carries the byte offset of the next rune, i being it at the start of
+//     an iteration (see RuneWidth and rangeString).
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
 //     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
 //     structs, T{...}, &T{...}, p.f and *p; for slices, len(xs), xs[i],
-//     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
+//     xs[i:j], []T{...}, make([]T, n) and make([]T, n, c) (Make; a slice
+//     made with a capacity counts as written) and the zero value or nil,
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
 //     shares its elements with nothing, and the append of a parameter too (see
@@ -66,11 +71,36 @@
 //     delete(m, k) (Delete) of a map made in the function that is shared with
 //     nothing (see checkWrites); for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
-//     string(rs) of a []rune (RunesString)
+//     string(rs) of a []rune (RunesString); s + t
+//   - writes through a pointer that nothing else reaches: a parameter *T that
+//     is written through is read as taking the T and giving it back as one
+//     more result (Func.InOut), and so is a pointer receiver that writes. The
+//     call is a statement, an assignment, a var declaration or a return, given
+//     &x of a local variable or a pointer of the function's own, and may be
+//     the only operand of a conversion there; &v of a local
+//     variable may be returned (see pointer.go, which lists the rules)
+//   - a local pointer that is only ever nil or &x of a local variable, and is
+//     only compared with nil and read, as *p and p.F (see localptr.go, which
+//     lists the rules)
+//   - a local variable of a function type that is only ever set to functions
+//     named there and only called, where a call of it is the whole of what is
+//     computed: a choice among the calls of them all (see funcvar.go)
+//   - buffers: a strings.Builder or bytes.Buffer of the function's own, which
+//     is read as a String variable that writing assigns to, ByteString being
+//     the one byte WriteByte writes (see buffer.go, which lists the uses)
+//   - errors made in the body: errors.New(e) and fmt.Errorf (see text.go).
+//     A comparison of two errors is read only where one is nil or a sentinel
+//   - formats: fmt.Sprintf, and fmt.Fprintf into a buffer of the function, of
+//     a constant format with %s, %v, %d and %% alone, and %q in fmt.Errorf
+//   - strconv: Itoa, FormatInt and FormatUint in base 10, FormatBool,
+//     ParseBool, Atoi, and ParseInt and ParseUint in base 10 with a constant
+//     bit size
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. Each has an ID of its own, so two with the
-//     same message are told apart.
+//     same message are told apart. A package variable that is another name of
+//     such an error of the standard library (var ErrX = path.ErrBadPattern) is
+//     that error, with its ID (see stdsentinel.go).
 //   - tables: a package variable, of a type that is read but string, declared
 //     with a value written out of constants alone, of at most 1024 of them, that
 //     nothing in the module writes or shares with what could; an exported one
@@ -86,24 +116,25 @@
 //     it calls back was still being read is rejected with that function.
 //
 // Everything else is refused with a reason: a range that assigns variables
-// declared before it (for i = range n), a range over a string
-// that names its index (an offset in bytes), joining strings, conversions to
+// declared before it (for i = range n), conversions to
 // or from a string other than []rune(s) and string(rs), writing an element of a slice from outside or to a slice
 // that could share its elements, other forms of append, a slice with a
-// capacity (xs[i:j:k]), slicing or comparing an array, a range over a map,
+// capacity (xs[i:j:k]), cap, any use of a buffer but those above (Bytes,
+// Truncate, handing it on but to a buffer pointer of the module's), slicing or comparing an array, a range over a map,
 // writing to a map from outside or one that could be shared, clear, pointers to anything
-// but a struct, an integer, a bool or a string, the address of a variable,
-// comparing two pointers but with nil, assignments to fields or through
-// pointers, comparing structs,
-// methods of anything but a struct, method values, errors made in a function
-// (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
+// but a struct, an integer, a bool or a string, the address of a variable and
+// assignments to fields or through pointers but as above, comparing two
+// pointers but with nil, comparing structs,
+// methods of what is not a struct with a pointer receiver or of a slice or a
+// map type, method values, comparing two errors made in
+// a function, wrapping, error types of the module,
 // floating point, goroutines, channels, select, defer, recover,
-// function values and closures, type switches, goto and a label on anything
+// closures, function values but those local variables, type switches, goto and a label on anything
 // but a loop or a switch,
 // interface calls, generics, other package variables, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package
 // that imports it), and a call of anything outside the module (the standard
-// library included).
+// library included, but for the methods of a buffer and the calls of text.go).
 //
 // # The representation
 //

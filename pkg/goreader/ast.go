@@ -183,6 +183,12 @@ type Func struct {
 	// the first result is what it points at when the method returns. Nothing
 	// but encoding/json calls a method read so.
 	WritesRecv bool
+	// InOut are the parameters the function writes through, the receiver
+	// among them: each is a pointer in Go, of which Params has the type it
+	// points at. The function takes what the pointer points at, and its first
+	// len(InOut) results are what each then holds, in this order, before the
+	// results Go declares. Only Go calls such a function (see pointer.go).
+	InOut []int
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
 	// Tables are the package variables the function reads as what is written
@@ -201,6 +207,16 @@ type Func struct {
 	// Hard reports whether the function itself has a form a proof is often
 	// not found through (see HardToProve).
 	Hard bool
+	// New reports whether the function itself has a form that was not read
+	// before (see fn.newForm and ReadsNew).
+	New bool
+}
+
+// ReadsNew reports whether f, or a function it calls, is read with a form
+// that was not read before: a contract over it was left out, so one that is
+// not decided still is, and does not start to fail.
+func (f *Func) ReadsNew() bool {
+	return f.New || slices.ContainsFunc(f.Reached(), func(g *Func) bool { return g.New })
 }
 
 // HardToProve reports whether f, or a function it calls, is read with a form
@@ -208,12 +224,13 @@ type Func struct {
 // bound nor is one with only a condition outside any other, a loop with a
 // label, a range whose body assigns its variables, a break that leaves a
 // switch, a fallthrough, a call in a loop of a function that has one or calls
-// itself, a loop in a function that calls itself, or a package variable. What
+// itself, a loop in a function that calls itself, a package variable, or any
+// form that was not read before (see ReadsNew). What
 // a contract over it that is not proved comes to is then what it comes to over
 // Go that is not read: it is tried, and named as not proved.
 func (f *Func) HardToProve() bool {
 	return slices.ContainsFunc(append(f.Reached(), f), func(g *Func) bool {
-		return g.Hard || g.Loops && g.Recursive
+		return g.Hard || g.New || g.Loops && g.Recursive
 	})
 }
 
@@ -380,7 +397,9 @@ func (f *Func) WhileAt(at string) *While {
 }
 
 // Visible is a variable of a function in scope at a point of it: Go, the name
-// Go gives it, Name, the name the reader knows it by (see Var), and Var, what
+// Go gives it, Name, the name the reader knows what it holds by (see Var), which
+// is that of a pointer of the function's own where one was given its address,
+// and Var, what
 // go/types has of it. Where two of a name are in scope, the innermost one is,
 // as Go reads the name there.
 type Visible struct {
@@ -481,6 +500,36 @@ type RunesString struct {
 	At Pos
 }
 
+// RuneWidth is how many bytes the rune that starts at the byte At of the
+// string X takes, as a range over X has it: 1 to 4, and 1 for a byte that
+// starts no encoding, which the range reads as U+FFFD. At is below len(X).
+type RuneWidth struct {
+	X, At Expr
+	T     Type
+	Loc   Pos
+}
+
+// Type implements Expr.
+func (e *RuneWidth) Type() Type { return e.T }
+
+// Pos implements Expr.
+func (e *RuneWidth) Pos() Pos { return e.Loc }
+
+// ByteString is the string of the one byte X, a uint8: what WriteByte appends
+// to a buffer (see buffer.go). It is not string(X), which is the UTF-8 of the
+// code point.
+type ByteString struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Type implements Expr.
+func (e *ByteString) Type() Type { return e.T }
+
+// Pos implements Expr.
+func (e *ByteString) Pos() Pos { return e.At }
+
 // Call calls Func with Args, which are in the order of its parameters.
 type Call struct {
 	Func *Func
@@ -548,12 +597,18 @@ type Append struct {
 	At    Pos
 }
 
-// Make is make([]T, N): N copies of Zero, the zero value of the element type.
-// N has to be zero or more, as Go panics otherwise, and at most Max. A
-// capacity is not read.
+// Make is make([]T, N) or make([]T, N, Cap): N copies of Zero, the zero value
+// of the element type. N has to be zero or more, and Cap, which is nil where
+// none is written, at least N, as Go panics otherwise; each is at most Max.
+// What the capacity is, nothing that is read tells: cap is not read, and a
+// slice past the length is not (see checkWrites).
 type Make struct {
-	N, Zero Expr
-	T       Type
+	N, Zero, Cap Expr
+	T            Type
+	// Grow is set where the Make is not Go's: it says what Grow(Cap) of a
+	// buffer asks of its argument, which is not negative where it is
+	// reached, as a Panic before it has seen (see buffer.go).
+	Grow bool
 	// Max is the longest slice of these elements Go allocates on every
 	// target of the architecture: past what it may allocate, Go panics.
 	Max uint64

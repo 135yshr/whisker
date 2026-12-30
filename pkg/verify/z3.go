@@ -197,7 +197,7 @@ func Run(v *Verification, z3 string, limit Limit) (Report, error) {
 func runWhole(v *Verification, z3 string, limit Limit) (Report, error) {
 	var short atomic.Bool
 	limit.short = &short
-	rep, err := runOrdered(v, z3, limit)
+	rep, err := runOrdered(v, z3, limit.of(v))
 	if err == nil && rep.Status == Proved {
 		var x *Verification
 		var detail string

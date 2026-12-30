@@ -90,14 +90,13 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 	for name, want := range map[string]string{
 		"UsesD": "ErrD is not declared so",
 		"UsesE": "errE is assigned at e/e.go:16",
-		"Inner": "a call of errors.New, which is outside the module, is not read",
 	} {
 		_, rej := r.Read(path, name)
 		if rej == nil || !strings.Contains(rej.Error(), want) {
 			t.Errorf("%s: got %v, want %q", name, rej, want)
 		}
 	}
-	for _, name := range []string{"UsesA", "UsesC"} {
+	for _, name := range []string{"UsesA", "UsesC", "Inner"} {
 		if _, rej := r.Read(path, name); rej != nil {
 			t.Errorf("%s: %v", name, rej)
 		}

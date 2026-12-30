@@ -43,11 +43,7 @@ func (t *translator) utf8Fun(l sort, decode bool) string {
 	if decode {
 		t.declareByteAt()
 	}
-	if !t.declared["u8_helpers"] {
-		t.declared["u8_helpers"] = true
-		t.declareByteAt()
-		t.funs = append(t.funs, utf8Helpers)
-	}
+	t.declareUTF8()
 	if decode {
 		name := "utf8_from_" + l.smt()
 		if !t.declared[name] {
@@ -66,6 +62,16 @@ func (t *translator) utf8Fun(l sort, decode bool) string {
 			name, l.smt(), isNil(l, "l"), hd(l, "l"), name, tl(l, "l")))
 	}
 	return name
+}
+
+// declareUTF8 defines the helpers that read and write one rune, once.
+func (t *translator) declareUTF8() {
+	if !t.declared["u8_helpers"] {
+		t.declared["u8_helpers"] = true
+		t.usesStrings = true
+		t.declareByteAt()
+		t.funs = append(t.funs, utf8Helpers)
+	}
 }
 
 // utf8Decode is the runes of the string x, a list of elem.

@@ -255,6 +255,7 @@ func (t *translator) goResult(ty types.Type, out []val, err val, written string)
 
 // readsGo notes that the proof reads f and what it calls, and their tables.
 func (t *translator) readsGo(f *goreader.Func) {
+	t.newly = t.newly || f.ReadsNew()
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
 		if _, ok := goreader.Model(g); ok {
 			// A function of the standard library that is modeled is not
@@ -631,6 +632,9 @@ func (t *translator) inlineGo(f *goreader.Func, args []val) ([]val, error) {
 	flow, err := t.goBlock(fr, f.Body, env, saved)
 	if err != nil {
 		return nil, err
+	}
+	if t.longText {
+		return nil, unsup("%s builds a text longer than %d bytes written out, which is not supported", f.Qualified, maxTextSize)
 	}
 	if flow.results == nil {
 		// Every path panics: nothing is returned, and what follows is on no
@@ -1098,6 +1102,28 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, err
 		}
 		return t.utf8Encode(x), nil
+	case *goreader.RuneWidth:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		at, err := t.goExpr(fr, e.At, env)
+		if err != nil {
+			return val{}, err
+		}
+		t.declareUTF8()
+		t.tieBytes(x.term)
+		t.bytesTaken++
+		return val{term: fmt.Sprintf("(u8_w %s %s)", x.term, at.term), sort: t.goSort(e.T)}, nil
+	case *goreader.ByteString:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		// A string of the solver's is its bytes, each a character of a code
+		// below 256.
+		t.usesStrings = true
+		return val{term: fmt.Sprintf("(str.from_code (bv2nat %s))", x.term), sort: stringSort}, nil
 	case *goreader.Call:
 		rs, err := t.goCallExpr(fr, e, env)
 		if err != nil {
@@ -1177,10 +1203,34 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		// made as well, but Go may make one, or stop for want of memory: that
 		// is the model's limit (an "allocation"), which no run confirms.
 		w := index65(n)
-		t.goObligation("make", fmt.Sprintf("the length made at %s is not negative (in %s)", e.At, fr.f.Qualified),
-			fmt.Sprintf("(bvslt %s (_ bv0 65))", w))
-		t.goObligation("allocation", fmt.Sprintf("the length made at %s is at most %d, which every target allocates (in %s)", e.At, e.Max, fr.f.Qualified),
-			fmt.Sprintf("(bvsgt %s (_ bv%d 65))", w, min(e.Max, maxMake)))
+		length, room := "the length made", w
+		if e.Grow {
+			length = "the count given to Grow"
+		}
+		if e.Cap != nil {
+			c, err := t.goExpr(fr, e.Cap, env)
+			if err != nil {
+				return val{}, err
+			}
+			if !c.sort.isInt() {
+				return val{}, unsup("%s: a capacity that is not an integer in %s", e.At, fr.f.Qualified)
+			}
+			room = index65(c)
+		}
+		if !e.Grow {
+			t.goObligation("make", fmt.Sprintf("the length made at %s is not negative (in %s)", e.At, fr.f.Qualified),
+				fmt.Sprintf("(bvslt %s (_ bv0 65))", w))
+		}
+		if e.Cap != nil {
+			// Go panics on a capacity below the length. Of a Grow, the
+			// count is not negative here (see goreader).
+			if !e.Grow {
+				t.goObligation("make", fmt.Sprintf("the capacity made at %s is not less than the length (in %s)", e.At, fr.f.Qualified),
+					fmt.Sprintf("(bvslt %s %s)", room, w))
+			}
+		}
+		t.goObligation("allocation", fmt.Sprintf("%s at %s is at most %d, which every target allocates (in %s)", length, e.At, e.Max, fr.f.Qualified),
+			fmt.Sprintf("(bvsgt %s (_ bv%d 65))", room, min(e.Max, maxMake)))
 		n64 := extend(w, sort{bits: 65, signed: true}, 64)
 		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
 		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)

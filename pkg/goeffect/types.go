@@ -383,6 +383,16 @@ func (m *memory) any(assigned, elements bool) types.Type {
 	return nil
 }
 
+// regexp is a regexp.Regexp in m, or nil.
+func (m *memory) regexp() types.Type {
+	for _, t := range m.seen {
+		if n, ok := types.Unalias(t).(*types.Named); ok && pkgPath(n) == "regexp" && n.Obj().Name() == "Regexp" {
+			return t
+		}
+	}
+	return nil
+}
+
 // changeable is a type of the standard library in m whose methods may change
 // it, or nil.
 func (m *memory) changeable() types.Type {

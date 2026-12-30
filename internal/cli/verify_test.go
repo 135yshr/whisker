@@ -80,7 +80,7 @@ func TestVerifySkipsWhatItCannotTranslate(t *testing.T) {
 
 // Its contract holds, so a run on generated inputs does not break it: the
 // skip alone decides the status.
-const skipWhisker = "fn f(n Int) Int\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+const skipWhisker = "fn f(n Int) Int\n  ensures result == n\n{\n  t := sort([n])\n  n\n}\n"
 
 func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
 	t.Parallel()

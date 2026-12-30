@@ -146,7 +146,7 @@ For a change, a person reads:
 
 A pure function may call a Go function of the program's own module when Whisker
 reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes or an exported one that holds a slice, a map or a pointer, calls
-outside the module or a dot import, among other things: the list is in the
+outside the module or a dot import, a `strings.Builder` or `bytes.Buffer` used as anything but the function's own, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
 by appending to a slice it was handed or assigning a table it looks up for example, makes the Whisker that calls it from a pure `fn`
@@ -454,8 +454,10 @@ person rather than merged.
   four are known one by one) are translated too, and a proof holds for
   every string, valid UTF-8 or not. So are `toRunes`, `upper`, `lower`,
   `trim`, `replace`, `pad`, `contains`, `indexOf`, `split`, `join` and `slice`,
-  as the runtime runs them; `parseInt`, `parseFloat` and `toString` are not.
-  Turn a parsed value into a number where the facts are read.
+  as the runtime runs them, and so are `parseInt` and the `toString` of an
+  `Int`, a `Bool` or a `String`; `parseFloat` is not. A proof about a parsed
+  number is often more than the solver decides: turn a parsed value into a
+  number where the facts are read.
 - **Count characters as Whisker does, bytes as Go does.** Go's
   `strings.Index(s, sub)` is the offset of the match in bytes; Whisker's
   `indexOf(s, sub)` is the number of characters (runes) before it, so that it
@@ -504,7 +506,8 @@ strings, rests on more than the Go you wrote:
   Go toolchain, the proof is `unknown` and says both versions.
 
 Something these packages do that is not modeled (`strings.NewReplacer`,
-`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder`, a pattern made as
+`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder` that is handed on,
+a pattern made as
 the program runs, `FindString`) cannot be read,
 so the function that calls it is not pure, and `whisker check` refuses the
 theorem.
