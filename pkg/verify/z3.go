@@ -633,8 +633,13 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	// the script. The image
 	// is made while the script is asked, and is given the script's time, and
 	// its steps or a part of them (imageLimit).
-	ctx, cancel := limit.within(parent)
+	// Each solver has the time of limit from when it starts. Making the image
+	// has none, so late bounds that once the script is not decided, and only
+	// that: an image made waits for its turn and then has its own time.
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	var late <-chan time.Time
+	made := make(chan struct{})
 	type answer struct {
 		verdict, rest string
 		err           error
@@ -651,6 +656,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	prepare := prepareImage
 	go func() {
 		image := prepare(script)
+		close(made)
 		if image == "" || ctx.Err() != nil {
 			answers <- answer{image: true}
 			return
@@ -663,9 +669,12 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	// long the image took.
 	var kept answer
 	var stopped error
-	for range 2 {
+	for left := 2; left > 0; {
 		select {
+		case <-made:
+			made, late = nil, nil
 		case a := <-answers:
+			left--
 			if errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, context.Canceled) {
 				// It ended with ctx, whose end is seen here or there first.
 				if err := parent.Err(); err != nil {
@@ -683,8 +692,11 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 				return a.verdict, a.rest, nil
 			default:
 				kept = a
+				if made != nil {
+					late = time.After(limit.time())
+				}
 			}
-		case <-ctx.Done():
+		case <-late:
 			// An image still being made is not waited for any longer.
 			if err := parent.Err(); err != nil {
 				return "", "", err
@@ -817,17 +829,16 @@ func stripMarked(script string, marks ...string) string {
 
 // askOnce is askIn for one solver.
 func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, rest string, err error) {
-	ctx, cancel := limit.within(parent)
-	defer cancel()
 	var out bytes.Buffer
 	var runErr error
+	var timedOut bool
 	args := limit.args(script)
 	question := asked(z3, script, args)
 	if wrote, ok := limit.known.of(question); ok {
 		out.WriteString(wrote)
 	} else {
-		runErr = runSolver(ctx, z3, &out, script+"\n(get-info :rlimit)\n", args...)
-		if ctx.Err() == nil && endedEarly(runErr) == nil && crashOf(runErr, out.String()) == nil {
+		timedOut, runErr = runBounded(parent, z3, &out, script+"\n(get-info :rlimit)\n", limit, args)
+		if parent.Err() == nil && !timedOut && endedEarly(runErr) == nil && crashOf(runErr, out.String()) == nil {
 			limit.known.keep(question, out.String())
 		}
 	}
@@ -837,7 +848,7 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 	text, used := stepsMade(out.String())
 	first, rest, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	first = strings.TrimSpace(first)
-	if ctx.Err() != nil {
+	if timedOut {
 		return "", "", limit.stillRunning()
 	}
 	// What it wrote may be cut short.
@@ -869,6 +880,39 @@ func askOnce(parent context.Context, z3, script string, limit Limit) (verdict, r
 		return "", "", fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
 	}
 	return "unknown", "", nil
+}
+
+// runBounded is runSolver behind solvers, with the time of limit counted from
+// when z3 starts and not while it waits to. timedOut says that the time was
+// over. A z3 that may have been ended for what the others took (see starved)
+// is run again, once, with no other beside it, and what that run comes to is
+// the answer. Nothing the first wrote is kept.
+func runBounded(parent context.Context, z3 string, out *bytes.Buffer, script string, limit Limit, args []string) (timedOut bool, runErr error) {
+	for alone := false; ; alone = true {
+		leave, err := solvers.enter(parent, alone)
+		if err != nil {
+			return false, err
+		}
+		ctx, cancel := limit.within(parent)
+		runErr = runSolver(ctx, z3, out, script, args...)
+		timedOut = ctx.Err() != nil
+		cancel()
+		beside := leave()
+		if alone || timedOut || !starved(runErr, out.String(), beside) {
+			return timedOut, runErr
+		}
+	}
+}
+
+// starved reports whether a run of z3 may have ended for want of the memory
+// other solvers took: a signal from outside ended it, or, with another running
+// beside it, it was refused memory or ended on itself, as one that does not
+// check for that does.
+func starved(runErr error, out string, beside bool) bool {
+	if _, ok := errors.AsType[*Interrupted](endedEarly(runErr)); ok {
+		return true
+	}
+	return beside && (isCrash(endedEarly(runErr)) || isCrash(crashOf(runErr, out)))
 }
 
 // stepsMade is what z3 wrote without the line askOnce asks for last, which

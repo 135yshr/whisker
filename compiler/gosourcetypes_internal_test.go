@@ -137,11 +137,48 @@ func TestTypesFromSourceAreTheBuilds(t *testing.T) {
 			t.Errorf("%+v: read", target)
 		}
 	}
-	out, err := exec.Command("go", "env", "CGO_ENABLED").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "1" {
-		t.Skip("no cgo here")
+	if out, err := buildTrivialCgo(t); err != nil {
+		// The runners of GitHub have a C compiler: a skip there would hide
+		// that the job set up a wrong one.
+		if os.Getenv("GITHUB_ACTIONS") == "true" && runtime.GOOS == "darwin" {
+			t.Fatalf("cgo does not build here: %v\n%s", err, out)
+		}
+		t.Skipf("cgo cannot build a package here: %v\n%s", err, out)
 	}
 	if got := constant(hostTarget(), "example.com/c", "Answer"); got != "42" {
 		t.Errorf("the constant of C is %s", got)
+	}
+}
+
+// buildTrivialCgo builds a package that only imports C, which says whether cgo
+// works here: CGO_ENABLED says only that it is asked for.
+func buildTrivialCgo(t *testing.T) ([]byte, error) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/trivial\n\ngo 1.27\n",
+		"t.go":   "package trivial\n\nimport \"C\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "build", ".")
+	cmd.Dir = dir
+	return cmd.CombinedOutput()
+}
+
+// go list leaves a package that uses cgo without files, and without a word of
+// its own, when a package it needs does not build: the reason is that one's.
+func TestNoFilesSaysWhatStoppedGoList(t *testing.T) {
+	t.Parallel()
+	lister := func(...string) ([]byte, error) {
+		return []byte(`{"ImportPath":"runtime/cgo","Error":{"Err":"# runtime/cgo\nno stdio.h\n"}}
+{"ImportPath":"example.com/c","DepsErrors":[{"Err":"# runtime/cgo\nno stdio.h\n"}]}`), nil
+	}
+	_, err := newSourceTypes(lister, hostTarget).load("example.com/c")
+	want := "go list named no files of example.com/c: # runtime/cgo\nno stdio.h"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }

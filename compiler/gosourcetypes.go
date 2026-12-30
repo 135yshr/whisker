@@ -9,6 +9,7 @@ import (
 	gotypes "go/types"
 	"maps"
 	"path/filepath"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
@@ -73,7 +74,7 @@ func (s *sourceTypes) check(path string) (*gotypes.Package, error) {
 		return nil, fmt.Errorf("%s: %s", path, info.Err)
 	}
 	if len(info.CompiledGoFiles) == 0 {
-		return nil, fmt.Errorf("go list named no files of %s", path)
+		return nil, noFiles(path, info)
 	}
 	var files []*ast.File
 	for _, name := range info.CompiledGoFiles {
@@ -96,6 +97,15 @@ func (s *sourceTypes) check(path string) (*gotypes.Package, error) {
 		Sizes:            gotypes.SizesFor("gc", s.target().arch),
 	}
 	return conf.Check(path, s.fset, files, nil)
+}
+
+// noFiles says that go list named no files of the package at path, and why, as
+// far as go list said: the reason can be that of a package it needs.
+func noFiles(path string, info gopkg.Info) error {
+	if len(info.DepsErrs) == 0 {
+		return fmt.Errorf("go list named no files of %s", path)
+	}
+	return fmt.Errorf("go list named no files of %s: %s", path, strings.TrimSpace(strings.Join(info.DepsErrs, "\n")))
 }
 
 // mappedImporter is an importer for the files of one package, whose imports may

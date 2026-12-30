@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -44,6 +45,33 @@ type goSince struct {
 	tree       string   // the revision's tree, extracted; "" until read
 	release    func()
 	held       []func() // the Go packages goSides read, and their release
+	// said, when not nil, is told of the Go modules read, the revision's too.
+	said func(read []compiler.GoModule, old bool)
+}
+
+// say tells said, when there is one, of the modules gp was read from.
+func (g *goSince) say(gp types.GoPackages, old bool) {
+	if g.said != nil {
+		g.said(compiler.GoModulesRead(gp), old)
+	}
+}
+
+// sayModules tells stderr of the modules read. Of the revision's side only the
+// published ones are said, after the revision: its tree is written to a
+// directory of its own, which is not named.
+func sayModules(notes *moduleNotes, stderr io.Writer, since, tree string, read []compiler.GoModule, old bool) {
+	if !old {
+		notes.say(stderr, read)
+		return
+	}
+	for _, m := range read {
+		if m.Version != "" {
+			if tree != "" {
+				m.Why = strings.ReplaceAll(m.Why, tree+string(filepath.Separator), since+":")
+			}
+			fmt.Fprintf(stderr, "at %s: %s\n", since, m)
+		}
+	}
 }
 
 // goSides reads the Go packages that one side of a comparison imports.
@@ -62,11 +90,24 @@ func (g *goSince) goSides(rel, path string) goSides {
 			}
 			at = filepath.Join(tree, filepath.FromSlash(rel))
 		}
-		gp, release, err := compiler.New(nil).GoPackages(prog, at)
+		c := compiler.New(nil)
+		if old {
+			undo, err := g.lendGoMod(rel, path, guardGoImports(prog))
+			defer undo()
+			if err != nil {
+				return nil, err
+			}
+			c.ReadAsRevision()
+		}
+		gp, release, err := c.GoPackages(prog, at)
 		if err != nil {
+			if old {
+				err = g.inRevision(err)
+			}
 			return nil, err
 		}
 		g.held = append(g.held, release)
+		g.say(gp, old)
 		return gp, nil
 	}
 }
@@ -243,6 +284,111 @@ func (g *goSince) oldTree() (string, error) {
 	return tree, nil
 }
 
+// lendGoMod gives the revision's tree a go.mod where it is what says that a
+// copy of a library is that library: the revision had none above the program at
+// rel, and the module of the one there is now, above path, holds a package the
+// program imports. The copy is then read as it was written, not as the
+// published library. It is lent no more than that takes: the module line, and
+// the replaces by a directory, which nothing else finds. What is required is
+// left out, so that every other module is read as the revision had it read,
+// and a version that has changed since is seen. undo takes the go.mod away
+// again: the tree is that of every file compared, and is never nil.
+func (g *goSince) lendGoMod(rel, path string, imports []string) (undo func(), err error) {
+	undo = func() {}
+	tree, err := g.oldTree()
+	if err != nil {
+		return undo, fmt.Errorf("cannot read the tree at %s: %v", g.since, err)
+	}
+	for dir := filepath.Dir(filepath.Join(tree, filepath.FromSlash(rel))); ; dir = filepath.Dir(dir) {
+		if _, serr := os.Stat(filepath.Join(dir, "go.mod")); serr == nil {
+			return undo, nil
+		}
+		if dir == tree || dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	mod := moduleRoot(path)
+	if mod == "" {
+		return undo, nil
+	}
+	top := g.top
+	if resolved, rerr := filepath.EvalSymlinks(top); rerr == nil {
+		top = resolved
+	}
+	if resolved, rerr := filepath.EvalSymlinks(mod); rerr == nil {
+		mod = resolved
+	}
+	at, err := filepath.Rel(top, mod)
+	if err != nil || at != "." && !filepath.IsLocal(at) {
+		return undo, nil // above the repository, so no part of what changed
+	}
+	out, err := exec.Command("go", "mod", "edit", "-json", filepath.Join(mod, "go.mod")).Output()
+	if err != nil {
+		return undo, nil // one that cannot be read names no module
+	}
+	var now struct {
+		Module  struct{ Path string }
+		Go      string
+		Replace []struct {
+			Old, New struct{ Path, Version string }
+		}
+	}
+	own := func(spec string) bool {
+		pkg, _, _ := strings.Cut(spec, "@")
+		return pkg == now.Module.Path || strings.HasPrefix(pkg, now.Module.Path+"/")
+	}
+	if json.Unmarshal(out, &now) != nil || now.Module.Path == "" || !slices.ContainsFunc(imports, own) {
+		return undo, nil
+	}
+	to := filepath.Join(tree, at, "go.mod")
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return undo, err
+	}
+	if err := os.WriteFile(to, []byte("module "+now.Module.Path+"\n"), 0o644); err != nil {
+		return undo, err
+	}
+	undo = func() { os.Remove(to) }
+	var edits []string
+	if now.Go != "" {
+		edits = append(edits, "-go="+now.Go)
+	}
+	for _, r := range now.Replace {
+		if r.New.Version != "" {
+			continue
+		}
+		from := r.Old.Path
+		if r.Old.Version != "" {
+			from += "@" + r.Old.Version
+		}
+		edits = append(edits, "-replace="+from+"="+r.New.Path)
+	}
+	if len(edits) > 0 {
+		if out, err := exec.Command("go", append(append([]string{"mod", "edit"}, edits...), to)...).CombinedOutput(); err != nil {
+			return undo, fmt.Errorf("cannot write the go.mod of %s at %s: %v: %s", now.Module.Path, g.since, err, strings.TrimSpace(string(out)))
+		}
+	}
+	return undo, g.keepOutsideReplaces(tree)
+}
+
+// inRevision is err with the directory the revision's tree was written to said
+// as the revision: it is gone when the command ends, and nothing is to be done
+// there.
+func (g *goSince) inRevision(err error) error {
+	if g.tree == "" {
+		return err
+	}
+	said := err.Error()
+	trees := []string{g.tree}
+	if resolved, unresolved := filepath.EvalSymlinks(g.tree); unresolved == nil && resolved != g.tree {
+		trees = []string{resolved, g.tree}
+	}
+	for _, tree := range trees {
+		said = strings.ReplaceAll(said, tree+string(filepath.Separator), g.since+":")
+		said = strings.ReplaceAll(said, tree, g.since+":.")
+	}
+	return errors.New(said)
+}
+
 // keepOutsideReplaces points each replace of a go.mod in tree by a relative
 // path that leaves the repository at where that path is from the repository
 // itself: the tree is written elsewhere, and what is outside it is not.
@@ -367,11 +513,19 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the tree at %s: %v", g.since, err)
 	}
-	oldGP, releaseOld, err := compiler.New(nil).GoPackages(all, filepath.Join(tree, filepath.FromSlash(f.rel)))
+	undo, lerr := g.lendGoMod(f.rel, f.path, guardGoImports(all))
+	defer undo()
+	if lerr != nil {
+		return nil, lerr
+	}
+	before := compiler.New(nil)
+	before.ReadAsRevision()
+	oldGP, releaseOld, err := before.GoPackages(all, filepath.Join(tree, filepath.FromSlash(f.rel)))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", f.name, g.since, err)
+		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", f.name, g.since, g.inRevision(err))
 	}
 	defer releaseOld()
+	g.say(oldGP, true)
 	var reads []goRead
 	if f.reads {
 		if f.all != nil {
@@ -409,6 +563,7 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		return nil, fmt.Errorf("cannot read the Go of %s: %v", f.name, err)
 	}
 	defer releaseNew()
+	g.say(newGP, false)
 	oldSrc, ok1 := oldGP.(verify.GoSource)
 	newSrc, ok2 := newGP.(verify.GoSource)
 	if !ok1 || !ok2 {

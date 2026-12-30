@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/goproxytest"
 )
 
 // goGuardRepo is a repository with a module whose Go a theorem reads, the
@@ -363,5 +366,70 @@ func TestGuardReportsAnErrorThatNamesAnotherOne(t *testing.T) {
 	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
 	if code != 1 || !strings.Contains(out, "calc.ErrNegative changed") {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A revision whose copy of a library had no go.mod is read as the module the
+// go.mod written since names: check -since does not refuse the old side, and
+// does not name the directory it reads it in.
+func TestGuardReadsARevisionOfACopyThatHadNoGoMod(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		"dep.go":   "package dep\n\nfunc Scale(n int) int { return n * 2 }\n",
+		"main.wsk": "import go \"example.com/dep\"\n\nfn scaled(n Int) Int\n  ensures result == dep.scale(n)\n{\n  dep.scale(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/dep\n\ngo 1.27\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+	if code != 0 || strings.Contains(errs, "whisker-guard-") || !strings.Contains(out, "No declarations loosened") {
+		t.Errorf("code %d\n%s%s", code, out, errs)
+	}
+}
+
+// A go.mod written since the revision says nothing of how the revision read a
+// package of another module: it is read as it was, and a version that the new
+// go.mod changes is reported.
+func TestGuardSeesAVersionChangedByANewGoMod(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	needZ3(t)
+	versioned := func(n string) map[string]string {
+		return map[string]string{
+			"go.mod": "module example.com/dep\n\ngo 1.21\n",
+			"dep.go": "package dep\n\nfunc Scale(n int) int { return n * " + n + " }\n",
+		}
+	}
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/dep@v1.0.0": versioned("2"),
+		"example.com/dep@v1.2.0": versioned("3"),
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"main.wsk": "import go \"example.com/dep\"\n\nfn scaled(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == dep.scale(n)\n{\n  dep.scale(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+	if code != 1 || !strings.Contains(out+errs, "Go dep.Scale changed since HEAD") {
+		t.Errorf("code %d\n%s%s", code, out, errs)
+	}
+}
+
+// What check says of the Lean proofs since a revision reads that revision as
+// guard does: a copy that had no go.mod is the copy, so nothing has changed.
+func TestCheckSinceReadsTheDefinitionsOfACopyThatHadNoGoMod(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		"dep.go":   "package dep\n\nfunc Scale(n int) int { return n * 2 }\n",
+		"main.wsk": "import go \"example.com/dep\"\n\nfn scaled(n Int) Int\n  ensures result == dep.scale(n)\n{\n  dep.scale(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/dep\n\ngo 1.27\n")
+	s := &leanSince{since: "HEAD", at: map[string]*goSince{}}
+	defer s.release()
+	var out, errs bytes.Buffer
+	if !s.report(filepath.Join(dir, "main.wsk"), &out, &errs) || out.Len() > 0 {
+		t.Errorf("%s%s", out.String(), errs.String())
 	}
 }

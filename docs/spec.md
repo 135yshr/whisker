@@ -1487,9 +1487,12 @@ Where effects are allowed:
 
 - an `effect fn` may call anything;
 - the top level of a program is an effect context, like Go's `main`;
-- a function of a test file the test runner calls (a name that starts with
-  `prop`, `fuzz` or `example`) is an effect context without being marked, and
-  so is the body of a test, which the runner calls;
+- a function with a name the test runner calls (it starts with `test`, `prop`,
+  `fuzz` or `example`, followed by a capital or a digit) is an effect context
+  without being marked, and so is the body of a test, which the runner calls.
+  These names are kept for that in every file, a test file or not, so such a
+  function counts as having side effects wherever it is declared: a pure
+  function cannot call it, and a helper needs another name;
 - a contract clause (`requires`, `ensures`) is always pure: it may call any
   function that has no effects, and nothing that has them.
 
@@ -3802,16 +3805,28 @@ Nor do the steps count the memory z3 takes, which a few of them can make
 gigabytes: a text the model builds by adding to itself is one way. Each z3 is
 given 2,048 MB (its `memory_max_size`), several times what the proofs of the
 tests take. A question it needs more for is not decided, as one it runs out of
-steps on is not, and is never proved; the others are asked as ever. z3 says the
-same where the machine has less than that to give it, so this line can also
-come of the machine's memory, and another machine may then decide the question:
+steps on is not, and is never proved; the others are asked as ever:
 
 ```text
 unknown: f (z3 needed more memory than it is given (exit status 101), so it was not decided)
 ```
 
-`-steps` does not give more. Up to four z3 are asked at once for one question,
-and a model is compared with Go on one per processor.
+`-steps` does not give more.
+
+Several z3 are asked at once for one question, and as many at once as that would
+take more memory than a small machine has. So no more run at once than leave a
+quarter of the memory to everything else at 2,048 MB each (one at least), by the
+memory of the machine or, on Linux, of the control group `verify` is in, where
+that is less. One over that waits, and its `-timeout` is counted from when it
+starts, so this changes how long `verify` takes and not what it answers. The
+bound is that of one `whisker`: others, and other programs, take memory too. A
+z3 the system ends by a signal all the same, or that fails for memory while
+another runs beside it, is run once more with no other beside it, and only what
+that run says counts. A machine that cannot give one z3 its 2,048 MB can still
+end it, or make it say `out of memory`, and may then not decide a question
+another decides; it never proves or refutes one for that.
+
+A model is compared with Go on one process per processor.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
 that would not end: `-timeout`, by default `30m` for each question. A z3 that
@@ -4976,10 +4991,41 @@ print(fmt.sprintf("%s has %d", "whisker", 4))     // whisker has 4
 print(toString(j.marshal({"name": "whisker"})))     // {"name":"whisker"}
 ```
 
-**Versions and side effects.** The version is the toolchain's choice unless the
-path names one with `@`: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`.
+**Versions and side effects.** A path that names a version with `@` reads that
+one: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`. With no `@`, a
+`.wsk` file under a `go.mod` (the first found going up from its directory) that
+requires the module of the package, directly or as `// indirect`, or replaces
+it, reads what that `go.mod` gives: the version it requires, or the module or
+directory it replaces it with, whether or not the program imports a package of
+the `go.mod`'s own module. All of its requirements and replaces are then taken,
+and its `go.sum`, so that Go settles on the versions it does for the module; an
+`@` version of another import can still move them, as `go get` does. A build
+holds one version of a module, so when something else it reads requires another
+version than an `@` names, the program is refused, naming what requires it. A
+requirement of the `go.mod` that cannot be read (a private module with no
+access to it, a `replace` to a directory that is not there) stops the build,
+even where nothing of the program imports that module, since leaving it out
+could change the versions of the others: the error names it. With no `go.mod`,
+or with one that says nothing of the module, the version is the toolchain's
+choice, the latest release. A `go.mod` that would have to be read for this and
+cannot be is an error, which naming a version with `@` avoids. The whisker
+source tree's own `go.mod` is not used. What was read is
+[said](#go-modules-read).
+
 A package imported and never called is still imported, for what its `init`
 does, as Go's `import _` is: `import go "image/png"` registers the format.
+
+**A copy of a library.** With no `go.mod` above a `.wsk` file, an import with no
+`@` is read from the published module. When the directory of the file, or one
+above it, holds a Go package of the imported one's name (there, or where the
+import path puts it below), the published code is likely not what was meant: a
+copy of a library with no `go.mod`, say. The import is refused, by `run` and
+`build` as by `check`, with the two ways to say which is meant: `go mod init
+<path>` there, which reads the files, or a version named with `@`.
+Not every copy is caught: one in a directory below the `.wsk` file's, unless
+the import path puts it there, or one with a `go.mod` above the file that is
+another module's, is passed by, and the published module is read. What was read
+is [said](#go-modules-read).
 
 **Your own module.** A `.wsk` file that sits inside a Go module may import that
 module's own packages, by their full import path. Given `example.com/app` with a
@@ -4989,8 +5035,9 @@ module is the first `go.mod` found going up from the directory of the `.wsk`
 file, so a file in a subdirectory finds the module above it. Its path is read
 from the `module` directive, written on one line or as a block (`module (` and
 the path on a line of its own before `)`), as Go reads it. It is added to the
-build only when the program imports its path or a path below it; a program that
-does not is built exactly as it would be outside any module. An imported path
+build only when the program imports its path or a path below it; for a program
+that does not, only its requirements count (see Versions and side effects
+above). An imported path
 under the module that belongs to another module its `go.mod` requires or
 replaces, such as a nested module with `require example.com/app/sub v0.0.0`
 and `replace example.com/app/sub => ./sub`, is reached through that module, as
@@ -5016,9 +5063,10 @@ packages a Go file there may.) An import that Go would refuse to build, such
 as an `internal` package outside the directory's tree, is an error for
 `whisker check` as well as for the build. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
-module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
-toolchain only when the program imports that module: under any other `go.mod`
-the program is built as it would be outside it. Whisker reads the module and
+module's own directory, and so is its `go.sum`; a module that an import names a
+version of with `@` is not replaced. The `go.mod` is read by the Go toolchain
+only when the program imports that module, or imports with no `@` a path
+outside the standard library. Whisker reads the module and
 never writes to it: no `go.mod`, `go.sum` or other file appears in it, because
 the program is built in a temporary directory. A `go.work` file is not read, and
 neither is a `vendor/` directory; point at the modules this one needs with
@@ -5045,6 +5093,46 @@ or without it. A program with no `import go`, and no function to try, builds
 and runs nothing; a proof that rests on Go's Unicode tables still asks the Go
 toolchain which version of Unicode it has (`go env GOROOT`), which runs none of
 the program's code.
+
+##### Go modules read
+
+A command that reports on a program's Go
+(`check`, `verify`, `test`, `guard`, `prove` and `export lean`) says, on its
+error stream, each module other than the standard library's that the imports
+were read from: the version and what chose it, or the directory, for the
+program's own module and for one a `replace` points at a directory. A module
+that is only depended on is said too where the version read is not the one the
+`go.mod` requires.
+
+```text
+Go module example.com/app: this program's own module, read from /home/me/app
+Go module github.com/x/y v0.3.1: chosen by Go, as no @version is given
+```
+
+Each is said once, and again only if a later file of the same run reads it
+otherwise. `guard` also says what it read of the revision it compares with
+(`at HEAD: Go module ...`). `run` and `build` say nothing.
+
+A revision that had no `go.mod` above the file is read with none, so a version
+that a `go.mod` written since changes is reported. The exception is a copy of a
+library: where the program imports a package of the module the `go.mod` names
+now, the revision is read with that module line and the replaces by a directory,
+and nothing it requires.
+
+##### One version of each package
+
+A file that another imports, and one that a test file tests, is verified on its
+own, with the Go that its own imports and `go.mod` give. The program that
+imports it has the Go of all its files in one build, which may settle on a
+later version of a module: an `@` in one file, or a dependency of another's
+import. What is proved must be what is built, so `verify` and `check` compare,
+for every package outside the standard library that the file is built from, the
+module, version and `replace` it is read from with those of the whole program,
+and fail when one differs, naming both, with a line `not proved for main.wsk:
+lib.wsk (other Go)` in the report. A file of which nothing is proved, tried or
+named is not compared. `export lean` and `prove` refuse such a program too.
+Require that version in `go.mod`, or name it with the same `@version` in each
+file.
 
 ##### Errors held from Go
 

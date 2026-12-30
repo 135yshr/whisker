@@ -143,6 +143,9 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	}
 
 	c := compiler.New(nil)
+	// Which version of the package's module was read is said, as check says it.
+	var modules moduleNotes
+	c.OnGoModules(func(read []compiler.GoModule) { modules.say(notes, read) })
 	pkg, err := c.GoFunctions(src, a.path)
 	if err != nil {
 		return fmt.Errorf("error: Cannot read the Go package %q: %s", a.path, strings.TrimPrefix(err.Error(), "error: "))

@@ -24,8 +24,10 @@ type GoSnapshot struct {
 	// module is the path of the module the program sits in, as its go.mod had
 	// it.
 	module string
-	roots  []string
-	files  map[string]goFileState
+	// replaced are the modules its go.mod replaces with a local directory.
+	replaced []string
+	roots    []string
+	files    map[string]goFileState
 }
 
 // goFileState is a file as it was: what is in it, and when it was written, so
@@ -60,6 +62,7 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 		if r.newVersion != "" {
 			continue
 		}
+		s.replaced = append(s.replaced, r.oldPath)
 		root := filepath.FromSlash(r.newPath)
 		if !filepath.IsAbs(root) {
 			root = filepath.Join(dir, root)
@@ -83,10 +86,13 @@ func resolved(dir string) string {
 }
 
 // ImportedBy says whether prog, the program the snapshot was taken for, imports
-// a package of the module it sat in then. The Go of a module it imports nothing
-// of is not built into it, nor its go.mod read.
+// a package of the module it sat in then, or of a module that one replaced with
+// a local directory: what is in the snapshot is then built into it.
 func (s *GoSnapshot) ImportedBy(prog *ast.Program) bool {
-	return s.module != "" && importsModule(goImportPaths(prog), s.module)
+	paths := goImportPaths(prog)
+	return s.module != "" && slices.ContainsFunc(append([]string{s.module}, s.replaced...), func(m string) bool {
+		return importsModule(paths, m)
+	})
 }
 
 // Changed answers the files that are not as they were when the snapshot was

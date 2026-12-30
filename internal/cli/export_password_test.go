@@ -22,7 +22,9 @@ func TestExportLeanWritesThePasswordExample(t *testing.T) {
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
 	out, errs, code := exportPath(t, path)
-	if code != 0 || errs != "" {
+	// Nothing is said on the error stream but which module the Go was read from.
+	said, rest, _ := strings.Cut(errs, "\n")
+	if code != 0 || rest != "" || !strings.HasPrefix(said, "Go module example.com/app: this program's own module") {
 		t.Fatalf("code %d:\n%s", code, errs)
 	}
 	for _, want := range []string{
