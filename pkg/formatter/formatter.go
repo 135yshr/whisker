@@ -143,10 +143,14 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 		return token.EOF
 	}
 
-	clauses, contractBraces := contractLayout(toks)
+	clauses, contractBraces, clauseBlocks := contractLayout(toks)
 	invConds := invariantLayout(toks)
 	modelLines := modelLayout(toks)
-	typeClauseLayout(toks, clauses)
+	typeClauseLayout(toks, clauses, clauseBlocks)
+	// lifts has, for each open brace, 1 where it is one of clauseBlocks and 0
+	// where it is not: what is in such a block, and the brace that closes it,
+	// are a step further in, as the clause is.
+	var lifts []int
 	tuples := tupleSpaces(toks)
 	prevClause := false // the token before was a requires/ensures keyword
 
@@ -209,10 +213,10 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 
 		// Handle RBRACE: decrease indent before writing
 		if tok.Type == token.RBRACE {
-			closing := braceBlock
+			closing, lift := braceBlock, 0
 			if n := len(braces); n > 0 {
-				closing = braces[n-1]
-				braces = braces[:n-1]
+				closing, lift = braces[n-1], lifts[n-1]
+				braces, lifts = braces[:n-1], lifts[:n-1]
 			}
 			if closing == braceDict {
 				// Closing a dict literal. It ends the line it sits on, or
@@ -224,6 +228,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				if lineStart {
 					writeIndent()
 				}
+				indent = max(indent-lift, 0)
 				buf.WriteByte('}')
 				lineStart = false
 				firstToken = false
@@ -245,6 +250,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			}
 			blankCount = 0
 			writeIndent()
+			indent = max(indent-lift, 0)
 			buf.WriteByte('}')
 			lineStart = false
 			firstToken = false
@@ -338,6 +344,11 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 
 		// Handle LBRACE: increase indent after writing
 		if tok.Type == token.LBRACE {
+			lift := 0
+			if clauseBlocks[i] {
+				lift = 1
+			}
+			lifts = append(lifts, lift)
 			switch {
 			case contractBraces[i]:
 				braces = append(braces, braceBlock)
@@ -349,7 +360,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				// is forced after the brace, but the indent is there for one
 				// the source put in itself.
 				braces = append(braces, braceDict)
-				indent++
+				indent += 1 + lift
 			case canInlineBlock(toks, i):
 				// A body written on one line stays on one line. Only a fn was
 				// allowed to, so `if n > 0 { 1 }` was opened out into
@@ -359,7 +370,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			default:
 				braces = append(braces, braceBlock)
 				writeNewline()
-				indent++
+				indent += 1 + lift
 				afterBrace = true
 			}
 		}
@@ -734,17 +745,54 @@ func modelLayout(toks []token.Token) map[int]bool {
 }
 
 // typeClauseLayout adds to clauses the clause words of the file's types, which
-// are laid out as those of a function are.
-func typeClauseLayout(toks []token.Token, clauses map[int]bool) {
+// are laid out as those of a function are, and to blocks the braces within them.
+func typeClauseLayout(toks []token.Token, clauses, blocks map[int]bool) {
 	words := map[token.Position]bool{}
 	for _, pos := range whisker.TypeClauseWords(slices.Values(toks)) {
 		words[pos] = true
 	}
 	for i, t := range toks {
-		if isClauseWord(t) && words[t.Pos] {
-			clauses[i] = true
+		if !isClauseWord(t) || !words[t.Pos] {
+			continue
+		}
+		clauses[i] = true
+		// The clause ends with its line, but for one that a bracket or a word
+		// that waits for more carries on.
+		depth, braces := 0, 0
+	clause:
+		for k := i + 1; k < len(toks); k++ {
+			switch toks[k].Type {
+			case token.EOF:
+				break clause
+			case token.LPAREN, token.LBRACKET:
+				depth++
+			case token.RPAREN, token.RBRACKET:
+				depth--
+			case token.LBRACE:
+				if braces == 0 {
+					blocks[k] = true
+				}
+				braces++
+			case token.RBRACE:
+				braces--
+			case token.NEWLINE:
+				if depth <= 0 && braces <= 0 && isExpressionEnd(previousType(toks, k)) && !carriesOn(toks, k) {
+					break clause
+				}
+			}
 		}
 	}
+}
+
+// carriesOn reports whether the line after the break at k goes on with the
+// expression before it.
+func carriesOn(toks []token.Token, k int) bool {
+	for ; k < len(toks); k++ {
+		if t := toks[k].Type; t != token.NEWLINE && t != token.COMMENT {
+			return isBinaryOp(t) || t == token.ELSE || t == token.DOT
+		}
+	}
+	return false
 }
 
 // previousType is the type of the token before k that is no line break or
@@ -762,9 +810,10 @@ func previousType(toks []token.Token, k int) token.TokenType {
 // clauses, the clause keywords and the brace that opens the body. The header
 // runs from `fn`/`fn` and the name to the first brace outside parentheses.
 // A function with no clause is not touched, so a name that happens to be
-// requires or ensures elsewhere is not mistaken for one.
-func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
-	clauses, braces = map[int]bool{}, map[int]bool{}
+// requires or ensures elsewhere is not mistaken for one. blocks are the braces of
+// the expressions of the clauses, those within another left out.
+func contractLayout(toks []token.Token) (clauses, braces, blocks map[int]bool) {
+	clauses, braces, blocks = map[int]bool{}, map[int]bool{}, map[int]bool{}
 	for i, tok := range toks {
 		if tok.Type != token.FUNC {
 			continue
@@ -782,10 +831,11 @@ func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
 		}
 		// Clauses can start only once the parameters are closed: before that a
 		// word like requires is the function's name or a parameter's.
-		// nest is how deep k is in the braces of a match or an if of a clause,
-		// and owed how many of those are yet to open: neither is the body's.
-		depth, closed, nest, owed := 0, 0, 0, 0
-		var found []int
+		// nest is how deep k is in the braces of an expression of a clause, inner
+		// how deep in those within its brackets, and owed how many are yet to
+		// open of a match, an if and a lambda: none is the body's.
+		depth, closed, nest, inner, owed := 0, 0, 0, 0, 0
+		var found, opened []int
 		brace := -1
 		for k := j; k < len(toks) && brace < 0; k++ {
 			switch toks[k].Type {
@@ -797,33 +847,39 @@ func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
 					closed++
 				}
 			case token.LBRACE:
+				prev := previousType(toks, k)
 				switch {
-				case depth > 0:
 				case nest > 0:
 					nest++
+				case depth > 0:
+					if inner == 0 {
+						opened = append(opened, k)
+					}
+					inner++
+				case len(found) > 0 && (prev == token.ELSE || opensADict(prev)):
+					nest, opened = 1, append(opened, k)
 				case owed > 0:
-					nest, owed = 1, owed-1
-				case len(found) > 0 && previousType(toks, k) == token.ELSE:
-					nest = 1
+					nest, owed, opened = 1, owed-1, append(opened, k)
 				default:
 					brace = k
 				}
 			case token.RBRACE:
 				switch {
-				case depth > 0:
+				case nest == 0 && depth > 0:
+					inner--
 				case nest > 0:
 					nest--
 				default:
 					k = len(toks) // no body: not a header after all
 				}
-			case token.MATCH, token.IF:
+			case token.MATCH, token.IF, token.FUNC:
 				if depth == 0 && nest == 0 && len(found) > 0 {
 					owed++
 				}
 			case token.EOF:
 				k = len(toks)
 			default:
-				if depth == 0 && closed >= 1 && isClauseWord(toks[k]) && startsAClause(toks, k) {
+				if depth == 0 && nest == 0 && closed >= 1 && isClauseWord(toks[k]) && startsAClause(toks, k) {
 					found = append(found, k)
 				}
 			}
@@ -834,7 +890,10 @@ func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
 		for _, k := range found {
 			clauses[k] = true
 		}
+		for _, k := range opened {
+			blocks[k] = k > found[0]
+		}
 		braces[brace] = true
 	}
-	return clauses, braces
+	return clauses, braces, blocks
 }
