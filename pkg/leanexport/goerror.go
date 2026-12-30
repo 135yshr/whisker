@@ -74,6 +74,31 @@ func (e *exporter) goSentinel(s *goreader.Sentinel) (string, *unsupported) {
 	return e.sentinelTerm(pkg, s.Pkg, s.Name, s.Message)
 }
 
+// holdsGoError reports whether x, a term of the type typ, is a value that may
+// hold a Go error.
+func (t *fnTranslator) holdsGoError(x ast.Expr, typ string) bool {
+	if strings.Contains(typ, t.e.goError) {
+		return true
+	}
+	ty := t.e.info.ExprTypes[x]
+	if ty == nil {
+		return false
+	}
+	lean, why := t.e.leanType(ty)
+	return why == "" && strings.Contains(lean, t.e.goError)
+}
+
+// isOk reports whether x is a value written Ok(...), which holds no error:
+// compared with it, no two errors are.
+func (t *fnTranslator) isOk(x ast.Expr) bool {
+	call, ok := x.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	id, ok := call.Fn.(*ast.Ident)
+	return ok && id.Name == prelude.Ok && t.e.info.VariantRefs[id]
+}
+
 // errorIs writes x == pkg.errX or x != pkg.errX of a Go error held from a Go
 // call (see checker.TypeInfo.GoErrorIs): the two constructors of GoError
 // compared, as the Go the reader reads wraps no error.

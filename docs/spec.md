@@ -2658,7 +2658,10 @@ Three tools use contracts:
   password.ErrInvalidLength -- errors.New("password length is out of
   range")`); `err == ErrX` and `err != ErrX` compare the constructors, as
   `errors.Is` does of errors none of which wraps another (`GoError_` where the
-  program declares a type called `GoError`). A method of a struct of the
+  program declares a type called `GoError`). A `==` or `!=` of two values that may each hold a Go error,
+  as two `Result`s of Go calls, is skipped: the program compares the errors'
+  messages there, and the constructors tell apart two of one message. Against
+  a value written `Ok(...)` it is written. A method of a struct of the
   module, of a value receiver or a pointer receiver, is a definition that
   takes the receiver as its first parameter, named as Go names it
   (`password.Password.String`), a pointer receiver an `Option` as a pointer

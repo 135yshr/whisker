@@ -1572,6 +1572,10 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if (e.Op == token.EQ || e.Op == token.NEQ) && (t.comparesDict(e.Left, lt) || t.comparesDict(e.Right, rt)) {
 			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", shown(e))
 		}
+		if (e.Op == token.EQ || e.Op == token.NEQ) && t.holdsGoError(e.Left, lt) && t.holdsGoError(e.Right, rt) &&
+			!t.isOk(e.Left) && !t.isOk(e.Right) {
+			return "", "", unsup("%s compares two values that may each hold a Go error: the program compares their messages, where the file's GoError tells the errors apart", shown(e))
+		}
 		if unknown {
 			of, err := t.settle(e, lt, rt)
 			if err != nil {
