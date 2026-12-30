@@ -31,6 +31,14 @@ between Whisker and Go, the models of the standard library, and any model of a
 Go interface that a program writes. [What a proof rests
 on](spec.md#what-a-proof-rests-on) says how far a z3 proof checks each.
 
+A theorem of Lean about a definition that may not end (`Whisker.Run`, see
+[`export lean`](spec.md#prove)) states that the run returns, so one that does
+not end on an input has no true theorem. It rests on Lean's `partial_fixpoint`,
+which adds no axiom beyond Lean's own, and on `whisker` alone writing it: an
+AI's answer that uses it, or `mutual`, is turned away. How much stack or time a
+program takes is not part of the statement: a recursion that returns in Lean
+may run out of stack compiled.
+
 The person who approves a contract is trusted too: a proof says the body meets
 it, not that it is what was wanted.
 

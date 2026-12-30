@@ -45,6 +45,9 @@ func (f *File) ParseReply(reply string) (Proofs, error) {
 			if slices.Contains(f.Measured, name) {
 				return p, fmt.Errorf("%s has its termination proof written under it already: give none", name)
 			}
+			if slices.Contains(f.Run, name) {
+				return p, fmt.Errorf("%s is a Run, which needs no termination proof: give none", name)
+			}
 			cur = &strings.Builder{}
 			sections["t:"+name] = cur
 			continue

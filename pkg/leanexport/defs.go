@@ -28,6 +28,10 @@ type Def struct {
 	ResultType types.Type
 	// Except says that it gives `Except Defect T`.
 	Except bool
+	// Run says that it gives `Run T`, which is none where it does not end
+	// and else what Except gives: Except is set too. It is not Recursive, and
+	// its loops are not OpenLoops: no termination proof is asked for.
+	Run bool
 	// Recursive says that it calls itself, or is one of definitions that call
 	// each other: Lean must be shown that it terminates.
 	Recursive bool
@@ -131,7 +135,7 @@ type ShapeVariant struct {
 
 // defOf describes the definition n the file holds, which b is the body of.
 func (e *exporter) defOf(n string, b *body, recursive bool) Def {
-	d := Def{Name: n, Except: b.monadic, Recursive: recursive, Loops: e.goLoops[n]}
+	d := Def{Name: n, Except: b.monadic, Run: b.run, Recursive: recursive, Loops: e.goLoops[n]}
 	for _, l := range d.Loops {
 		if e.openLoops[l] {
 			d.OpenLoops = append(d.OpenLoops, l)

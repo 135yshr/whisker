@@ -44,7 +44,7 @@ func (t *fnTranslator) strBuiltin(e *ast.CallExpr, sb strBuiltin, parent int) (t
 	if len(e.Args) != sb.arity {
 		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
-	if why := t.e.useModels(sb.model); why != "" {
+	if why := t.useModel(sb.model); why != "" {
 		return "", "", unsup("%s", why)
 	}
 	parts := []string{sb.model}

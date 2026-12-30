@@ -45,6 +45,15 @@ const StdModule = "Whisker.Std"
 // StdNames are the first parts of the names StdModule declares.
 var StdNames = []string{"strings", "unicode", "utf8", "rt"}
 
+// RunModule is the module of the library with Run, what a definition that may
+// not end is written into: a file with one imports it too. RunNames are the
+// first parts of the names it declares inside Namespace, which Module does
+// not.
+const RunModule = "Whisker.Run"
+
+// RunNames are the first parts of the names RunModule declares.
+var RunNames = []string{"Run"}
+
 // The Lean versions the library is built and tested with: from MinVersion up
 // to, but not including, BelowVersion. lean-toolchain names the one Lake
 // builds it with here.

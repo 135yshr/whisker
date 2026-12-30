@@ -111,6 +111,12 @@ func leanTerm(ns string, e evaluation) (string, error) {
 	if !e.def.Except {
 		return encoder(ns, e.def.Result, "("+call+")", &n), nil
 	}
+	if e.def.Run {
+		// A Run is an Except under an Option. Compiled, one that does not end
+		// runs on, as the program does, and gives none never.
+		return fmt.Sprintf(`(match ExceptT.run (%s) with | some (.ok v0) => "ok " ++ %s | some (.error e) => "error " ++ reprStr e | none => "none")`,
+			call, encoder(ns, e.def.Result, "v0", &n)), nil
+	}
 	return fmt.Sprintf(`(match %s with | .ok v0 => "ok " ++ %s | .error e => "error " ++ reprStr e)`,
 		call, encoder(ns, e.def.Result, "v0", &n)), nil
 }

@@ -117,8 +117,8 @@ func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 
 // leanlib.Names, which export holds a program's names to, are the names the
 // library declares inside the namespace Whisker, the first part of each, but
-// the macros' own, which start with _; with leanlib.StdNames, those
-// leanlib.StdModule declares.
+// the macros' own, which start with _; with leanlib.StdNames and
+// leanlib.RunNames, those leanlib.StdModule and leanlib.RunModule declare.
 func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	t.Parallel()
 	lean, err := leantest.LookLean()
@@ -128,6 +128,7 @@ func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	for module, want := range map[string][]string{
 		leanlib.Module:    leanlib.Names,
 		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.StdNames),
+		leanlib.RunModule: slices.Concat([]string{"Defect", "instDecidableEqDefect", "instReprDefect"}, leanlib.RunNames),
 	} {
 		namesOf(t, lean, module, slices.Clone(want))
 	}

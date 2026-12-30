@@ -2553,11 +2553,10 @@ Three tools use contracts:
   `continue` is the call for the next index, with the variables as they are
   there, and a `break` the loop's end: a fold gives the variables as they
   are, and a search `none`. A
-  fold whose body also returns, a search inside a fold among them, which
-  `verify` does not read either, is not written yet; nor is a call, in a loop, of a function that calls the one
-  the loop is in, or of that one itself (`a call, in a loop, of lib.Walk,
-  which calls lib.Walk in turn, is not written yet`), since the termination
-  proof under the loop's definition is of the loop alone. A loop `verify` does
+  fold whose body also returns, a search inside a fold among them, gives
+  `Sum.inl` of what the body returns and `Sum.inr` of what it carries where it
+  ends, which the function matches on. `verify` does not read one, and `export
+  lean` writes it all the same; it keeps its termination proof. A loop `verify` does
   not read at all (a range over a map) leaves the Go function not read,
   with the reason `verify` gives, and a function that calls it is skipped.
 
@@ -2588,9 +2587,7 @@ Three tools use contracts:
   where it ends, which the function matches on (`match __v1 with | Sum.inl r
   => pure r | Sum.inr i => ...`). A loop without a condition, `for { ...
   }`, is one whose condition is `true`; where it does not `break`, it ends
-  only where it returns, and gives what the function returns. A loop inside
-  either is not written yet (`a loop inside a loop with only a condition is
-  not written yet`). Nothing bounds how many times such a loop runs, so it is
+  only where it returns, and gives what the function returns. Nothing bounds how many times such a loop runs, so it is
   written with no termination proof under it, as a recursive function is:
   the measure `verify` finds holds on the inputs a program gives, and with
   its invariant, but a Lean definition ends on every input, and `export lean`
@@ -2602,6 +2599,51 @@ Three tools use contracts:
   termination_by n.toInt.toNat
   decreasing_by all_goals whisker [Int64.toInt_div]
   ```
+
+  Two forms of Go give definitions that may not end, of the type
+  `Whisker.Run T`, `ExceptT Whisker.Defect Option T`, from the module
+  `Whisker.Run` of the library: `none` is a run that does not end, `some
+  (.error d)` one that stops with a defect and `some (.ok v)` one that returns
+  `v`. They are a loop with only a condition, or none, that holds a loop or is
+  inside one, to any depth, and a call, in a loop, of the function the loop is
+  in, directly or through others, whose loop and function definitions are then
+  in one `mutual` ... `end`. What calls such a definition, from Go or from
+  Whisker, is a `Run` too, and so is every loop with only a condition of a
+  function that is. Nothing else is written so, and what `export lean` wrote
+  before as a plain definition or an `Except` it writes as before.
+
+  ```lean
+  def lib.Drain.loop1 (n : Int64) : Whisker.Run Int64 := do
+    if n > 0 then
+      let m : Int64 := n
+      let m ← lib.Drain.loop2 m
+      let n : Int64 := n + (m - 1)
+      lib.Drain.loop1 n
+    else
+      pure n
+  partial_fixpoint
+  ```
+
+  A definition of a `Run` that calls itself, on its own or through others,
+  ends in `partial_fixpoint`: Lean takes it with no proof that it ends, `prove`
+  asks for none, and a termination section for a definition of a `Run` is
+  turned away. A counted loop in one that does not call back keeps its
+  termination proof. An `Except` is lifted into a `Run` (`Run.lift`), and a
+  check is `Run.check cond .index >>= ...`. The theorem of a contract on a
+  `Run` states that the run returns, and what the `ensures` holds of:
+  `Run.Ends (drain n) (fun result => result == 0)`, which is `∃ v, (drain
+  n).run = some (.ok v) ∧ ...`. So a function that does not end on an input its
+  `requires` clauses allow has no true theorem, and one whose `requires`
+  exclude such inputs can have. A clause, or a `requires` checked at a call,
+  that calls a `Run` or can stop in one is said the same way (`Run.Ends (...)
+  (· = true)`). A file that declares a name `Run` itself cannot import the
+  module, and a function that needs it is skipped with that reason, as is one
+  that binds the name.
+
+  A variable or a parameter named as a model that its definition calls
+  (`utf8`, `strings`, `unicode`, `rt`), which Lean would read in the model's
+  place, leaves the function out (`it binds the name strings, which would hide
+  Whisker's strings in Lean: rename it`).
 
   A Go function of several results gives their product (`Int64 × Int64`), and
   a `return` the tuple of its values (`(q, r)`): named results start at their
@@ -2686,7 +2728,8 @@ Three tools use contracts:
 
   A recursive Go function needs
   its termination shown in Lean, as a Whisker one does; `prove` names it as
-  the file does, `### termination lib.Depth`.
+  the file does, `### termination lib.Depth`. One that calls itself in a loop
+  is a `Run` (above), and needs none.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`, and `whisker prove -check` checks the proofs it wrote
   again with no AI, as `whisker check` does for the proof file `foo.lean`
@@ -2836,6 +2879,8 @@ not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (i
 A recursive definition is evaluated with its termination
 left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
 reads: the AI is still asked for the proofs of the file `export lean` writes.
+A definition of a `Run` is evaluated as it is; an input on which it does not
+end is reported as one Lean did not evaluate in time.
 A `Dict` is drawn, handed to both and compared like any other value, by what
 each key holds, in the order of the keys: the order of the entries of the Lean
 `Whisker.Dict` is not a difference, and an entry an earlier one with its key
@@ -2960,6 +3005,12 @@ a tactic for proofs about the files:
   `Int32` arithmetic of a clamp written in Go is `whisker [clamp, lib.Clamp]`.
   A recursive definition, a Go loop among them, still needs an induction of
   the proof's own.
+- `Whisker.Run`, in the module `Whisker.Run`, which a file with a definition of
+  one imports, is a run that may not end (above). `Whisker.Run.Ends x P` says
+  that `x` returns a value of which `P` holds, and `Run.Ends.pure`, `.bind`,
+  `.mono`, `.check`, `.ite` and `.lift` are its rules. A proof about a
+  `partial_fixpoint` definition unfolds a step of it (`rw [f.eq_def]`) and
+  goes by induction on a measure of its own that says the run ends.
 - `Whisker.check_eq_false_iff` and `Whisker.nat_check_eq_false_iff` read a
   range check of the file that is false as the bounds it states;
   `Whisker.int8_toInt_ofInt` to `Whisker.int64_toInt_ofInt`,
@@ -3035,7 +3086,10 @@ recursive definition, and `### lemmas` for theorems of its own, put ahead of
 the theorems to prove. The definition of a Go loop over an index carries its
 own termination proof, so the AI is not asked for one, and a section that
 gives one is turned away; that of a loop with only a condition, or none,
-carries none, and the AI is asked for one as for a recursive function. The definitions and the statements are written by
+carries none, and the AI is asked for one as for a recursive function. A
+definition of a `Run` needs none, and a section that gives one is turned away.
+`partial_fixpoint` and `mutual` are written by `whisker` alone: an answer that
+uses either is turned away. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
 uses `sorry`, `admit`, `stop`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means

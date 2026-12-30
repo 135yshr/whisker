@@ -536,6 +536,9 @@ Write the proofs. The definitions and the theorem statements are fixed: you cann
 	if slices.Contains(f.Imports, leanlib.StdModule) {
 		b.WriteString(stdPrompt)
 	}
+	if slices.Contains(f.Imports, leanlib.RunModule) {
+		b.WriteString(runPrompt)
+	}
 	b.WriteString("The file:\n\n```lean\n")
 	b.WriteString(base)
 	b.WriteString("```\n\n")
@@ -650,6 +653,20 @@ const stdPrompt = `The file also imports Whisker.Std (import Whisker.Std): the m
 unicode and unicode/utf8 and of the string builtins, written over a string's bytes and named as the file
 calls them (Whisker.strings.Index, Whisker.utf8.RuneLen), which simp and unfold can open. Among their
 lemmas: Whisker.strings.Join_Split : strings.Join (strings.Split s sep) sep = s.
+
+`
+
+// runPrompt tells the AI what a definition of the type Run is, and what the
+// library's lemmas on it are, for a file that imports them.
+const runPrompt = `The file also imports Whisker.Run (import Whisker.Run). A definition of the type Whisker.Run T is
+ExceptT Whisker.Defect Option T: none is a run that does not end, some (.error d) one that stops with a
+defect, and some (.ok v) one that gives v. Its recursion is a partial_fixpoint: it has no termination proof,
+so write no termination section for it. Unfold one step of it with its equation (rw [f.eq_def], or simp
+only [f.eq_def]), and prove what it gives by induction on a measure of your own that says it ends.
+Whisker.Run.Ends x P says that x ends, gives a value and P holds of it. Its rules: Whisker.Run.Ends.pure,
+Whisker.Run.Ends.bind (Ends x P, and Ends (f a) Q of each a with P a, give Ends (x >>= f) Q),
+Whisker.Run.Ends.mono, Whisker.Run.Ends.check (Ends (Whisker.Run.check c d) of c = true),
+Whisker.Run.Ends.ite, and Whisker.Run.Ends.lift (of an Except that gives a value).
 
 `
 

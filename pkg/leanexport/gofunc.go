@@ -370,7 +370,7 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 		for _, l := range loops {
 			bodies[l.name] = l.b
 			e.goLoops[g.name] = append(e.goLoops[g.name], l.name)
-			if l.b.recursive && l.b.measure == "" {
+			if l.b.recursive && l.b.measure == "" && !l.b.run {
 				e.openLoops[l.name] = true
 			}
 		}
@@ -423,6 +423,12 @@ type goTranslator struct {
 	root     *goTranslator
 	loop     *goLoop
 	reads    map[string]bool
+	// needsRun, on the function's translator, says that one of its loops is
+	// one only a Run writes (see run.go). hidden holds, in a loop's body, the
+	// models that a name in scope there would hide if the loop's definition
+	// bound it.
+	needsRun bool
+	hidden   []string
 	// results is the number of results of the function.
 	results int
 	// early holds the nodes of the index of a write that gc computes before
@@ -435,11 +441,17 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}, names: map[string]bool{}}
 	t.monadic = e.stops[g.name]
 	t.b.monadic = t.monadic
+	t.b.run = e.run[g.name]
 	for _, p := range g.f.Params {
 		t.names[goIdent(p.Name)] = true
 	}
 	goNames(g.f.Body, t.names)
-	t.st = &steps{taken: t.taken, once: true}
+	if t.b.run {
+		if why := e.runHidden(t.names["Run"]); why != "" {
+			return nil, nil, unsup("%s", why)
+		}
+	}
+	t.st = &steps{taken: t.taken, once: true, inRun: t.b.run}
 	for _, p := range g.f.Params {
 		lt, err := e.goType(p.Type)
 		if err != nil {
@@ -471,6 +483,7 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 	}
 	t.b.term = term
 	t.b.own = t.st.checks > 0
+	t.b.needsRun = t.needsRun
 	return t.b, t.order, nil
 }
 
@@ -563,9 +576,6 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		rest := list[i+1:]
 		switch s := s.(type) {
 		case *goreader.Return:
-			if t.loop != nil && len(t.loop.accs) > 0 && !t.loop.sum && !t.loop.direct {
-				return "", unsup("%s: the loop %s, and also returns, which is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
-			}
 			x, err := t.returned(s)
 			if err != nil {
 				return "", err
@@ -589,7 +599,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			// Reaching a panic stops the function: it can stop, so it is
 			// written into an Except.
 			t.st.checks++
-			return ".error .panic", nil
+			return t.st.lift(".error .panic", false), nil
 		case *goreader.Assign:
 			if len(s.Targets) != len(s.Values) {
 				if _, ok := s.Values[0].(*goreader.Lookup); !ok {
@@ -821,18 +831,17 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 				return "", "", unsup("%s: %s", x.At, rerr.reason)
 			}
 			if stops {
-				return t.st.place(term, rt), rt, nil
+				return t.st.place(t.st.lift(term, false), rt), rt, nil
 			}
 			return wrap(term, precApp), rt, nil
 		}
 		if t.loop != nil && (callee == t.g || slices.Contains(x.Func.Reached(), t.g.f)) {
-			// The loop's definition and the function's would call each
-			// other, and the termination proof written under the loop's is
-			// of the loop alone.
-			return "", "", unsup("%s: a call, in a loop, of %s, which calls %s in turn, is not written yet", x.At, x.Func.Qualified, t.g.f.Qualified)
+			// The loop's definition and the function's call each other,
+			// which only definitions of Run do (see run.go).
+			t.rootOf().needsRun = true
 		}
 		t.b.calls[callee.name] = true
-		if callee == t.g {
+		if callee == t.g && t.loop == nil {
 			t.b.recursive = true
 		}
 		parts := []string{callee.name}
@@ -849,7 +858,7 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return "", "", unsup("%s: %s", x.At, err.reason)
 		}
 		if t.e.stops[callee.name] {
-			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
+			return t.st.bind(t.st.lift(strings.Join(parts, " "), t.e.run[callee.name]), rt), rt, nil
 		}
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *goreader.Len:
@@ -977,7 +986,7 @@ func (t *goTranslator) utf8Call(n string, x goreader.Expr, at goreader.Pos, ty s
 	if terr != nil {
 		return "", "", unsup("%s: %s", at, terr.reason)
 	}
-	if why := t.e.useModels(n); why != "" {
+	if why := t.useModel(n); why != "" {
 		return "", "", unsup("%s: %s", at, why)
 	}
 	return wrapAt(n+" "+atom(v), parent), ty, nil
@@ -998,7 +1007,7 @@ func (t *goTranslator) runeWidth(x *goreader.RuneWidth, ty string, terr *unsuppo
 	if terr != nil {
 		return "", "", unsup("%s: %s", x.Loc, terr.reason)
 	}
-	if why := t.e.useModels("utf8.decode"); why != "" {
+	if why := t.useModel("utf8.decode"); why != "" {
 		return "", "", unsup("%s: %s", x.Loc, why)
 	}
 	return wrapAt(fmt.Sprintf("%s.ofNat (utf8.decode (%s.drop %s.toInt.toNat)).2", ty, atom(s), atom(i)), parent), ty, nil
@@ -1256,6 +1265,11 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
 	t.b.calls[g.key] = true
+	if g.model != nil {
+		if _, bound := t.vars[modelHead(g.name)]; bound {
+			return "", "", unsup("%s", hides(modelHead(g.name)))
+		}
+	}
 	// Every argument is worked out before the bridge converts any.
 	args := make([]struct{ s, at string }, len(e.Args))
 	for i, a := range e.Args {
@@ -1299,14 +1313,14 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 			rs[i] = r.Type
 		}
 		rt, _ := t.e.goResults(rs)
-		call = t.st.place(call, rt)
+		call = t.st.place(t.st.lift(call, false), rt)
 	} else if t.e.stops[g.name] {
 		rs := make([]goreader.Type, len(f.Results))
 		for i, r := range f.Results {
 			rs[i] = r.Type
 		}
 		rt, _ := t.e.goResults(rs)
-		call = t.st.bind(call, rt)
+		call = t.st.bind(t.st.lift(call, t.e.run[g.name]), rt)
 	}
 	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e], recv)
 	if err != nil {

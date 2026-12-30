@@ -217,7 +217,7 @@ var runeBuiltins = map[string]struct {
 func (t *fnTranslator) runeBuiltin(e *ast.CallExpr, builtin string, parent int) (term, typ string, bad *unsupported) {
 	b := runeBuiltins[builtin]
 	if b.model {
-		if why := t.e.useModels(b.fn); why != "" {
+		if why := t.useModel(b.fn); why != "" {
 			return "", "", unsup("%s", why)
 		}
 	}
@@ -264,6 +264,10 @@ func (t *fnTranslator) fnArg(arg ast.Expr, builtin string) (term string, stops b
 			}
 			if len(callee.Requires) > 0 {
 				term, bad = t.guardedValue(callee)
+				return term, true, bad
+			}
+			if t.st.inRun && t.e.stops[a.Name] && !t.e.run[a.Name] {
+				term, bad = t.liftedValue(callee)
 				return term, true, bad
 			}
 			return name(a.Name), t.e.stops[a.Name], nil
@@ -402,5 +406,5 @@ func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupport
 	}
 	typ = t.typeOf(e)
 	m := fmt.Sprintf("match %s[%s]? with | some %s => %s %s | none => .error .index", atom(xs), at, v, t.st.pureName(), v)
-	return t.st.place(m, typ), typ, nil
+	return t.st.place(t.st.lift(m, false), typ), typ, nil
 }

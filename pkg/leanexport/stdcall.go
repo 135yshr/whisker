@@ -166,7 +166,11 @@ func (e *exporter) modelReasons(reasons map[string]string) {
 			}
 			given := e.goRegister(f.Func)
 			if e.stops[given.name] {
-				reasons[g.key] = fmt.Sprintf("the function %s given to %s may panic, which is not supported", given.name, g.name)
+				does := "panic"
+				if e.run[given.name] {
+					does = "panic or not end"
+				}
+				reasons[g.key] = fmt.Sprintf("the function %s given to %s may %s, which is not supported", given.name, g.name, does)
 				e.modelWhy[g.key] = reasons[g.key]
 			}
 		}
@@ -201,8 +205,11 @@ func (t *goTranslator) modelCall(g *goFunc, x *goreader.Call) (term string, stop
 	parts := []string{g.name}
 	// The functions and tables of the unicode package handed to it are
 	// models too.
+	if why := t.shadows(g.name); why != "" {
+		return "", false, unsup("%s: %s", x.At, why)
+	}
 	uses := func(n string) *unsupported {
-		if why := t.e.useModels(n); why != "" {
+		if why := t.useModel(n); why != "" {
 			return unsup("%s: %s", x.At, why)
 		}
 		return nil

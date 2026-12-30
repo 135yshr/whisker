@@ -30,7 +30,9 @@ import (
 //   - a fold, whose body assigns variables declared outside it (For.Accs),
 //     takes them as parameters after k and gives them back as the loop leaves
 //     them, which the function binds again before it goes on. A fold whose
-//     body also returns is not written, as verify does not read it.
+//     body also returns gives a Sum, Sum.inl of what the body returns and
+//     Sum.inr of what it carries where it ends, which the function matches
+//     on.
 //
 // A loop inside a loop is a definition of its own too, numbered after the
 // loop it is in (lib.F.loop2 inside lib.F.loop1), and written ahead of it. Its
@@ -40,8 +42,10 @@ import (
 // and the outer definition takes, in turn, those of them it does not bind
 // itself. A fold inside a loop carries what it assigns, which the outer body
 // binds again; a search inside a search returns from both, the outer one
-// giving some of what the inner one gives. A search inside a fold would
-// return from the fold, and is not written, as a fold that returns is not.
+// giving some of what the inner one gives, and a return inside a fold leaves
+// the fold as one of its own does, by Sum.inl. A loop inside a loop with only
+// a condition, or such a loop inside any loop, is one only a Run writes (see
+// run.go).
 //
 // A continue in the body ends the iteration where it is: it is written as the
 // end of the body is, the call of the definition at k + 1 with what the loop
@@ -69,6 +73,9 @@ type goLoop struct {
 	// and direct where it ends only where it returns.
 	w           *goreader.While
 	sum, direct bool
+	// inWhile is set where the loop has only a condition, or is inside one
+	// that has.
+	inWhile     bool
 	name        string
 	counter, hi string
 	accs        []param
@@ -117,6 +124,9 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	if err != nil {
 		return "", err
 	}
+	if t.loop != nil && t.loop.inWhile {
+		t.rootOf().needsRun = true
+	}
 	parts := []string{d.name}
 	for _, p := range d.fixed {
 		parts = append(parts, p.name)
@@ -128,16 +138,16 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	call := strings.Join(parts, " ")
 	t.b.calls[d.name] = true
 	stops := t.e.stops[d.name]
+	if stops {
+		call = t.st.lift(call, t.e.run[d.name])
+	}
 	if len(d.accs) == 0 {
-		if t.loop != nil && len(t.loop.accs) > 0 {
-			// A search in a fold returns from the fold.
-			if returns(s.Body) {
-				return "", unsup("%s: the loop %s, and also returns, which is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
-			}
-			return "", unsup("%s: a loop that neither assigns a variable declared outside it nor returns, inside a loop that %s, is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
+		if !t.givesBack() {
+			// Nothing returns out of it, or the loop it is in would.
+			return t.forEffect(call, d, stops, pre, rest)
 		}
 		// A search: what it returns is the function's, and none goes on. In
-		// a search, it is what that one returns.
+		// a loop, it is what that one returns.
 		subject := call
 		if stops {
 			subject = t.st.bind(call, d.b.ret)
@@ -147,13 +157,8 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 		if after, err = t.stmts(rest); err != nil {
 			return "", err
 		}
-		found := d.result
-		if t.loop != nil {
-			found = "some " + d.result
-		}
-		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, found), indent(after)), nil
+		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, t.back(d.result)), indent(after)), nil
 	}
-	// A fold: the variables it carries are bound again to what it leaves.
 	names := make([]string, len(d.accs))
 	for i, a := range d.accs {
 		names[i] = a.name
@@ -162,6 +167,23 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	if len(names) > 1 {
 		lhs = "(" + strings.Join(names, ", ") + ")"
 	}
+	if returns(s.Body) {
+		// It carries and returns: Sum.inl of what it returns, and Sum.inr of
+		// what it leaves, which goes on.
+		subject := call
+		if stops {
+			subject = t.st.bind(call, d.b.ret)
+			pre += t.lines(t.st.take())
+		}
+		outer := t.st.unsettle(names)
+		after, bad := t.stmts(rest)
+		t.st.settled = outer
+		if bad != nil {
+			return "", bad
+		}
+		return fmt.Sprintf("%smatch %s with\n| Sum.inl %s => %s\n| Sum.inr %s =>\n%s", pre, subject, d.result, t.pure(nil, t.back(d.result)), lhs, indent(after)), nil
+	}
+	// A fold: the variables it carries are bound again to what it leaves.
 	op := ":="
 	if stops {
 		op = "←"
@@ -173,6 +195,40 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 		return "", err
 	}
 	return fmt.Sprintf("%slet %s %s %s\n%s", pre, lhs, op, call, afterLet(after)), nil
+}
+
+// givesBack reports whether what a loop inside the one being written returns
+// can be returned here: at the top of the function, and in any loop but one
+// that only carries variables, which nothing returns out of.
+func (t *goTranslator) givesBack() bool {
+	l := t.loop
+	return l == nil || len(l.accs) == 0 || l.sum || l.direct
+}
+
+// back writes r, what a loop inside the one being written returns, as this
+// one returns it.
+func (t *goTranslator) back(r string) string {
+	switch l := t.loop; {
+	case l == nil || l.direct:
+		return r
+	case l.sum:
+		return "Sum.inl " + atom(r)
+	}
+	return "some " + atom(r)
+}
+
+// forEffect writes a loop, called as call, that nothing returns out of and
+// whose value nothing reads, and the statements after it: it is run for where
+// it stops, or does not end.
+func (t *goTranslator) forEffect(call string, d *goLoopDef, stops bool, pre string, rest []goreader.Stmt) (string, *unsupported) {
+	after, err := t.stmts(rest)
+	if err != nil {
+		return "", err
+	}
+	if !stops {
+		return pre + after, nil
+	}
+	return fmt.Sprintf("%slet _ : %s ← %s\n%s", pre, d.b.ret, call, afterLet(after)), nil
 }
 
 // counter writes a bound of a loop as the counter: an Int of a signed index,
@@ -218,7 +274,8 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	}
 	root.numbered++
 	name := fmt.Sprintf("%s.loop%d", t.g.name, root.numbered)
-	l := &goLoop{s: s, name: name, counter: t.fresh("k"), hi: t.fresh("hi")}
+	l := &goLoop{s: s, name: name, counter: t.fresh("k"), hi: t.fresh("hi"), inWhile: t.loop != nil && t.loop.inWhile}
+	l.sum = len(s.Accs) > 0 && returns(s.Body)
 	for _, a := range s.Accs {
 		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goIdent(a) })
 		if i < 0 {
@@ -235,7 +292,8 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	}
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
-	sub.st = &steps{taken: sub.taken, once: true}
+	sub.b.run = t.e.run[name]
+	sub.st = &steps{taken: sub.taken, once: true, inRun: sub.b.run}
 	counterType, of := "Int", "ofInt"
 	if !signed {
 		counterType, of = "Nat", "ofNat"
@@ -259,6 +317,11 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 			d.fixed = append(d.fixed, p)
 		}
 	}
+	bound := map[string]bool{goIdent(s.Var): true}
+	goNames(s.Body, bound)
+	if why := sub.hiddenBy(d, bound); why != "" {
+		return nil, unsup("%s: %s", s.At, why)
+	}
 	args := make([]string, 0, len(d.fixed)+1)
 	for _, p := range d.fixed {
 		args = append(args, p.name)
@@ -273,6 +336,9 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 			typs[i] = a.typ
 		}
 		ret = strings.Join(typs, " × ")
+		if l.sum {
+			ret = "Sum " + atom(root.b.ret) + " " + atom(ret)
+		}
 	}
 	sub.b.term = fmt.Sprintf("if %s < %s then\n%s\nelse\n%s", l.counter, l.hi, indent(head+text), indent(sub.pure(nil, l.end())))
 	sub.b.params = append(slices.Clone(d.fixed), param{name: l.hi, typ: counterType}, param{name: l.counter, typ: counterType})
@@ -281,6 +347,9 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	sub.b.own = sub.st.checks > 0
 	if l.recurs {
 		sub.b.recursive = true
+	}
+	// A Run ends in partial_fixpoint, and needs no measure.
+	if l.recurs && !sub.b.run {
 		measure := fmt.Sprintf("(%s - %s).toNat", l.hi, l.counter)
 		if !signed {
 			measure = l.hi + " - " + l.counter
@@ -444,6 +513,10 @@ func returns(stmts []goreader.Stmt) bool {
 				return true
 			}
 		case *goreader.For:
+			if returns(s.Body) {
+				return true
+			}
+		case *goreader.While:
 			if returns(s.Body) {
 				return true
 			}

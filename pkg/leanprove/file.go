@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	leanlib "github.com/135yshr/whisker/lean"
 )
 
 // File is an exported Lean file, with the places a proof goes found in it.
@@ -42,6 +44,10 @@ type File struct {
 	// Measured are the definitions whose termination proof the export wrote
 	// under them, a Go loop's: no proof of it is asked for or taken.
 	Measured []string
+	// Run are the definitions of the type Run, which need no termination
+	// proof: a recursive one is a partial_fixpoint, which the export wrote,
+	// and Lean asks none of the others. No proof of one is asked for or taken.
+	Run []string
 }
 
 // ModelsBegin and ModelsEnd are the lines an older export wrote the models of
@@ -57,6 +63,7 @@ var (
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
 	importsLine   = regexp.MustCompile(`^import (\S+)$`)
+	runHead       = regexp.MustCompile(`^def \S+ (?:.*[)\] }] )?: Whisker\.Run .* := do$`)
 )
 
 // Read finds the theorems and definitions of an exported file.
@@ -99,6 +106,9 @@ func Read(source string) (*File, error) {
 		}
 		if m := defLine.FindStringSubmatch(line); m != nil {
 			f.Defs = append(f.Defs, m[1])
+			if runHead.MatchString(line) && slices.Contains(f.Imports, leanlib.RunModule) {
+				f.Run = append(f.Run, m[1])
+			}
 			// The clauses come under the body, before the blank line that
 			// ends the definition.
 			for _, l := range lines[i+1:] {
@@ -119,11 +129,11 @@ func Read(source string) (*File, error) {
 }
 
 // unmeasured are the definitions that may need a termination proof: those
-// the export wrote none under.
+// the export wrote none under, and that are not a Run.
 func (f *File) unmeasured() []string {
 	var out []string
 	for _, d := range f.Defs {
-		if !slices.Contains(f.Measured, d) {
+		if !slices.Contains(f.Measured, d) && !slices.Contains(f.Run, d) {
 			out = append(out, d)
 		}
 	}
@@ -177,7 +187,7 @@ func (f *File) Assemble(p Proofs) string {
 			out = append(out, lines[i:j]...)
 			// Only blank lines are trimmed: the first line's indentation is
 			// as much a part of the layout as the others'.
-			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && slices.Contains(f.Defs, m[1]) && !slices.Contains(f.Measured, m[1]) {
+			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && slices.Contains(f.unmeasured(), m[1]) {
 				out = append(out, markTermination+m[1])
 				out = append(out, strings.Split(dedent(t), "\n")...)
 				out = append(out, markEnd)
