@@ -75,6 +75,13 @@ jobs:
           echo "$LEAN_SHA256  lean.zip" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
           if [ "$RUNNER_OS" = Windows ]; then 7z x -y lean.zip >/dev/null; else unzip -q lean.zip; fi
           echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+          # Lean ships a clang of its own beside lean, which cannot find the
+          # headers of macOS. The go command asks for "clang" there, so name
+          # the system's, or cgo does not build.
+          if [ "$RUNNER_OS" = macOS ]; then
+            echo "CC=/usr/bin/clang" >> "$GITHUB_ENV"
+            echo "CXX=/usr/bin/clang++" >> "$GITHUB_ENV"
+          fi
 
       # What a user types first: a program run, tested, built and run.
       - name: Run whisker
