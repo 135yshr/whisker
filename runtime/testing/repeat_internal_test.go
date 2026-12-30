@@ -1,6 +1,7 @@
 package rttesting
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -59,6 +60,36 @@ func TestTrialThatMadeItsStepsRunsAgain(t *testing.T) {
 		calls = 0
 		got := trialContract("f", []string{"n"}, []string{"int"}, c.fn, 1, 10_000, trialMode{}, &budget{left: TrialSteps}, nil)
 		if c.want == "" && (got.Outcome != TrialPassed || got.Cases < 100) || c.want != "" && (got.Outcome != TrialSkipped || !strings.Contains(got.Message, c.want)) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// kept is held whole from Go: it has a method and no field that is read.
+type kept struct{ hidden int }
+
+func (k kept) String() string { return "kept" }
+
+// What a held value keeps to itself is compared too, whatever its text says,
+// and as it was when the function gave it.
+func TestTrialSeesAHeldValueThatChangesBetweenCalls(t *testing.T) {
+	withNamed(t, `{}`)
+	rt.ShownByString("github.com/135yshr/whisker/runtime/testing.kept")
+	calls, one := 0, &kept{}
+	for name, c := range map[string]struct {
+		fn   func() any
+		same bool
+	}{
+		"another each time":      {func() any { calls++; return kept{hidden: calls} }, false},
+		"in a list":              {func() any { calls++; return []any{1, kept{hidden: calls}} }, false},
+		"one that is changed":    {func() any { one.hidden++; return one }, false},
+		"the same each time":     {func() any { return kept{hidden: 1} }, true},
+		"a number that is not":   {func() any { return struct{ F any }{math.NaN()} }, true},
+		"a function, not looked": {func() any { return func() {} }, true},
+	} {
+		fn := func(...rt.Value) rt.Value { return rt.FromGo(c.fn()) }
+		got := TrialContract("f", nil, nil, fn, 1, 200)
+		if c.same != (got.Outcome == TrialPassed) || !c.same && !strings.Contains(got.Message, "it does not give the same each time") {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

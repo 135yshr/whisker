@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -80,6 +81,8 @@ type Generator struct {
 	goImports map[string]string
 	// goSource reads what a Go package exports; nil spells members by rule.
 	goSource gopkg.Source
+	// shownByString names the Go types of SetShownByString.
+	shownByString []string
 	// goMembers holds the Go name settled for each member written on a Go
 	// package, by import path.
 	goMembers map[goMember]string
@@ -683,7 +686,7 @@ func (g *Generator) ensureImport(name string) {
 }
 
 func (g *Generator) needsRuntimeImport() bool {
-	if len(g.topLevel) > 0 {
+	if len(g.topLevel) > 0 || len(g.shownByString) > 0 {
 		return true
 	}
 	for _, fn := range g.funcs {
@@ -742,10 +745,17 @@ func (g *Generator) markPackageUsed(name string) {
 // They are assigned, in source order, where they were written; this only puts
 // the names somewhere a function body can see them.
 func (g *Generator) genGlobalDecls() string {
-	if len(g.globalVars) == 0 {
-		return ""
-	}
 	var b strings.Builder
+	if len(g.shownByString) > 0 {
+		quoted := make([]string, len(g.shownByString))
+		for i, t := range g.shownByString {
+			quoted[i] = strconv.Quote(t)
+		}
+		fmt.Fprintf(&b, "// What the String of each of these says has no side effects to say it.\nvar _ = rt.ShownByString(%s)\n\n", strings.Join(quoted, ", "))
+	}
+	if len(g.globalVars) == 0 {
+		return b.String()
+	}
 	for _, name := range g.globalVars {
 		// Reaching one from a function that runs before the binding does is a
 		// real mistake, and a bare declaration would make it a nil dereference

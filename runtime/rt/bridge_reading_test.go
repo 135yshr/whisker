@@ -219,9 +219,9 @@ func TestARecordWithNothingToReadIsHeldWhole(t *testing.T) {
 	if _, ok := made.(*rt.Opaque); !ok {
 		t.Fatalf("got %T %s, want it held", made, made)
 	}
-	// Its own String is not run: the type alone names it.
-	if strings.Contains(made.String(), "vault#3") || !strings.Contains(made.String(), "vault") {
-		t.Errorf("shows as %q, want its type alone", made.String())
+	// Its own String was not judged, so it is not run: its fields are read.
+	if made.String() != "<rt_test.vault {n: 3}>" {
+		t.Errorf("shows as %q, want its type and fields", made.String())
 	}
 	if got := rt.CallMember(made, "size"); got.String() != "3" {
 		t.Errorf("size: got %q", got.String())
@@ -248,7 +248,7 @@ func TestAPointerToANumberIsReadAndKeptAndReadAgain(t *testing.T) {
 	t.Parallel()
 	name := "default"
 	made := rt.CallGo("string", func() *string { return &name })
-	if made.String() != "<*string>" {
+	if made.String() != `<*string "default">` {
 		t.Fatalf("got %q", made.String())
 	}
 	name = "tama"

@@ -69,11 +69,11 @@ func TestDerefOfAPointerToEachPlainKind(t *testing.T) {
 	}
 }
 
-func TestAPointerToANumberShowsAsItsType(t *testing.T) {
+func TestAPointerToANumberShowsAsWhatItPointsAt(t *testing.T) {
 	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
-	if made.String() != "<*int>" {
+	if made.String() != "<*int 3>" {
 		t.Errorf("String: got %q", made.String())
 	}
 }
@@ -128,7 +128,7 @@ func TestAPointerFieldIsUnitWhenNilAndAPointerWhenThere(t *testing.T) {
 	name := "tama"
 	made := rt.CallGo("make", func() optional { return optional{Name: &name} })
 	got := rt.GetMember(made, "name")
-	if got.String() != "<*string>" {
+	if got.String() != `<*string "tama">` {
 		t.Errorf("name: got %s %q", got.Type(), got.String())
 	}
 	if deref := rt.CallMember(got, "deref"); deref.String() != "tama" {

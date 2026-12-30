@@ -238,7 +238,7 @@ func (c *Compiler) generate(filename string, typeInfo *checker.TypeInfo, goSrc g
 	c.logger.Debug("generating Go code", "file", filename)
 	gen := codegen.New()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	raw, err := write(gen, prog)
 	if err != nil {
 		return "", err
@@ -480,7 +480,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	c.logger.Debug("generating test Go code", "file", filename)
 	gen := codegen.NewTest()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	gen.SetContractTargets(contractTargets)
 	gen.SetInputSolver(c.inputSolver(prog))
 	if c.coverEnabled {
@@ -575,7 +575,7 @@ func (c *Compiler) compileFuzzToGo(file sourceFile, site *buildSite) (helpers, f
 	c.logger.Debug("generating fuzz Go code", "file", file.name)
 	gen := codegen.New()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	helpers, fuzzTests, fuzzNames, err = gen.GenerateFuzz(prog)
 	if err != nil {
 		return "", "", nil, err
@@ -753,7 +753,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	// Generate mutated test binary
 	gen := codegen.NewTest()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	gen.SetMutations(schema)
 	gen.SetListMutations(mutation.BuildListSchema(mutants))
 	raw, err := gen.GenerateTest(combinedProg)

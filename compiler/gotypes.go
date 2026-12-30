@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -45,7 +46,11 @@ type goPackages struct {
 
 	mu    sync.Mutex
 	cache map[string]typesResult
+	// named are the members the program names, in the order they were asked for.
+	named []goMember
 }
+
+type goMember struct{ path, name string }
 
 type typesResult struct {
 	pkg *gotypes.Package
@@ -195,6 +200,11 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 	if obj == nil {
 		return types.GoMember{}, unavailable(fmt.Errorf("package %s has no %s in its types", path, pick))
 	}
+	g.mu.Lock()
+	if used := (goMember{path, pick}); !slices.Contains(g.named, used) {
+		g.named = append(g.named, used)
+	}
+	g.mu.Unlock()
 	m := types.GoMember{Path: path, Name: pick}
 	switch obj := obj.(type) {
 	case *gotypes.Func:

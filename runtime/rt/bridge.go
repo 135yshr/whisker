@@ -30,7 +30,8 @@ import (
 //   - Is and Unwrap of the standard library's errors, where errors are compared
 //     (errorIs).
 //
-// A method added here is to be judged there.
+// The text of a value held whole runs its String too, where that was judged on
+// its own (see heldtext.go). A method added here is to be judged there.
 
 // callTimeoutForBridge bounds a call that takes a context of its own making.
 const callTimeoutForBridge = 30 * time.Second
@@ -98,7 +99,7 @@ func CallGoMethod(ctx context.Context, recv Value, name string, args ...Value) V
 	if o.V == nil {
 		return Defectf("error: Cannot call %s on nothing", name)
 	}
-	return callMethodOn(ctx, nil, recv, o.V, o.String(), name, args)
+	return callMethodOn(ctx, nil, recv, o.V, o.name(), name, args)
 }
 
 // methodOf finds a method of a Go value by name, and says what to read the
@@ -248,7 +249,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 			}
 		}
 		ctx, cancel := callContext()
-		return callMethodOn(ctx, cancel, v, v.V, v.String(), goMethodName(name), args)
+		return callMethodOn(ctx, cancel, v, v.V, v.name(), goMethodName(name), args)
 	case *Struct:
 		if hasOut(args) {
 			return Defectf("error: _ marks a Go out-parameter, so it only goes in a call to a Go function")
@@ -602,7 +603,7 @@ func readGo(rv reflect.Value, w *walk) Value {
 		// A handle is held rather than read, so what a constructor hands back
 		// can be what the next call is made on.
 		if isHandle(rv.Type()) {
-			return NewOpaque(rv.Type().String(), rv.Interface())
+			return held(rv.Interface())
 		}
 		// What is kept is the pointer, not the record it points at. A call
 		// given the pointer back is then given the very one the program has,
@@ -623,7 +624,7 @@ func readGo(rv reflect.Value, w *walk) Value {
 		// counter — is state to call on, not a number to read: read, the calls
 		// would land on a copy. It is held, so they land on the thing itself.
 		if isPlainPointer(rv.Type()) || rv.Type().NumMethod() > 0 {
-			return NewOpaque(rv.Type().String(), rv.Interface())
+			return held(rv.Interface())
 		}
 		return fromGoWalk(rv.Elem(), w)
 	case reflect.Bool:
@@ -677,13 +678,11 @@ func readGo(rv reflect.Value, w *walk) Value {
 		// keeps its state to itself — a decimal, an address. Read, it would be
 		// an empty Dict, every one equal to every other; held, it is itself.
 		if heldWhole(rv.Type()) {
-			// It is named by its type: its String is not run, which is Go that
-			// nothing asked for, and was not judged.
-			return NewOpaque(rv.Type().String(), rv.Interface())
+			return held(rv.Interface())
 		}
 		return structToMap(rv, w)
 	}
-	return NewOpaque(rv.Type().String(), rv.Interface())
+	return held(rv.Interface())
 }
 
 // isNothing reports whether a value is a nil of a kind that can be one. Only
@@ -767,9 +766,9 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 			return withoutRoom(ov.Elem()), nil
 		}
 		if plain {
-			return reflect.Value{}, fmt.Errorf("cannot read %s as a %s; read what it points at with .deref()", o.String(), t)
+			return reflect.Value{}, fmt.Errorf("cannot read %s as a %s; read what it points at with .deref()", o.name(), t)
 		}
-		return reflect.Value{}, fmt.Errorf("cannot read %s as a %s", o.String(), t)
+		return reflect.Value{}, fmt.Errorf("cannot read %s as a %s", o.name(), t)
 	}
 	// A function asking for a Whisker value is handed it untouched.
 	if t == valueType {
@@ -1275,7 +1274,7 @@ func goBehind(v Value) (target any, what string, fromGo bool) {
 		if o.V == nil {
 			return nil, "", false
 		}
-		return o.V, o.String(), true
+		return o.V, o.name(), true
 	}
 	if o, ok := v.(Origin); ok && o.Origin() != nil {
 		return o.Origin(), fmt.Sprintf("%T", o.Origin()), true

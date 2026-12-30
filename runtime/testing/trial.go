@@ -431,7 +431,7 @@ func sameValue(a, b rt.Value) bool {
 		}
 		return true
 	}
-	return formatValue(a) == formatValue(b)
+	return formatValue(a) == formatValue(b) && heldIn(a) == heldIn(b)
 }
 
 // sameValues reports whether xs and ys hold one value each, in order.

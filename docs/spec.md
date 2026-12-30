@@ -4999,8 +4999,33 @@ re := regexp.mustCompile("[0-9]+")
 print(re.findString("abc 123 def"))     // 123
 ```
 
-A value held whole is shown as its type, `<regexp.Regexp>`: its own `String`
-method is not run to show it. Call it where the text is wanted.
+A value held whole is shown as its type and what tells it from another of that
+type, so that `toString(a) == toString(b)` is not true of any two. The text is
+made each time it is asked for, of what the value is then:
+
+- A struct whose `String` method is [shown to have no side
+  effects](#go-that-is-only-run) is shown as what that says,
+  `<decimal.Decimal 1.5>`. Here the method may also read a package variable of
+  numbers or texts that a function of its package changes: a pure function cannot
+  change one, but once an effect of the program has, the text may differ. The
+  type has to be one that the Go the program names gives, in its result or in
+  what the methods and fields of that give.
+- Any other struct is shown by its fields, those not exported too, and none of its
+  methods is run: `<lib.Loud {n: 3}>`. A pointer among them is followed, the
+  entries of a map are in the order of their text, a value met again within
+  itself is written as how many levels up it is (`^2`), and a function, a channel
+  or an address as its type. A struct with a lock, an atomic or a channel in it
+  is written as its type alone, since another goroutine may be changing it. A long
+  text is cut, and ends with a digest of the whole (`… #` and 16 digits); what
+  lies past its first megabyte is not read.
+- A handle, a pointer to a struct with nothing to read, is shown with a digest of
+  those fields, `<*regexp.Regexp #` and 16 digits, since what a client keeps to
+  itself may be a password. Two with the same fields are shown alike.
+
+What is after the type is for telling values apart, not for a program to read: a
+new version of the library may change it. Fields show what a library keeps to
+itself, so do not print a value of a type that hides a secret. Call a method where
+its text is wanted.
 
 What is read also remembers what it was read out of, so it can still be called
 on and handed to the next call as itself:
@@ -5061,12 +5086,12 @@ fit is a defect, not a wrapped number. A Go constant past the largest `Int`, suc
 `math.MaxUint64`, is a `UInt` when it fits 64 unsigned bits (`math.maxUint64 % 1024u`), and refused (`does not fit in an Int`) when it fits neither.
 
 Some things are held where they would otherwise be read wrongly: a
-record with no field to read and methods to call, which shows as what it says
-of itself; a record met again while it is being read, and anything more than 64
+record with no field to read and methods to call; a record met again while it is being read, and anything more than 64
 levels down. A pointer to a plain number or text
 (`*int`, `*string`, a named kind such as `*time.Duration`) is a value of its own,
 not the number or text it points at: it is typed `*Int`, `*UInt`, `*Float`,
-`*String` or `*Bool`, is held as the pointer, and shows as `<*Int>`. A nil one is
+`*String` or `*Bool`, is held as the pointer, and shows as its Go type and what it
+points at now, `<*int 3>`. A nil one is
 `()`, so `p == ()` asks. `p.deref()` reads what it points at now, every time, as
 the type it points at (`Int`, `UInt`, `Float`, `String` or `Bool`); on a nil `p`
 it is a defect. `p + 1` and an `Int` binding given `p`

@@ -63,9 +63,12 @@ it, not that it is what was wanted.
   few methods, and they are gone over with the function, those of your module's
   Go that is read completely too: `Error` of a trailing error that is not nil,
   what `fmt` calls of the key of a map that is copied (of a variable that is
-  read, too) and of a value panicked with, and `Is` and `Unwrap` of the standard
-  library's errors where errors are compared. A value carried whole is shown by
-  its type, and its `String` is not run. A value put in an interface field of a
+  read too, a library's as well as your module's) and of a value panicked with, and `Is` and `Unwrap` of the standard
+  library's errors where errors are compared. The text of a
+  value carried whole runs its `String` only where that was gone over too, and
+  is made of its fields otherwise. That `String` may read numbers or texts that
+  an effect of the program changes, so a pure function may give another text
+  after one did. A value put in an interface field of a
   struct of the standard library, such as the `R` of an `io.LimitedReader` or
   the `Err` of a `url.Error`, by a struct with no name that is given to one
   included, is taken to be handed to the standard library,
