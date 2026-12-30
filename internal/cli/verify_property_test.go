@@ -648,7 +648,7 @@ fn total(xs List[Int]) Int {
 fn opaque(x Int) Int
   ensures result >= 0
 {
-  len(toString(x)) - 1
+  len(sort([x, 0, 1])) - 3
 }
 `
 	test := `fn propValue(bs List[Bool]) {
