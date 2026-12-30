@@ -92,8 +92,10 @@ it, not that it is what was wanted.
   program's Go or a clause of it changed), and `verify`, `check` and
   `prove` build and run its functions, those of the libraries it imports and the
   initialization code of their packages included, where it is shown to do
-  nothing but set the variables of its package (another package with
-  initialization code is not run). The runs those three make get an empty
+  nothing but set variables of the packages of the modules, its own or an
+  exported one of another (a package with other initialization code is not
+  run). That such code ends is not shown: a run it keeps going is stopped at
+  the 5 minute limit. The runs those three make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,

@@ -4193,7 +4193,8 @@ first is then `unknown`, where a run would have found it.
 Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module
 or of a module the module requires, has initialization code that is not shown
-to do nothing but set the variables of its package (the judgement the trials of
+to do nothing but set variables of the packages of the modules, its own or an
+exported one of another (the judgement the trials of
 a contract over [Go that is only run](#go-that-is-only-run) are made under).
 Initialization code is a `func init`, or
 a package-level variable whose value is anything but literals, constants,
@@ -4213,10 +4214,12 @@ file and the line:
 does not run`. Only the standard library, and the runtime of Whisker that the
 compiler chose, its own source tree or the release it requires, are left to Go;
 a runtime the module's go.mod replaces is looked in like any other module.
-A package whose initialization code is shown to only set its variables is run,
-in the comparison of `verify` and of `prove` as in a trial and a
-counterexample's run; what a proof takes a package variable to hold does not
-rest on this, since a variable anything writes, an `init` too, is not read.
+A package whose initialization code that judgement accepts is run, in the
+comparison of `verify` and of `prove` as in a trial and a counterexample's run.
+Accepted code is not thereby confined to its own package: it may set an
+exported variable of another package of a module. Nor is it shown to end: a run
+whose initialization does not end is stopped at the 5 minute limit. What a proof
+takes a package variable to hold does not rest on this judgement, since a variable anything writes, an `init` too, is not read.
 Both
 programs run in an empty temporary directory, with nothing of the environment
 but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.
@@ -6046,8 +6049,9 @@ where it, or one of those:
   `fmt.Sprintf` are), or prints an address;
 - takes an interface or a function from the caller, whose code is not known.
 
-So is one of a package whose initialization does more than set its variables. What
-is not known is refused, never assumed.
+So is one of a package whose initialization does more than set variables of the
+packages of the modules, its own or an exported one of another; that it ends is
+not checked. What is not known is refused, never assumed.
 
 Such a function is code like any other when the program runs. `verify` cannot
 prove a thing of it: the contract of a function that calls it is
