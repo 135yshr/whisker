@@ -287,7 +287,16 @@ func notShown(fs []found) []string {
 	})
 	add(Untried, func(n int, some []found) string { return claims(n, "could not be tried: "+some[0].t.Not) })
 	add(Undecided, func(n int, some []found) string {
-		return claims(n, "are undecided: "+some[0].t.Undecided+", so nothing is known of them.")
+		are, them, why := "are", "them", some[0].t.Undecided
+		if n == 1 {
+			are, them = "is", "it"
+		}
+		// What the clock ended, another machine, or a quieter one, may not.
+		by := ": " + why
+		if strings.Contains(why, "still running") {
+			by = " by the time limit (" + why + ")"
+		}
+		return claims(n, are+" undecided"+by+", so nothing is known of "+them+".")
 	})
 	return out
 }

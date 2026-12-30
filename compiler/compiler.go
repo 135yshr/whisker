@@ -60,6 +60,8 @@ type Compiler struct {
 	// goRunCases is how many inputs the trial of a function that calls Go that
 	// is not read is given (see SetGoRunCases).
 	goRunCases int
+	// trialMemory is how many MiB a run of a trial may hold, 0 for no bound.
+	trialMemory int
 	// solveStopped says, of each function whose inputs z3 was interrupted
 	// at finding, why.
 	solveStopped map[string]string

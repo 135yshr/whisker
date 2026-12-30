@@ -20,6 +20,9 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
+// suggestMemory is how many MiB a run of suggest may hold before it is ended.
+const suggestMemory = 2048
+
 // suggestArgs are what the command line of suggest says.
 type suggestArgs struct {
 	path  string
@@ -147,6 +150,7 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	}
 
 	c := compiler.New(nil)
+	c.SetTrialMemory(suggestMemory)
 	// Which version of the package's module was read is said, as check says it.
 	var modules moduleNotes
 	c.OnGoModules(func(read []compiler.GoModule) { modules.say(notes, read) })

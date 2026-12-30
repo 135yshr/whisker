@@ -108,3 +108,15 @@ func TestDoesNotStopIsSaidUnlessAnotherClaimSaysIt(t *testing.T) {
 		}
 	}
 }
+
+// A run the clock ended is said to be: what it comes to is the machine's
+// doing.
+func TestARunTheClockEndedIsSaidToBe(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	Result{Count: 200, Tried: []Tried{{Func: Func{Name: "F"}, Candidates: []Candidate{{Name: "fDoesNotStop", Stops: true}},
+		Trials: []Trial{{Undecided: "the run was still running after 5m0s"}}}}}.Write(&out)
+	if want := "is undecided by the time limit (the run was still running after 5m0s)"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q in:\n%s", want, out.String())
+	}
+}

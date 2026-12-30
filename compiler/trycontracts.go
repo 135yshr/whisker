@@ -95,6 +95,10 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 // count of the others: running it is all that tells anything of what it does.
 func (c *Compiler) SetGoRunCases(n int) { c.goRunCases = n }
 
+// SetTrialMemory has each run of a trial end once it holds more than mib MiB
+// (see rttesting.EnvTrialMemory).
+func (c *Compiler) SetTrialMemory(mib int) { c.trialMemory = mib }
+
 // trialRun is what the run of one trial is given.
 type trialRun struct {
 	seed  uint64
@@ -104,6 +108,8 @@ type trialRun struct {
 	// counting, when it is not 0, has the trial count the inputs that break
 	// the contract (see rttesting.EnvTrialCount).
 	counting int
+	// memory, when it is not 0, is how many MiB the run may hold.
+	memory int
 }
 
 // maxTrialValues is how many bytes the text of the values of a trial may be:
@@ -112,7 +118,7 @@ const maxTrialValues = 16 << 10
 
 // trialRun is what the trial of a function that names what m says is given.
 func (c *Compiler) trialRun(site *buildSite, m checker.Mentions, seed uint64, count int) trialRun {
-	run := trialRun{seed: seed, count: count}
+	run := trialRun{seed: seed, count: count, memory: c.trialMemory}
 	if len(m.GoRun) == 0 {
 		return run
 	}
@@ -199,6 +205,9 @@ func runTrial(bin, fn string, given trialRun) (trial *rttesting.ContractTrial, w
 	}
 	if given.counting > 0 {
 		env = append(env, rttesting.EnvTrialCount+"="+strconv.Itoa(given.counting))
+	}
+	if given.memory > 0 {
+		env = append(env, rttesting.EnvTrialMemory+"="+strconv.Itoa(given.memory))
 	}
 	err = runAlone(bin, env, &stdout, &stderr)
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {

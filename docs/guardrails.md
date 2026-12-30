@@ -388,7 +388,15 @@ Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
 out and why. Of the standard library that is what `verify` models. Functions
 that take a function, an interface, a map, or a struct no function of the
-package makes, are not tried. The same code gives the same output on every run.
+package makes, are not tried.
+
+The same code gives the same output on every run, with one exception. A run
+ends by the steps it may make, which are the same everywhere, but only your
+module's Go counts them: a call that hangs in a library it requires ends by the
+clock, after 5 minutes, and its claims are said to be `undecided by the time
+limit`. A faster or a slower machine may not answer the same of such a call. A
+run that holds more than 2 GiB of memory, as a function given a large number
+can ask for, is ended too, and its claim is said to have not been tried.
 
 `-write` puts in a new file the claims that held, those the inputs of `whisker
 check` try without breaking them, and the others as comments. Those inputs are
