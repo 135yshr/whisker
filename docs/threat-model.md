@@ -51,7 +51,11 @@ it, not that it is what was wanted.
   not after a change to that Go, is counted there and does not fail.
 - **Go that is wrongly taken to have no side effects.** Go that is only run is gone
   over in source for effects, and the standard library by a list. What the list says
-  of a function is trusted. A package variable is taken to hold what it was given
+  of a function is trusted. So are the methods by which Whisker makes text of what a
+  function gives back or panics with (`Error`, `String` and `Format`): they are gone
+  over with the function, those of your module's Go that is read completely too. A
+  Go variable that is read without a call is not: its `Error` or `String` method
+  runs unjudged. A package variable is taken to hold what it was given
   at the start when no function of its own package may change it or what it leads
   to: a package that the function does not reach, and that assigns an exported one
   or writes to what one leads to, is not seen. A mistake

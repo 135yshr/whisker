@@ -1004,6 +1004,13 @@ func (w *walk) call(it *item, n *ast.CallExpr) {
 			w.changes(it, n.Args[0])
 		}
 		return
+	case "panic":
+		// What a panic is given is written out when the program says why it
+		// stopped.
+		if len(n.Args) == 1 {
+			w.shown(typeOf(p, n.Args[0]), map[types.Type]bool{})
+		}
+		return
 	case "":
 	default:
 		return
@@ -1192,5 +1199,61 @@ func (w *walk) byReference(it *item, e ast.Expr, path []types.Type, isSlice bool
 func (w *walk) note(wr write) {
 	if !w.starting {
 		w.writes = append(w.writes, wr)
+	}
+}
+
+// textMethods are the methods by which a value says what it is as a text.
+var textMethods = []string{"Error", "String", "Format"}
+
+// converted notes the methods that may be run of what a function of signature
+// sig gives.
+func (w *walk) converted(sig *types.Signature) {
+	seen := map[types.Type]bool{}
+	for v := range sig.Results().Variables() {
+		w.shown(v.Type(), seen)
+	}
+}
+
+// shown notes that a value of type t may be asked what it is as a text, and
+// what it holds that a program sees. The standard library's types are taken to
+// do nothing else when asked.
+func (w *walk) shown(t types.Type, seen map[types.Type]bool) {
+	t = types.Unalias(t)
+	if seen[t] {
+		return
+	}
+	seen[t] = true
+	if n, ok := t.(*types.Named); ok {
+		if iface, isIface := n.Underlying().(*types.Interface); isIface {
+			if types.Identical(n, errorType) {
+				w.mayCall(iface, []string{"Error"})
+				return
+			}
+			w.mayCall(iface, textMethods)
+			return
+		}
+		if n.Obj().Pkg() == nil || w.isStd(n.Obj().Pkg()) {
+			return
+		}
+		w.reachMethods(n, textMethods)
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		w.mayCall(u, textMethods)
+	case *types.Pointer:
+		w.shown(u.Elem(), seen)
+	case *types.Slice:
+		w.shown(u.Elem(), seen)
+	case *types.Array:
+		w.shown(u.Elem(), seen)
+	case *types.Map:
+		w.shown(u.Key(), seen)
+		w.shown(u.Elem(), seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if f.Exported() {
+				w.shown(f.Type(), seen)
+			}
+		}
 	}
 }

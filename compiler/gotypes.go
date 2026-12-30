@@ -81,6 +81,13 @@ func (g *goPackages) Pure(path, name string) (pure bool, why string) {
 	if _, rej := g.reader.Read(path, name); rej != nil {
 		return false, rej.Error()
 	}
+	// What it gives is converted by the program, which runs methods of it that
+	// were not read.
+	if g.effects != nil {
+		if effect := g.effects.Converted(path, name); effect != nil {
+			return false, effect.Error()
+		}
+	}
 	return true, ""
 }
 

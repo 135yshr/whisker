@@ -380,3 +380,59 @@ func TestInit(t *testing.T) {
 		})
 	}
 }
+
+// What a call gives is converted to a Whisker value, and may be passed to
+// other Go: the methods that say what it is as a text are run then, or by
+// what it is passed to, and are judged with the function.
+func TestTheTextMethodsOfWhatIsGivenAreJudged(t *testing.T) {
+	const loud = `import ("fmt"; "os")
+type S struct{}
+func (S) String() string { os.Create("x"); return "" }
+type E struct{}
+func (*E) Error() string { os.Create("x"); return "" }
+var _ = fmt.Sprint
+`
+	for name, src := range map[string]string{
+		"a Stringer":                `func F(s string) fmt.Stringer { return S{} }`,
+		"any":                       `func F(s string) any { return S{} }`,
+		"the type itself":           `func F(s string) S { return S{} }`,
+		"a pointer to it":           `func F(s string) *S { return nil }`,
+		"a part of a struct":        "type R struct{ V fmt.Stringer }\n" + `func F(s string) R { return R{S{}} }`,
+		"the key of a map":          `func F(s string) map[S]int { return map[S]int{{}: 1} }`,
+		"an error":                  `func F(s string) error { return &E{} }`,
+		"an error beside a value":   `func F(s string) (int, error) { return 0, &E{} }`,
+		"an error of its own type":  `func F(s string) (int, *E) { return 0, &E{} }`,
+		"what a panic is given":     `func F(s string) int { if s == "" { panic(S{}) }; return 0 }`,
+		"an error a panic is given": `func F(s string) int { var err error = &E{}; if s == "" { panic(err) }; return 0 }`,
+	} {
+		a := analyzer(t, map[string]string{"p": loud + src})
+		if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.Error(), "os.Create") {
+			t.Errorf("%s: judged %v", name, effect)
+		}
+		if name != "what a panic is given" && name != "an error a panic is given" && a.Converted("m/p", "F") == nil {
+			t.Errorf("%s: what it gives is not refused", name)
+		}
+	}
+	const quiet = `import ("errors"; "fmt")
+type S struct{ n int }
+func (s S) String() string { return fmt.Sprintf("s%d", s.n) }
+type E struct{ At int; Err error }
+func (e *E) Error() string { return fmt.Sprintf("at %d: %v", e.At, "x") }
+func (e *E) Unwrap() error { return e.Err }
+var ErrA = errors.New("a")
+`
+	for name, src := range map[string]string{
+		"a Stringer":     `func F(n int) fmt.Stringer { return S{n} }`,
+		"the type":       `func F(n int) (S, error) { return S{n}, fmt.Errorf("%d: %w", n, ErrA) }`,
+		"an error type":  `func F(n int) error { if n > 0 { return &E{At: n} }; return errors.New("b") }`,
+		"a panic of one": `func F(n int) int { if n > 0 { panic(ErrA) }; panic(fmt.Sprintf("%d", n)) }`,
+	} {
+		a := analyzer(t, map[string]string{"p": quiet + src})
+		if _, effect := a.Func("m/p", "F"); effect != nil {
+			t.Errorf("%s: %v", name, effect)
+		}
+		if effect := a.Converted("m/p", "F"); effect != nil {
+			t.Errorf("%s: what it gives: %v", name, effect)
+		}
+	}
+}

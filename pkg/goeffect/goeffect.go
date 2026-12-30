@@ -556,11 +556,32 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 		return nil, w.effect
 	}
 	w.reach(fn)
+	w.converted(sig)
 	w.finish()
 	if w.effect != nil {
 		return nil, w.effect
 	}
 	return w.judgment(), nil
+}
+
+// Converted answers why giving what the function name of the package path
+// gives to the program may have effects, or nil: its Error, String and Format
+// methods are run to make a Whisker value of it, or by Go it is passed to.
+// Func judges this too; it is asked on its own of a function that is read
+// completely.
+func (a *Analyzer) Converted(path, name string) *Effect {
+	p := a.load(path)
+	if p.err != nil {
+		return &Effect{What: p.err.Error()}
+	}
+	fn, err := p.lookup(name)
+	if err != nil {
+		return &Effect{What: err.Error()}
+	}
+	w := newWalk(a, p)
+	w.converted(fn.Type().(*types.Signature))
+	w.finish()
+	return w.effect
 }
 
 // lookup finds a function, or a method by "T.M", promoted ones included.
