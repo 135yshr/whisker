@@ -874,6 +874,9 @@ type body struct {
 	stricter bool
 	// makes is set where the body makes a slice.
 	makes bool
+	// runIfStops are, of a Go function, the functions of which its loop is
+	// written into Run if they can stop (see endsUnseen).
+	runIfStops []string
 }
 
 // reasonStricter is said of a theorem left out as a hypothesis of it would

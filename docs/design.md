@@ -46,7 +46,8 @@ What a change to Whisker is held to. The language itself is in the
   proof takes it to do.
 - **A model leaves out by refusing**, never by assuming.
 - **Not ending is a value.** A Go function whose Lean definition cannot be
-  shown to end by itself, a loop inside a loop that only a condition ends, or a
+  shown to end by itself, a loop inside a loop that only a condition ends, a
+  loop whose end rests on what Lean's termination goal does not have, or a
   call in a loop of the function the loop is in, is written as a `Run`, where
   `none` is a run that does not end, and its theorem states that it returns. No
   definition is taken to end on Whisker's word.

@@ -2624,11 +2624,34 @@ Three tools use contracts:
   decreasing_by all_goals whisker [Int64.toInt_div]
   ```
 
-  Two forms of Go give definitions that may not end, of the type
+  Some such definitions could be given no proof at all, though the Go ends.
+  What Lean leaves to be shown at the loop's call of itself has the conditions
+  of the `if`s ahead of the call and the values of a plain `let` of one name,
+  but not what a name bound by `←` or a `let` of several names holds, nor what
+  a check of the file (`if ... then .error .index`) has seen. A loop whose end
+  rests on one of these is written as a `Run` (below) instead, whose theorem
+  follows the code step by step. It is told by either of two signs, of a
+  variable the loop's condition reads or one such a variable is computed from:
+
+  - it takes its next value from a call that can stop, or with others from
+    several values at once (`r, size := utf8.DecodeRuneInString(s)`, `a, b =
+    b, a%b`), and no `if` in the loop orders it (`<`, `<=`, `>`, `>=`) or
+    compares it with `0`, which the goal would keep;
+  - the condition is `i < n` or `i > n` with `n` no constant, an iteration may
+    step `i` by other than one step of 1 (`i++` twice, `i += w`), and no `if`
+    in the loop orders `i`: past the last `int` `i` wraps around, which only
+    the checks of the index would rule out.
+
+  Both are signs, not a proof: a loop with neither may still be one whose
+  termination cannot be shown, and one with a sign may be one that could have
+  been.
+
+  Three forms of Go give definitions that may not end, of the type
   `Whisker.Run T`, `ExceptT Whisker.Defect Option T`, from the module
   `Whisker.Run` of the library: `none` is a run that does not end, `some
   (.error d)` one that stops with a defect and `some (.ok v)` one that returns
-  `v`. They are a loop with only a condition, or none, that holds a loop or is
+  `v`. They are a loop with only a condition that one of the two signs above is
+  of, a loop with only a condition, or none, that holds a loop or is
   inside one, to any depth, and a call, in a loop, of the function the loop is
   in, directly or through others, whose loop and function definitions are then
   in one `mutual` ... `end`. What calls such a definition, from Go or from
