@@ -177,7 +177,7 @@ func TestOnlyAFileThatPromisesIsHeldToTheProgramsGo(t *testing.T) {
 				if refused := strings.Contains(errs, "proved with other Go"); refused != refuse || (code != 0) != refuse {
 					t.Errorf("%s: code %d, want refused %v\n%s%s", command, code, refuse, out, errs)
 				}
-				if said := "not proved for " + file + ": " + filepath.Join(dir, "lib.wsk") + " (other Go)"; command != "export" && strings.Contains(out, said) != refuse {
+				if said := "not proved for " + file + ": " + filepath.ToSlash(filepath.Join(dir, "lib.wsk")) + " (other Go)"; command != "export" && strings.Contains(out, said) != refuse {
 					t.Errorf("%s: want %v of %q on stdout:\n%s", command, refuse, said, out)
 				}
 			}

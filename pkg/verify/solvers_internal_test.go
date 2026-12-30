@@ -278,8 +278,10 @@ func TestAnImageWaitingForItsTurnIsNotGivenUp(t *testing.T) {
 
 // A question given up is not kept until its image is made.
 func TestAQuestionGivenUpDoesNotWaitForItsImage(t *testing.T) {
-	old, prepared := solvers, prepareImage
-	t.Cleanup(func() { solvers, prepareImage = old, prepared })
+	old, prepared, keeping := solvers, prepareImage, answerKept
+	t.Cleanup(func() { solvers, prepareImage, answerKept = old, prepared, keeping })
+	kept := make(chan struct{})
+	answerKept = func() { close(kept) }
 	solvers = newGate(2)
 	release := make(chan struct{})
 	defer close(release)
@@ -295,12 +297,11 @@ func TestAQuestionGivenUpDoesNotWaitForItsImage(t *testing.T) {
 		_, _, err := askScript(ctx, z3, "(declare-datatypes ((GoTime 0)) (((t))))\n(check-sat)\n", Limit{Time: time.Hour})
 		ended <- err
 	}()
-	// Once a z3 has run and left, the answer of the script is what is kept.
-	waitUntil(t, "the script to answer", func() bool {
-		solvers.mu.Lock()
-		defer solvers.mu.Unlock()
-		return solvers.started > 0 && solvers.running == 0
-	})
+	select {
+	case <-kept:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the answer of the script was not kept")
+	}
 	cancel()
 	select {
 	case err := <-ended:
@@ -309,5 +310,42 @@ func TestAQuestionGivenUpDoesNotWaitForItsImage(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Error("the question is still waiting for its image")
+	}
+}
+
+// An image made as the time for making it runs out is made: it waits for its
+// turn and is asked, whichever of the two is seen first.
+func TestAnImageMadeAsItsTimeRunsOutIsAsked(t *testing.T) {
+	old, prepared, keeping := solvers, prepareImage, answerKept
+	t.Cleanup(func() { solvers, prepareImage, answerKept = old, prepared, keeping })
+	z3 := standIn(t, "if grep -q image; then echo unsat; else echo unknown; fi")
+	const limit = 500 * time.Millisecond
+	// Both are ready where the loop looks next, and it takes either: often
+	// enough, it takes each.
+	for range 12 {
+		solvers = newGate(1)
+		release := make(chan struct{})
+		made := make(chan struct{})
+		prepareImage = func(string) string {
+			<-release
+			close(made)
+			return "(check-sat) ; image\n"
+		}
+		answerKept = func() {
+			// The image waits behind this turn.
+			leave, err := solvers.enter(context.Background(), true)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			close(release)
+			<-made
+			time.Sleep(limit + 50*time.Millisecond)
+			time.AfterFunc(50*time.Millisecond, func() { leave() })
+		}
+		verdict, _, err := askScript(context.Background(), z3, "(declare-datatypes ((GoTime 0)) (((t))))\n(check-sat)\n", Limit{Time: limit})
+		if verdict != "unsat" || err != nil {
+			t.Fatalf("verdict %q, error %v, want unsat", verdict, err)
+		}
 	}
 }

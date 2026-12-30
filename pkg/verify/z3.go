@@ -698,8 +698,17 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 				if made != nil {
 					late = time.After(limit.time())
 				}
+				answerKept()
 			}
 		case <-late:
+			// One made as the time ran out is not one still being made: it
+			// waits for its turn, and has its own time then.
+			select {
+			case <-made:
+				made, late = nil, nil
+				continue
+			default:
+			}
 			// An image still being made is not waited for any longer.
 			if err := parent.Err(); err != nil {
 				return "", "", err
@@ -711,6 +720,10 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	undecided()
 	return kept.verdict, kept.rest, cmp.Or(kept.err, stopped)
 }
+
+// answerKept is called once the answer of a script is kept until its image's is
+// known. A variable, so that a test can tell when that is.
+var answerKept = func() {}
 
 // prepareImage is the integer image of a script (intimage.go), folded
 // (intfold.go) where it can be, or "" where there is none. A variable, so

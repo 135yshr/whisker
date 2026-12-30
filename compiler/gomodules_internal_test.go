@@ -393,10 +393,14 @@ func TestGoModulesReadKeepsTheExcludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// up requires v1.2.0, which is excluded: no later one is there to take
-	// its place, so dep stays at what is left.
+	// its place, so dep stays at what the module requires.
 	said, err := modulesSaid(t, env, filepath.Join(dir, "p.wsk"), "import go \"example.com/up\"\nimport go \"example.com/dep\"\n\nprint(up.v() + dep.version())\n")
-	if slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "example.com/dep v1.2.0") }) {
-		t.Errorf("the excluded version is read: %q, %v", said, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Go module example.com/dep v1.0.0: "
+	if !slices.ContainsFunc(said, func(s string) bool { return strings.HasPrefix(s, want) }) {
+		t.Errorf("said %q, want %q", said, want)
 	}
 }
 
@@ -421,5 +425,43 @@ func TestAGoModThatCannotBeReadStopsAnUnpinnedImport(t *testing.T) {
 	}
 	if _, err := modulesSaid(t, env, at, "import go \"example.com/versioned@v1.0.0\"\n\nprint(versioned.version())\n"); err != nil {
 		t.Errorf("with a version named: %v", err)
+	}
+}
+
+// What says which module a pinned path is in sees the module's other replaces:
+// what the pinned version imports may be found by one of them alone.
+func TestGoVersionPinnedKeepsTheOtherReplaces(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/dep@v1.0.0": {
+			"go.mod": "module example.com/dep\n\ngo 1.21\n\nrequire example.com/private v1.0.0\n",
+			"dep.go": "package dep\n\nimport \"example.com/private\"\n\nfunc Version() string { return private.Name() }\n",
+		},
+	}))
+	dir := t.TempDir()
+	for file, text := range map[string]string{
+		"go.mod":         "module example.com/app\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./local\n\nreplace example.com/private => ./private\n",
+		"calc/c.go":      "package calc\n\nfunc One() int { return 1 }\n",
+		"local/go.mod":   "module example.com/dep\n\ngo 1.21\n",
+		"local/d.go":     "package dep\n\nfunc Version() string { return \"local\" }\n",
+		"private/go.mod": "module example.com/private\n\ngo 1.21\n",
+		"private/p.go":   "package private\n\nfunc Name() string { return \"private\" }\n",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said, err := modulesSaid(t, env, filepath.Join(dir, "p.wsk"), "import go \"example.com/app/calc\"\nimport go \"example.com/dep@v1.0.0\"\n\nprint(dep.version() + calc.one().toString())\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Go module example.com/dep v1.0.0: the version that @v1.0.0 names"
+	if !slices.Contains(said, want) {
+		t.Errorf("said %q, want %q", said, want)
 	}
 }

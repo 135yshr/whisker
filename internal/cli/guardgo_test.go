@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/goproxytest"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -458,7 +460,7 @@ func TestGuardKeepsTheLentGoModWhileThePackagesAreRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer g.release()
+	defer func() { g.release() }()
 	defer g.letGo()
 	path := filepath.Join(dir, "main.wsk")
 	src, err := os.ReadFile(path)
@@ -498,12 +500,63 @@ func TestGuardWritesNoGoModThroughALinkOfTheRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer g.release()
+	defer func() { g.release() }()
 	_, err = g.lendGoMod("main.wsk", filepath.Join(dir, "main.wsk"), []string{"example.com/dep"})
 	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
 		t.Errorf("error %v", err)
 	}
 	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
 		t.Errorf("a file was written outside the tree: %v", err)
+	}
+}
+
+// A module below the go.mod's own, required by it, is not the copy: a revision
+// that had no go.mod read its latest version, and still does, with a go.mod
+// lent for the copy or without.
+func TestGuardLendsNoModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	sub := map[string]string{
+		"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+		"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+	}
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": sub,
+		"example.com/app/sub@v1.2.0": sub,
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"calc/c.go": "package calc\n\nfunc Two() int { return 2 }\n",
+		"main.wsk":  "print(1)\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/app/sub v1.0.0\n")
+	for name, imports := range map[string]string{
+		"alone":         "import go \"example.com/app/sub\"\n\nprint(sub.one())\n",
+		"with the copy": "import go \"example.com/app/sub\"\nimport go \"example.com/app/calc\"\n\nprint(sub.one() + calc.two())\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, err := newGoSince(dir, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { g.release() }()
+			defer g.letGo()
+			prog, errs := whisker.Parse(imports, "main.wsk")
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			gp, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			for _, m := range compiler.GoModulesRead(gp) {
+				said = append(said, m.Path+" "+m.Version)
+			}
+			if want := "example.com/app/sub v1.2.0"; !slices.Contains(said, want) {
+				t.Errorf("read %q, want %q", said, want)
+			}
+		})
 	}
 }
