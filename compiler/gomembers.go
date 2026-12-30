@@ -179,12 +179,12 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	if err := c.checkImportsAllowed(dir); err != nil {
 		return err
 	}
-	listed, err := c.listImports(dir, paths)
-	if err != nil {
-		return err
+	listed, listErr := c.listImports(dir, paths)
+	if listErr != nil {
+		return listErr
 	}
-	if err := c.refuseCopyBeside(site.srcPath, listed); err != nil {
-		return err
+	if refused := c.refuseCopyBeside(site.srcPath, listed); refused != nil {
+		return refused
 	}
 	site.modules = c.modulesRead(listed, um, site.goMod)
 	if c.onModules != nil {
@@ -278,9 +278,9 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (mod build
 		case len(unpinned) > 0:
 			// Which version of them to read is what go.mod says, so one that
 			// cannot be read is an error and not the latest version.
-			um, err := c.readGoMod(dir, found)
-			if err != nil {
-				return mod, fmt.Errorf("%w\nerror: it says which version to read of what is imported with no @version; correct it, or name a version with @", err)
+			um, readErr := c.readGoMod(dir, found)
+			if readErr != nil {
+				return mod, fmt.Errorf("%w\nerror: it says which version to read of what is imported with no @version; correct it, or name a version with @", readErr)
 			}
 			if slices.ContainsFunc(unpinned, func(p string) bool { return um.providerOf(p) != "" }) {
 				mod.goMod = um
