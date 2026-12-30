@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/internal/goproxytest"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // goGuardRepo is a repository with a module whose Go a theorem reads, the
@@ -431,5 +433,77 @@ func TestCheckSinceReadsTheDefinitionsOfACopyThatHadNoGoMod(t *testing.T) {
 	var out, errs bytes.Buffer
 	if !s.report(filepath.Join(dir, "main.wsk"), &out, &errs) || out.Len() > 0 {
 		t.Errorf("%s%s", out.String(), errs.String())
+	}
+}
+
+// copyRepo is a copy of the library example.com/dep that had no go.mod when it
+// was committed, and has one since.
+func copyRepo(t *testing.T) string {
+	t.Helper()
+	dir := guardRepo(t, map[string]string{
+		"dep.go":   "package dep\n\nfunc Scale(n int) int { return n * 2 }\n",
+		"main.wsk": "import go \"example.com/dep\"\n\nfn scaled(n Int) Int\n  ensures result == dep.scale(n)\n{\n  dep.scale(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/dep\n\ngo 1.27\n")
+	return dir
+}
+
+// The packages of a copy read at a revision are read further by what checks
+// against them, after they are answered.
+func TestGuardKeepsTheLentGoModWhileThePackagesAreRead(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	dir := copyRepo(t)
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.release()
+	defer g.letGo()
+	path := filepath.Join(dir, "main.wsk")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, errs := whisker.Parse(string(src), "main.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	gp, err := g.goSides("main.wsk", path)(prog, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, terrs := checker.New(checker.WithGoPackages(gp), checker.WithGoMemberErrors()).Check(prog); len(terrs) > 0 {
+		t.Errorf("errors %v", terrs)
+	}
+}
+
+// What a revision holds as a symbolic link is not written through: it may lead
+// out of the tree.
+func TestGuardWritesNoGoModThroughALinkOfTheRevision(t *testing.T) {
+	t.Parallel()
+	offlineGo(t)
+	outside := filepath.Join(t.TempDir(), "written")
+	dir := guardRepo(t, map[string]string{"dep.go": "package dep\n"})
+	if err := os.Symlink(outside, filepath.Join(dir, "go.mod")); err != nil {
+		t.Skip("no symbolic link: ", err)
+	}
+	gitRun(t, dir, "add", "go.mod")
+	gitRun(t, dir, "commit", "-q", "-m", "a link")
+	if err := os.Remove(filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	writeGuardFile(t, dir, "go.mod", "module example.com/dep\n\ngo 1.27\n")
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.release()
+	_, err = g.lendGoMod("main.wsk", filepath.Join(dir, "main.wsk"), []string{"example.com/dep"})
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("error %v", err)
+	}
+	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
+		t.Errorf("a file was written outside the tree: %v", err)
 	}
 }

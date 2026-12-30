@@ -273,6 +273,8 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		c.SetPropSeed(n)
 	}
 
+	var modules moduleNotes
+	c.OnGoModules(func(read []compiler.GoModule) { modules.say(errOut, read) })
 	if fuzz {
 		if len(files) == 0 {
 			var err error
@@ -339,8 +341,6 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 	if err := useSolver(c); unsupportedSolver(err) {
 		fmt.Fprintf(errOut, "note: %s, so the contracts are tried on generated inputs alone\n", solverReason(err))
 	}
-	var modules moduleNotes
-	c.OnGoModules(func(read []compiler.GoModule) { modules.say(errOut, read) })
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)

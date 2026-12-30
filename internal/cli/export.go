@@ -221,7 +221,8 @@ func sameGoImported(files *reader, read *linked, file string, deps map[string]st
 			fmt.Fprintln(stderr, err)
 			return false
 		}
-		if !promisesAlone(alone) {
+		written, typed := promisesAlone(alone)
+		if !written && !typed {
 			continue // nothing of it is proved, so nothing is proved with other Go
 		}
 		gp, release, err := compiler.New(nil).GoPackages(alone.prog, u.source)
@@ -229,7 +230,13 @@ func sameGoImported(files *reader, read *linked, file string, deps map[string]st
 			report(stderr, err)
 			return false
 		}
+		if !written {
+			written = makesTyped(alone, gp)
+		}
 		release()
+		if !written {
+			continue
+		}
 		if why := differentGo(u.source, compiler.GoDeps(gp), file, deps); why != nil {
 			report(stderr, why)
 			return false
@@ -238,25 +245,34 @@ func sameGoImported(files *reader, read *linked, file string, deps map[string]st
 	return true
 }
 
-// promisesAlone says whether something of the file of p, its imports aside, can be
-// proved of it alone: a contract, a property, a type with requires clauses, or
-// a pure function where a type with such clauses is to be made.
-func promisesAlone(p *linked) bool {
-	typed := slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+// promisesAlone says whether the file of p, its imports aside, writes
+// something that is proved of it alone: a contract, a property or a type with
+// requires clauses. typed says that it may still make a value of such a type
+// that is declared in a file it imports (see makesTyped).
+func promisesAlone(p *linked) (written, typed bool) {
+	constrained := func(s ast.Stmt) bool {
 		ks, isStruct := s.(*ast.StructStmt)
 		return isStruct && len(ks.Requires) > 0
+	}
+	written = slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return p.own(s) && (constrained(s) || isFunc && (hasContract(fn) || verify.IsProperty(fn)))
 	})
-	return slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
-		if !p.own(s) {
-			return false
-		}
-		switch s := s.(type) {
-		case *ast.FuncStmt:
-			return hasContract(s) || verify.IsProperty(s) || typed && !s.Effect
-		case *ast.StructStmt:
-			return len(s.Requires) > 0
-		}
-		return false
+	return written, slices.ContainsFunc(p.prog.Stmts, constrained)
+}
+
+// makesTyped says whether a pure function of the file of p makes, or may make,
+// a value of a type with requires clauses, which verify proves it for. A
+// program that does not check counts as one that does.
+func makesTyped(p *linked, gp types.GoPackages) bool {
+	var opts []checker.Option
+	if gp != nil {
+		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+	}
+	info, errs := checker.New(opts...).Check(p.prog)
+	return len(errs) > 0 || slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return isFunc && p.own(s) && !fn.Effect && len(verify.Makes(p.prog, info, fn)) > 0
 	})
 }
 

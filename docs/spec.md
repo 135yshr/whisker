@@ -4997,19 +4997,19 @@ one: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`. With no `@`, a
 requires the module of the package, directly or as `// indirect`, or replaces
 it, reads what that `go.mod` gives: the version it requires, or the module or
 directory it replaces it with, whether or not the program imports a package of
-the `go.mod`'s own module. All of its requirements and replaces are then taken,
-and its `go.sum`, so that Go settles on the versions it does for the module; an
-`@` version of another import can still move them, as `go get` does. A build
-holds one version of a module, so when something else it reads requires another
-version than an `@` names, the program is refused, naming what requires it. A
-requirement of the `go.mod` that cannot be read (a private module with no
-access to it, a `replace` to a directory that is not there) stops the build,
-even where nothing of the program imports that module, since leaving it out
-could change the versions of the others: the error names it. With no `go.mod`,
-or with one that says nothing of the module, the version is the toolchain's
-choice, the latest release. A `go.mod` that would have to be read for this and
-cannot be is an error, which naming a version with `@` avoids. The whisker
-source tree's own `go.mod` is not used. What was read is
+the `go.mod`'s own module. All of its requirements, replaces and excludes are
+then taken, and its `go.sum`, so that Go settles on the versions it does for
+the module; an `@` version of another import can still move them, as `go get`
+does. A build holds one version of a module, so when something else it reads
+requires another version than an `@` names, the program is refused, naming what
+requires it. A requirement of the `go.mod` that cannot be read (a private
+module with no access to it, a `replace` to a directory that is not there)
+stops the build, even where nothing of the program imports that module, since
+leaving it out could change the versions of the others: the error names it.
+With no `go.mod`, or with one that says nothing of the module, the version is
+the toolchain's choice, the latest release. A `go.mod` that would have to be
+read for this and cannot be is an error, which naming a version with `@`
+avoids. The whisker source tree's own `go.mod` is not used. What was read is
 [said](#go-modules-read).
 
 A package imported and never called is still imported, for what its `init`

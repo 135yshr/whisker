@@ -100,7 +100,9 @@ func (c *Checker) isEffectName(name string) bool {
 // alone, does: the name is kept for what the test runner calls. It is "" for
 // any other function.
 func (c *Checker) keptName(fn string) string {
-	if !c.namedForRunner[fn] {
+	// A parameter or a binding of the name is what a call there reaches, and
+	// renaming the top-level function changes nothing about it.
+	if !c.namedForRunner[fn] || c.shadowed(fn) {
 		return ""
 	}
 	name := dialect.Unqualified(fn)

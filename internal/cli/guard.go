@@ -100,12 +100,7 @@ func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			return nil, err
 		}
 		g.said = func(read []compiler.GoModule, old bool) {
-			// The tree as go list names it, with no link in its path.
-			tree := g.tree
-			if resolved, err := filepath.EvalSymlinks(tree); err == nil {
-				tree = resolved
-			}
-			sayModules(&e.modules, stderr, since, tree, read, old)
+			sayModules(&e.modules, stderr, since, g.trees(), read, old)
 		}
 		sinces[top] = g
 		return g, nil

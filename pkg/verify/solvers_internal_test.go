@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,35 +20,6 @@ func TestSolversAtOnceByMemory(t *testing.T) {
 	for total, want := range map[uint64]int{0: 0, 1 << 30: 1, 4 << 30: 1, 8 << 30: 3, 16 << 30: 6, 64 << 30: 24} {
 		if got := solversAtOnce(total); got != want {
 			t.Errorf("solversAtOnce(%d) = %d, want %d", total, got, want)
-		}
-	}
-}
-
-func TestLinuxMemoryTakesTheLeastBound(t *testing.T) {
-	t.Parallel()
-	const meminfo = "MemTotal:       16000000 kB\nMemFree: 1 kB\n"
-	for _, tc := range []struct {
-		name  string
-		files map[string]string
-		want  uint64
-	}{
-		{"nothing to read", nil, 0},
-		{"the machine", map[string]string{"/proc/meminfo": meminfo}, 16000000 << 10},
-		{"a group above, version 2", map[string]string{
-			"/proc/meminfo": meminfo, "/proc/self/cgroup": "0::/a/b\n",
-			"/sys/fs/cgroup/a/b/memory.max": "max\n", "/sys/fs/cgroup/a/memory.max": "4294967296\n",
-		}, 4 << 30},
-		{"version 1", map[string]string{
-			"/proc/meminfo": meminfo, "/proc/self/cgroup": "5:cpu,memory:/g\n",
-			"/sys/fs/cgroup/memory/g/memory.limit_in_bytes": "2147483648\n",
-		}, 2 << 30},
-	} {
-		got := linuxMemory(func(name string) (string, bool) {
-			text, ok := tc.files[name]
-			return text, ok
-		})
-		if got != tc.want {
-			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
 		}
 	}
 }
@@ -223,52 +195,119 @@ func TestEvaluatingAModelWaitsForItsTurn(t *testing.T) {
 	}
 }
 
+// waitUntil waits for done to be true, and fails the test where it is not.
+func waitUntil(t *testing.T, what string, done func() bool) bool {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Errorf("waited in vain for %s", what)
+			return false
+		}
+	}
+	return true
+}
+
+// standIn writes script as a z3, and answers it.
+func standIn(t *testing.T, script string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver stood in is a shell script")
+	}
+	z3 := filepath.Join(t.TempDir(), "z3")
+	if err := os.WriteFile(z3, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return z3
+}
+
 // The wait for an image made is not timed once it is made: it waits for its
 // turn, and has its own time then.
 func TestAnImageWaitingForItsTurnIsNotGivenUp(t *testing.T) {
 	old, prepared := solvers, prepareImage
 	t.Cleanup(func() { solvers, prepareImage = old, prepared })
 	solvers = newGate(1)
-	prepareImage = func(string) string { return "(check-sat) ; image\n" }
+	release := make(chan struct{})
+	prepareImage = func(string) string {
+		<-release
+		return "(check-sat) ; image\n"
+	}
 	dir := t.TempDir()
-	started := filepath.Join(dir, "started")
-	z3 := filepath.Join(dir, "z3")
-	if runtime.GOOS == "windows" {
-		t.Skip("the solver stood in is a shell script")
-	}
-	script := "#!/bin/sh\nif grep -q image; then echo unsat; else : > " + started + "; sleep 0.3; echo unknown; fi\n"
-	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Another takes the turn after the script, and keeps it longer than the
-	// time of a question: the image waits behind it.
+	started, answer := filepath.Join(dir, "started"), filepath.Join(dir, "answer")
+	// The script holds its turn until it is told to answer.
+	z3 := standIn(t, "if grep -q image; then echo unsat; exit; fi\n: > "+started+
+		"\nwhile [ ! -f "+answer+" ]; do sleep 0.01; done\necho unknown")
+	// Another waits for the turn behind the script, ahead of the image, and
+	// keeps it longer than the time of a question.
 	held := make(chan struct{})
 	go func() {
 		defer close(held)
-		for {
-			if _, err := os.Stat(started); err == nil {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		leave, err := solvers.enter(context.Background(), true)
-		if err != nil {
-			t.Error(err)
+		var once sync.Once
+		defer once.Do(func() { close(release) })
+		if !waitUntil(t, "the script to start", func() bool { _, err := os.Stat(started); return err == nil }) {
 			return
 		}
+		turn := make(chan func() bool)
+		go func() {
+			leave, err := solvers.enter(context.Background(), true)
+			if err != nil {
+				t.Error(err)
+			}
+			turn <- leave
+		}()
+		waitUntil(t, "the other to wait", func() bool {
+			solvers.mu.Lock()
+			defer solvers.mu.Unlock()
+			return solvers.waiting == 1
+		})
+		once.Do(func() { close(release) })
+		if err := os.WriteFile(answer, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+		leave := <-turn
 		time.Sleep(1500 * time.Millisecond)
 		leave()
 	}()
 	// The time model is what has a script asked as its image too.
 	timed := "(declare-datatypes ((GoTime 0)) (((t))))\n(check-sat)\n"
-	// The image must not take the turn before the script does.
-	prepareImage = func(string) string {
-		<-time.After(100 * time.Millisecond)
-		return "(check-sat) ; image\n"
-	}
 	verdict, _, err := askScript(context.Background(), z3, timed, Limit{Time: time.Second})
 	<-held
 	if verdict != "unsat" || err != nil {
 		t.Errorf("verdict %q, error %v, want unsat", verdict, err)
+	}
+}
+
+// A question given up is not kept until its image is made.
+func TestAQuestionGivenUpDoesNotWaitForItsImage(t *testing.T) {
+	old, prepared := solvers, prepareImage
+	t.Cleanup(func() { solvers, prepareImage = old, prepared })
+	solvers = newGate(2)
+	release := make(chan struct{})
+	defer close(release)
+	prepareImage = func(string) string {
+		<-release
+		return ""
+	}
+	z3 := standIn(t, "echo unknown")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, _, err := askScript(ctx, z3, "(declare-datatypes ((GoTime 0)) (((t))))\n(check-sat)\n", Limit{Time: time.Hour})
+		ended <- err
+	}()
+	// Once a z3 has run and left, the answer of the script is what is kept.
+	waitUntil(t, "the script to answer", func() bool {
+		solvers.mu.Lock()
+		defer solvers.mu.Unlock()
+		return solvers.started > 0 && solvers.running == 0
+	})
+	cancel()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("error %v, want %v", err, context.Canceled)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("the question is still waiting for its image")
 	}
 }

@@ -673,6 +673,9 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 		select {
 		case <-made:
 			made, late = nil, nil
+		case <-parent.Done():
+			// Given up by the caller: what is being made is not waited for.
+			return "", "", parent.Err()
 		case a := <-answers:
 			left--
 			if errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, context.Canceled) {

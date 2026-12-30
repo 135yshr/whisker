@@ -289,10 +289,15 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (mod build
 				unpinned = append(unpinned, p)
 			}
 		}
-		// A go.mod that cannot be read is no user module: the build goes on as
-		// it did before, and fails by itself if the import really needed it.
+		// Where every import names its version, a go.mod that cannot be read
+		// is no user module: the build goes on, and fails by itself if an
+		// import really needed it.
 		text, readErr := os.ReadFile(filepath.Join(found, "go.mod"))
 		switch {
+		case readErr != nil && len(unpinned) > 0:
+			// What it says of them is not known, and the latest version
+			// may not be it.
+			return mod, fmt.Errorf("error: Cannot read %s: %w\nerror: it says which version to read of what is imported with no @version; make it readable, or name a version with @", filepath.Join(found, "go.mod"), readErr)
 		case readErr != nil:
 		case importsModule(paths, modulePath(string(text))):
 			mod.dir = found

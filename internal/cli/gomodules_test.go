@@ -150,12 +150,18 @@ func TestOnlyAFileThatPromisesIsHeldToTheProgramsGo(t *testing.T) {
 	for name, tc := range map[string]struct {
 		lib     string
 		refused bool
+		// strict is that check refuses all the same: it proves every
+		// pure function, so one with no contract is reported.
+		strict bool
 	}{
-		"nothing promised": {"import go \"example.com/up\"\n\neffect fn say() {\n  print(up.top())\n}\n", false},
-		"a requires":       {"import go \"example.com/up\"\n\nfn pos(n Int) Int\n  requires n > 0\n{\n  n\n}\n\neffect fn say() {\n  print(up.top() + pos(1))\n}\n", true},
+		"nothing promised": {"import go \"example.com/up\"\n\neffect fn say() {\n  print(up.top())\n}\n", false, false},
+		// shape.wsk declares a type with requires, which only the second makes.
+		"a type unused": {"import \"shape\"\nimport go \"example.com/up\"\n\nfn same(n Int) Int {\n  n\n}\n\neffect fn say() {\n  print(up.top() + same(1))\n}\n", false, true},
+		"a type made":   {"import \"shape\"\nimport go \"example.com/up\"\n\nfn size(n Int) Int {\n  shape.Positive(n * n + 1).n\n}\n\neffect fn say() {\n  print(up.top() + size(1))\n}\n", true, false},
+		"a requires":    {"import go \"example.com/up\"\n\nfn pos(n Int) Int\n  requires n > 0\n{\n  n\n}\n\neffect fn say() {\n  print(up.top() + pos(1))\n}\n", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeTree(t, map[string]string{"lib.wsk": tc.lib, "main.wsk": main})
+			dir := writeTree(t, map[string]string{"lib.wsk": tc.lib, "main.wsk": main, "shape.wsk": "type Positive struct {\n  n Int\n} requires n > 0\n"})
 			file := filepath.Join(dir, "main.wsk")
 			for command, run := range map[string]func() (string, string, int){
 				"check":  func() (string, string, int) { return checkIn(t, file) },
@@ -167,11 +173,12 @@ func TestOnlyAFileThatPromisesIsHeldToTheProgramsGo(t *testing.T) {
 				},
 			} {
 				out, errs, code := run()
-				if refused := strings.Contains(errs, "proved with other Go"); refused != tc.refused || (code != 0) != tc.refused {
-					t.Errorf("%s: code %d, want refused %v\n%s%s", command, code, tc.refused, out, errs)
+				refuse := tc.refused || tc.strict && command == "check"
+				if refused := strings.Contains(errs, "proved with other Go"); refused != refuse || (code != 0) != refuse {
+					t.Errorf("%s: code %d, want refused %v\n%s%s", command, code, refuse, out, errs)
 				}
-				if said := "not proved for " + file + ": " + filepath.Join(dir, "lib.wsk") + " (other Go)"; command != "export" && strings.Contains(out, said) != tc.refused {
-					t.Errorf("%s: want %v of %q on stdout:\n%s", command, tc.refused, said, out)
+				if said := "not proved for " + file + ": " + filepath.Join(dir, "lib.wsk") + " (other Go)"; command != "export" && strings.Contains(out, said) != refuse {
+					t.Errorf("%s: want %v of %q on stdout:\n%s", command, refuse, said, out)
 				}
 			}
 		})

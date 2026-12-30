@@ -25,6 +25,9 @@ type userModule struct {
 	requires []string // the module paths of its require directives
 	// requireVersions is the version each of them is required at.
 	requireVersions map[string]string
+	// excludes are the versions the module's go.mod excludes, path and
+	// version.
+	excludes [][2]string
 }
 
 // userReplace is one replace directive of the user's go.mod.
@@ -99,6 +102,7 @@ func (c *Compiler) readGoMod(buildDir, dir string) (*userModule, error) {
 	var mod struct {
 		Module  struct{ Path string }
 		Require []struct{ Path, Version string }
+		Exclude []struct{ Path, Version string }
 		Replace []struct {
 			Old struct{ Path, Version string }
 			New struct{ Path, Version string }
@@ -114,6 +118,9 @@ func (c *Compiler) readGoMod(buildDir, dir string) (*userModule, error) {
 			return nil, fmt.Errorf("error: %s: replace %s: %w", gomod, rep, err)
 		}
 		um.replaces = append(um.replaces, rep)
+	}
+	for _, x := range mod.Exclude {
+		um.excludes = append(um.excludes, [2]string{x.Path, x.Version})
 	}
 	for _, r := range mod.Require {
 		um.requires = append(um.requires, r.Path)
@@ -247,6 +254,9 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nrequire %s %s\n\nreplace %s => %s\n", um.path, requiredVersion(um.path), um.path, strconv.Quote(um.dir))
 	um.writeReplaces(&b, skip)
+	if err := um.writeExcludes(&b); err != nil {
+		return "", err
+	}
 	return b.String(), nil
 }
 
@@ -274,7 +284,22 @@ func (um *userModule) requirementsAddition(skip ...string) (string, error) {
 		fmt.Fprintf(&b, "require %s %s\n", path, version)
 	}
 	um.writeReplaces(&b, skip)
+	if err := um.writeExcludes(&b); err != nil {
+		return "", err
+	}
 	return b.String(), nil
+}
+
+// writeExcludes writes the module's exclude directives to b: without them a
+// version the module does not take could be the one selected.
+func (um *userModule) writeExcludes(b *strings.Builder) error {
+	for _, x := range um.excludes {
+		if !validModulePath(x[0]) || !semverLike.MatchString(x[1]) {
+			return fmt.Errorf("error: %s: exclude %q %q is not one that can be used", um.goMod(), x[0], x[1])
+		}
+		fmt.Fprintf(b, "exclude %s %s\n", x[0], x[1])
+	}
+	return nil
 }
 
 // writeReplaces writes the module's replace directives to b, but for those of
