@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goproxytest"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -253,6 +254,7 @@ func TestAGoImportBesideACopyOfThePackageIsRefused(t *testing.T) {
 		{"beside unrelated Go", "p.wsk", map[string]string{"h.go": other}, false},
 		{"beside a main package", "p.wsk", map[string]string{"main.go": "package main\n\nfunc main() {}\n"}, false},
 		{"only a test is of the package", "p.wsk", map[string]string{"v_test.go": copied}, false},
+		{"a file no build takes", "p.wsk", map[string]string{"v.go": "//go:build ignore\n\n" + copied}, false},
 		{"with a go.mod", "p.wsk", map[string]string{"v.go": copied, "go.mod": "module example.com/fork\n\ngo 1.27\n"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,4 +287,95 @@ func TestAGoImportBesideACopyOfThePackageIsRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// pinning serves the modules the tests of @ versions read: up requires dep
+// v1.2.0, and dep/nested is a module of its own inside the path of dep.
+func pinning(t *testing.T) string {
+	t.Helper()
+	mod := func(path, rest string) string { return "module " + path + "\n\ngo 1.21\n" + rest }
+	dep := func(version string) map[string]string {
+		return map[string]string{
+			"go.mod": mod("example.com/dep", ""),
+			"dep.go": "package dep\n\nfunc Version() string { return \"" + version + "\" }\n",
+		}
+	}
+	return goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/dep@v1.0.0": dep("v1.0.0"),
+		"example.com/dep@v1.1.0": dep("v1.1.0"),
+		"example.com/dep@v1.2.0": dep("v1.2.0"),
+		"example.com/dep/nested@v1.0.0": {
+			"go.mod": mod("example.com/dep/nested", ""),
+			"n.go":   "package nested\n\nfunc N() int { return 1 }\n",
+		},
+		"example.com/up@v1.1.0": {
+			"go.mod": mod("example.com/up", "\nrequire example.com/dep v1.2.0\n"),
+			"up.go":  "package up\n\nimport \"example.com/dep\"\n\nfunc V() string { return dep.Version() }\n",
+		},
+	})
+}
+
+// An @ version that the build does not settle on is refused: nothing says that
+// a version is the one @ names when it is another. A module nested in the path
+// of another is its own, and pinning it keeps the replace of the outer one. A
+// requirement that cannot be read is named.
+func TestGoVersionsThatCannotBeHad(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, pinning(t))
+	const mod = "module example.com/app\n\ngo 1.27\n"
+	run := func(t *testing.T, gomod, source string) ([]string, string, error) {
+		t.Helper()
+		dir := t.TempDir()
+		for file, text := range map[string]string{
+			"go.mod":       gomod,
+			"local/go.mod": "module example.com/dep\n\ngo 1.21\n",
+			"local/d.go":   "package dep\n\nfunc Version() string { return \"local\" }\n",
+		} {
+			path := filepath.Join(dir, filepath.FromSlash(file))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		said, err := modulesSaid(t, env, filepath.Join(dir, "p.wsk"), source)
+		return said, dir, err
+	}
+	t.Run("another version than @", func(t *testing.T) {
+		_, _, err := run(t, mod+"require example.com/up v1.1.0\nrequire example.com/dep v1.2.0\n",
+			"import go \"example.com/up\"\nimport go \"example.com/dep@v1.1.0\"\n\nprint(up.v() + dep.version())\n")
+		want := "an import names example.com/dep@v1.1.0, but the build reads example.com/dep v1.2.0, which example.com/up@v1.1.0 requires"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v, want %q", err, want)
+		}
+	})
+	t.Run("a nested module", func(t *testing.T) {
+		said, dir, err := run(t, mod+"require example.com/dep v1.0.0\nreplace example.com/dep => ./local\n",
+			"import go \"example.com/dep\"\nimport go \"example.com/dep/nested@v1.0.0\"\n\nprint(dep.version() + nested.n().toString())\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"Go module example.com/dep: replaced by " + filepath.Join(dir, "local") + ", as " + filepath.Join(dir, "go.mod") + " says",
+			"Go module example.com/dep/nested v1.0.0: the version that @v1.0.0 names",
+		}
+		if !slices.Equal(said, want) {
+			t.Errorf("said %q, want %q", said, want)
+		}
+	})
+	t.Run("a requirement that cannot be read", func(t *testing.T) {
+		_, dir, err := run(t, mod+"require example.com/private v1.0.0\nrequire example.com/dep v1.0.0\n",
+			"import go \"example.com/dep\"\nimport go \"example.com/up\"\n\nprint(dep.version() + up.v())\n")
+		want := "go.mod requires example.com/private v1.0.0, which could not be read"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v, want %q", err, want)
+		}
+		// What is printed may be kept or shown: it names no directory of
+		// the user's.
+		if err != nil && strings.Contains(err.Error(), dir) {
+			t.Errorf("error %v names %s", err, dir)
+		}
+	})
 }

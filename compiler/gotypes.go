@@ -40,6 +40,8 @@ type goPackages struct {
 	goCmd    func(dir string, args ...string) *exec.Cmd
 	// modules are the modules the packages are read from (see GoModulesRead).
 	modules []GoModule
+	// deps are the packages they are built from (see GoDeps).
+	deps map[string]string
 
 	mu    sync.Mutex
 	cache map[string]typesResult

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"io"
@@ -54,16 +55,17 @@ type listedModule struct {
 	Replace            *struct{ Path, Version, Dir string }
 }
 
-// listedPackage is a package of an import as go list answers it.
+// listedPackage is a package of an import, or one it depends on, as go list
+// answers it.
 type listedPackage struct {
 	ImportPath, Name string
 	Module           *listedModule
 }
 
-// listImports asks go list, in the build directory dir, which package and
-// module each of the import paths is.
-func (c *Compiler) listImports(dir string, paths []string) ([]listedPackage, error) {
-	out, err := c.goList(dir, c.buildSiteEnv())(paths...)
+// listDeps asks go list, in the build directory dir, which package and module
+// each of the import paths is, and each package they depend on.
+func (c *Compiler) listDeps(dir string, paths []string) ([]listedPackage, error) {
+	out, err := c.goList(dir, c.buildSiteEnv())(append([]string{"-deps"}, paths...)...)
 	if err != nil {
 		return nil, fmt.Errorf("error: go list failed: %w", err)
 	}
@@ -80,61 +82,163 @@ func (c *Compiler) listImports(dir string, paths []string) ([]listedPackage, err
 	}
 }
 
-// modulesRead says which modules the listed imports were read from and why. own
-// is the module of the .wsk file when the program imports it, and um its go.mod
-// when its versions are used; either may be nil.
-func (c *Compiler) modulesRead(listed []listedPackage, own, um *userModule) []GoModule {
-	var out []GoModule
-	seen := map[string]bool{}
+// GoDeps answers, for each package outside the standard library that the Go
+// imports of gp's program are built from, what it is read from: its module, the
+// version, and what replaces it. Two programs with the same answer for a
+// package are built with the same code of it. It is nil where gp was not read
+// in a build.
+func GoDeps(gp types.GoPackages) map[string]string {
+	if pkgs, ok := gp.(*goPackages); ok {
+		return pkgs.deps
+	}
+	return nil
+}
+
+// depsOf is what GoDeps answers for the listed packages.
+func depsOf(listed []listedPackage) map[string]string {
+	deps := map[string]string{}
 	for _, p := range listed {
 		m := p.Module
-		if m == nil || seen[m.Path] || m.Path == whiskerModulePath {
+		if m == nil || m.Path == whiskerModulePath {
 			continue
 		}
-		seen[m.Path] = true
-		read := GoModule{Path: m.Path, Version: m.Version}
+		from := m.Path
+		if m.Version != "" {
+			from += " " + m.Version
+		}
 		if r := m.Replace; r != nil {
-			read.Version = ""
+			from = m.Path + " => "
 			if r.Version != "" {
-				read.Version = m.Version
-				read.ReplacedBy = r.Path + " " + r.Version
+				from += r.Path + " " + r.Version
 			} else {
-				read.ReplacedBy = r.Dir
+				from += r.Dir
 			}
 		}
-		switch {
-		case own != nil && m.Path == own.path:
-			read.Version, read.Why = "", "this program's own module, read from "+own.dir
-		case read.ReplacedBy != "" && um != nil:
-			read.Why = fmt.Sprintf("replaced by %s, as %s says", read.ReplacedBy, um.goMod())
-		case c.pinnedIn(m.Path) != "":
-			read.Why = "the version that @" + c.pinnedIn(m.Path) + " names"
-		case um != nil && um.requireVersions[m.Path] == m.Version:
-			read.Why = "the version that " + um.goMod() + " requires"
-		case um != nil && um.requireVersions[m.Path] != "":
-			read.Why = fmt.Sprintf("%s requires %s, and the other requirements and @ versions make it this one", um.goMod(), um.requireVersions[m.Path])
-		default:
-			read.Why = "chosen by Go, as no @version is given"
+		deps[p.ImportPath] = from
+	}
+	return deps
+}
+
+// pinnedModules answers, for each module that an import with an @ is read
+// from, what the @ names, by the module go list answers for the package and not
+// by how its path starts: a module may lie below another's.
+func (c *Compiler) pinnedModules(listed []listedPackage) map[string]string {
+	pinned := map[string]string{}
+	for _, p := range listed {
+		if v := c.goPins[p.ImportPath]; v != "" && p.Module != nil {
+			pinned[p.Module.Path] = v
 		}
-		out = append(out, read)
+	}
+	return pinned
+}
+
+// checkPins refuses a build that reads another version of a module than an
+// import names with @, because something else of it requires that one: what was
+// asked for is not what would be checked or run.
+func (c *Compiler) checkPins(dir string, listed []listedPackage) error {
+	for _, p := range listed {
+		m, named := p.Module, c.goPins[p.ImportPath]
+		if m == nil || named == "" || m.Version == named {
+			continue
+		}
+		// What is named may be a branch, a commit or latest, which says a
+		// version only when asked.
+		cmd := c.goCommand(dir, "list", "-m", "-f", "{{.Version}}", m.Path+"@"+named)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("error: Cannot read which version %s@%s is: %w", m.Path, named, err)
+		}
+		if strings.TrimSpace(out.String()) == m.Version {
+			continue
+		}
+		by := ""
+		if requirers := c.requirersOf(dir, m.Path+"@"+m.Version); requirers != "" {
+			by = ", which " + requirers + " requires"
+		}
+		return fmt.Errorf("error: an import names %s@%s, but the build reads %s %s%s\n"+
+			"error: a build holds one version of a module: name that one, or use versions of what requires it that do not", p.ImportPath, named, m.Path, m.Version, by)
+	}
+	return nil
+}
+
+// requirersOf answers the modules that require module@version in the build of
+// dir, as far as go mod graph says, or "".
+func (c *Compiler) requirersOf(dir, required string) string {
+	cmd := c.goCommand(dir, "mod", "graph")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if cmd.Run() != nil {
+		return ""
+	}
+	var by []string
+	for line := range strings.Lines(out.String()) {
+		// The build module has no version, and requires all it reads.
+		if from, to, ok := strings.Cut(strings.TrimSpace(line), " "); ok && to == required && strings.Contains(from, "@") {
+			by = append(by, from)
+		}
+	}
+	slices.Sort(by)
+	return strings.Join(by[:min(len(by), 3)], " and ")
+}
+
+// modulesRead says which modules the listed imports were read from and why, and
+// which of the modules they depend on were read at another version than the
+// go.mod requires. own is the module of the .wsk file when the program imports
+// it, um its go.mod when its versions are used, and file its go.mod whether or
+// not they are; each may be nil.
+func (c *Compiler) modulesRead(listed []listedPackage, paths []string, own, um, file *userModule) []GoModule {
+	var out []GoModule
+	seen := map[string]bool{}
+	pinned := c.pinnedModules(listed)
+	requires := func(path string) string {
+		if file == nil {
+			return ""
+		}
+		return file.requireVersions[path]
+	}
+	// The imports first: a module they are read from is said even where its
+	// version is as go.mod has it.
+	for _, direct := range []bool{true, false} {
+		for _, p := range listed {
+			m := p.Module
+			if m == nil || seen[m.Path] || m.Path == whiskerModulePath || direct != slices.Contains(paths, p.ImportPath) {
+				continue
+			}
+			read := GoModule{Path: m.Path, Version: m.Version}
+			if r := m.Replace; r != nil {
+				read.Version = ""
+				if r.Version != "" {
+					read.Version = m.Version
+					read.ReplacedBy = r.Path + " " + r.Version
+				} else {
+					read.ReplacedBy = r.Dir
+				}
+			}
+			other := requires(m.Path) != "" && m.Replace == nil && requires(m.Path) != m.Version
+			if !direct && !other {
+				continue
+			}
+			seen[m.Path] = true
+			switch {
+			case own != nil && m.Path == own.path:
+				read.Version, read.Why = "", "this program's own module, read from "+own.dir
+			case read.ReplacedBy != "" && um != nil:
+				read.Why = fmt.Sprintf("replaced by %s, as %s says", read.ReplacedBy, um.goMod())
+			case pinned[m.Path] != "":
+				read.Why = "the version that @" + pinned[m.Path] + " names"
+			case um != nil && requires(m.Path) == m.Version:
+				read.Why = "the version that " + um.goMod() + " requires"
+			case other:
+				read.Why = fmt.Sprintf("%s requires %s, and the other requirements and @ versions make it this one", file.goMod(), requires(m.Path))
+			default:
+				read.Why = "chosen by Go, as no @version is given"
+			}
+			out = append(out, read)
+		}
 	}
 	slices.SortFunc(out, func(a, b GoModule) int { return strings.Compare(a.Path, b.Path) })
 	return out
-}
-
-// pinnedIn answers the version the program names with @ for an import of the
-// module path, or "".
-func (c *Compiler) pinnedIn(module string) string {
-	var pinned []string
-	for p := range c.goPins {
-		if p == module || strings.HasPrefix(p, module+"/") {
-			pinned = append(pinned, p)
-		}
-	}
-	if len(pinned) == 0 {
-		return ""
-	}
-	return c.goPins[slices.Min(pinned)]
 }
 
 // refuseCopyBeside refuses an import that would be read from a published
@@ -143,14 +247,15 @@ func (c *Compiler) pinnedIn(module string) string {
 // go.mod, say. Read without a word, the answer would be about other code than
 // the files beside the program. An import of a module whose version an @ names
 // is what the program asked for.
-func (c *Compiler) refuseCopyBeside(srcPath string, listed []listedPackage) error {
+func (c *Compiler) refuseCopyBeside(srcPath string, listed []listedPackage, paths []string) error {
 	abs, err := filepath.Abs(srcPath)
-	if err != nil || hasGoModAbove(filepath.Dir(abs)) {
+	if err != nil || c.asIs || hasGoModAbove(filepath.Dir(abs)) {
 		return nil
 	}
+	pinned := c.pinnedModules(listed)
 	for _, p := range listed {
 		m := p.Module
-		if m == nil || m.Path == whiskerModulePath || c.pinnedIn(m.Path) != "" || p.Name == "main" {
+		if !slices.Contains(paths, p.ImportPath) || m == nil || m.Path == whiskerModulePath || pinned[m.Path] != "" || p.Name == "main" {
 			continue
 		}
 		rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p.ImportPath, m.Path), "/"))
@@ -216,6 +321,11 @@ func holdsPackage(dir, name string) bool {
 	for _, e := range entries {
 		file := e.Name()
 		if e.IsDir() || isHidden(file) || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		// One a build leaves out, as a generator marked //go:build ignore,
+		// is no part of the package.
+		if match, err := build.Default.MatchFile(dir, file); err != nil || !match {
 			continue
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file), nil, parser.PackageClauseOnly)

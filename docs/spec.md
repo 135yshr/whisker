@@ -4992,19 +4992,28 @@ print(toString(j.marshal({"name": "whisker"})))     // {"name":"whisker"}
 ```
 
 **Versions and side effects.** A path that names a version with `@` reads that
-one: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`. With no `@`,
-a `.wsk` file under a `go.mod` (the first found going up from its directory)
-that requires the module of the package, directly or as `// indirect`, or
-replaces it, reads what that `go.mod` gives: the version it requires, or the
-module or directory it replaces it with, whether or not the program imports a
-package of the `go.mod`'s own module. All of its requirements and replaces are
-then taken, and its `go.sum`, so that Go settles on the versions it does for the
-module; an `@` version, of this import or of another, can still move them, as
-`go get` does. With no `go.mod`, or with one that says nothing of the module,
-the version is the toolchain's choice, the latest release. A `go.mod` that
-would have to be read for this and cannot be is an error, which naming a version
-with `@` avoids. The whisker source tree's own `go.mod` is not used. What was
-read is [said](#go-modules-read).
+one: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`. With no `@`, a
+`.wsk` file under a `go.mod` (the first found going up from its directory) that
+requires the module of the package, directly or as `// indirect`, or replaces
+it, reads what that `go.mod` gives: the version it requires, or the module or
+directory it replaces it with, whether or not the program imports a package of
+the `go.mod`'s own module. All of its requirements and replaces are then taken,
+and its `go.sum`, so that Go settles on the versions it does for the module; an
+`@` version of another import can still move them, as `go get` does. A build
+holds one version of a module, so when something else it reads requires another
+version than an `@` names, the program is refused, naming what requires it. A
+requirement of the `go.mod` that cannot be read (a private module with no
+access to it, a `replace` to a directory that is not there) stops the build,
+even where nothing of the program imports that module, since leaving it out
+could change the versions of the others: the error names it. With no `go.mod`,
+or with one that says nothing of the module, the version is the toolchain's
+choice, the latest release. A `go.mod` that would have to be read for this and
+cannot be is an error, which naming a version with `@` avoids. The whisker
+source tree's own `go.mod` is not used. What was read is
+[said](#go-modules-read).
+
+A package imported and never called is still imported, for what its `init`
+does, as Go's `import _` is: `import go "image/png"` registers the format.
 
 **A copy of a library.** With no `go.mod` above a `.wsk` file, an import with no
 `@` is read from the published module. When the directory of the file, or one
@@ -5013,8 +5022,10 @@ import path puts it below), the published code is likely not what was meant: a
 copy of a library with no `go.mod`, say. The import is refused, by `run` and
 `build` as by `check`, with the two ways to say which is meant: `go mod init
 <path>` there, which reads the files, or a version named with `@`.
-A package imported and never called is still imported, for what its `init`
-does, as Go's `import _` is: `import go "image/png"` registers the format.
+Not every copy is caught: one in a directory below the `.wsk` file's, unless
+the import path puts it there, or one with a `go.mod` above the file that is
+another module's, is passed by, and the published module is read. What was read
+is [said](#go-modules-read).
 
 **Your own module.** A `.wsk` file that sits inside a Go module may import that
 module's own packages, by their full import path. Given `example.com/app` with a
@@ -5089,7 +5100,9 @@ A command that reports on a program's Go
 (`check`, `verify`, `test`, `guard`, `prove` and `export lean`) says, on its
 error stream, each module other than the standard library's that the imports
 were read from: the version and what chose it, or the directory, for the
-program's own module and for one a `replace` points at a directory.
+program's own module and for one a `replace` points at a directory. A module
+that is only depended on is said too where the version read is not the one the
+`go.mod` requires.
 
 ```text
 Go module example.com/app: this program's own module, read from /home/me/app

@@ -365,3 +365,21 @@ func TestGuardReportsAnErrorThatNamesAnotherOne(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// A revision whose copy of a library had no go.mod is read as the module the
+// go.mod written since names: check -since does not refuse the old side, and
+// does not name the directory it reads it in.
+func TestGuardReadsARevisionOfACopyThatHadNoGoMod(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		"dep.go":   "package dep\n\nfunc Scale(n int) int { return n * 2 }\n",
+		"main.wsk": "import go \"example.com/dep\"\n\nfn scaled(n Int) Int\n  ensures result == dep.scale(n)\n{\n  dep.scale(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/dep\n\ngo 1.27\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+	if code != 0 || strings.Contains(errs, "whisker-guard-") || !strings.Contains(out, "No declarations loosened") {
+		t.Errorf("code %d\n%s%s", code, out, errs)
+	}
+}

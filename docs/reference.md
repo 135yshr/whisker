@@ -570,8 +570,9 @@ import go yml "gopkg.in/yaml.v3"  // renamed
 ```
 
 An import with no `@version` reads the version that the `go.mod` above the file
-requires or replaces its module with, and the latest release where there is none;
-an `@version` always wins. See [Versions and side
+requires or replaces its module with, and the latest release where there is none.
+An `@version` is what is read, or the program is refused: a build holds one
+version of a module, and something else may require another. See [Versions and side
 effects](spec.md#importing-a-go-package).
 
 The compiler reads the types of the Go packages a program imports, and checks a
