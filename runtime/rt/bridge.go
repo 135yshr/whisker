@@ -21,6 +21,17 @@ import (
 // the next call untouched, so a library does not have to be understood to be
 // used.
 
+// Making a Whisker value of a Go one runs no method of the Go value but these,
+// which package goeffect judges of a function before a pure one may call it:
+//
+//   - Error of a trailing error that is not nil (resultOf, withOuts: HeldError);
+//   - what fmt.Sprint runs of the key of a map (readGo);
+//   - what %v runs of a value panicked with (callAndRecover);
+//   - Is and Unwrap of the standard library's errors, where errors are compared
+//     (errorIs).
+//
+// A method added here is to be judged there.
+
 // callTimeoutForBridge bounds a call that takes a context of its own making.
 const callTimeoutForBridge = 30 * time.Second
 
@@ -510,9 +521,8 @@ func fromGoWalk(rv reflect.Value, w *walk) Value {
 	return v
 }
 
-// bytesType is []byte itself, not a type declared as one, which is a Go value
-// and may be asked whether it is ().
-var bytesType = reflect.TypeFor[[]byte]()
+// byteType is byte, the element of a slice that is read as text.
+var byteType = reflect.TypeFor[byte]()
 
 // worthKeeping reports whether the Go value a Whisker one was read out of is worth
 // keeping alongside what was read.
@@ -632,8 +642,9 @@ func readGo(rv reflect.Value, w *walk) Value {
 		return NewString(rv.String())
 	case reflect.Slice, reflect.Array:
 		if rv.Kind() == reflect.Slice && rv.IsNil() {
-			// A []byte is a String to the checker, which is never ().
-			if rv.Type() == bytesType {
+			// A slice of bytes, declared as a type or not, is a String to
+			// the checker, which is never ().
+			if rv.Type().Elem() == byteType {
 				return NewString("")
 			}
 			return NewUnit()
@@ -666,7 +677,9 @@ func readGo(rv reflect.Value, w *walk) Value {
 		// keeps its state to itself — a decimal, an address. Read, it would be
 		// an empty Dict, every one equal to every other; held, it is itself.
 		if heldWhole(rv.Type()) {
-			return NewOpaque(opaqueName(rv), rv.Interface())
+			// It is named by its type: its String is not run, which is Go that
+			// nothing asked for, and was not judged.
+			return NewOpaque(rv.Type().String(), rv.Interface())
 		}
 		return structToMap(rv, w)
 	}
@@ -718,15 +731,6 @@ func heldWhole(t reflect.Type) bool {
 		}
 	}
 	return true
-}
-
-// opaqueName names a held record for a reader: its type, and what it says of
-// itself when it can say.
-func opaqueName(rv reflect.Value) string {
-	if s, ok := rv.Interface().(fmt.Stringer); ok {
-		return fmt.Sprintf("%s %s", rv.Type(), s.String())
-	}
-	return rv.Type().String()
 }
 
 // structToMap reads a record's exported fields as a Dict, under the names a

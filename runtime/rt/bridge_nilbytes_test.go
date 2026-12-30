@@ -14,6 +14,11 @@ func TestANilByteSliceIsTheEmptyText(t *testing.T) {
 	if got := FromGo(lines).String(); got != NewList(NewString("")).String() {
 		t.Errorf("a nil []byte in a list: %s", got)
 	}
+	type raw []byte
+	var declared raw
+	if got := FromGo(declared); got.String() != "" || got.Type() != NewString("").Type() {
+		t.Errorf("FromGo(nil of a declared byte slice) = %v", got)
+	}
 	var strs []string
 	if got := FromGo(strs).String(); got != NewUnit().String() {
 		t.Errorf("FromGo(nil []string) = %s", got)

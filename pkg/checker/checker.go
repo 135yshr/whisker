@@ -1973,6 +1973,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			if m.Sentinel {
 				c.info.GoSentinels[e] = m
 			}
+			if m.Effect != "" {
+				c.noteEffect(e.Token.Pos, fmt.Sprintf("read %s, which has side effects (%s)", ast.ExprStringSpelled(e), m.Effect))
+			}
 			return m.Type
 		}
 		if !c.calledMembers[e] {

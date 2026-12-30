@@ -219,8 +219,9 @@ func TestARecordWithNothingToReadIsHeldWhole(t *testing.T) {
 	if _, ok := made.(*rt.Opaque); !ok {
 		t.Fatalf("got %T %s, want it held", made, made)
 	}
-	if !strings.Contains(made.String(), "vault#3") {
-		t.Errorf("shows as %q, want what it says of itself", made.String())
+	// Its own String is not run: the type alone names it.
+	if strings.Contains(made.String(), "vault#3") || !strings.Contains(made.String(), "vault") {
+		t.Errorf("shows as %q, want its type alone", made.String())
 	}
 	if got := rt.CallMember(made, "size"); got.String() != "3" {
 		t.Errorf("size: got %q", got.String())

@@ -197,7 +197,7 @@ func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 		}
 		for _, p := range append(slices.Clone(res.f.Params), res.f.Results...) {
 			if holdsBytes(p.Type) {
-				return nil, &Rejection{At: res.f.At, Reason: "a slice of bytes is not read where Whisker hands one to Go or Go one to Whisker, which reads a nil one as no value", Via: []string{res.f.Qualified}}
+				return nil, &Rejection{At: res.f.At, Reason: "a slice of bytes is not read where Whisker hands one to Go or Go one to Whisker, which does not tell a nil one from an empty one as Go does", Via: []string{res.f.Qualified}}
 			}
 		}
 	}

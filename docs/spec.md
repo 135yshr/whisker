@@ -4879,6 +4879,9 @@ re := regexp.mustCompile("[0-9]+")
 print(re.findString("abc 123 def"))     // 123
 ```
 
+A value held whole is shown as its type, `<regexp.Regexp>`: its own `String`
+method is not run to show it. Call it where the text is wanted.
+
 What is read also remembers what it was read out of, so it can still be called
 on and handed to the next call as itself:
 
@@ -4921,12 +4924,13 @@ an error.
 
 Go has a nil and Whisker does not. What Go gives back as nothing (a function
 with no result, a nil pointer, interface, slice or map) arrives as the unit
-value `()`, but a nil `[]byte`, which is a `String` and arrives as `""`. A
-`List`, a `Dict` or a Go value may be compared with `()` for that (`xs == ()`),
-the one comparison between different types that is allowed; a value of any
-other type is never `()`, so asking is a compile error, and a `Dynamic` is
-asked `== ()` or settled first. JSON is read the same way: a `null` is `()`,
-and `()` is written as `null`.
+value `()`, but a nil slice of bytes (a `[]byte`, or a type declared as one),
+which is a `String` and arrives as `""`. A `[]byte` that arrived so and is
+given back to Go is an empty one, not nil. A `List`, a `Dict` or a Go value may
+be compared with `()` for that (`xs == ()`), the one comparison between
+different types that is allowed; a value of any other type is never `()`, so
+asking is a compile error, and a `Dynamic` is asked `== ()` or settled first.
+JSON is read the same way: a `null` is `()`, and `()` is written as `null`.
 
 A Go `uint`, `uint64` or `uintptr` is a `UInt`, whatever its value, so a hash from
 `hash/fnv` or `strconv.parseUint` is a number like any other

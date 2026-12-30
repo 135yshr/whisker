@@ -9,9 +9,11 @@ import (
 	"github.com/135yshr/whisker/internal/short"
 )
 
-// A pure function may not call Go whose result runs Go with side effects when
-// it is converted: the String of a Stringer, the Error of an error.
-func TestCheckRefusesGoWhoseTextMethodsHaveEffects(t *testing.T) {
+// A pure function may not call Go that the bridge runs a method of with a side
+// effect to read what it gives: the Error of a trailing error, or what fmt
+// writes of the key of a map, which a variable read may hold too. A String the
+// bridge does not run is no reason to refuse.
+func TestCheckJudgesWhatTheBridgeRunsOfAGoValue(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
@@ -22,29 +24,47 @@ func TestCheckRefusesGoWhoseTextMethodsHaveEffects(t *testing.T) {
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 )
 
-type str struct{}
+func touch() { _, _ = os.Create("`+filepath.ToSlash(mark)+`") }
 
-func (str) String() string { _, _ = os.Create("`+filepath.ToSlash(mark)+`"); return "x" }
+type str struct{ n int }
+
+func (str) String() string { touch(); return "x" }
+
+type key struct{ n int }
+
+func (key) String() string { touch(); return "x" }
 
 type bad struct{}
 
-func (bad) Error() string { _, _ = os.Create("`+filepath.ToSlash(mark)+`"); return "x" }
+func (bad) Error() string { touch(); return "x" }
 
 func Info(s string) fmt.Stringer { return str{} }
 
 func Fail(s string) error { return bad{} }
+
+func Wrapped(s string) error { return &url.Error{Op: "a", URL: s, Err: bad{}} }
+
+var Table = map[key]int{{1}: 1}
 `)
-	for name, call := range map[string]string{"info.wsk": "lib.info(s)", "fail.wsk": "lib.fail(s)"} {
-		writeGuardFile(t, dir, name, "import go \"example.com/app/lib\"\n\nfn f(s String) Bool\n  ensures result\n{\n  _ := "+call+"\n  true\n}\n")
-		out, errs, code := checkIn(t, "-no-lean", filepath.Join(dir, name))
+	file := func(name, expr string) string {
+		writeGuardFile(t, dir, name, "import go \"example.com/app/lib\"\n\nfn f(s String) Bool\n  ensures result\n{\n  _ := "+expr+"\n  true\n}\n")
+		return filepath.Join(dir, name)
+	}
+	for name, expr := range map[string]string{"fail.wsk": "lib.fail(s)", "wrapped.wsk": "lib.wrapped(s)", "table.wsk": "lib.table"} {
+		out, errs, code := checkIn(t, "-no-lean", file(name, expr))
 		if code == 0 || !strings.Contains(out+errs, "side effects") {
 			t.Errorf("%s: exit %d:\n%s%s", name, code, out, errs)
 		}
 	}
+	out, errs, code := checkIn(t, "-no-lean", file("info.wsk", "lib.info(s)"))
+	if code != 0 {
+		t.Errorf("info.wsk: exit %d:\n%s%s", code, out, errs)
+	}
 	if _, err := os.Stat(mark); err == nil {
-		t.Error("the method with a side effect was run")
+		t.Error("a method with a side effect was run")
 	}
 }

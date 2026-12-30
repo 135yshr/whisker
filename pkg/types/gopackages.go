@@ -38,6 +38,9 @@ type GoMember struct {
 	// declared `var ErrX = errors.New("message")` that nothing assigns: its
 	// Type is String, and its value is Message, what its Error method says.
 	Sentinel bool
+	// Effect says why reading a variable may have effects, and is "" when it
+	// has none: what reads it as a Whisker value may run Go of it.
+	Effect string
 	// SentinelPkg, SentinelPkgName and SentinelName are the import path and
 	// the name of the package, and the name, of the sentinel a Sentinel is
 	// where it is another name of one of the standard library's
