@@ -101,7 +101,7 @@ func (s *shape) onResult(typ int, suffix, says string, claim func(v string) stri
 		ensures = "match result { Ok(v) => " + claim("v") + ", Err(_) => true }"
 	}
 	c := s.candidate(typ, s.base+suffix, says, result, requires, ensures, s.invoke(""), used...)
-	c.Whole = !s.f.Fails
+	c.Whole = !s.f.Fails && s.takesAll()
 	return c
 }
 
@@ -174,9 +174,14 @@ func (s *shape) limits() []Candidate {
 	return out
 }
 
+// takesAll reports whether s.bounds, which a claim of the result requires,
+// leaves out none of the numbers the call is tried on.
+func (s *shape) takesAll() bool { return slices.Equal(s.bounds, s.wide) }
+
 // require is c with one more requires.
 func (s *shape) require(c Candidate, clause string) Candidate {
 	c.Source = strings.Replace(c.Source, "  ensures ", "  requires "+clause+"\n  ensures ", 1)
+	c.Whole = false
 	return c
 }
 
@@ -419,7 +424,7 @@ func (s *shape) agreements() []Candidate {
 			continue
 		}
 		c := s.candidate(Agreement, s.base+"AgreesWith"+capital(g.Name), "answers as "+g.Name+" does", result, s.bounds, same(s.f, "result", s.call(g, s.args(""))), s.invoke(""))
-		c.Whole, c.Partner = true, g.Key()
+		c.Whole, c.Partner = s.takesAll(), g.Key()
 		out = append(out, c)
 	}
 	// RuneWidth is StringWidth of a text of that one character.

@@ -72,3 +72,39 @@ func TestNoComparisonIsClaimedNotNegative(t *testing.T) {
 		}
 	}
 }
+
+// "Does not stop" goes unsaid only where another claim says it: one tried on
+// every input the call was, each of which ended.
+func TestDoesNotStopIsSaidUnlessAnotherClaimSaysIt(t *testing.T) {
+	t.Parallel()
+	stops := Candidate{Name: "fDoesNotStop", Says: "does not stop", Stops: true}
+	whole := Candidate{Name: "fAgrees", Says: "agrees", Whole: true}
+	for _, c := range []struct {
+		name        string
+		stops, part Trial
+		said        bool
+	}{
+		{"all ran", Trial{Cases: 200}, Trial{Cases: 200}, false},
+		{"some of its inputs did not end", Trial{Cases: 200, Slow: 2}, Trial{Cases: 200}, true},
+		{"some of the other's did not end", Trial{Cases: 200}, Trial{Cases: 198, Slow: 2}, true},
+		{"the other ran fewer", Trial{Cases: 200}, Trial{Cases: 150}, true},
+	} {
+		var out strings.Builder
+		Result{Count: 200, Tried: []Tried{{Func: Func{Name: "F"}, Candidates: []Candidate{stops, whole}, Trials: []Trial{c.stops, c.part}}}}.Write(&out)
+		if said := strings.Contains(out.String(), "fDoesNotStop: "); said != c.said {
+			t.Errorf("%s: said %v:\n%s", c.name, said, out.String())
+		}
+	}
+	// A claim that requires more of its inputs than the call takes says
+	// nothing of the others.
+	number := Type{Kind: Int}
+	text := Type{Kind: String}
+	pkg := Package{Path: "example.com/m/n", Name: "n"}
+	pad := Func{Name: "Pad", Params: []Type{text, number}, Result: &text}
+	pkg.Funcs = []Func{pad}
+	for _, c := range Candidates(pkg, pad) {
+		if c.Whole {
+			t.Errorf("%s takes no negative width, and says it of the whole:\n%s", c.Name, c.Source)
+		}
+	}
+}

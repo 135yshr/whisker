@@ -99,8 +99,13 @@ func of(fs []found, classes ...Class) []found {
 // stop is not said again where another claim of every input held.
 func held(fs []found) []found {
 	out := of(fs, Held)
-	whole := slices.ContainsFunc(out, func(f found) bool { return f.c.Whole && !f.c.Stops })
-	return slices.DeleteFunc(out, func(f found) bool { return whole && f.c.Stops })
+	// Another claim says it only where it was tried on all the inputs "does
+	// not stop" was, and every one of both ended.
+	return slices.DeleteFunc(out, func(stop found) bool {
+		return stop.c.Stops && stop.t.Slow == 0 && slices.ContainsFunc(fs, func(f found) bool {
+			return f.c.Whole && !f.c.Stops && f.class == Held && f.t.Slow == 0 && f.t.Cases >= stop.t.Cases
+		})
+	})
 }
 
 // look are the claims a few inputs broke, those fewest broke first.
