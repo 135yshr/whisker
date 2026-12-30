@@ -2,6 +2,8 @@ package goeffect
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -12,8 +14,8 @@ import (
 //
 // It is judged as a function is, but in one respect: it may read a package
 // variable of plain memory (numbers, texts, a big.Int) that a function of its
-// package may change. It cannot itself change one, and neither can a pure
-// function, so while only those run what it says stays the same; what an effect
+// package may change, where the use is a plain read of it (plainRead). So it cannot
+// itself change one, and neither can a pure function, and while only those run what it says stays the same; what an effect
 // of the program changed is then seen in the text, as it is in what a pointer
 // held leads to. A variable that may hold a function or a value of an interface
 // is no such one: what is put there later is not read here.
@@ -69,6 +71,128 @@ func plain(t types.Type) bool {
 	})
 }
 
+// plainRead reports whether the use of a package variable at id, parents being
+// the nodes around it, does no more than read numbers and texts out of it: it
+// changes nothing, and gives no one a hold of the memory. The uses are those
+// listed here, and any other is not one.
+func plainRead(p *pkg, id *ast.Ident, parents []ast.Node) bool {
+	var e ast.Expr = id
+	i := len(parents) - 1
+	if i >= 0 {
+		if sel, ok := parents[i].(*ast.SelectorExpr); ok && sel.Sel == id {
+			e = sel // written pkg.Var
+			i--
+		}
+	}
+	// The part of the variable that is used.
+part:
+	for ; i >= 0; i-- {
+		switch up := parents[i].(type) {
+		case *ast.ParenExpr:
+			e = up
+		case *ast.StarExpr:
+			e = up
+		case *ast.IndexExpr:
+			if up.X != e {
+				break part
+			}
+			e = up
+		case *ast.SelectorExpr:
+			if s := p.info.Selections[up]; s == nil || s.Kind() != types.FieldVal {
+				break part
+			}
+			e = up
+		default:
+			break part
+		}
+	}
+	if i < 0 {
+		return false
+	}
+	t := typeOf(p, e)
+	flat := isFlat(t)
+	switch up := parents[i].(type) {
+	case *ast.BinaryExpr:
+		return true
+	case *ast.UnaryExpr:
+		return flat && up.Op != token.AND
+	case *ast.IndexExpr, *ast.ReturnStmt, *ast.ValueSpec, *ast.CompositeLit, *ast.KeyValueExpr,
+		*ast.IfStmt, *ast.ForStmt, *ast.SwitchStmt, *ast.CaseClause:
+		return flat
+	case *ast.AssignStmt:
+		return flat && slices.Contains(up.Rhs, e)
+	case *ast.SliceExpr:
+		b, ok := t.Underlying().(*types.Basic)
+		return ok && (up.X != e || b.Info()&types.IsString != 0)
+	case *ast.RangeStmt:
+		if up.X != e {
+			return false
+		}
+		if m, ok := t.Underlying().(*types.Map); ok {
+			return isFlat(m.Key()) && isFlat(m.Elem())
+		}
+		el := elem(t)
+		return flat || el != nil && isFlat(el)
+	case *ast.SelectorExpr:
+		// A method of it, which is given a copy, or is known to change nothing.
+		s := p.info.Selections[up]
+		if s == nil || s.Kind() != types.MethodVal {
+			return false
+		}
+		fn := s.Obj().(*types.Func)
+		if i > 0 && isBig(fn) && slices.Contains(bigTells, fn.Name()) {
+			call, ok := parents[i-1].(*ast.CallExpr)
+			return ok && call.Fun == up
+		}
+		return flat && !takesPointer(s)
+	case *ast.CallExpr:
+		if b := p.builtin(up); b == "len" || b == "cap" {
+			return true
+		}
+		at := slices.Index(up.Args, e)
+		if at < 0 || flat {
+			return at >= 0
+		}
+		sel, ok := up.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		s := p.info.Selections[sel]
+		if s == nil || s.Kind() != types.MethodVal {
+			return false
+		}
+		return readsArgument(s.Obj().(*types.Func), at)
+	}
+	return false
+}
+
+// isFlat reports whether a copy of a value of type t shares no memory with it but
+// that of texts, which nothing changes: a number, a text, and arrays and structs of
+// them.
+func isFlat(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Tuple: // v, ok := m[k]
+		for v := range u.Variables() {
+			if !isFlat(v.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Basic:
+		return u.Kind() != types.UnsafePointer && u.Kind() != types.Invalid
+	case *types.Array:
+		return isFlat(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !isFlat(f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // bigReads are the methods of big.Int that read the numbers they are given, and
 // neither change them nor keep them, and bigPair those of which the last is one
 // they change.
@@ -76,6 +200,9 @@ var (
 	bigReads = []string{"Abs", "Add", "And", "AndNot", "Cmp", "CmpAbs", "Div", "Exp", "Lsh", "Mod", "ModInverse", "ModSqrt", "Mul",
 		"Neg", "Not", "Or", "Quo", "Rem", "Rsh", "Set", "SetBit", "Sqrt", "Sub", "Xor"}
 	bigPair = []string{"QuoRem", "DivMod"}
+	// bigTells are those that tell a number or a text of what they are called on.
+	bigTells = []string{"Bit", "BitLen", "Cmp", "CmpAbs", "Int64", "IsInt64", "IsUint64", "Sign", "String", "Text",
+		"TrailingZeroBits", "Uint64"}
 	// bigGives are those that give what they are called on, or nil.
 	bigGives = append([]string{"Binomial", "MulRange", "SetInt64", "SetUint64", "SetBytes"},
 		slices.DeleteFunc(slices.Clone(bigReads), func(name string) bool { return name == "Cmp" || name == "CmpAbs" })...)
@@ -84,7 +211,7 @@ var (
 // isBig reports whether fn is a method of big.Int.
 func isBig(fn *types.Func) bool {
 	name, _ := stdName(fn)
-	return fn.Pkg().Path() == "math/big" && name == "Int."+fn.Name()
+	return fn.Pkg() != nil && fn.Pkg().Path() == "math/big" && name == "Int."+fn.Name()
 }
 
 // readsArgument reports whether fn, of the standard library, is known to leave

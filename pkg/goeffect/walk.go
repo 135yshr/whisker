@@ -763,18 +763,20 @@ func (w *walk) packageVar(it *item, id *ast.Ident, v *types.Var, parents []ast.N
 	if w.writesOnly {
 		return
 	}
+	// The String of a held value may read a variable that others change (Text).
+	mayRead := w.text && plain(v.Type()) && plainRead(it.p, id, parents)
 	if !w.starting && !it.init {
 		by := p.written[v]
 		if by == nil {
 			by = it.p.written[v]
 		}
-		if by != nil && (!w.text || !plain(v.Type())) {
+		if by != nil && !mayRead {
 			w.fail(at, "it uses the package variable %s, and %s %s", v.Name(), by.At, by.What)
 			return
 		}
 	}
 	if !w.starting && !it.init {
-		if by := w.a.changedBy(p, v); by != nil && (!w.text || !plain(v.Type())) {
+		if by := w.a.changedBy(p, v); by != nil && !mayRead {
 			w.fail(at, "it uses the package variable %s, and what that leads to may be changed (%s)", v.Name(), by.Error())
 			return
 		}

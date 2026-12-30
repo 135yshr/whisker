@@ -614,3 +614,94 @@ type None struct{ n int }`
 		t.Error("a call of the method was judged as its text is")
 	}
 }
+
+// A String that may read a variable its package changes may not change it, by
+// whatever way it gets at its memory: any use but a plain read is refused.
+func TestTextChangesNoPackageVariable(t *testing.T) {
+	const head = `import ("fmt"; "math/big"; "sort"; "strconv"; "strings")
+var _ = fmt.Sprint
+var _ = sort.Ints
+var _ = strconv.Itoa
+var _ = strings.Join
+var _ = big.NewInt
+type box struct{ n int; in struct{ k [2]int } }
+func (b *box) inc() int { b.n++; return b.n }
+func (b box) get() int { return b.n }
+type wrap struct{ box }
+type list []int
+func (l list) bump() int { l[0]++; return l[0] }
+type hold struct{ p *int }
+func bump(p *int) { *p++ }
+func first(b []int) { b[0]++ }
+func add[T ~int](p *T) { *p++ }
+`
+	for _, c := range []struct {
+		decl, body string
+		pure       bool
+	}{
+		{"n int", "p := &n; *p++; return strconv.Itoa(*p)", false},
+		{"n int", "p := &(n); *p++; return strconv.Itoa(*p)", false},
+		{"n int", "bump(&n); return strconv.Itoa(n)", false},
+		{"n int", "f := func(p *int) { *p++ }; f(&n); return strconv.Itoa(n)", false},
+		{"n int", "f := func() { n++ }; f(); return strconv.Itoa(n)", false},
+		{"n int", "add(&n); return strconv.Itoa(n)", false},
+		{"n int", "at := func() *int { return &n }; *at() += 1; return strconv.Itoa(n)", false},
+		{"n int", "h := hold{&n}; *h.p++; return strconv.Itoa(n)", false},
+		{"n int", "h := []*int{&n}; *h[0]++; return strconv.Itoa(n)", false},
+		{"n int", "fmt.Sscan(\"7\", &n); return strconv.Itoa(n)", false},
+		{"n int", "n = 1; return strconv.Itoa(n)", false},
+		{"n int", "n += 1; return strconv.Itoa(n)", false},
+		{"n int", "for n = range 3 {}; return strconv.Itoa(n)", false},
+		{"n int", "for _, n = range []int{1, 2} {}; return strconv.Itoa(n)", false},
+		{"v box", "return strconv.Itoa(v.inc())", false},
+		{"v box", "f := v.inc; return strconv.Itoa(f())", false},
+		{"v box", "return strconv.Itoa((*box).inc(&v))", false},
+		{"v wrap", "return strconv.Itoa(v.inc())", false},
+		{"v box", "p := &v; p.n++; return strconv.Itoa(p.n)", false},
+		{"v box", "p := &v.n; *p++; return strconv.Itoa(*p)", false},
+		{"v box", "b := v.in.k[:]; b[0]++; return strconv.Itoa(b[0])", false},
+		{"v = &box{}", "v.n++; return strconv.Itoa(v.n)", false},
+		{"v = &box{}", "q := v; q.n++; return strconv.Itoa(q.n)", false},
+		{"v = &box{}", "return strconv.Itoa(v.inc())", false},
+		{"s = make([]int, 3)", "b := s; b[0]++; return strconv.Itoa(b[0])", false},
+		{"s = make([]int, 3)", "b := s[1:]; b[0]++; return strconv.Itoa(b[0])", false},
+		{"s = make([]int, 3)", "first(s); return strconv.Itoa(s[0])", false},
+		{"s = make([]int, 3)", "copy(s, []int{s[0] + 1}); return strconv.Itoa(s[0])", false},
+		{"s = make([]int, 3)", "clear(s); return strconv.Itoa(s[0])", false},
+		{"s = make([]int, 0, 9)", "b := append(s, x.n); return strconv.Itoa(b[0])", false},
+		{"s = []int{3, 2, 1}", "sort.Ints(s); return strconv.Itoa(s[0])", false},
+		{"s = []int{1, 2}", "a := s; a[0], a[1] = a[1], a[0]; return strconv.Itoa(a[0])", false},
+		{"s = list{1, 2}", "return strconv.Itoa(s.bump())", false},
+		{"s = [][]int{{1}}", "for _, b := range s { b[0]++ }; return strconv.Itoa(s[0][0])", false},
+		{"s = [][]int{{1}}", "b := s[0]; b[0]++; return strconv.Itoa(s[0][0])", false},
+		{"a [3]int", "b := a[:]; b[0]++; return strconv.Itoa(b[0])", false},
+		{"a [3]int", "for i := range a { p := &a[i]; *p++ }; return strconv.Itoa(a[0])", false},
+		{"a [3]int", "a[1]++; return strconv.Itoa(a[0])", false},
+		{"m = map[int]int{}", "h := m; h[0]++; return strconv.Itoa(h[0])", false},
+		{"m = map[int]int{1: 1}", "h := m; delete(h, 1); return strconv.Itoa(len(m))", false},
+		{"m = map[int]int{1: 1}", "clear(m); return strconv.Itoa(len(m))", false},
+		{"m = map[int]string{}", "h := m; if s, ok := h[x.n]; ok { return s }; h[x.n] = \"a\"; return \"\"", false},
+		{"g = big.NewInt(1)", "g.Add(g, g); return g.String()", false},
+		{"g = big.NewInt(1)", "b := *g; b.Add(&b, big.NewInt(1)); return g.String()", false},
+		{"g = big.NewInt(1)", "b := g.Bits(); b[0]++; return g.String()", false},
+		{"g = big.NewInt(1)", "f := g.Add; f(g, g); return g.String()", false},
+		{"g big.Int", "p := &g; p.Add(p, big.NewInt(1)); return p.String()", false},
+		{"g = []*big.Int{big.NewInt(1)}", "g[0].Add(g[0], g[0]); return g[0].String()", false},
+
+		{"n int", "k := n; k++; if n > 1 && -n < 3 { return strconv.Itoa(k + n) }; return fmt.Sprint(n)", true},
+		{"v box", "b := v; b.n++; return strconv.Itoa(b.n + v.get() + v.in.k[1])", true},
+		{"v = &box{}", "return strconv.Itoa(v.n)", true},
+		{"s = []string{\"a\", \"b\"}", "o := s[0][:1]; for i, t := range s { o += t + s[i] }; return o + strconv.Itoa(len(s))", true},
+		{"m = map[int]string{1: \"a\"}", "if s, ok := m[x.n]; ok { return s }; return \"\"", true},
+		{"g = big.NewInt(1)", "return new(big.Int).Add(big.NewInt(1), g).String() + g.String() + strconv.Itoa(g.Sign())", true},
+	} {
+		name, _, _ := strings.Cut(c.decl, " ")
+		// The package changes the variable, so it is not one that stays as it is.
+		src := head + "var " + c.decl + "\nfunc Change() any { return &" + name + " }\nfunc Set() { v := " + name + "; " + name + " = v }\n" +
+			"type T struct{ n int }\nfunc (x T) String() string { " + c.body + " }\n"
+		a := analyzer(t, map[string]string{"p": src})
+		if effect := a.Text("m/p", "T"); (effect == nil) != c.pure {
+			t.Errorf("var %s: %s\n%v", c.decl, c.body, effect)
+		}
+	}
+}
