@@ -143,7 +143,7 @@ func TestSuggestFindsThePlantedMistakes(t *testing.T) {
 			t.Errorf("%s: %s did not hold:\n%s", c.rightFn, claim, out)
 		}
 	}
-	for _, want := range []string{"stops with: ", "a tab comes first", "may have side effects, so it is never run: Save", "takes a value that cannot be made here: Sort", "which is not a proof"} {
+	for _, want := range []string{"stops with: ", "a tab comes first", "may have side effects, so it is never run: Save", "no exported function makes the value it takes from ones that can be made: Sort", "which is not a proof"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

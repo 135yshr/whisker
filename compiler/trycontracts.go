@@ -30,6 +30,8 @@ type ContractTrials struct {
 	// Interrupted says, of each function whose trial was, why: nothing is
 	// known of it, and another run may tell.
 	Interrupted map[string]*verify.Interrupted
+	// Skipped are the functions TrySuggestions was told not to run.
+	Skipped map[string]bool
 }
 
 // TryContracts builds source, the program of the file at srcPath as it was
@@ -99,9 +101,9 @@ type trialRun struct {
 	count int
 	// values are what the inputs are made of, "" for none in particular.
 	values string
-	// counting has the trial count the inputs that break the contract (see
-	// rttesting.EnvTrialCount).
-	counting bool
+	// counting, when it is not 0, has the trial count the inputs that break
+	// the contract (see rttesting.EnvTrialCount).
+	counting int
 }
 
 // maxTrialValues is how many bytes the text of the values of a trial may be:
@@ -144,7 +146,7 @@ func trialValuesText(v rttesting.TrialValues) string {
 			return string(text)
 		}
 		// Every other one is left out, so that what is kept is from all of them.
-		v.Strings, v.Runes, v.Ints = half(v.Strings), half(v.Runes), half(v.Ints)
+		v.Strings, v.Runes, v.Ints, v.Heads = half(v.Strings), half(v.Runes), half(v.Ints), half(v.Heads)
 	}
 }
 
@@ -195,8 +197,8 @@ func runTrial(bin, fn string, given trialRun) (trial *rttesting.ContractTrial, w
 		rttesting.EnvTrialFunc + "=" + fn,
 		rttesting.EnvTrialValues + "=" + given.values,
 	}
-	if given.counting {
-		env = append(env, rttesting.EnvTrialCount+"=1")
+	if given.counting > 0 {
+		env = append(env, rttesting.EnvTrialCount+"="+strconv.Itoa(given.counting))
 	}
 	err = runAlone(bin, env, &stdout, &stderr)
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {

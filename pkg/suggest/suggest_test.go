@@ -11,6 +11,7 @@ import (
 )
 
 var (
+	module = suggest.Package{Path: "example.com/m", Name: "m"}
 	text   = suggest.Type{Kind: suggest.String}
 	number = suggest.Type{Kind: suggest.Int}
 )
@@ -56,7 +57,7 @@ func TestCandidatesFollowTheTypes(t *testing.T) {
 			[]string{"parseDoesNotStop"}, []string{"parseKeepsInk"}},
 	}
 	for _, c := range cases {
-		got := names(suggest.Candidates("example.com/m", "m", c.f))
+		got := names(suggest.Candidates(module, c.f))
 		for _, w := range c.want {
 			if !slices.Contains(got, w) {
 				t.Errorf("%s: no %s in %v", c.name, w, got)
@@ -73,7 +74,7 @@ func TestCandidatesFollowTheTypes(t *testing.T) {
 func TestAFunctionLeftOutHasNoCandidate(t *testing.T) {
 	t.Parallel()
 	f := suggest.Func{Name: "Save", Params: []suggest.Type{text}, LeftOut: suggest.MayHaveEffects}
-	if got := suggest.Candidates("example.com/m", "m", f); len(got) != 0 {
+	if got := suggest.Candidates(module, f); len(got) != 0 {
 		t.Errorf("got %v", names(got))
 	}
 }
@@ -81,14 +82,14 @@ func TestAFunctionLeftOutHasNoCandidate(t *testing.T) {
 func TestNumbersAreKeptInRange(t *testing.T) {
 	t.Parallel()
 	small := suggest.Type{Kind: suggest.Int, Bits: 8, Unsigned: true}
-	cs := suggest.Candidates("example.com/m", "m", suggest.Func{Name: "Pad", Params: []suggest.Type{text, number}, Result: &text})
+	cs := suggest.Candidates(module, suggest.Func{Name: "Pad", Params: []suggest.Type{text, number}, Result: &text})
 	if got := source(t, cs, "padDoesNotStop"); !strings.Contains(got, "requires n >= -64\n  requires n <= 64\n") {
 		t.Errorf("the claim that it does not stop takes negative numbers:\n%s", got)
 	}
 	if got := source(t, cs, "padKeepsDigits"); !strings.Contains(got, "requires n >= 0\n  requires n <= 64\n  requires len(toRunes(s)) <= n\n") {
 		t.Errorf("only what fits comes back:\n%s", got)
 	}
-	cs = suggest.Candidates("example.com/m", "m", suggest.Func{Name: "Level", Params: []suggest.Type{small}, Result: &text})
+	cs = suggest.Candidates(module, suggest.Func{Name: "Level", Params: []suggest.Type{small}, Result: &text})
 	if got := source(t, cs, "levelDoesNotStop"); !strings.Contains(got, "requires n >= 0\n  requires n <= 255\n") {
 		t.Errorf("a narrow Go integer:\n%s", got)
 	}
@@ -104,7 +105,7 @@ func TestThePackageIsNamedAsAProgramCanWriteIt(t *testing.T) {
 		{"example.com/match", "match", `import go matchPackage "example.com/match"`, "matchPackage.run(s)"},
 		{"example.com/plain", "plain", `import go "example.com/plain"`, "plain.run(s)"},
 	} {
-		got := suggest.Candidates(c.path, c.pkg, f)[0]
+		got := suggest.Candidates(suggest.Package{Path: c.path, Name: c.pkg}, f)[0]
 		if !slices.Contains(got.Imports, c.line) || !strings.Contains(got.Source, c.call) {
 			t.Errorf("%s: %v\n%s", c.path, got.Imports, got.Source)
 		}
@@ -120,7 +121,7 @@ func TestTheProgramIsFormatted(t *testing.T) {
 		{Name: "Decode", Params: []suggest.Type{text}, Result: &text, Fails: true},
 		{Name: "Width", Params: []suggest.Type{{Kind: suggest.Rune}}, Result: &number},
 	} {
-		all = append(all, suggest.Candidates("example.com/m", "m", f)...)
+		all = append(all, suggest.Candidates(module, f)...)
 	}
 	got := suggest.Program(all)
 	if again := formatter.FormatSource(got, "x.wsk"); again != got {
@@ -159,6 +160,8 @@ func TestClassify(t *testing.T) {
 		{"a stop is not a break of the claim", claim, suggest.Trial{Cases: 1000, Stops: 10}, suggest.Stopping},
 		{"nor one of those tried", claim, suggest.Trial{Cases: 150, Stops: 100}, suggest.Few},
 		{"a stop breaks the claim that it does not stop", stops, suggest.Trial{Cases: 1000, Stops: 10}, suggest.Look},
+		{"and is shown however often", stops, suggest.Trial{Cases: 1000, Stops: 900}, suggest.Look},
+		{"a wider claim held", claim, suggest.Trial{Skipped: true}, suggest.Implied},
 		{"not tried", claim, suggest.Trial{Not: "why"}, suggest.Untried},
 		{"stopped by the time limit", claim, suggest.Trial{Undecided: "why"}, suggest.Undecided},
 	}
@@ -174,23 +177,26 @@ func TestClassify(t *testing.T) {
 func TestTheReportAndTheFile(t *testing.T) {
 	t.Parallel()
 	f := suggest.Func{Name: "Clean", Params: []suggest.Type{text}, Result: &text}
-	cs := suggest.Candidates("example.com/m", "m", f)
+	cs := suggest.Candidates(module, f)
 	trials := make([]suggest.Trial, len(cs))
 	for i := range trials {
 		trials[i] = suggest.Trial{Cases: 1000, Broken: 900}
 	}
 	trials[0] = suggest.Trial{Cases: 1000}
-	trials[1] = suggest.Trial{Cases: 1000, Broken: 2, Args: "s = \"e\u0301\"", Said: "x:1:1: broke\n  result = \"e\""}
+	trials[1] = suggest.Trial{Cases: 1000, Broken: 2, Grouped: 2, Shapes: 2, Examples: []suggest.Example{
+		{Args: "s = \"e\u0301\"", Gives: "\"e\"", Of: 1},
+		{Args: "s = \"A\"", Gives: "\"\"", Of: 1},
+	}}
 	r := suggest.Result{Path: "example.com/m", Seed: 1, Count: 1000, Tried: []suggest.Tried{{Func: f, Candidates: cs, Trials: trials}}}
 	var out bytes.Buffer
 	r.Write(&out)
-	for _, want := range []string{"broke on 2 of 1000 inputs (0.20%)", `input: s = "e\u{301}"`, `gives: "e"`, "held on 1000 inputs", "which is not a proof", "cleanKeepsInk 90.00%"} {
+	for _, want := range []string{"broke on 2 of 1000 inputs (0.20%)", "(50% of them)", `input: s = "A"`, `input: s = "e\u{301}"`, `gives: "e"`, "held on 1000 inputs", "which is not a proof", "cleanKeepsInk 90.00%"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}
 	}
-	file := r.File()
-	if !strings.Contains(file, "\nfn cleanDoesNotStop(") || !strings.Contains(file, "\n// fn cleanKeepsLowercase(") || strings.Contains(file, "cleanKeepsInk") {
+	file := r.File(func(string) bool { return true })
+	if !strings.Contains(file, "\nfn cleanDoesNotStop(") || !strings.Contains(file, "\n// fn cleanKeepsDigits(") || strings.Contains(file, "cleanKeepsInk") {
 		t.Errorf("file:\n%s", file)
 	}
 	if formatter.FormatSource(file, "x.wsk") != file {

@@ -16,6 +16,9 @@ const (
 	Bool
 	Rune
 	List
+	// Object is a value of a type of the package, which one of its functions
+	// makes.
+	Object
 )
 
 // Type is a Go type as a candidate reaches it.
@@ -31,11 +34,15 @@ type Type struct {
 	// A value of the plain one is passed where it is taken, but what it gives
 	// is a value of Go's type, which no claim is written of.
 	Named bool
+	// Object is the name of the package's type, for an Object.
+	Object string
 }
 
-// Func is an exported function of a Go package.
+// Func is an exported function of a Go package, or method of one of its types.
 type Func struct {
-	Name   string
+	Name string
+	// Recv is the name of the type a method is of, and "" for a function.
+	Recv   string
 	Params []Type
 	// Result is the one value the function gives, its error apart, and nil
 	// when it gives none, several, or one no claim is written of.
@@ -47,6 +54,28 @@ type Func struct {
 	LeftOut Reason
 }
 
+// Key is the name f is asked for by: a function's own, and a method's after
+// its type's, as `Version.LessThan`.
+func (f Func) Key() string {
+	if f.Recv != "" {
+		return f.Recv + "." + f.Name
+	}
+	return f.Name
+}
+
+// Package is a Go package as suggest reads it.
+type Package struct {
+	Path, Name string
+	// Funcs are the exported functions, and the exported methods of the
+	// exported types, in the order of their keys.
+	Funcs []Func
+	// Makers are, by the name of a type of the package, the function a value
+	// of it is made by.
+	Makers map[string]Func
+	// Literals are the short texts the package's source names, in order.
+	Literals []string
+}
+
 // Reason is why a function is left out.
 type Reason string
 
@@ -56,8 +85,9 @@ const (
 	CannotMake     Reason = "it takes a value that cannot be made here"
 	TakesNothing   Reason = "it takes nothing to generate"
 	MayHaveEffects Reason = "it may have side effects, so it is never run"
+	NoMaker        Reason = "no exported function makes the value it takes from ones that can be made"
 	NotChecked     Reason = "a claim about it does not pass the type checker"
 )
 
 // reasons is the order the reasons are shown in.
-var reasons = []Reason{MayHaveEffects, CannotMake, Generic, TakesNothing, NotChecked}
+var reasons = []Reason{MayHaveEffects, NoMaker, CannotMake, Generic, TakesNothing, NotChecked}

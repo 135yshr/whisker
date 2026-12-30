@@ -1,6 +1,7 @@
 package suggest
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -91,15 +92,34 @@ func of(fs []found, classes ...Class) []found {
 	return out
 }
 
+// held are the claims no input broke that say something: that a call does not
+// stop is not said again where another claim of every input held.
+func held(fs []found) []found {
+	out := of(fs, Held)
+	whole := slices.ContainsFunc(out, func(f found) bool { return f.c.Whole && !f.c.Stops })
+	return slices.DeleteFunc(out, func(f found) bool { return whole && f.c.Stops })
+}
+
+// look are the claims a few inputs broke, those fewest broke first.
+func look(fs []found) []found {
+	out := of(fs, Look)
+	rate := func(f found) float64 {
+		cases, broken := Counts(f.c, f.t)
+		return float64(broken) / float64(cases)
+	}
+	slices.SortStableFunc(out, func(a, b found) int { return cmp.Compare(rate(a), rate(b)) })
+	return out
+}
+
 // shown are the candidates a person is shown: those no input broke and those
 // a few did.
-func (r Result) shown() (held, look []found) {
+func (r Result) shown() (kept, looked []found) {
 	for _, t := range r.Tried {
 		fs := t.found()
-		held = append(held, of(fs, Held)...)
-		look = append(look, of(fs, Look)...)
+		kept = append(kept, held(fs)...)
+		looked = append(looked, look(fs)...)
 	}
-	return held, look
+	return kept, looked
 }
 
 // Write prints what was found.
@@ -111,17 +131,17 @@ func (r Result) Write(w io.Writer) {
 		var names []string
 		for _, f := range r.LeftOut {
 			if f.LeftOut == why {
-				names = append(names, f.Name)
+				names = append(names, f.Key())
 			}
 		}
 		if len(names) > 0 {
 			fmt.Fprintf(w, "  left out %d, since %s: %s\n", len(names), why, strings.Join(names, ", "))
 		}
 	}
-	held, look := r.shown()
-	if len(held)+len(look) > 0 {
+	kept, looked := r.shown()
+	if len(kept)+len(looked) > 0 {
 		var all []Candidate
-		for _, f := range slices.Concat(held, look) {
+		for _, f := range slices.Concat(kept, looked) {
 			all = append(all, f.c)
 		}
 		imports, used := uses(all)
@@ -133,13 +153,13 @@ func (r Result) Write(w io.Writer) {
 		t.write(w)
 	}
 	fmt.Fprintf(w, "\n%d %s held on every input tried, %d to be looked at. Nothing here is proved: `whisker check` proves what it can of the claims you keep.\n",
-		len(held), plural(len(held), "claim"), len(look))
+		len(kept), plural(len(kept), "claim"), len(looked))
 }
 
 func (t Tried) write(w io.Writer) {
 	fs := t.found()
-	fmt.Fprintf(w, "\n== %s\n", t.Func.Name)
-	if look := of(fs, Look); len(look) > 0 {
+	fmt.Fprintf(w, "\n== %s\n", t.Func.Key())
+	if look := look(fs); len(look) > 0 {
 		fmt.Fprintf(w, "\nTo be looked at. Each is a bug, or a thing the library does not promise, and a person decides which:\n")
 		for _, f := range look {
 			cases, broken := Counts(f.c, f.t)
@@ -150,7 +170,7 @@ func (t Tried) write(w io.Writer) {
 			}
 		}
 	}
-	if held := of(fs, Held); len(held) > 0 {
+	if held := held(fs); len(held) > 0 {
 		fmt.Fprintf(w, "\nHeld on every input tried, which is not a proof:\n")
 		for _, f := range held {
 			cases, _ := Counts(f.c, f.t)
@@ -161,42 +181,48 @@ func (t Tried) write(w io.Writer) {
 	for _, line := range notShown(fs) {
 		fmt.Fprintf(w, "\n%s", line)
 	}
-	if len(of(fs, Look, Held)) == 0 {
+	if len(of(fs, Look))+len(held(fs)) == 0 {
 		fmt.Fprintf(w, "\nNo claim to show.")
 	}
 	fmt.Fprintln(w)
 }
 
-// example says the input that broke a claim and what came of it.
+// example says inputs that broke a claim and what came of them.
 func (f found) example() []string {
-	args, said := f.t.Args, f.t.Said
-	if args == "" {
-		args, said = f.t.StopArgs, f.t.StopSaid
-	}
-	out := []string{"input: " + Visible(args)}
-	lines := strings.Split(strings.TrimRight(said, "\n"), "\n")
-	// A broken claim names what the function gave, among the values of the
-	// clause; anything else that stopped the call is its first line.
-	for _, line := range lines[1:] {
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "result = "); ok {
-			if f.c.Stops {
-				break
-			}
-			return append(out, "gives: "+Visible(value))
+	if len(f.t.Examples) == 0 {
+		out := []string{"input: " + Visible(f.t.StopArgs)}
+		first := f.t.StopSaid
+		if at, msg, ok := strings.Cut(first, ": "); ok && strings.Count(at, ":") >= 2 {
+			first = msg
 		}
+		if first != "" {
+			out = append(out, "stops with: "+Visible(first))
+		}
+		return out
 	}
-	first := lines[0]
-	if at, msg, ok := strings.Cut(first, ": "); ok && strings.Count(at, ":") >= 2 {
-		first = msg
+	var out []string
+	for _, e := range f.t.Examples {
+		line := "input: " + Visible(e.Args)
+		if e.Gives != "" && e.Gives != "false" {
+			line += "  gives: " + Visible(e.Gives)
+		}
+		share := ""
+		if f.t.Shapes > 1 {
+			share = fmt.Sprintf("  (%d%% of them)", (e.Of*100+f.t.Grouped/2)/f.t.Grouped)
+		}
+		out = append(out, line+share)
 	}
-	if first != "" {
-		out = append(out, "stops with: "+Visible(first))
+	if more := f.t.Shapes - len(f.t.Examples); more > 0 {
+		out = append(out, fmt.Sprintf("and %d more %s of input", more, plural(more, "shape")))
+	}
+	if _, broken := Counts(f.c, f.t); f.t.Grouped < broken {
+		out = append(out, fmt.Sprintf("(shapes and shares are of the first %d)", f.t.Grouped))
 	}
 	return out
 }
 
 // Visible writes the characters of text that show as nothing, or on the one
-// before them, as Whisker's escapes, so that a person sees what was given.
+// before them, by their numbers, so that a person sees what was given.
 func Visible(text string) string {
 	var b strings.Builder
 	for _, r := range text {
@@ -228,8 +254,16 @@ func notShown(fs []found) []string {
 		return fmt.Sprintf("Not shown: %d %s %s", n, plural(n, "claim"), what)
 	}
 	add(Often, func(n int, some []found) string {
+		// A part of a domain is not said again where all of it is.
+		names := map[string]bool{}
+		for _, f := range some {
+			names[f.c.Name] = true
+		}
 		var rates []string
 		for _, f := range some {
+			if slices.ContainsFunc(f.c.Wider, func(w string) bool { return names[w] }) {
+				continue
+			}
 			cases, broken := Counts(f.c, f.t)
 			rates = append(rates, f.c.Name+" "+Rate(broken, cases))
 		}
@@ -248,16 +282,16 @@ func notShown(fs []found) []string {
 	return out
 }
 
-// File writes what -write puts in a file: the claims that held, and those to
-// be looked at as comments, so that `whisker check` passes on it as it is. It
-// is "" when there is no claim to write.
-func (r Result) File() string {
-	held, look := r.shown()
-	if len(held)+len(look) == 0 {
+// File writes what -write puts in a file: the claims that held and that
+// passes says `whisker check` passes, and the others shown as comments. It is
+// "" when there is no claim to write.
+func (r Result) File(passes func(name string) bool) string {
+	kept, looked := r.shown()
+	if len(kept)+len(looked) == 0 {
 		return ""
 	}
 	var all []Candidate
-	for _, f := range slices.Concat(held, look) {
+	for _, f := range slices.Concat(kept, looked) {
 		all = append(all, f.c)
 	}
 	// An import or a helper that only a commented claim uses is there too, so
@@ -267,18 +301,40 @@ func (r Result) File() string {
 	fmt.Fprintf(&b, "// Claims about %s, written by whisker suggest with seed %d.\n", r.Path, r.Seed)
 	fmt.Fprintf(&b, "// Each held on the inputs it was tried on. None is proved.\n\n")
 	writeHead(&b, imports, used)
-	for _, f := range held {
-		cases, _ := Counts(f.c, f.t)
-		fmt.Fprintf(&b, "\n// Held on %d inputs.\n%s", cases, f.c.Source)
-	}
-	for _, f := range look {
-		cases, broken := Counts(f.c, f.t)
-		fmt.Fprintf(&b, "\n// To be looked at: broke on %d of %d inputs, the first being\n// %s\n", broken, cases, Visible(f.t.Args+f.t.StopArgs))
+	commented := func(f found) {
 		for line := range strings.Lines(format(f.c.Source)) {
 			b.WriteString("// " + line)
 		}
 	}
+	for _, f := range kept {
+		cases, _ := Counts(f.c, f.t)
+		if !passes(f.c.Name) {
+			fmt.Fprintf(&b, "\n// Held on %d inputs, but the inputs `whisker check` makes do not try it:\n", cases)
+			commented(f)
+			continue
+		}
+		fmt.Fprintf(&b, "\n// Held on %d inputs.\n%s", cases, f.c.Source)
+	}
+	for _, f := range looked {
+		cases, broken := Counts(f.c, f.t)
+		first := f.t.StopArgs
+		if len(f.t.Examples) > 0 {
+			first = f.t.Examples[0].Args
+		}
+		fmt.Fprintf(&b, "\n// To be looked at: broke on %d of %d inputs, one being\n// %s\n", broken, cases, Visible(first))
+		commented(f)
+	}
 	return format(b.String())
+}
+
+// Kept are the names of the claims File would write as code.
+func (r Result) Kept() []string {
+	kept, _ := r.shown()
+	names := make([]string, len(kept))
+	for i, f := range kept {
+		names[i] = f.c.Name
+	}
+	return names
 }
 
 func indent(s string) string {
@@ -297,4 +353,17 @@ func plural(n int, word string) string {
 		return word
 	}
 	return word + "s"
+}
+
+// Program writes the program that declares the claims of r called names.
+func (r Result) Program(names []string) string {
+	var out []Candidate
+	for _, t := range r.Tried {
+		for _, c := range t.Candidates {
+			if slices.Contains(names, c.Name) {
+				out = append(out, c)
+			}
+		}
+	}
+	return Program(out)
 }

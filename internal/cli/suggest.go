@@ -134,11 +134,11 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	}
 
 	c := compiler.New(nil)
-	pkg, funcs, err := c.GoFunctions(src, a.path)
+	pkg, err := c.GoFunctions(src, a.path)
 	if err != nil {
 		return fmt.Errorf("error: Cannot read the Go package %q: %s", a.path, strings.TrimPrefix(err.Error(), "error: "))
 	}
-	funcs, err = pickFuncs(a.path, funcs, a.names)
+	funcs, err := pickFuncs(a.path, pkg.Funcs, a.names)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,10 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 			result.LeftOut = append(result.LeftOut, f)
 			continue
 		}
-		all = append(all, suggest.Candidates(a.path, pkg, f))
+		// A function no claim says anything of is left out as one is that
+		// cannot be checked.
+		cands := suggest.Candidates(pkg, f)
+		all = append(all, cands)
 		tried = append(tried, f)
 	}
 	if len(tried) == 0 {
@@ -160,13 +163,13 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	}
 	suggest.Unique(all)
 
-	trials, dropped, err := tryCandidates(c, src, all, seed, a.count)
+	trials, dropped, err := tryCandidates(c, compiler.Suggestions{Path: src, Seed: seed, Count: a.count, Literals: pkg.Literals, Skip: skipImplied(all)}, all)
 	if err != nil {
 		return err
 	}
 	for i, f := range tried {
 		if dropped[i] != "" {
-			fmt.Fprintf(notes, "note: %s is left out: %s\n", f.Name, dropped[i])
+			fmt.Fprintf(notes, "note: %s is left out: %s\n", f.Key(), dropped[i])
 			f.LeftOut = suggest.NotChecked
 			result.LeftOut = append(result.LeftOut, f)
 			continue
@@ -177,18 +180,58 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 		}
 		result.Tried = append(result.Tried, t)
 	}
-	slices.SortStableFunc(result.LeftOut, func(a, b suggest.Func) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortStableFunc(result.LeftOut, func(a, b suggest.Func) int { return strings.Compare(a.Key(), b.Key()) })
 	result.Write(out)
 
 	if a.write == "" {
 		return nil
 	}
-	text := result.File()
+	passes, err := passingCheck(c, src, result, seed)
+	if err != nil {
+		return err
+	}
+	text := result.File(passes)
 	if text == "" {
 		fmt.Fprintf(notes, "note: there is no claim to write, so %s is not made\n", a.write)
 		return nil
 	}
 	return writeNewFile(a.write, text)
+}
+
+// skipImplied is the Skip of a run of all: a claim is not tried when a wider
+// one of the same function held.
+func skipImplied(all [][]suggest.Candidate) func(string, *compiler.ContractTrials) bool {
+	claims := map[string]suggest.Candidate{}
+	for _, group := range all {
+		for _, c := range group {
+			claims[c.Name] = c
+		}
+	}
+	return func(name string, so *compiler.ContractTrials) bool {
+		return slices.ContainsFunc(claims[name].Wider, func(wider string) bool {
+			// One skipped had a wider one hold in turn.
+			return so.Skipped[wider] || suggest.Classify(claims[wider], trialOfClaim(wider, so)) == suggest.Held
+		})
+	}
+}
+
+// passingCheck says which of the claims of result that held are passed on the
+// inputs `whisker check` makes, which are not those suggest makes: a file
+// written is one check passes.
+func passingCheck(c *compiler.Compiler, src string, result suggest.Result, seed uint64) (func(string) bool, error) {
+	kept := result.Kept()
+	if len(kept) == 0 {
+		return func(string) bool { return true }, nil
+	}
+	c.SetGoRunCases(goRunCases)
+	trials, err := c.TryContracts(src, []byte(result.Program(kept)), kept, seed, rttesting.DefaultPropCount)
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot try the claims to write: %s", strings.TrimPrefix(err.Error(), "error: "))
+	}
+	return func(name string) bool {
+		t, ok := trials.Trials[name]
+		return ok && t.Outcome == rttesting.TrialPassed
+	}, nil
 }
 
 // writeNewFile writes text to path, which must not exist.
@@ -208,14 +251,15 @@ func writeNewFile(path, text string) error {
 }
 
 // pickFuncs are the functions of funcs that names asks for, all of them for no
-// name, in the order of funcs.
+// name, in the order of funcs. A method is asked for by its type and its name,
+// as `Version.LessThan`.
 func pickFuncs(path string, funcs []suggest.Func, names []string) ([]suggest.Func, error) {
 	if len(names) == 0 {
 		return funcs, nil
 	}
 	exported := make([]string, len(funcs))
 	for i, f := range funcs {
-		exported[i] = f.Name
+		exported[i] = f.Key()
 	}
 	want := map[string]bool{}
 	for _, name := range names {
@@ -232,30 +276,31 @@ func pickFuncs(path string, funcs []suggest.Func, names []string) ([]suggest.Fun
 		}
 		want[pick] = true
 	}
-	return slices.DeleteFunc(slices.Clone(funcs), func(f suggest.Func) bool { return !want[f.Name] }), nil
+	return slices.DeleteFunc(slices.Clone(funcs), func(f suggest.Func) bool { return !want[f.Key()] }), nil
 }
 
 // tryCandidates tries the candidates of each function, those of all, in one
 // program. When that program cannot be made, each function's are made alone,
 // and dropped says why for one whose are not.
-func tryCandidates(c *compiler.Compiler, src string, all [][]suggest.Candidate, seed uint64, count int) (*compiler.ContractTrials, []string, error) {
+func tryCandidates(c *compiler.Compiler, run compiler.Suggestions, all [][]suggest.Candidate) (*compiler.ContractTrials, []string, error) {
 	try := func(groups [][]suggest.Candidate) (*compiler.ContractTrials, error) {
-		var names [][]string
+		run.Groups = nil
 		for _, g := range groups {
 			var group []string
 			for _, cand := range g {
 				group = append(group, cand.Name)
 			}
-			names = append(names, group)
+			run.Groups = append(run.Groups, group)
 		}
-		return c.TrySuggestions(src, []byte(suggest.Program(slices.Concat(groups...))), names, seed, count)
+		run.Source = []byte(suggest.Program(slices.Concat(groups...)))
+		return c.TrySuggestions(run)
 	}
 	dropped := make([]string, len(all))
 	trials, err := try(all)
 	if err == nil {
 		return trials, dropped, nil
 	}
-	trials = &compiler.ContractTrials{Trials: map[string]rttesting.ContractTrial{}}
+	trials = &compiler.ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Skipped: map[string]bool{}}
 	made := 0
 	var first error
 	for i, group := range all {
@@ -279,6 +324,9 @@ func mergeTrials(to, from *compiler.ContractTrials) {
 	for name, t := range from.Trials {
 		to.Trials[name] = t
 	}
+	for name := range from.Skipped {
+		to.Skipped[name] = true
+	}
 	if to.NotTried == nil {
 		to.NotTried = from.NotTried
 	} else {
@@ -297,6 +345,9 @@ func mergeTrials(to, from *compiler.ContractTrials) {
 
 // trialOfClaim is what trials says of the candidate name.
 func trialOfClaim(name string, trials *compiler.ContractTrials) suggest.Trial {
+	if trials.Skipped[name] {
+		return suggest.Trial{Skipped: true}
+	}
 	if stopped := trials.Interrupted[name]; stopped != nil {
 		return suggest.Trial{Undecided: stopped.Why}
 	}
@@ -307,9 +358,13 @@ func trialOfClaim(name string, trials *compiler.ContractTrials) suggest.Trial {
 	if !ok {
 		return suggest.Trial{Not: "no run of it gave a result"}
 	}
-	out := suggest.Trial{Cases: t.Cases, Broken: t.Broken, Stops: t.Stops, Slow: t.Slow, Args: t.Args, Said: t.Message}
+	out := suggest.Trial{Cases: t.Cases, Broken: t.Broken, Stops: t.Stops, Slow: t.Slow}
 	if t.Stop != nil {
 		out.StopArgs, out.StopSaid = t.Stop.Args, t.Stop.Message
+	}
+	out.Grouped, out.Shapes = t.Grouped, t.Shapes
+	for _, e := range t.Examples {
+		out.Examples = append(out.Examples, suggest.Example{Args: e.Args, Argv: e.Argv, Gives: e.Gives, Of: e.Of})
 	}
 	// A claim few inputs met the requires of is told by their count; any other
 	// reason it was not tried is said.

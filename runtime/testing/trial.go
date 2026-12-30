@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/runtime/rt"
@@ -16,9 +17,11 @@ import (
 // not end the trials of the others.
 const EnvTrialFunc = "WHISKER_TRIAL_FUNC"
 
-// EnvTrialCount is the variable that, when it is "1", has a trial go on after an input breaks the
-// contract and count every one that does, in Broken and Stops: `whisker
-// suggest` runs its candidates so, to say how often each breaks.
+// EnvTrialCount is the variable that, when it holds a number from 1 to 100,
+// has a trial go on after an input breaks the contract and count every one
+// that does, in Broken and Stops: `whisker suggest` runs its candidates so, to
+// say how often each breaks. The number is how many inputs in a hundred may
+// break it for the broken ones to be made small and grouped, as Examples.
 const EnvTrialCount = "WHISKER_TRIAL_COUNT"
 
 // TrialMark starts the line TryContract prints, which `whisker verify` reads
@@ -80,13 +83,20 @@ type ContractTrial struct {
 	Broken int        `json:"broken,omitempty"`
 	Stops  int        `json:"stops,omitempty"`
 	Stop   *TrialStop `json:"stop,omitempty"`
+	// Examples are, for a trial that counts, the smallest input of each of a
+	// few shapes of those that broke the claim; Grouped is how many of the
+	// broken inputs were grouped, and Shapes how many shapes they have.
+	Examples []TrialExample `json:"examples,omitempty"`
+	Grouped  int            `json:"grouped,omitempty"`
+	Shapes   int            `json:"shapes,omitempty"`
 }
 
 // TrialStop is the first input a trial that counts stopped on, made as small as
 // was found, and what it stopped with.
 type TrialStop struct {
-	Args    string `json:"args"`
-	Message string `json:"message"`
+	Args    string   `json:"args"`
+	Argv    []string `json:"argv,omitempty"`
+	Message string   `json:"message"`
 }
 
 // TryContract tries the contract of a function on generated inputs, the seed
@@ -116,8 +126,8 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		counting := os.Getenv(EnvTrialCount) == "1"
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, trialMode{trustCallees: trustCallees, counting: counting}, &budget{left: TrialSteps}, hints)
+		counting, _ := strconv.Atoi(os.Getenv(EnvTrialCount))
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, trialMode{trustCallees: trustCallees, counting: min(max(counting, 0), 100)}, &budget{left: TrialSteps}, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -141,8 +151,11 @@ func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 
 // trialMode is how a trial reads what an input does: trustCallees drops an
 // input on which another function breaks its ensures, and counting goes on
-// after a break (see EnvTrialCount).
-type trialMode struct{ trustCallees, counting bool }
+// after a break, when it is not 0 (see EnvTrialCount).
+type trialMode struct {
+	trustCallees bool
+	counting     int
+}
 
 // trialContract is TrialContract in the given mode, ending with the steps of b,
 // when it is not nil.
@@ -184,6 +197,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// the solver found are tried on top of the attempts the generated ones are
 	// given, so that refused ones do not leave the generated none.
 	solved, generated := 0, 0
+	var counted []brokenInput
 	for trial.Cases < count && generated < count*attemptsPerCase && !b.spent() {
 		fromSolver := solved < len(plan.solved)
 		args, unmet, broken, slow := b.make(func() []rt.Value {
@@ -230,8 +244,15 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		if fromSolver {
 			trial.Solved++
 		}
-		if f != nil && mode.counting {
-			trial.count(fnName, names, gens, args, f, prop)
+		if f != nil && mode.counting > 0 {
+			if broke(fnName, f) {
+				trial.Broken++
+				if len(counted) < maxGrouped {
+					counted = append(counted, brokenInput{args, f})
+				}
+			} else {
+				trial.stopped(fnName, names, gens, args, f, prop)
+			}
 			continue
 		}
 		if f != nil {
@@ -270,6 +291,22 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		return trial
 	}
+	if trial.Broken > 0 && trial.Broken*100 <= trial.Cases*mode.counting {
+		// Made small once the inputs are run, with steps of their own, so
+		// that doing so costs the trial none of its cases.
+		var own *budget
+		if b != nil {
+			b.left, b.given = b.unmade(), 0
+			own = &budget{left: TrialSteps}
+		}
+		trial.Grouped, trial.Shapes, trial.Examples = group(fnName, names, gens, counted, func(args []rt.Value) *Failure {
+			f, _ := own.call(fn, args)
+			if dropped(args, f) || f == nil || !broke(fnName, f) {
+				return nil
+			}
+			return f
+		}, own)
+	}
 	trial.Outcome = TrialPassed
 	if trial.Broken > 0 || trial.Stops > 0 {
 		trial.Outcome = TrialFailed
@@ -288,26 +325,27 @@ func (t *ContractTrial) failedOn(fnName string, names []string, args, small []rt
 	t.Breaks, t.Message = breaksOf(fnName, f), f.Msg
 }
 
-// count counts the failure f of the input args in a trial that goes on after
-// one, and keeps the first of each sort, made small without leaving its sort.
-func (t *ContractTrial) count(fnName string, names []string, gens []Gen, args []rt.Value, f *Failure, prop func([]rt.Value) *Failure) {
-	broke := func(f *Failure) bool {
-		return f.Violation != nil && f.Violation.Kind == rt.KindEnsures && f.Violation.Function == fnName
-	}
-	isBreak := broke(f)
-	first := false
-	if isBreak {
-		t.Broken++
-		first = t.Broken == 1
-	} else {
-		t.Stops++
-		first = t.Stops == 1
-	}
-	if !first {
+// brokenInput is an input a trial that counts found to break the claim.
+type brokenInput struct {
+	args    []rt.Value
+	failure *Failure
+}
+
+// broke says that f is an ensures of fnName breaking, and not something else
+// that stopped the call.
+func broke(fnName string, f *Failure) bool {
+	return f.Violation != nil && f.Violation.Kind == rt.KindEnsures && f.Violation.Function == fnName
+}
+
+// stopped counts the failure f, of the input args, that is no break of the
+// claim, and keeps the first, made small without becoming one.
+func (t *ContractTrial) stopped(fnName string, names []string, gens []Gen, args []rt.Value, f *Failure, prop func([]rt.Value) *Failure) {
+	t.Stops++
+	if t.Stops > 1 {
 		return
 	}
 	small, sf, _ := Shrink(func(args []rt.Value) *Failure {
-		if g := prop(args); g != nil && broke(g) == isBreak {
+		if g := prop(args); g != nil && !broke(fnName, g) {
 			return g
 		}
 		return nil
@@ -315,12 +353,9 @@ func (t *ContractTrial) count(fnName string, names []string, gens []Gen, args []
 	if sf == nil {
 		small, sf = args, f
 	}
-	if isBreak {
-		t.failedOn(fnName, names, args, small, sf)
-		return
-	}
 	line, _, _ := strings.Cut(sf.Msg, "\n")
 	t.Stop = &TrialStop{Args: formatArgs(names, small), Message: line}
+	t.Stop.Argv, _, _ = sourceArgs(small)
 }
 
 // mostRefusing is the clause that refused the most inputs, the first in the

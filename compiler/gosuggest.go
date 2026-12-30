@@ -1,11 +1,18 @@
 package compiler
 
 import (
+	"cmp"
+	"encoding/json"
+	goast "go/ast"
+	"go/parser"
+	gotoken "go/token"
 	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -15,46 +22,198 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-// GoFunctions lists the exported functions of the Go package importPath, as
-// a program at srcPath that imports it reaches it: the name of the package,
-// and each function with what suggest needs to call it. A function that may
-// have side effects, judged as the checker judges a call of it (see
-// types.GoPurity and types.GoEffects), or that takes a value that cannot be
-// made, has LeftOut set, and is never run.
-func (c *Compiler) GoFunctions(srcPath, importPath string) (string, []suggest.Func, error) {
+// GoFunctions reads the Go package importPath, as a program at srcPath that
+// imports it reaches it, for suggest: each exported function and method with
+// what is needed to call it, the function that makes a value of each type, and
+// the text its source names. A function that may have side effects, judged as
+// the checker judges a call of it (see types.GoPurity and types.GoEffects), or
+// that takes a value that cannot be made, has LeftOut set, and is never run.
+func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, error) {
+	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	prog := &ast.Program{Stmts: []ast.Stmt{&ast.FetchStmt{Path: importPath, Go: true}}}
 	env, release, err := c.readGoPackages(prog, srcPath)
 	defer release()
 	if err != nil {
-		return "", nil, err
+		return out, err
 	}
 	g, ok := env.pkgs.(*goPackages)
 	if !ok {
-		return "", nil, errNoGoPackages
+		return out, errNoGoPackages
 	}
 	pkg, err := g.types(importPath)
 	if err != nil {
-		return "", nil, err
+		return out, err
 	}
-	var funcs []suggest.Func
-	scope := pkg.Scope()
-	// Scope.Names is sorted.
-	for _, name := range scope.Names() {
-		fn, ok := scope.Lookup(name).(*gotypes.Func)
-		if !ok || !fn.Exported() {
-			continue
+	out.Name = pkg.Name()
+	effects := func(f *suggest.Func) {
+		if f.LeftOut != "" {
+			return
 		}
-		f := describeGoFunc(fn)
-		if f.LeftOut == "" {
-			if pure, _ := g.Pure(importPath, name); !pure {
-				if free, _ := g.NoEffect(importPath, name); !free {
-					f.LeftOut = suggest.MayHaveEffects
-				}
+		if pure, _ := g.Pure(importPath, f.Key()); !pure {
+			if free, _ := g.NoEffect(importPath, f.Key()); !free {
+				f.LeftOut = suggest.MayHaveEffects
 			}
 		}
-		funcs = append(funcs, f)
 	}
-	return pkg.Name(), funcs, nil
+
+	scope := pkg.Scope()
+	var funcs []*gotypes.Func
+	var named []*gotypes.TypeName
+	// Scope.Names is sorted.
+	for _, name := range scope.Names() {
+		switch obj := scope.Lookup(name).(type) {
+		case *gotypes.Func:
+			if obj.Exported() {
+				funcs = append(funcs, obj)
+			}
+		case *gotypes.TypeName:
+			if n, ok := gotypes.Unalias(obj.Type()).(*gotypes.Named); ok && obj.Exported() && !obj.IsAlias() &&
+				n.TypeParams().Len() == 0 && !gotypes.IsInterface(n) {
+				named = append(named, obj)
+			}
+		}
+	}
+
+	makers := map[string]*gotypes.Func{}
+	for _, tn := range named {
+		if maker, f := makerOf(tn, funcs, effects); maker != nil {
+			makers[tn.Name()] = maker
+			out.Makers[tn.Name()] = f
+		}
+	}
+	for _, fn := range funcs {
+		f := describeGoFunc(pkg, fn, makers)
+		effects(&f)
+		out.Funcs = append(out.Funcs, f)
+	}
+	for _, tn := range named {
+		set := gotypes.NewMethodSet(gotypes.NewPointer(tn.Type()))
+		for i := range set.Len() {
+			fn, ok := set.At(i).Obj().(*gotypes.Func)
+			if !ok || !fn.Exported() {
+				continue
+			}
+			f := describeGoFunc(pkg, fn, makers)
+			f.Recv = tn.Name()
+			if _, made := makers[f.Recv]; !made && f.LeftOut == "" {
+				f.LeftOut = suggest.NoMaker
+			}
+			effects(&f)
+			out.Funcs = append(out.Funcs, f)
+		}
+	}
+	slices.SortStableFunc(out.Funcs, func(a, b suggest.Func) int { return strings.Compare(a.Key(), b.Key()) })
+	out.Literals = goLiterals(g, importPath)
+	return out, nil
+}
+
+// makerOf is the function of funcs a value of the type tn is made by, and
+// nil when there is none: one that gives the type or a pointer to it, alone or
+// with an error, from values that can be made and with no side effects. One
+// that panics rather than fails, as a Must function does, is not taken.
+func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.Func)) (maker *gotypes.Func, made suggest.Func) {
+	better := func(a, b suggest.Func) int {
+		return cmp.Or(cmp.Compare(makerRank(a.Name, tn.Name()), makerRank(b.Name, tn.Name())),
+			cmp.Compare(len(a.Params), len(b.Params)), strings.Compare(a.Name, b.Name))
+	}
+	for _, fn := range funcs {
+		results := fn.Type().(*gotypes.Signature).Results()
+		n := results.Len()
+		if n == 2 && implementsError(results.At(1).Type()) {
+			n--
+		}
+		if n != 1 || strings.HasPrefix(fn.Name(), "Must") || typeOf(results.At(0).Type()) != tn {
+			continue
+		}
+		// A maker takes no value of a type of the package: it is where one
+		// comes from.
+		f := describeGoFunc(tn.Pkg(), fn, nil)
+		effects(&f)
+		if f.LeftOut == "" && (maker == nil || better(f, made) < 0) {
+			maker, made = fn, f
+		}
+	}
+	return maker, made
+}
+
+// makerRank orders the names a maker of the type typ goes by.
+func makerRank(name, typ string) int {
+	for i, want := range []string{"New" + typ, "New", "Parse" + typ, "Parse"} {
+		if name == want {
+			return i
+		}
+	}
+	if strings.HasPrefix(name, "New") || strings.HasPrefix(name, "Parse") {
+		return 4
+	}
+	return 5
+}
+
+// typeOf is the name of the type t is, or points to, and nil for one that has
+// none.
+func typeOf(t gotypes.Type) *gotypes.TypeName {
+	if p, ok := gotypes.Unalias(t).(*gotypes.Pointer); ok {
+		t = p.Elem()
+	}
+	if n, ok := gotypes.Unalias(t).(*gotypes.Named); ok {
+		return n.Obj()
+	}
+	return nil
+}
+
+// maxLiterals is how many of the texts a package's source names are kept.
+const maxLiterals = 300
+
+// goLiterals are the short texts the Go files of the package importPath name,
+// its tests and examples included, in order: inputs are built on them.
+func goLiterals(g *goPackages, importPath string) []string {
+	dir, goCmd := g.BuildDir()
+	if goCmd == nil {
+		return nil
+	}
+	listed, err := goCmd(dir, "list", "-f", "{{.Dir}}", importPath).Output()
+	if err != nil {
+		return nil
+	}
+	// ReadDir is sorted, and the result is sorted again below.
+	entries, err := os.ReadDir(strings.TrimSpace(string(listed)))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		file, err := parser.ParseFile(gotoken.NewFileSet(), filepath.Join(strings.TrimSpace(string(listed)), e.Name()), nil, 0)
+		if err != nil {
+			continue
+		}
+		goast.Inspect(file, func(n goast.Node) bool {
+			switch n := n.(type) {
+			case *goast.ImportSpec:
+				return false
+			case *goast.Field:
+				// A struct's tags are not text the code reads.
+				return n.Tag == nil
+			case *goast.BasicLit:
+				if n.Kind != gotoken.STRING {
+					return true
+				}
+				s, err := strconv.Unquote(n.Value)
+				if err == nil && s != "" && len(s) <= maxTrialString && utf8.ValidString(s) && !strings.ContainsRune(s, 0) {
+					out = append(out, s)
+				}
+			}
+			return true
+		})
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	for len(out) > maxLiterals {
+		out = half(out)
+	}
+	return out
 }
 
 var errNoGoPackages = goPackagesError("error: the Go package could not be read")
@@ -63,8 +222,10 @@ type goPackagesError string
 
 func (e goPackagesError) Error() string { return string(e) }
 
-// describeGoFunc is what suggest needs to know of fn to call it.
-func describeGoFunc(fn *gotypes.Func) suggest.Func {
+// describeGoFunc is what suggest needs to know of fn, a function or method
+// of pkg, to call it: a value of a type of pkg that makers has a function for
+// can be given to it.
+func describeGoFunc(pkg *gotypes.Package, fn *gotypes.Func, makers map[string]*gotypes.Func) suggest.Func {
 	sig := fn.Type().(*gotypes.Signature)
 	f := suggest.Func{Name: fn.Name()}
 	if sig.TypeParams().Len() > 0 {
@@ -84,12 +245,20 @@ func describeGoFunc(fn *gotypes.Func) suggest.Func {
 		}
 		p, ok := describeGoValue(pt)
 		if !ok {
-			f.LeftOut = suggest.CannotMake
-			return f
+			tn := typeOf(pt)
+			if tn == nil || tn.Pkg() != pkg || !tn.Exported() {
+				f.LeftOut = suggest.CannotMake
+				return f
+			}
+			if _, made := makers[tn.Name()]; !made {
+				f.LeftOut = suggest.NoMaker
+				return f
+			}
+			p = suggest.Type{Kind: suggest.Object, Object: tn.Name()}
 		}
 		f.Params = append(f.Params, p)
 	}
-	if len(f.Params) == 0 {
+	if len(f.Params) == 0 && sig.Recv() == nil {
 		f.LeftOut = suggest.TakesNothing
 		return f
 	}
@@ -182,29 +351,43 @@ func intWidth(k gotypes.BasicKind) int {
 	return 0
 }
 
-// TrySuggestions tries the contracts of the functions of source, a program
-// made by suggest to be written at srcPath, count inputs each from seed,
-// counting every input that breaks one (see rttesting.EnvTrialCount). Each
-// group holds the functions that call one Go function: when the run of one is
-// stopped by the limit on time, the rest of its group are not run. No solver
-// is asked, so that a run does not depend on one.
-func (c *Compiler) TrySuggestions(srcPath string, source []byte, groups [][]string, seed uint64, count int) (*ContractTrials, error) {
-	name := filepath.Base(srcPath)
-	prog, err := c.program(fileAt(srcPath, source))
+// Suggestions is what TrySuggestions is given to run.
+type Suggestions struct {
+	// Source is a program made by suggest, to be written at Path.
+	Path   string
+	Source []byte
+	// Groups holds, for each Go function, the functions of Source that call it.
+	Groups [][]string
+	Seed   uint64
+	Count  int
+	// Literals are texts inputs are built on.
+	Literals []string
+	// Skip says that fn need not be run, given what so far has come to.
+	Skip func(fn string, sofar *ContractTrials) bool
+}
+
+// TrySuggestions tries the contracts of the functions of s, s.Count inputs
+// each from s.Seed, counting every input that breaks one (see
+// rttesting.EnvTrialCount). When the run of one of a group is stopped by the
+// limit on time, the rest of the group are not run. No solver is asked, so
+// that a run does not depend on one.
+func (c *Compiler) TrySuggestions(s Suggestions) (*ContractTrials, error) {
+	name := filepath.Base(s.Path)
+	prog, err := c.program(fileAt(s.Path, s.Source))
 	if err != nil {
 		return nil, err
 	}
 	prog.Stmts = declarationsOf(prog)
 	var fns []string
-	for _, g := range groups {
+	for _, g := range s.Groups {
 		fns = append(fns, g...)
 	}
-	site, err := newBuildSite("whisker-suggest-*", srcPath)
+	site, err := newBuildSite("whisker-suggest-*", s.Path)
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(site.dir)
-	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}}
+	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, Skipped: map[string]bool{}}
 	var mentions map[string]checker.Mentions
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		code, notTried, genErr := g.GenerateTrial(p, fns)
@@ -219,26 +402,27 @@ func (c *Compiler) TrySuggestions(srcPath string, source []byte, groups [][]stri
 	if err != nil {
 		return nil, err
 	}
-	for _, group := range groups {
-		c.runGroup(bin, group, func(fn string) trialRun {
-			run := c.trialRun(site, mentions[fn], seed, count)
-			// The inputs are to hold the characters code that reads text
-			// treats apart, for Go that is modeled too.
-			if run.values == "" {
-				run.values = suggestValues(mentions[fn])
-			}
-			run.count, run.counting = count, true
-			return run
-		}, out)
+	given := func(fn string) trialRun {
+		run := c.trialRun(site, mentions[fn], s.Seed, s.Count)
+		run.values = suggestValues(run.values, mentions[fn], s.Literals)
+		run.counting = suggest.MaxBroken
+		return run
+	}
+	for _, group := range s.Groups {
+		c.runGroup(bin, group, s.Skip, given, out)
 	}
 	return out, nil
 }
 
-// runGroup runs the trials of group as runTrials does, and leaves the rest of
-// it once one is stopped.
-func (c *Compiler) runGroup(bin string, group []string, given func(fn string) trialRun, out *ContractTrials) {
+// runGroup runs the trials of group as runTrials does, but for those skip
+// says need not be run, and leaves the rest of it once one is stopped.
+func (c *Compiler) runGroup(bin string, group []string, skip func(string, *ContractTrials) bool, given func(fn string) trialRun, out *ContractTrials) {
 	group = slices.DeleteFunc(slices.Clone(group), func(fn string) bool { return out.NotTried[fn] != "" })
 	for i, fn := range group {
+		if skip != nil && skip(fn, out) {
+			out.Skipped[fn] = true
+			continue
+		}
 		runTrials(bin, []string{fn}, given, out)
 		if stopped := out.Interrupted[fn]; stopped != nil {
 			for _, rest := range group[i+1:] {
@@ -249,9 +433,23 @@ func (c *Compiler) runGroup(bin string, group []string, given func(fn string) tr
 	}
 }
 
-// suggestValues is the text of the values of a trial of a function that names
-// what m says and calls no Go that is only run.
-func suggestValues(m checker.Mentions) string {
-	strs := slices.DeleteFunc(slices.Clone(m.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
-	return trialValuesText(rttesting.TrialValues{Strings: strs, Runes: m.Runes, Ints: m.Ints})
+// nearLimits are numbers at and beside the sizes things are often cut to.
+var nearLimits = []int64{-1, 0, 1, 2, 7, 8, 15, 16, 31, 32, 63, 64, 100, 127, 128, 255, 256, 1000, 1023, 1024,
+	32767, 65535, 1<<31 - 1, 1 << 31, 1<<32 - 1, 1<<63 - 1, -1 << 63}
+
+// suggestValues is the text of the values of a trial of a claim about a
+// function: those given, "" for none, with what the program names where
+// there are none, the numbers near limits, and texts to build on, from the
+// package's literals. The inputs of `whisker check` are not made of these.
+func suggestValues(given string, m checker.Mentions, literals []string) string {
+	var v rttesting.TrialValues
+	if given == "" || json.Unmarshal([]byte(given), &v) != nil {
+		strs := slices.DeleteFunc(slices.Clone(m.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
+		v = rttesting.TrialValues{Strings: strs, Runes: m.Runes, Ints: m.Ints}
+	}
+	v.Ints = append(slices.Clone(v.Ints), nearLimits...)
+	slices.Sort(v.Ints)
+	v.Ints = slices.Compact(v.Ints)
+	v.Heads = literals
+	return trialValuesText(v)
 }

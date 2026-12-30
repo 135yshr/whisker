@@ -18,6 +18,22 @@ type Trial struct {
 	// stopped by the limit on time.
 	Not       string
 	Undecided string
+	// Skipped says the claim was not tried since a wider one held.
+	Skipped bool
+	// Examples are the smallest inputs that broke it, one of each of a few
+	// shapes of the Shapes there are among the Grouped ones.
+	Examples        []Example
+	Grouped, Shapes int
+}
+
+// Example is an input that broke a claim.
+type Example struct {
+	Args string
+	// Argv is Args as Whisker expressions, one for each parameter.
+	Argv  []string
+	Gives string
+	// Of is how many of the grouped inputs have the shape of this one.
+	Of int
 }
 
 // Class is what a trial says of a candidate.
@@ -39,6 +55,8 @@ const (
 	// limit on time stopped.
 	Untried
 	Undecided
+	// Implied is one a wider claim that held says already.
+	Implied
 )
 
 const (
@@ -63,13 +81,16 @@ func Counts(c Candidate, t Trial) (cases, broken int) {
 func Classify(c Candidate, t Trial) Class {
 	cases, broken := Counts(c, t)
 	switch {
+	case t.Skipped:
+		return Implied
 	case t.Undecided != "":
 		return Undecided
 	case t.Not != "":
 		return Untried
 	case cases < MinCases:
 		return Few
-	case broken > 0 && broken*100 <= cases*MaxBroken:
+	case broken > 0 && (c.Stops || broken*100 <= cases*MaxBroken):
+		// A call that stops is shown however often it does.
 		return Look
 	case broken > 0:
 		return Often
