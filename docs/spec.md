@@ -4161,7 +4161,10 @@ first is then `unknown`, where a run would have found it.
 
 Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module
-or of a module the module requires, has initialization code: a `func init`, or
+or of a module the module requires, has initialization code that is not shown
+to do nothing but set the variables of its package (the judgement the trials of
+a contract over [Go that is only run](#go-that-is-only-run) are made under).
+Initialization code is a `func init`, or
 a package-level variable whose value is anything but literals, constants,
 operators, conversions to a basic type, a few calls of the standard library
 known to touch nothing but the value they make, and composite or function
@@ -4178,9 +4181,11 @@ file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
 does not run`. Only the standard library, and the runtime of Whisker that the
 compiler chose, its own source tree or the release it requires, are left to Go;
-a runtime the module's go.mod replaces is looked in like any other module. A trial of a function
-that calls Go that is [only run](#go-that-is-only-run) is made with a package whose
-initialization code is shown to do nothing but set the variables of its package.
+a runtime the module's go.mod replaces is looked in like any other module.
+A package whose initialization code is shown to only set its variables is run,
+in the comparison of `verify` and of `prove` as in a trial and a
+counterexample's run; what a proof takes a package variable to hold does not
+rest on this, since a variable anything writes, an `init` too, is not read.
 Both
 programs run in an empty temporary directory, with nothing of the environment
 but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.

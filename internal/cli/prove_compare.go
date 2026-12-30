@@ -273,7 +273,7 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 		if dir == "" {
 			return nil, errors.New("the Go packages were not read in a build directory")
 		}
-		run, err := newGoRun(verify.GoBuild{Dir: dir, Go: goCmd}, funcs)
+		run, err := newGoRun(verify.GoBuild{Dir: dir, Go: goCmd, Harmless: bd.StartsPlainly}, funcs)
 		if err != nil {
 			return nil, err
 		}

@@ -109,6 +109,40 @@ func TestInitializationCodeIsNotRun(t *testing.T) {
 	}
 }
 
+// Initialization code shown to do nothing but set the variables of its package
+// is run, as the trials of a contract run it: the Go is compared and the proof
+// stands. One that does more beside it, in the same package, is not.
+func TestInitializationThatOnlySetsItsVariablesIsRun(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	const wsk = "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n"
+	const sets = "package calc\n\nvar limit, names = 0, map[int]string{}\n\nfunc init() {\n\tfor i := range 3 {\n\t\tnames[i] = \"x\"\n\t}\n\tlimit = len(names)\n}\n"
+	t.Run("sets variables", func(t *testing.T) {
+		t.Parallel()
+		path := calcApp(t, wsk)
+		writeGuardFile(t, filepath.Dir(path), "calc/setup.go", sets)
+		out, errs, code := verifyIn(t, path)
+		if code != 0 || out != "proved: biggest\n  reads Go: calc.Max (calc/calc.go:4)\n" {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+		}
+	})
+	t.Run("does more", func(t *testing.T) {
+		t.Parallel()
+		path := calcApp(t, wsk)
+		made := filepath.Join(t.TempDir(), "made-by-init")
+		writeGuardFile(t, filepath.Dir(path), "calc/setup.go", sets)
+		writeGuardFile(t, filepath.Dir(path), "calc/later.go", initGo(made))
+		out, errs, code := verifyIn(t, path)
+		if code != 1 || !strings.Contains(out, "has initialization code, which verify does not run") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+		}
+		if _, err := os.Stat(made); err == nil {
+			t.Errorf("the init of calc ran")
+		}
+	})
+}
+
 // A counterexample that a run of the function does not break is not reported
 // as one: the solver's model and Go do not agree on it, so it is unknown.
 func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {

@@ -216,6 +216,7 @@ type goComparer struct {
 // buildDir is what the compiler's Go packages say of where they were read.
 type buildDir interface {
 	BuildDir() (string, func(dir string, args ...string) *exec.Cmd)
+	StartsPlainly(path string) bool
 }
 
 // apply compares the Go functions a proof read, and takes the proof back
@@ -326,7 +327,7 @@ func (c *goComparer) build(funcs []*goreader.Func) (verify.GoRun, error) {
 	if dir == "" {
 		return nil, errors.New("the Go packages were not read in a build directory")
 	}
-	return newGoRun(verify.GoBuild{Dir: dir, Go: goCmd}, funcs)
+	return newGoRun(verify.GoBuild{Dir: dir, Go: goCmd, Harmless: bd.StartsPlainly}, funcs)
 }
 
 // confirmInGo runs each function of source, the file at path as it was

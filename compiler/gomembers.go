@@ -53,7 +53,13 @@ type buildSite struct {
 // startsPlainly reports whether the package path, of a module, does nothing
 // when the program starts but give its variables their values.
 func (s *buildSite) startsPlainly(path string) bool {
-	return s.effects != nil && !s.effects.IsStd(path) && s.effects.Init(path) == nil
+	return startsPlainly(s.effects, path)
+}
+
+// startsPlainly is that judgement, of effects, which is nil where nothing was
+// judged: nothing is then known to start so.
+func startsPlainly(effects *goeffect.Analyzer, path string) bool {
+	return effects != nil && !effects.IsStd(path) && effects.Init(path) == nil
 }
 
 // newBuildSite makes a temporary build directory.

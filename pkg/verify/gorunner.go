@@ -29,9 +29,13 @@ import (
 // module from which the packages of the functions read can be imported (the
 // build directory a check reads the program's Go packages in), and Go makes a
 // go command to run in a directory, in the environment of that build.
+// Harmless, when it is not nil, says of a package with initialization code
+// that it is shown to do nothing but set the variables of its package (see
+// goeffect.Analyzer.Init); any other such package is not run.
 type GoBuild struct {
-	Dir string
-	Go  func(dir string, args ...string) *exec.Cmd
+	Dir      string
+	Go       func(dir string, args ...string) *exec.Cmd
+	Harmless func(importPath string) bool
 }
 
 // GoRunner runs Go functions of the user's module compiled: a program, built
@@ -142,8 +146,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
 	}
 	// What a package of the module does when the program starts was never
-	// read, so a program that would do it is not built.
-	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil, nil)
+	// read, so a program that would do it is not built, unless it is shown to
+	// only set the variables of its package.
+	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil, b.Harmless)
 	if err != nil {
 		return nil, err
 	}
@@ -739,12 +744,20 @@ import (
 	"sync/atomic"
 )
 
-var left atomic.Int64
+var (
+	left atomic.Int64
+	// counting is set by the first Reset: what runs before it, as
+	// initialization code does, is not counted, as in a trial.
+	counting atomic.Bool
+)
 
 type out struct{}
 
 // Reset gives the next input its steps, and Spent says that they were all made.
-func Reset() { left.Store(%d) }
+func Reset() {
+	left.Store(%d)
+	counting.Store(true)
+}
 
 func Spent() bool { return left.Load() < 0 }
 
@@ -752,7 +765,7 @@ func Spent() bool { return left.Load() < 0 }
 func Step() { take(1) }
 
 func take(n int) {
-	if left.Add(-int64(n)) < 0 {
+	if counting.Load() && left.Add(-int64(n)) < 0 {
 		panic(out{})
 	}
 }

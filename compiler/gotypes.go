@@ -158,6 +158,14 @@ func (g *goPackages) BuildDir() (dir string, goCmd func(dir string, args ...stri
 	return g.buildDir, g.goCmd
 }
 
+// StartsPlainly reports whether the package path, of a module, does nothing
+// when a program that links it starts but give its variables their values: the
+// judgement the trials of a contract are built under (see buildSite), which
+// verify asks before it builds a program that runs Go to compare it.
+func (g *goPackages) StartsPlainly(path string) bool {
+	return startsPlainly(g.effects, path)
+}
+
 // Member implements types.GoPackages.
 func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 	pkg, err := g.src.Package(path)
