@@ -2485,7 +2485,11 @@ Three tools use contracts:
   and WebAssembly, so `n <= 281474976710656` for a `[]bool` on `amd64` say;
   `make([]T, n, c)` is the same, with `.error .index` also where `n` is more
   than `c` or `c` is too long. Running out of memory below that is outside the
-  model, as it is for a Whisker program. A slice of elements that take no memory
+  model, as it is for a Whisker program. So is a string or a list built longer
+  than Go can allocate (2^48 bytes on a 64-bit target), whether Go ends or
+  panics, as `strings.Join` of many references to one long string does, but for
+  the lengths a program asks for by number (`make`, `Grow`, `Repeat`), which are
+  checked. A slice of elements that take no memory
   (`struct{ A [0]int64 }`) could be as long as an `int` goes, so a `make` of one
   stops past 2^32, sooner than Go, and a function that appends to one is not
   written. `verify` asks more of a `make`, at
