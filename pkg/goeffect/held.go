@@ -55,11 +55,7 @@ func (w *walk) stdField(it *item, e ast.Expr) *types.Var {
 // literalHands hands over what a composite literal puts in the fields of a
 // struct of the standard library.
 func (w *walk) literalHands(it *item, lit *ast.CompositeLit) {
-	t := typeOf(it.p, lit)
-	if t == nil {
-		return
-	}
-	st, ok := deref(t).Underlying().(*types.Struct)
+	st, ok := deref(typeOf(it.p, lit)).Underlying().(*types.Struct)
 	if !ok {
 		return
 	}
@@ -130,7 +126,7 @@ func (w *walk) converts(it *item, call *ast.CallExpr) {
 		return
 	}
 	to, from := tv.Type, typeOf(it.p, call.Args[0])
-	if from == nil || types.Identical(to, from) {
+	if types.Identical(to, from) {
 		return
 	}
 	st, ok := deref(to).Underlying().(*types.Struct)
