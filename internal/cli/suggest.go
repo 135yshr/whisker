@@ -341,6 +341,12 @@ func tryCandidates(c *compiler.Compiler, run compiler.Suggestions, all [][]sugge
 	if err == nil {
 		return trials, dropped, nil
 	}
+	// No program that links such a package is run, one of a function alone
+	// neither.
+	var code *goreader.InitCode
+	if errors.As(err, &code) {
+		return nil, nil, err
+	}
 	trials = &compiler.ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Skipped: map[string]bool{}}
 	made := 0
 	var first error

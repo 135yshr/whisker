@@ -77,7 +77,7 @@ func TestNoComparisonIsClaimedNotNegative(t *testing.T) {
 // every input the call was, each of which ended.
 func TestDoesNotStopIsSaidUnlessAnotherClaimSaysIt(t *testing.T) {
 	t.Parallel()
-	stops := Candidate{Name: "fDoesNotStop", Says: "does not stop", Stops: true}
+	stops := Candidate{Name: "fDoesNotStop", Says: "never stops with an error", Stops: true}
 	whole := Candidate{Name: "fAgrees", Says: "agrees", Whole: true}
 	for _, c := range []struct {
 		name        string
@@ -118,5 +118,39 @@ func TestARunTheClockEndedIsSaidToBe(t *testing.T) {
 		Trials: []Trial{{Undecided: "the run was still running after 5m0s"}}}}}.Write(&out)
 	if want := "is undecided by the time limit (the run was still running after 5m0s)"; !strings.Contains(out.String(), want) {
 		t.Errorf("no %q in:\n%s", want, out.String())
+	}
+}
+
+// Inputs that did not end are not said to have failed the requires.
+func TestInputsThatDidNotEndAreSaidNotToHaveEnded(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	Result{Count: 200, Tried: []Tried{{Func: Func{Name: "F"}, Candidates: []Candidate{{Name: "fKeeps"}},
+		Trials: []Trial{{Cases: 40, Slow: 20}}}}}.Write(&out)
+	if got := out.String(); !strings.Contains(got, "ran to an end on fewer than 100 inputs") || strings.Contains(got, "meet the requires") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A comparison gives -1, 0 or 1: twice the length of a text says nothing of it.
+func TestNoComparisonIsHeldToTheLength(t *testing.T) {
+	t.Parallel()
+	text, number := Type{Kind: String}, Type{Kind: Int}
+	pkg := Package{Path: "example.com/m/n", Name: "n"}
+	for _, c := range Candidates(pkg, Func{Name: "Compare", Params: []Type{text, text}, Result: &number}) {
+		if strings.Contains(c.Name, "TwiceTheLength") {
+			t.Errorf("%s", c.Source)
+		}
+	}
+}
+
+// "Does not stop" is not what is claimed: a call that never ends breaks
+// nothing.
+func TestTheClaimOfNoStopSaysStopWithAnError(t *testing.T) {
+	t.Parallel()
+	text := Type{Kind: String}
+	c := Candidates(Package{Path: "example.com/m/n", Name: "n"}, Func{Name: "F", Params: []Type{text}, Result: &text})[0]
+	if c.Says != "never stops with an error" {
+		t.Errorf("says %q", c.Says)
 	}
 }

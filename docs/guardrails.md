@@ -321,7 +321,8 @@ whisker suggest -write snake.wsk github.com/huandu/xstrings ToSnakeCase
 Each claim is a function of its own with a contract, so that one that breaks
 hides no other:
 
-- the call does not stop;
+- the call never stops with an error (an input it never ends on breaks no
+  claim: the output says how many did not end);
 - text with nothing to do comes back as it is: ASCII lowercase letters, digits,
   letters of any language, lowercase letters with combining marks or with
   characters of no width; where there is one number, only what fits in it;
@@ -390,13 +391,16 @@ out and why. Of the standard library that is what `verify` models. Functions
 that take a function, an interface, a map, or a struct no function of the
 package makes, are not tried.
 
-The same code gives the same output on every run, with one exception. A run
-ends by the steps it may make, which are the same everywhere, but only your
-module's Go counts them: a call that hangs in a library it requires ends by the
-clock, after 5 minutes, and its claims are said to be `undecided by the time
-limit`. A faster or a slower machine may not answer the same of such a call. A
-run that holds more than 2 GiB of memory, as a function given a large number
-can ask for, is ended too, and its claim is said to have not been tried.
+The same code gives the same output on every run where the steps a run may make
+are what end it, since those are the same everywhere. Two things end a run that
+are not. The clock, after 5 minutes: only your module's Go counts steps, so a
+call that hangs in a library it requires ends by the clock, and so can one of
+your own that spends long in few steps, as in making large amounts of memory;
+its claims are said to be `undecided by the time limit`. And memory: a run that
+holds more than 2 GiB, garbage not yet collected included, is ended and its
+claim is said not to have been tried, so near that size the answer can differ
+from one machine to another. Nothing limits the time of the whole command: each
+function that ends by the clock takes its 5 minutes.
 
 `-write` puts in a new file the claims that held, those the inputs of `whisker
 check` try without breaking them, and the others as comments. Those inputs are

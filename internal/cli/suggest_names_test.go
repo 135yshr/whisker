@@ -79,3 +79,18 @@ func TestSuggestSaysItDoesNotRunInitializationCode(t *testing.T) {
 		t.Errorf("err: %v", err)
 	}
 }
+
+// Nothing of a package with initialization code can be run, so it is said
+// once, and no function is tried alone after.
+func TestSuggestSaysInitializationCodeOnce(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	offlineGo(t)
+	dir := t.TempDir()
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n")
+	writeGuardFile(t, dir, "ini/ini.go", "package ini\n\nimport \"os\"\n\nfunc init() { _ = os.Setenv(\"A\", \"1\") }\n\nfunc A(s string) string { return s }\n\nfunc B(s string) string { return s }\n")
+	_, err := suggestIn(t, dir, "example.com/app/ini")
+	if err == nil || strings.Count(err.Error(), "initialization code") != 1 {
+		t.Errorf("err: %v", err)
+	}
+}

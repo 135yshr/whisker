@@ -190,7 +190,7 @@ func TestTheReportAndTheFile(t *testing.T) {
 	r := suggest.Result{Path: "example.com/m", Seed: 1, Count: 1000, Tried: []suggest.Tried{{Func: f, Candidates: cs, Trials: trials}}}
 	var out bytes.Buffer
 	r.Write(&out)
-	for _, want := range []string{"broke on 2 of 1000 inputs (0.20%)", "(50% of them)", `input: s = "A"`, `input: s = "e\u{301}"`, `gives: "e"`, "on 1000 inputs", "which is not a proof", "claims broke on more than 5% of inputs.", "cleanDoesNotStop: does not stop, on 1000 inputs"} {
+	for _, want := range []string{"broke on 2 of 1000 inputs (0.20%)", "(50% of them)", `input: s = "A"`, `input: s = "e\u{301}"`, `gives: "e"`, "on 1000 inputs", "which is not a proof", "claims broke on more than 5% of inputs.", "cleanDoesNotStop: never stops with an error, on 1000 inputs"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}

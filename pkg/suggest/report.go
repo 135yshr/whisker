@@ -279,11 +279,16 @@ func notShown(fs []found) []string {
 	add(Often, func(n int, _ []found) string {
 		return claims(n, fmt.Sprintf("broke on more than %d%% of inputs.", MaxBroken))
 	})
-	add(Few, func(n int, _ []found) string {
+	add(Few, func(n int, some []found) string {
+		// Which of the two left too few is the difference between a claim
+		// that asks too much and a function that is slow.
+		if slices.ContainsFunc(some, func(f found) bool { return f.t.Slow > 0 }) {
+			return claims(n, fmt.Sprintf("ran to an end on fewer than %d inputs: others did not end within the steps a run has.", MinCases))
+		}
 		return claims(n, fmt.Sprintf("had fewer than %d inputs that meet the requires.", MinCases))
 	})
 	add(Stopping, func(n int, _ []found) string {
-		return claims(n, "broke on no input, but the call stopped on some (see the claim that it does not stop).")
+		return claims(n, "broke on no input, but the call stopped on some (see the claim that it never stops with an error).")
 	})
 	add(Untried, func(n int, some []found) string { return claims(n, "could not be tried: "+some[0].t.Not) })
 	add(Undecided, func(n int, some []found) string {

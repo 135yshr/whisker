@@ -35,7 +35,7 @@ func Candidates(pkg Package, f Func) []Candidate {
 
 func (s *shape) stops() Candidate {
 	inner := "_ := " + s.invoke("") + "\ntrue"
-	c := s.candidate(NoStop, s.base+"DoesNotStop", "does not stop", "Bool", slices.Concat(s.wide, s.madeRequires()), "result", s.binding(inner, "true"))
+	c := s.candidate(NoStop, s.base+"DoesNotStop", "never stops with an error", "Bool", slices.Concat(s.wide, s.madeRequires()), "result", s.binding(inner, "true"))
 	c.Stops = true
 	return c
 }
@@ -157,6 +157,8 @@ func (s *shape) limits() []Candidate {
 		}
 		var most, suffix, says string
 		switch {
+		case isThreeWay(s.f):
+			return out
 		case s.text >= 0:
 			most, suffix, says = "2 * len(toRunes("+s.names[s.text]+"))", "IsAtMostTwiceTheLength", "gives no more than twice the length of the text"
 		case len(s.types) == 1 && s.types[0] == "Rune":
