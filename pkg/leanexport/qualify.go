@@ -169,6 +169,27 @@ func (e *exporter) fromNamespace(term string, params []param, n string, calls ma
 	return strings.ReplaceAll(e.rooted(out.String(), hidden), varMark, "")
 }
 
+// typeAfter is the type typ as it is written after the variables bound, in the
+// head of a definition or a theorem, or in a structure: a struct of a package
+// whose name one of them has is written from the file's namespace.
+func (e *exporter) typeAfter(typ string, bound map[string]bool) string {
+	var out strings.Builder
+	done := 0
+	for _, at := range leanName.FindAllStringIndex(typ, -1) {
+		w := typ[at[0]:at[1]]
+		head, _, dotted := strings.Cut(w, ".")
+		if strings.HasSuffix(typ[:at[0]], ".") || !dotted || !bound[head] ||
+			!slices.ContainsFunc(e.goStructOrder, func(s *goStruct) bool { return s.name == w }) {
+			continue
+		}
+		out.WriteString(typ[done:at[0]])
+		out.WriteString(e.lang + ".")
+		done = at[0]
+	}
+	out.WriteString(typ[done:])
+	return out.String()
+}
+
 // The file writes names of Lean's own too: types, the constructors of Option
 // and Sum, pure, and the file's namespace. A declaration of a Go package, a
 // function, a struct or a field of one named as one of them, hides it in what

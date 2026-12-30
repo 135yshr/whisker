@@ -88,3 +88,19 @@ func TestNoNameOfGoCapturesANameOfLean(t *testing.T) {
 		})
 	}
 }
+
+// A parameter named as its package hides the package from the types written
+// after it, in the head of a definition or of a theorem too, where a struct of
+// the package is written from the file's namespace.
+func TestAParameterNamedAsItsPackageKeepsTheTypesAfterItReadable(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t,
+		"type T struct{ N int }\n\n"+
+			"func Loop(n int) int {\n\tlib := n\n\tt := T{N: 2}\n\ts := 0\n\tfor i := 0; i < 2; i++ {\n\t\ts += lib + t.N\n\t}\n\treturn s\n}\n\n"+
+			"func Param(lib int, t T) T { return T{N: lib + t.N} }\n\n"+
+			"func Make(n int) T { return T{N: n} }\n",
+		"fn viaLoop(n Int) Int { lib.loop(n) }\n\n"+
+			"fn viaParam(n Int) Int { lib.param(n, lib.make(1)).n }\n")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source, [2]string{"viaLoop 3", "10"}, [2]string{"viaParam 3", "4"})
+}

@@ -201,10 +201,12 @@ func (e *exporter) structure(s *goStruct) string {
 	// A field hides Lean's name from those after it.
 	hidden := e.hiddenIn(s.name + ".")
 	var fields []string
+	bound := map[string]bool{}
 	for _, f := range s.t.Fields {
 		ty, _ := e.goType(f.Type)
 		n := goIdent(f.Name)
-		fmt.Fprintf(&b, "  %s : %s\n", n, e.rooted(ty, hidden))
+		fmt.Fprintf(&b, "  %s : %s\n", n, e.rooted(e.typeAfter(ty, bound), hidden))
+		bound[n] = true
 		if e.fromRoot(n) != "" {
 			hidden[n] = true
 		}

@@ -2440,33 +2440,36 @@ func (e *exporter) def(n string, b *body) string {
 	fmt.Fprintf(&head, "def %s", n)
 	// A parameter hides Lean's name from the types after it.
 	hidden := e.hiddenIn(n)
+	bound := map[string]bool{}
 	for _, p := range b.params {
-		fmt.Fprintf(&head, " (%s : %s)", varName(p.name), e.rooted(p.typ, hidden))
+		fmt.Fprintf(&head, " (%s : %s)", varName(p.name), e.rooted(e.typeAfter(p.typ, bound), hidden))
+		bound[varName(p.name)] = true
 		if v := varName(p.name); e.fromRoot(v) != "" {
 			hidden[v] = true
 		}
 	}
 	term := e.qualified(n, b)
+	ret := e.typeAfter(b.ret, bound)
 	measure := ""
 	if b.measure != "" {
 		measure = b.measure + "\n"
 	}
 	if b.run {
-		head.WriteString(e.rooted(fmt.Sprintf(" : %s.Run %s", e.lang, atom(b.ret)), hidden) + " := do")
+		head.WriteString(e.rooted(fmt.Sprintf(" : %s.Run %s", e.lang, atom(ret)), hidden) + " := do")
 		if b.fixpoint {
 			measure = "partial_fixpoint\n"
 		}
 		return head.String() + "\n" + indent(term) + "\n" + measure
 	}
 	if b.monadic {
-		head.WriteString(e.rooted(fmt.Sprintf(" : Except %s %s", e.defect, atom(b.ret)), hidden) + " := do")
+		head.WriteString(e.rooted(fmt.Sprintf(" : Except %s %s", e.defect, atom(ret)), hidden) + " := do")
 		held, failed := "__h", "__e"
 		for e.funcs[held] != nil || mentionsAny(term, []string{held, failed}) {
 			held, failed = held+"_", failed+"_"
 		}
 		return head.String() + "\n" + indent(nest(term, held, failed)) + "\n" + measure
 	}
-	head.WriteString(e.rooted(" : "+b.ret, hidden) + " :=")
+	head.WriteString(e.rooted(" : "+ret, hidden) + " :=")
 	if !strings.Contains(term, "\n") {
 		return head.String() + " " + term + "\n" + measure
 	}
@@ -2503,7 +2506,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	vars := map[string]string{}
 	local := map[string]bool{}
 	for _, p := range b.params {
-		fmt.Fprintf(&binders, " (%s : %s)", varName(p.name), p.typ)
+		fmt.Fprintf(&binders, " (%s : %s)", varName(p.name), e.typeAfter(p.typ, local))
 		args = append(args, varRef(varName(p.name)))
 		vars[p.name] = p.typ
 		local[p.name] = true
