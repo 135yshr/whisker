@@ -296,13 +296,11 @@ fn count(f Forest) Int { 0 }
 	}
 }
 
-// A type that holds a Float, a Rune, a dict or a function is not written: the
+// A type that holds a Float, a dict or a function is not written: the
 // reason names its field.
 func TestATypeThatHoldsWhatLeanCannotSayIsSkipped(t *testing.T) {
 	t.Parallel()
 	r := export(t, `type Money struct { amount Float }
-
-type Glyph struct { c Rune }
 
 type Table struct { rows Dict }
 
@@ -311,8 +309,6 @@ type Handler struct { run fn(Int) Int }
 type Deep struct { ps List[(Int, Float)] }
 
 fn a(m Money) Int { 0 }
-
-fn b(g Glyph) Int { 0 }
 
 fn c(t Table) Int { 0 }
 
@@ -324,7 +320,6 @@ fn f(o Option[Float]) Int { 0 }
 `, withTheorems)
 	for fn, want := range map[string]string{
 		"a": "the type Money is not written: its field amount holds a Float",
-		"b": "the type Glyph is not written: its field c holds a Rune",
 		"c": "the type Table is not written: its field rows holds a dict",
 		"d": "the type Handler is not written: its field run holds a function",
 		"e": "the type Deep is not written: its field ps holds a Float",

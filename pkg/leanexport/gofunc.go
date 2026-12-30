@@ -198,9 +198,22 @@ func (e *exporter) goStructOf(t goreader.Type) *goStruct {
 func (e *exporter) structure(s *goStruct) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "structure %s where\n", s.name)
+	// A field hides Lean's name from those after it.
+	hidden := e.hiddenIn(s.name + ".")
+	var fields []string
+	bound := map[string]bool{}
 	for _, f := range s.t.Fields {
 		ty, _ := e.goType(f.Type)
-		fmt.Fprintf(&b, "  %s : %s\n", goIdent(f.Name), ty)
+		n := goIdent(f.Name)
+		fmt.Fprintf(&b, "  %s : %s\n", n, e.rooted(e.typeAfter(ty, bound), hidden))
+		bound[n] = true
+		if e.fromRoot(n) != "" {
+			hidden[n] = true
+		}
+		fields = append(fields, s.name+"."+n)
+	}
+	for _, f := range append(fields, s.name) {
+		e.declared[f] = true
 	}
 	b.WriteString("  deriving Repr, Inhabited, DecidableEq\n")
 	return b.String()
@@ -370,7 +383,7 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 		for _, l := range loops {
 			bodies[l.name] = l.b
 			e.goLoops[g.name] = append(e.goLoops[g.name], l.name)
-			if l.b.recursive && l.b.measure == "" {
+			if l.b.recursive && l.b.measure == "" && !l.b.run {
 				e.openLoops[l.name] = true
 			}
 		}
@@ -423,6 +436,12 @@ type goTranslator struct {
 	root     *goTranslator
 	loop     *goLoop
 	reads    map[string]bool
+	// needsRun, on the function's translator, says that one of its loops is
+	// one only a Run writes (see run.go). hidden holds, in a loop's body, the
+	// models that a name in scope there would hide if the loop's definition
+	// bound it.
+	needsRun bool
+	hidden   []string
 	// results is the number of results of the function.
 	results int
 	// early holds the nodes of the index of a write that gc computes before
@@ -435,17 +454,23 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}, names: map[string]bool{}}
 	t.monadic = e.stops[g.name]
 	t.b.monadic = t.monadic
+	t.b.run = e.run[g.name]
 	for _, p := range g.f.Params {
-		t.names[goIdent(p.Name)] = true
+		t.names[goVar(p.Name)] = true
 	}
 	goNames(g.f.Body, t.names)
-	t.st = &steps{taken: t.taken, once: true}
+	if t.b.run {
+		if why := e.runHidden(t.names["Run"]); why != "" {
+			return nil, nil, unsup("%s", why)
+		}
+	}
+	t.st = &steps{taken: t.taken, once: true, inRun: t.b.run}
 	for _, p := range g.f.Params {
 		lt, err := e.goType(p.Type)
 		if err != nil {
 			return nil, nil, unsup("parameter %s: %s", p.Name, err.reason)
 		}
-		t.b.params = append(t.b.params, param{name: goIdent(p.Name), typ: lt})
+		t.b.params = append(t.b.params, param{name: goVar(p.Name), typ: lt})
 	}
 	t.scope = slices.Clone(t.b.params)
 	// GoError holds every sentinel error the function can return: those it
@@ -471,6 +496,7 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 	}
 	t.b.term = term
 	t.b.own = t.st.checks > 0
+	t.b.needsRun = t.needsRun
 	return t.b, t.order, nil
 }
 
@@ -484,13 +510,13 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 		switch s := s.(type) {
 		case *goreader.Assign:
 			for _, n := range s.Targets {
-				into[goIdent(n)] = true
+				into[goVar(n)] = true
 			}
 		case *goreader.If:
 			goNames(s.Then, into)
 			goNames(s.Else, into)
 		case *goreader.For:
-			into[goIdent(s.Var)] = true
+			into[goVar(s.Var)] = true
 			goNames(s.Body, into)
 		case *goreader.While:
 			goNames(s.Body, into)
@@ -563,9 +589,6 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		rest := list[i+1:]
 		switch s := s.(type) {
 		case *goreader.Return:
-			if t.loop != nil && len(t.loop.accs) > 0 && !t.loop.sum && !t.loop.direct {
-				return "", unsup("%s: the loop %s, and also returns, which is not supported yet", s.At, goreader.Carries(t.loop.s.Accs))
-			}
 			x, err := t.returned(s)
 			if err != nil {
 				return "", err
@@ -589,7 +612,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			// Reaching a panic stops the function: it can stop, so it is
 			// written into an Except.
 			t.st.checks++
-			return ".error .panic", nil
+			return t.st.lift(".error .panic", false), nil
 		case *goreader.Assign:
 			if len(s.Targets) != len(s.Values) {
 				if _, ok := s.Values[0].(*goreader.Lookup); !ok {
@@ -610,7 +633,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 					// Go function returns when it returns.
 					continue
 				}
-				names = append(names, goIdent(target))
+				names = append(names, goVar(target))
 				typs = append(typs, ty)
 				vals = append(vals, v)
 			}
@@ -772,9 +795,9 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return "", "", unsup("%s: %s", x.At, terr.reason)
 		}
 		if t.reads != nil {
-			t.reads[goIdent(x.Name)] = true
+			t.reads[goVar(x.Name)] = true
 		}
-		return goIdent(x.Name), ty, nil
+		return varRef(goVar(x.Name)), ty, nil
 	case *goreader.Unary:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
@@ -821,18 +844,17 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 				return "", "", unsup("%s: %s", x.At, rerr.reason)
 			}
 			if stops {
-				return t.st.place(term, rt), rt, nil
+				return t.st.place(t.st.lift(term, false), rt), rt, nil
 			}
 			return wrap(term, precApp), rt, nil
 		}
 		if t.loop != nil && (callee == t.g || slices.Contains(x.Func.Reached(), t.g.f)) {
-			// The loop's definition and the function's would call each
-			// other, and the termination proof written under the loop's is
-			// of the loop alone.
-			return "", "", unsup("%s: a call, in a loop, of %s, which calls %s in turn, is not written yet", x.At, x.Func.Qualified, t.g.f.Qualified)
+			// The loop's definition and the function's call each other,
+			// which only definitions of Run do (see run.go).
+			t.rootOf().needsRun = true
 		}
 		t.b.calls[callee.name] = true
-		if callee == t.g {
+		if callee == t.g && t.loop == nil {
 			t.b.recursive = true
 		}
 		parts := []string{callee.name}
@@ -849,7 +871,7 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return "", "", unsup("%s: %s", x.At, err.reason)
 		}
 		if t.e.stops[callee.name] {
-			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
+			return t.st.bind(t.st.lift(strings.Join(parts, " "), t.e.run[callee.name]), rt), rt, nil
 		}
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *goreader.Len:
@@ -880,9 +902,16 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return t.bytesPart(x, parent)
 		}
 	case *goreader.Runes:
-		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+		// []rune(s): its runes as Go reads them (see utf8.runes).
+		return t.utf8Call("utf8.runes", x.X, x.At, ty, terr, parent)
 	case *goreader.RunesString:
-		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+		// string(rs); of one rune, as WriteRune writes it, that rune's.
+		if c, ok := x.X.(*goreader.Composite); ok && c.T.Kind == goreader.SliceKind && len(c.Fields) == 1 {
+			return t.utf8Call("utf8.encode", c.Fields[0], x.At, ty, terr, parent)
+		}
+		return t.utf8Call("utf8.encodeRunes", x.X, x.At, ty, terr, parent)
+	case *goreader.RuneWidth:
+		return t.runeWidth(x, ty, terr, parent)
 	case *goreader.ByteString:
 		v, _, err := t.expr(x.X, 0)
 		if err != nil {
@@ -960,11 +989,46 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 	return "", "", unsup("%s: the Go expression %s is not supported", x.Pos(), goExprKind(x))
 }
 
+// utf8Call writes what Go does with runes as the model n of Whisker's Lean
+// library applied to x, giving a value of the Lean type ty.
+func (t *goTranslator) utf8Call(n string, x goreader.Expr, at goreader.Pos, ty string, terr *unsupported, parent int) (term, typ string, bad *unsupported) {
+	v, _, err := t.expr(x, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if terr != nil {
+		return "", "", unsup("%s: %s", at, terr.reason)
+	}
+	if why := t.useModel(n); why != "" {
+		return "", "", unsup("%s: %s", at, why)
+	}
+	return wrapAt(n+" "+atom(v), parent), ty, nil
+}
+
+// runeWidth writes the width of the rune at a byte of a string, in a range
+// over it: what utf8.decode takes there. The byte is below the length of the
+// string, so it is not negative.
+func (t *goTranslator) runeWidth(x *goreader.RuneWidth, ty string, terr *unsupported, parent int) (term, typ string, bad *unsupported) {
+	s, _, err := t.expr(x.X, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	i, _, err := t.expr(x.At, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if terr != nil {
+		return "", "", unsup("%s: %s", x.Loc, terr.reason)
+	}
+	if why := t.useModel("utf8.decode"); why != "" {
+		return "", "", unsup("%s: %s", x.Loc, why)
+	}
+	return wrapAt(fmt.Sprintf("%s.ofNat (utf8.decode (%s.drop %s.toInt.toNat)).2", ty, atom(s), atom(i)), parent), ty, nil
+}
+
 // goExprKind says what an expression that is not written is.
 func goExprKind(x goreader.Expr) string {
 	switch x := x.(type) {
-	case *goreader.RuneWidth:
-		return "the width of a rune in a range over a string"
 	case *goreader.Composite:
 		return "of a " + x.T.Go + " written out"
 	case *goreader.Index:
@@ -1214,6 +1278,11 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
 	t.b.calls[g.key] = true
+	if g.model != nil {
+		if _, bound := t.vars[modelHead(g.name)]; bound {
+			return "", "", unsup("%s", hides(modelHead(g.name)))
+		}
+	}
 	// Every argument is worked out before the bridge converts any.
 	args := make([]struct{ s, at string }, len(e.Args))
 	for i, a := range e.Args {
@@ -1257,14 +1326,14 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 			rs[i] = r.Type
 		}
 		rt, _ := t.e.goResults(rs)
-		call = t.st.place(call, rt)
+		call = t.st.place(t.st.lift(call, false), rt)
 	} else if t.e.stops[g.name] {
 		rs := make([]goreader.Type, len(f.Results))
 		for i, r := range f.Results {
 			rs[i] = r.Type
 		}
 		rt, _ := t.e.goResults(rs)
-		call = t.st.bind(call, rt)
+		call = t.st.bind(t.st.lift(call, t.e.run[g.name]), rt)
 	}
 	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e], recv)
 	if err != nil {

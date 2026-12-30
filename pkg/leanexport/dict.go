@@ -453,5 +453,5 @@ func (t *fnTranslator) dictIndex(e *ast.IndexExpr, d, elem string) (term, typ st
 		v += "_"
 	}
 	m := fmt.Sprintf("match %s.get %s %s with | some %s => %s %s | none => .error .index", t.e.dictType(), d, k, v, t.st.pureName(), v)
-	return t.st.place(m, elem), elem, nil
+	return t.st.place(t.st.lift(m, false), elem), elem, nil
 }

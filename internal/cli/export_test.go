@@ -52,7 +52,7 @@ func TestExportLeanToAFile(t *testing.T) {
 
 func TestExportSaysWhatItSkipped(t *testing.T) {
 	t.Parallel()
-	_, errOut, code := exportFile(t, absWhisker+"fn loopy(n Int) Int {\n  t := toString(n)\n  n\n}\n")
+	_, errOut, code := exportFile(t, absWhisker+"fn loopy(n Int) Int {\n  t := sort([n])\n  n\n}\n")
 	if code != 0 || !strings.Contains(errOut, "skipped: loopy (") || !strings.Contains(errOut, "builtin") {
 		t.Errorf("a skip is on stderr and is not a failure; code %d:\n%s", code, errOut)
 	}

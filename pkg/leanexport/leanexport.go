@@ -104,6 +104,14 @@ type Result struct {
 	// Theorems are the theorems written, when Options.Theorems, in the order
 	// of the file.
 	Theorems []Theorem
+	// Probe, set when a definition slices what []rune(s) made to a bound of
+	// its own, is Source with that bound giving .error .shift past the length
+	// where Source gives .error .index, and nothing else changed. The []rune
+	// that []rune(s) makes may have room past its length, where Go's slice
+	// does not stop: an input on which Source gives .error .index, Probe
+	// .error .shift, and Go returns, is one the model leaves out on the safe
+	// side (see leandiff).
+	Probe string
 }
 
 // Theorem is a theorem the file states: its name as the file writes it
@@ -152,6 +160,8 @@ type Options struct {
 	// Tool is the command that wrote the file, as the first line names it:
 	// "whisker" when empty.
 	Tool string
+	// probe writes Result.Probe.
+	probe bool
 }
 
 // Export writes the pure functions of a program the checker has accepted.
@@ -206,7 +216,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	e.bytes = lang + ".Bytes"
 	e.goError = lang + ".GoError"
 	first, _ := e.translateAll(order)
+	e.parses = slices.ContainsFunc(e.goModels, func(g *goFunc) bool {
+		return g.model.std.Pkg == "strconv" && slices.Contains(parseFuncs, g.model.std.Name)
+	})
+	e.run = needRun(first, e.goLoops)
 	e.stops = canStop(first)
+	for n := range e.run {
+		e.stops[n] = true
+	}
 
 	// The file imports Whisker's Lean library, which declares the defects
 	// and the bytes, when it is written in the library's namespace and
@@ -241,6 +258,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	e.defect = lang + "." + e.defectName
 	e.bytes = lang + "." + e.bytesName
+	e.runWhy = e.noRun()
 	e.resultName = e.freeName("Result")
 	e.goErrorName = e.freeName("GoError")
 	e.goError = lang + "." + e.goErrorName
@@ -479,6 +497,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var defs strings.Builder
 	// The structs of the Go functions written come first, each after those
 	// it holds.
+	// e.declared are the names declared so far, which hide Lean's of the
+	// same name (see hiddenIn).
+	e.declared = map[string]bool{}
 	for _, s := range e.goStructOrder {
 		if s.why == "" {
 			defs.WriteString("\n" + e.structure(s))
@@ -490,9 +511,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	// Then the tables of the Go packages.
 	for _, g := range e.tablesOf(bodies, names...) {
-		defs.WriteString("\n" + g.text)
+		hidden := e.hiddenIn(g.name)
+		defs.WriteString("\n" + e.rooted(g.text, hidden))
+		e.declared[g.name] = true
 	}
 	for _, g := range groups {
+		for _, n := range g {
+			e.declared[n] = true
+		}
 		defs.WriteString("\n")
 		if len(g) > 1 {
 			defs.WriteString("mutual\n")
@@ -501,6 +527,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			if i > 0 {
 				defs.WriteString("\n")
 			}
+			bodies[n].fixpoint = bodies[n].run && (len(g) > 1 || bodies[n].recursive || bodies[n].calls[n])
 			defs.WriteString(e.def(n, bodies[n]))
 			if bodies[n].requiresOf != nil {
 				continue
@@ -509,7 +536,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			// A loop's definition is the file's own, and is held to the
 			// program through the function it is in.
 			if !e.isGoLoop(n) {
-				d := e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1)
+				d := e.defOf(n, bodies[n], !bodies[n].run && (bodies[n].recursive || len(g) > 1))
 				if key := e.requiresName(n); d.Func != nil && checked[key] {
 					d.Requires = key
 				}
@@ -545,7 +572,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			bd := bodies[n]
 			// Functions that call each other are recursive too, though neither
 			// calls itself.
-			if ((bd.recursive && bd.measure == "") || len(g) > 1) && !contains(notes, noteRecursion) {
+			if !bd.run && ((bd.recursive && bd.measure == "") || len(g) > 1) && !contains(notes, noteRecursion) {
 				notes = append(notes, noteRecursion)
 			}
 			if bd.goDef && !contains(notes, noteGo) {
@@ -560,6 +587,12 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if len(checked) > 0 {
 		notes = append(notes, noteContract)
 	}
+	// Whether a definition or a theorem written is of Whisker.Run, which the
+	// file then imports.
+	usesRun := strings.Contains(defs.String(), " : "+lang+".Run ") || strings.Contains(defs.String(), " : _root_."+lang+".Run ") || strings.Contains(defs.String(), "Run.Ends (")
+	if usesRun {
+		notes = append(notes, noteRun)
+	}
 	for _, n := range notes {
 		b.WriteString(strings.ReplaceAll(n, "Whisker", lang) + "\n")
 	}
@@ -570,6 +603,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		if namesAny(defs.String(), e.modelsUsed) {
 			b.WriteString("import " + leanlib.StdModule + "\n")
 		}
+		if usesRun {
+			b.WriteString("import " + leanlib.RunModule + "\n")
+		}
 	}
 	b.WriteString("\nnamespace " + lang + "\n")
 	if usesExcept && !e.library {
@@ -578,12 +614,24 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if strings.Contains(defs.String(), e.bytes) && !e.library {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
 	}
+	// Which errors a definition makes is read off the text written, so that
+	// a function left out declares nothing.
+	made := strings.Contains(defs.String(), e.goError+"."+madeCtor+" ")
+	parsed := strings.Contains(defs.String(), e.goError+"."+parseCtor)
+	for i := range res.Defs {
+		e.errorShapes(&res.Defs[i].Result, e.errorCtors(made, parsed))
+	}
 	if strings.Contains(defs.String(), e.goError) {
-		b.WriteString("\n" + e.goErrorDecl())
+		b.WriteString("\n" + e.goErrorDecl(made, parsed))
 	}
 	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
+	if e.spare && !opts.probe {
+		probed := opts
+		probed.probe = true
+		res.Probe = Export(prog, info, probed).Source
+	}
 	return res
 }
 
@@ -637,6 +685,9 @@ type exporter struct {
 	goByMember map[*ast.MemberExpr]*goFunc
 	goByFunc   map[*goreader.Func]*goFunc
 	goOrder    []*goFunc
+	// parses says that a call of a parse of strconv was met, so that a Go
+	// error may be a parse error.
+	parses bool
 	// goModels are the calls of models met, one of each key, and
 	// modelsUsed the names of the models the file may call (see
 	// stdcall.go).
@@ -663,6 +714,10 @@ type exporter struct {
 	defectName string
 	bytes      string
 	bytesName  string
+	// run holds, by its name in Lean, each definition written into
+	// Whisker.Run (see run.go), and runWhy says why the file can write none.
+	run    map[string]bool
+	runWhy string
 	// goLoops holds, by the Lean name of a Go function, the definitions of
 	// its loops, in order.
 	goLoops map[string][]string
@@ -698,6 +753,10 @@ type exporter struct {
 	resultName string
 	using      map[string]bool
 	typeParams map[int]string
+	// spare is set where a slice that Result.Probe tells apart is written.
+	spare bool
+	// declared are the names of the declarations written so far.
+	declared map[string]bool
 }
 
 // nameDeclared reports whether the file declares n, or a name inside n: a
@@ -792,6 +851,12 @@ type body struct {
 	// own is set where the body has a place of its own it can stop at, and
 	// monadic where it is written into an Except: where it can stop at all.
 	own, monadic bool
+	// run is set where the definition is written into Whisker.Run (see
+	// run.go), and fixpoint where it then calls itself, on its own or through
+	// others, and ends in partial_fixpoint. needsRun is set on a Go function
+	// with a loop that only a Run writes, and while on the definition of a
+	// loop with only a condition.
+	run, fixpoint, needsRun, while bool
 	// requiresOf is set for the definition of a function's requires clauses
 	// (see requires.go), whose name is written already.
 	requiresOf *ast.FuncStmt
@@ -803,6 +868,35 @@ type body struct {
 	// tables holds the names of the Go tables the body uses (see
 	// gotable.go).
 	tables map[string]bool
+	// stricter is set where the body has a place the model stops at and Go
+	// may not. That is on the safe side of what a theorem states, and not of
+	// what it assumes (see stricterReached).
+	stricter bool
+}
+
+// reasonStricter is said of a theorem left out as a hypothesis of it would
+// leave out inputs the program accepts.
+const reasonStricter = "its requires reach a slice of a slice, past whose length Go may have room, or a make of a length Go may allocate, where the model stops and Go may not"
+
+// stricterReached reports whether a run of what calls names can reach a place
+// where only the model stops.
+func stricterReached(calls map[string]bool, bodies map[string]*body) bool {
+	seen := map[string]bool{}
+	queue := slices.Collect(maps.Keys(calls))
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		b, ok := bodies[n]
+		if !ok || seen[n] {
+			continue
+		}
+		seen[n] = true
+		if b.stricter {
+			return true
+		}
+		queue = slices.AppendSeq(queue, maps.Keys(b.calls))
+	}
+	return false
 }
 
 type param struct {
@@ -810,8 +904,6 @@ type param struct {
 	typ  string
 	src  types.Type // the type as the checker has it, which says where a uint is
 }
-
-const reasonRune = "a Rune holds any int32, and Lean's Char only a code point, so a Rune is not exported"
 
 // leanType writes a type as Lean's: a list is a List, a tuple a product.
 func (e *exporter) leanType(t types.Type) (lean, reason string) {
@@ -826,11 +918,10 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		// bounded by 2^64 the same way.
 		return "Nat", ""
 	case types.RuneType:
-		// A Rune holds any int32, as Go's rune does, and Lean's Char is a code
-		// point and nothing else: a theorem about Chars would leave out the
-		// values -1 and 0xD800 and would not be a theorem about the Rune. So a
-		// Rune is not exported.
-		return "", reasonRune
+		// A Rune is any int32, as Go's rune is: not Lean's Char, which holds
+		// code points only, so a theorem about Chars would leave out -1 and
+		// 0xD800.
+		return "Int32", ""
 	case types.BoolType:
 		return "Bool", ""
 	case types.UnitType:
@@ -883,6 +974,11 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		if types.IsHeldError(tt) {
 			return e.goError, ""
 		}
+		// A named string type of Go, as a field of a struct may be of, is
+		// read as a string, unless it is a Go error.
+		if _, text := tt.Repr.(types.StringType); text && tt.Pkg != "time" && tt.Pointee == nil && !types.IsGoError(tt) {
+			return e.bytes, ""
+		}
 		// A struct of the module that a Go function written here was read
 		// with: its structure. A pointer to one is held as the struct.
 		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
@@ -915,28 +1011,6 @@ func unknownArgs(t types.Type) bool {
 		return false
 	}
 	return t != nil && !types.IsAny(types.Unwrap(t)) && unknown(t)
-}
-
-// leanRune writes a code point as a Lean Char: a printable ASCII character as
-// itself, \n, \t, \\ and \' as they are, and any other with \u, which takes
-// exactly four hex digits. Above 0xFFFF there is no such escape, so the
-// character is made with Char.ofNat.
-func leanRune(r rune) string {
-	switch {
-	case r == '\n':
-		return `'\n'`
-	case r == '\t':
-		return `'\t'`
-	case r == '\\':
-		return `'\\'`
-	case r == '\'':
-		return `'\''`
-	case r >= 0x20 && r < 0x7F:
-		return "'" + string(r) + "'"
-	case r <= 0xFFFF:
-		return fmt.Sprintf(`'\u%04X'`, r)
-	}
-	return fmt.Sprintf("(Char.ofNat %d)", r)
 }
 
 // bytesDecl declares, named n inside the file's namespace, the type a string
@@ -1076,7 +1150,14 @@ func (e *exporter) translate(fn *ast.FuncStmt) (b *body, why string) {
 	defer func() { e.using = nil }()
 	t.monadic = e.stops[fn.Name]
 	t.b.monadic = t.monadic
+	t.st.inRun = e.run[fn.Name]
+	t.b.run = t.st.inRun
 	boundNames(fn.Body, t.locals)
+	if t.b.run {
+		if why = e.runHidden(t.locals["Run"] || slices.ContainsFunc(fn.Params, func(p ast.Param) bool { return p.Name == "Run" })); why != "" {
+			return nil, why
+		}
+	}
 	for i, p := range fn.Params {
 		if p.TypeAnn == nil {
 			return nil, fmt.Sprintf("parameter %s has no type", p.Name)
@@ -1094,9 +1175,6 @@ func (e *exporter) translate(fn *ast.FuncStmt) (b *body, why string) {
 	}
 	t.ret = ret
 	t.b.ret = ret
-	if e.usesRune(fn) {
-		return nil, "it uses a Rune inside: " + reasonRune
-	}
 	term, err := t.block(fn.Body, "")
 	if err != nil {
 		return nil, err.reason
@@ -1104,46 +1182,6 @@ func (e *exporter) translate(fn *ast.FuncStmt) (b *body, why string) {
 	t.b.term = term
 	t.b.own = t.st.checks > 0
 	return t.b, ""
-}
-
-// usesRune reports whether any expression in a function, its contracts
-// included, has a Rune anywhere in its type: a Rune in a tuple a body binds
-// is as much a Rune as a parameter, and Lean would read it as something else.
-func (e *exporter) usesRune(fn *ast.FuncStmt) bool {
-	nodes := []ast.Node{fn}
-	for _, c := range fn.Requires {
-		nodes = append(nodes, c)
-	}
-	for _, c := range fn.Ensures {
-		nodes = append(nodes, c)
-	}
-	for _, root := range nodes {
-		for n := range ast.Preorder(root) {
-			if x, ok := n.(ast.Expr); ok && holdsRune(e.info.ExprTypes[x]) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// holdsRune reports whether a type has a Rune in it, at any depth.
-func holdsRune(t types.Type) bool {
-	switch tt := types.Peel(t).(type) {
-	case types.RuneType:
-		return true
-	case types.ListType:
-		return holdsRune(tt.Elem)
-	case types.MapType:
-		return holdsRune(tt.Val)
-	case types.TupleType:
-		return slices.ContainsFunc(tt.Elems, holdsRune)
-	case types.FuncType:
-		return holdsRune(tt.Return) || slices.ContainsFunc(tt.Params, holdsRune)
-	case types.SumType:
-		return slices.ContainsFunc(tt.Args, holdsRune)
-	}
-	return false
 }
 
 func indent(s string) string {
@@ -1210,9 +1248,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if err != nil {
 				return "", err
 			}
-			decl := fmt.Sprintf("let %s := %s", name(s.Name), v)
+			decl := fmt.Sprintf("let %s := %s", varName(s.Name), v)
 			if vt != "" {
-				decl = fmt.Sprintf("let %s : %s := %s", name(s.Name), vt, v)
+				decl = fmt.Sprintf("let %s : %s := %s", varName(s.Name), vt, v)
 			}
 			return pre + decl + "\n" + afterLet(after), nil
 		case *ast.IfStmt:
@@ -1251,6 +1289,11 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 					return "", aerr
 				}
 				if t.monadic && t.st.n > before {
+					if t.st.inRun {
+						// Bound, so that `do` makes no join point of it.
+						m := fmt.Sprintf("if %s then\n%s\nelse\n%s", cond, indent(branches[0]), indent(branches[1]))
+						return pre + t.st.lines([]step{{name: "_", typ: "Unit", m: m}}) + after, nil
+					}
 					return fmt.Sprintf("%sif %s then\n%s\nelse\n%s\n%s", pre, cond, indent(branches[0]), indent(branches[1]), after), nil
 				}
 				return pre + after, nil
@@ -1493,7 +1536,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 	case *ast.UIntLit:
 		return strconv.FormatUint(e.Value, 10), "", nil
 	case *ast.RuneLit:
-		return leanRune(e.Value), "Char", nil
+		// Its code point, said to be an Int32: a numeral alone would be of
+		// whatever type it meets, or a Nat.
+		return fmt.Sprintf("(%d : Int32)", e.Value), "Int32", nil
 	case *ast.FloatLit:
 		s := strconv.FormatFloat(e.Value, 'f', -1, 64)
 		if !strings.Contains(s, ".") {
@@ -1521,7 +1566,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if types.IsHeldError(t.e.info.ExprTypes[e]) && !t.heldError {
 				return "", "", heldErrorUse(e.Name)
 			}
-			return name(e.Name), vt, nil
+			return varRef(varName(e.Name)), vt, nil
 		}
 		return "", "", unsup("the name %s is not a parameter or a local", e.Name)
 	case *ast.UnaryExpr:
@@ -1596,6 +1641,11 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		if (e.Op == token.EQ || e.Op == token.NEQ) && (t.comparesDict(e.Left, lt) || t.comparesDict(e.Right, rt)) {
 			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", shown(e))
+		}
+		if e.Op == token.EQ || e.Op == token.NEQ {
+			if err := t.errorsCompared(e, e.Left, lt, e.Right, rt); err != nil {
+				return "", "", err
+			}
 		}
 		if unknown {
 			of, err := t.settle(e, lt, rt)
@@ -1755,7 +1805,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		t.checkRequires(callee, parts[1:])
 		if t.e.stops[id.Name] {
-			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
+			return t.st.bind(t.st.lift(strings.Join(parts, " "), t.e.run[id.Name]), rt), rt, nil
 		}
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *ast.MatchExpr:
@@ -1957,6 +2007,13 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		// before it failed: what in it can stop is done there and nowhere else.
 		var cond string
 		var err *unsupported
+		// A name or an expression as a pattern is compared with the subject
+		// as == compares them.
+		if p, ok := a.Pattern.(*ast.LiteralPattern); ok {
+			if cerr := t.errorsCompared(p.Value, e.Subject, st, p.Value, ""); cerr != nil {
+				return "", "", cerr
+			}
+		}
 		arms.tests = append(arms.tests, t.st.aside(func() { cond, err = t.patternTest(a.Pattern, binder) }))
 		if err != nil {
 			return "", "", err
@@ -2311,11 +2368,8 @@ func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() strin
 // isLeanLiteral reports whether a pattern's value is a literal Lean can match.
 func isLeanLiteral(e ast.Expr) bool {
 	switch e := e.(type) {
-	case *ast.IntLit, *ast.UIntLit, *ast.BoolLit, *ast.StringLit:
+	case *ast.IntLit, *ast.UIntLit, *ast.BoolLit, *ast.StringLit, *ast.RuneLit:
 		return true
-	case *ast.RuneLit:
-		// Above 0xFFFF a Char is made with a function, which is no pattern.
-		return e.Value <= 0xFFFF
 	case *ast.UnaryExpr:
 		_, ok := e.Right.(*ast.IntLit)
 		return ok && e.Op == token.MINUS
@@ -2384,26 +2438,42 @@ func (e *exporter) def(n string, b *body) string {
 		n = name(n)
 	}
 	fmt.Fprintf(&head, "def %s", n)
+	// A parameter hides Lean's name from the types after it.
+	hidden := e.hiddenIn(n)
+	bound := map[string]bool{}
 	for _, p := range b.params {
-		fmt.Fprintf(&head, " (%s : %s)", name(p.name), p.typ)
+		fmt.Fprintf(&head, " (%s : %s)", varName(p.name), e.rooted(e.typeAfter(p.typ, bound), hidden))
+		bound[varName(p.name)] = true
+		if v := varName(p.name); e.fromRoot(v) != "" {
+			hidden[v] = true
+		}
 	}
+	term := e.qualified(n, b)
+	ret := e.typeAfter(b.ret, bound)
 	measure := ""
 	if b.measure != "" {
 		measure = b.measure + "\n"
 	}
+	if b.run {
+		head.WriteString(e.rooted(fmt.Sprintf(" : %s.Run %s", e.lang, atom(ret)), hidden) + " := do")
+		if b.fixpoint {
+			measure = "partial_fixpoint\n"
+		}
+		return head.String() + "\n" + indent(term) + "\n" + measure
+	}
 	if b.monadic {
-		fmt.Fprintf(&head, " : Except %s %s := do", e.defect, atom(b.ret))
+		head.WriteString(e.rooted(fmt.Sprintf(" : Except %s %s", e.defect, atom(ret)), hidden) + " := do")
 		held, failed := "__h", "__e"
-		for e.funcs[held] != nil || mentionsAny(b.term, []string{held, failed}) {
+		for e.funcs[held] != nil || mentionsAny(term, []string{held, failed}) {
 			held, failed = held+"_", failed+"_"
 		}
-		return head.String() + "\n" + indent(nest(b.term, held, failed)) + "\n" + measure
+		return head.String() + "\n" + indent(nest(term, held, failed)) + "\n" + measure
 	}
-	fmt.Fprintf(&head, " : %s :=", b.ret)
-	if !strings.Contains(b.term, "\n") {
-		return head.String() + " " + b.term + "\n" + measure
+	head.WriteString(e.rooted(" : "+ret, hidden) + " :=")
+	if !strings.Contains(term, "\n") {
+		return head.String() + " " + term + "\n" + measure
 	}
-	return head.String() + "\n" + indent(b.term) + "\n" + measure
+	return head.String() + "\n" + indent(term) + "\n" + measure
 }
 
 // theorems writes the contract of fn as theorems: one per ensures clause, with
@@ -2436,8 +2506,8 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	vars := map[string]string{}
 	local := map[string]bool{}
 	for _, p := range b.params {
-		fmt.Fprintf(&binders, " (%s : %s)", name(p.name), p.typ)
-		args = append(args, name(p.name))
+		fmt.Fprintf(&binders, " (%s : %s)", varName(p.name), e.typeAfter(p.typ, local))
+		args = append(args, varRef(varName(p.name)))
 		vars[p.name] = p.typ
 		local[p.name] = true
 	}
@@ -2464,15 +2534,30 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	clauseStops := false
 	clause := func(x ast.Expr, result string) (string, string) {
 		clauseStops = false
-		t := e.newTranslator(fn, vars, result)
-		t.st.oneLine = true
-		// The names the clause binds are its locals, as a body's are: an arm
-		// is written after its names are out of scope again, and what it
-		// writes must not be hidden by them.
-		maps.Copy(t.locals, clauseBinds(x))
-		s, typ, err := t.expr(x, 0)
-		if err == nil {
-			err = t.boolCond(x, typ)
+		var t *fnTranslator
+		var s, typ string
+		var err *unsupported
+		write := func(inRun bool) {
+			t = e.newTranslator(fn, maps.Clone(vars), result)
+			t.st.oneLine = true
+			t.st.inRun = inRun
+			// The names the clause binds are its locals, as a body's are: an arm
+			// is written after its names are out of scope again, and what it
+			// writes must not be hidden by them.
+			maps.Copy(t.locals, clauseBinds(x))
+			s, typ, err = t.expr(x, 0)
+			if err == nil {
+				err = t.boolCond(x, typ)
+			}
+		}
+		write(false)
+		// A clause that calls a definition of Run is worked out in Run too.
+		inRun := err == nil && slices.ContainsFunc(slices.Collect(maps.Keys(t.b.calls)), func(c string) bool { return e.run[c] })
+		if inRun {
+			if why := e.runHidden(local["Run"] || clauseBinds(x)["Run"]); why != "" {
+				return "", "its contract: " + why
+			}
+			write(true)
 		}
 		if err != nil {
 			return "", "its contract: " + err.reason
@@ -2491,9 +2576,14 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		}
 		if pre := t.st.take(); len(pre) > 0 {
 			stops, clauseStops = true, true
-			s = fmt.Sprintf("((%s) : Except %s Bool) = .ok true", t.st.finish(pre, s), e.defect)
+			if inRun {
+				// It ends, and gives true.
+				s = fmt.Sprintf("Run.Ends (%s) (· = true)", t.st.finish(pre, s))
+			} else {
+				s = fmt.Sprintf("((%s) : Except %s Bool) = .ok true", t.st.finish(pre, s), e.defect)
+			}
 		}
-		return s, ""
+		return e.fromNamespace(s, b.params, "", t.b.calls), ""
 	}
 
 	// A hypothesis is named so that it hides neither a parameter nor a function.
@@ -2517,10 +2607,22 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), unmarked.Replace(s))
 	}
+	// calls holds what the requires clauses name, and nothing else yet.
+	if stricterReached(calls, bodies) {
+		return nil, false, calls, reasonStricter
+	}
 	var out []theorem
 	for i, en := range fn.Ensures {
 		var s, why string
 		switch {
+		case e.run[fn.Name]:
+			// The function ends, without stopping, with what the clause holds
+			// of: one that does not end has no such theorem.
+			if why = e.runHidden(local["Run"] || innerAll["Run"]); why != "" {
+				break
+			}
+			s, why = clause(en, resultName)
+			s = fmt.Sprintf("Run.Ends (%s) (fun %s => %s)", call, resultName, flat(s))
 		case e.stops[fn.Name]:
 			s, why = clause(en, resultName)
 			// The clause is one arm of a match, so it is put in parentheses
@@ -2570,7 +2672,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		}
 		taken[tn] = true
 		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i, Stops: clauseStops},
-			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
+			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), strings.ReplaceAll(s, varMark, ""))})
 	}
 	maps.Copy(used, mine)
 	return out, stops, calls, ""

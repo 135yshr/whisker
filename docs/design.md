@@ -45,6 +45,11 @@ What a change to Whisker is held to. The language itself is in the
   written, and a Go function that takes the interface is not run against what the
   proof takes it to do.
 - **A model leaves out by refusing**, never by assuming.
+- **Not ending is a value.** A Go function whose Lean definition cannot be
+  shown to end by itself, a loop inside a loop that only a condition ends, or a
+  call in a loop of the function the loop is in, is written as a `Run`, where
+  `none` is a run that does not end, and its theorem states that it returns. No
+  definition is taken to end on Whisker's word.
 - **What a proof rests on is written down**, in [What a proof rests
   on](spec.md#what-a-proof-rests-on). A change that trusts something new adds it
   there.

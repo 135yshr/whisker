@@ -244,18 +244,6 @@ func TestAGoLoopKeepsTheWidthOfA32BitInt(t *testing.T) {
 	leanTakesWhole(t, r.Source)
 }
 
-// [AC7] A range over the runes of a string is not written until runes are:
-// the Go function is skipped, and so is the function that calls it.
-func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
-	t.Parallel()
-	r := exportGo(t, "func F(s string) int {\n\tn := 0\n\tfor _, r := range s {\n\t\tn += int(r)\n\t}\n\treturn n\n}\n",
-		"fn f(s String) Int { lib.f(s) }\n")
-	if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, "the runes of a string are not supported") ||
-		r.Skipped[1].Func != "f" || r.Skipped[1].Reason != "it calls lib.F, which cannot be exported" {
-		t.Errorf("skipped %v", r.Skipped)
-	}
-}
-
 // [AC8] A loop verify does not read is not read at all: the function that calls
 // the Go function is left out, and why is said in verify's words.
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
@@ -273,32 +261,30 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	}
 }
 
-// A fold whose body also returns is not written, as verify does not read it:
-// nor is one whose body holds a search, which returns from the fold.
-func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
+// A fold whose body also returns gives a Sum of what it returns and what it
+// carries, and one inside such a loop, a search among them, is a definition of
+// its own. A loop inside a loop with only a condition makes both a Run.
+func TestAGoLoopThatCarriesAndReturnsIsWritten(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct{ goSrc, why string }{
+	for name, tc := range map[string]struct {
+		goSrc, sig, call, want string
+	}{
 		"a search in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\tif j > i {\n\t\t\t\treturn s\n\t\t\t}\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
-			"lib/lib.go:6: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
+			"Sum Int64 Int64", "lib.F 3", "0"},
 		"a loop with no effect in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\t_ = j\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
-			"lib/lib.go:6: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns s, declared outside it, is not supported yet"},
+			"Int64", "lib.F 4", "6"},
 		"a fold that returns": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn s\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
-			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
+			"Sum Int64 Int64", "lib.F 9", "6"},
 		"a loop inside a loop with only a condition": {"func F(n int) int {\n\tc := 0\n\tfor n > 0 {\n\t\tfor i := range n {\n\t\t\tc += i\n\t\t}\n\t\tn /= 2\n\t}\n\treturn c\n}\n",
-			"lib/lib.go:5: a loop inside a loop with only a condition is not written yet"},
+			"Whisker.Run", "(lib.F 5).run", "some (Except.ok 11)"},
 		"a loop inside a loop without a condition": {"func F(n int) int {\n\tc := 0\n\tfor {\n\t\tif n <= 0 {\n\t\t\treturn c\n\t\t}\n\t\tfor i := range n {\n\t\t\tc += i\n\t\t}\n\t\tn /= 2\n\t}\n}\n",
-			"lib/lib.go:5: a loop inside a loop without a condition is not written yet"},
+			"Whisker.Run", "(lib.F 5).run", "some (Except.ok 11)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := exportGo(t, tc.goSrc, "fn f(n Int) Int { lib.f(n) }\n")
-			if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, tc.why) ||
-				r.Skipped[1].Reason != "it calls lib.F, which cannot be exported" {
-				t.Errorf("skipped %v", r.Skipped)
-			}
-			if strings.Contains(r.Source, "def lib.F") {
-				t.Errorf("the loop is written:\n%s", r.Source)
-			}
+			wants(t, r, "def lib.F.loop1 ", tc.sig)
+			leanEvals(t, r.Source, [2]string{tc.call, tc.want})
 		})
 	}
 }
@@ -308,7 +294,7 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 func TestAGoLoopThatCallsWhatCannotBeWrittenGoesWithItsFunction(t *testing.T) {
 	t.Parallel()
 	r := exportGo(t,
-		"func F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool { return len([]rune(\"ab\")) > i }\n",
+		"import \"regexp\"\n\nfunc F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool {\n\tok, _ := regexp.MatchString(\"a\", \"a\")\n\treturn ok && i > 0\n}\n",
 		"fn f(n Int) Int { lib.f(n) }\n")
 	var got []string
 	for _, s := range r.Skipped {

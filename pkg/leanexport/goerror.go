@@ -2,6 +2,7 @@ package leanexport
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -39,11 +40,17 @@ type sentinelCtor struct {
 
 // goErrorDecl declares GoError, named goErrorName, inside the file's
 // namespace.
-func (e *exporter) goErrorDecl() string {
+func (e *exporter) goErrorDecl(made, parsed bool) string {
 	var b strings.Builder
 	b.WriteString("-- A Go error: nil, or a sentinel error of the module, which is the same only as itself.\n")
 	b.WriteString("inductive " + e.goErrorName + " where\n")
 	b.WriteString("  | nil\n")
+	if made {
+		fmt.Fprintf(&b, "  | %s (message : %s) -- errors.New of a message a function makes: no sentinel error\n", madeCtor, e.bytes)
+	}
+	if parsed {
+		fmt.Fprintf(&b, "  | %s (range : Bool) (message : %s) -- strconv's *NumError, which wraps ErrRange or else ErrSyntax\n", parseCtor, e.bytes)
+	}
 	for _, s := range e.sentinels {
 		fmt.Fprintf(&b, "  | %s -- errors.New(%s)\n", s.name, strconv.Quote(s.message))
 	}
@@ -74,6 +81,146 @@ func (e *exporter) goSentinel(s *goreader.Sentinel) (string, *unsupported) {
 	return e.sentinelTerm(pkg, s.Pkg, s.Name, s.Message)
 }
 
+// holdsGoError reports whether x, a term of the type typ, is a value that may
+// hold a Go error.
+func (t *fnTranslator) holdsGoError(x ast.Expr, typ string) bool {
+	if strings.Contains(typ, t.e.goError) {
+		return true
+	}
+	ty := t.e.info.ExprTypes[x]
+	if ty == nil {
+		return false
+	}
+	lean, why := t.e.leanType(ty)
+	return why == "" && strings.Contains(lean, t.e.goError)
+}
+
+// errorFree reports whether no value of x, a term of the type typ, holds a Go
+// error: compared with it, no two errors are. A constructor, a list or a tuple
+// holds what its parts do, so that None, [] and Ok(n) of an Int hold none
+// whatever their type says of the other variants; anything else holds what
+// mayHoldGoError says of it.
+func (t *fnTranslator) errorFree(x ast.Expr, typ string) bool {
+	all := func(xs []ast.Expr) bool {
+		return !slices.ContainsFunc(xs, func(x ast.Expr) bool { return !t.errorFree(x, "") })
+	}
+	switch x := x.(type) {
+	case *ast.Ident:
+		if t.e.info.VariantRefs[x] {
+			return true
+		}
+	case *ast.ListLit:
+		return all(x.Items)
+	case *ast.TupleLit:
+		return all(x.Elems)
+	case *ast.CallExpr:
+		if id, ok := x.Fn.(*ast.Ident); ok && !t.e.info.FuncRefs[id] && !t.e.info.TakenByBinding[id] {
+			if _, _, isCtor := t.e.ctorOf(id.Name); isCtor {
+				return all(x.Args)
+			}
+		}
+	}
+	return !t.mayHoldGoError(x, typ)
+}
+
+// mayHoldGoError reports whether x, a term of the type typ, may hold a Go
+// error: by its own type, or by that of anything it is made of. The checker's
+// type of an `if` or a match may be of one branch alone, as Result[Unit,
+// String] is of `if c { Err("s") } else { lib.f() }`, whose other branch holds
+// a Go error, and what is taken out of such a value has a type that is not
+// known in full. So what has no such type may hold one, unless its parts are
+// written out, each of which is asked in turn. What gives a number or a Bool
+// holds none.
+func (t *fnTranslator) mayHoldGoError(x ast.Expr, typ string) bool {
+	// Nothing read here is a type the file uses.
+	using := t.e.using
+	t.e.using = nil
+	defer func() { t.e.using = using }()
+	if t.holdsGoError(x, typ) {
+		return true
+	}
+	skip := map[ast.Node]bool{}
+	under := func(n ast.Node) {
+		for u := range ast.Preorder(n) {
+			skip[u] = true
+		}
+	}
+	for n := range ast.Preorder(x) {
+		y, ok := n.(ast.Expr)
+		if !ok || skip[n] {
+			continue
+		}
+		// What is called gives what the call does, which is asked itself.
+		if call, ok := y.(*ast.CallExpr); ok {
+			under(call.Fn)
+		}
+		ty := t.e.info.ExprTypes[y]
+		switch types.Unwrap(ty).(type) {
+		case types.IntType, types.UIntType, types.BoolType, types.FloatType, types.RuneType:
+			under(n)
+			continue
+		}
+		var vt string
+		if id, ok := y.(*ast.Ident); ok {
+			vt = t.vars[id.Name]
+		}
+		if t.holdsGoError(y, vt) || !t.madeOfParts(y) && !knownInFull(ty) {
+			return true
+		}
+	}
+	return false
+}
+
+// madeOfParts reports whether what x gives is what the expressions inside it
+// give, so that its own type says nothing they do not.
+func (t *fnTranslator) madeOfParts(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.IntLit, *ast.UIntLit, *ast.RuneLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit, *ast.UnitLit,
+		*ast.UnaryExpr, *ast.BinaryExpr, *ast.ListLit, *ast.TupleLit, *ast.IfStmt, *ast.MatchExpr, *ast.BlockExpr:
+		return true
+	case *ast.Ident:
+		return t.e.info.VariantRefs[x]
+	case *ast.CallExpr:
+		if id, ok := x.Fn.(*ast.Ident); ok && !t.e.info.FuncRefs[id] && !t.e.info.TakenByBinding[id] {
+			_, _, isCtor := t.e.ctorOf(id.Name)
+			return isCtor
+		}
+	}
+	return false
+}
+
+// knownInFull reports whether ty says of every part of a value what it is.
+func knownInFull(ty types.Type) bool {
+	all := func(ts []types.Type) bool {
+		return !slices.ContainsFunc(ts, func(t types.Type) bool { return !knownInFull(t) })
+	}
+	switch tt := types.Unwrap(ty).(type) {
+	case nil, types.AnyType, types.TypeVar, *types.TypeVar:
+		return false
+	case types.ListType:
+		return knownInFull(tt.Elem)
+	case types.MapType:
+		return knownInFull(tt.Val)
+	case types.TupleType:
+		return all(tt.Elems)
+	case types.StructType:
+		return all(tt.Args)
+	case types.SumType:
+		return all(tt.Args)
+	}
+	return true
+}
+
+// errorsCompared says why a comparison of x with y, the terms of the types xt
+// and yt, is not written: each may hold a Go error. It is nil where one of
+// them holds none.
+func (t *fnTranslator) errorsCompared(of, x ast.Expr, xt string, y ast.Expr, yt string) *unsupported {
+	if t.errorFree(x, xt) || t.errorFree(y, yt) {
+		return nil
+	}
+	return unsup("%s compares two values that may each hold a Go error: the program compares their messages, where the file's GoError tells the errors apart", shown(of))
+}
+
 // errorIs writes x == pkg.errX or x != pkg.errX of a Go error held from a Go
 // call (see checker.TypeInfo.GoErrorIs): the two constructors of GoError
 // compared, as the Go the reader reads wraps no error.
@@ -91,6 +238,18 @@ func (t *fnTranslator) errorIs(e *ast.BinaryExpr, parent int) (term, typ string,
 		op = "!="
 	}
 	out := sides[0] + " " + op + " " + sides[1]
+	for i := range sides {
+		ranged, wraps := t.e.wrappedBy(sides[i])
+		if !wraps {
+			continue
+		}
+		other := sides[1-i]
+		out = fmt.Sprintf("(match %s with | %s.%s %t _ => true | _ => %s == %s)", other, t.e.goError, parseCtor, ranged, other, sides[i])
+		if e.Op == token.NEQ {
+			out = "(!" + out + ")"
+		}
+		return out, "Bool", nil
+	}
 	if parent > binPrec(e.Op) {
 		out = "(" + out + ")"
 	}
@@ -352,7 +511,7 @@ func (t *goTranslator) takeApart(s *goreader.Assign, after []goreader.Stmt) (str
 			t.scope = t.scope[:inScope]
 			return "", unsup("%s: %s", s.At, terr.reason)
 		}
-		pats[i] = goIdent(target)
+		pats[i] = goVar(target)
 		names = append(names, pats[i])
 		t.scope = append(t.scope, param{name: pats[i], typ: lt})
 	}

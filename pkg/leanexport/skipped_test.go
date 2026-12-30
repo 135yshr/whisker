@@ -42,7 +42,7 @@ func TestSkippedComeInTheOrderOfTheFile(t *testing.T) {
 	t.Parallel()
 	r := export(t, `effect fn first(x Int) Int { x }
 fn loopy(n Int) Int {
-  t := toString(n)
+  t := sort([n])
   n
 }
 fn ok(x Int) Int { x }

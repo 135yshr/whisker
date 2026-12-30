@@ -41,14 +41,14 @@ func TestGoJumpsEvaluateAsGoRunsThem(t *testing.T) {
 	)
 }
 
-// A call in a loop of what calls the function in turn is not written: the
-// loop's definition would be one of the cycle. One outside its loop is.
-func TestAGoFunctionThatCallsItselfInALoopIsNotWritten(t *testing.T) {
+// A call in a loop of what calls the function in turn puts the loop and the
+// functions in one mutual block, of Run. One outside its loop does not.
+func TestAGoFunctionThatCallsItselfInALoopIsARun(t *testing.T) {
 	t.Parallel()
-	in := map[string]string{"lib/lib.go": "package lib\n\nfunc F(n int) int {\n\tif n <= 0 {\n\t\treturn 1\n\t}\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\ts += G(i)\n\t}\n\treturn s\n}\n\nfunc G(n int) int { return F(n) }\n"}
-	if why := notWritten(t, in, "fn f(n Int) Int { lib.f(n) }\n", "lib.F"); !strings.Contains(why, "a call, in a loop, of lib.G, which calls lib.F in turn, is not written yet") {
-		t.Errorf("got %q", why)
-	}
+	in := "func F(n int) int {\n\tif n <= 0 {\n\t\treturn 1\n\t}\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\ts += G(i)\n\t}\n\treturn s\n}\n\nfunc G(n int) int { return F(n) }\n"
+	run := exportGo(t, in, "fn f(n Int) Int { lib.f(n) }\n")
+	wants(t, run, "mutual\n", "def lib.F.loop1 ", "def lib.G (n : Int64) : Whisker.Run Int64 := do\n", "partial_fixpoint\nend\n")
+	leanEvals(t, run.Source, [2]string{"(lib.F 3).run", "some (Except.ok 4)"})
 	r := exportGo(t, "func Tree(n int, xs []int) int {\n\ts := 0\n\tfor _, x := range xs {\n\t\ts += x\n\t}\n\tif n <= 0 {\n\t\treturn s\n\t}\n\treturn s + Tree(n-1, xs)\n}\n", "fn tree(n Int, xs List[Int]) Int { lib.tree(n, xs) }\n")
 	wants(t, r, "def lib.Tree.loop1 ", "lib.Tree (n - 1) xs")
 	leanEvals(t, strings.ReplaceAll(r.Source, "def lib.Tree (", "partial def lib.Tree ("), [2]string{"lib.Tree 2 [1, 2]", "9"})

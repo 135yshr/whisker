@@ -93,6 +93,9 @@ type steps struct {
 	// oneLine writes what is monadic on one line, as a theorem's statement
 	// has to be; otherwise it is a `do` block over several.
 	oneLine bool
+	// inRun says that the term being written is of Whisker.Run, not of an
+	// Except (see run.go).
+	inRun bool
 	// settled holds the conditions of checks that are false where the term
 	// being written runs, as a condition around it rules them out: such a
 	// check cannot stop the function and is left out. It is replaced, never
@@ -277,6 +280,10 @@ func (s *steps) lines(pre []step) string {
 	var b strings.Builder
 	for _, st := range pre {
 		if st.m == "" {
+			if s.inRun {
+				fmt.Fprintf(&b, "Run.check (%s) .%s\n", st.cond, st.kind)
+				continue
+			}
 			if st.kind == contractKind {
 				b.WriteString(nestMark)
 			}
@@ -284,7 +291,12 @@ func (s *steps) lines(pre []step) string {
 			continue
 		}
 		if st.name == "" {
-			b.WriteString(nestMark + st.m + "\n")
+			// A Run need not show that it ends where it calls itself, and so
+			// needs no hypothesis of a check that passed.
+			if !s.inRun {
+				b.WriteString(nestMark)
+			}
+			b.WriteString(st.m + "\n")
 			continue
 		}
 		decl := "let " + st.name
@@ -373,6 +385,10 @@ func (s *steps) wrap(pre []step, last string) string {
 	for i := len(pre) - 1; i >= 0; i-- {
 		st := pre[i]
 		if st.m == "" {
+			if s.inRun {
+				out = fmt.Sprintf("Run.check (%s) .%s >>= fun _ => %s", st.cond, st.kind, out)
+				continue
+			}
 			out = fmt.Sprintf("if %s then .error .%s else %s", st.cond, st.kind, out)
 			continue
 		}
@@ -385,7 +401,11 @@ func (s *steps) wrap(pre []step, last string) string {
 		}
 		m := atom(st.m)
 		if st.of != "" {
-			m = fmt.Sprintf("(%s : Except %s %s)", m, st.of, atom(st.typ))
+			if s.inRun {
+				m = fmt.Sprintf("(%s : Run %s)", m, atom(st.typ))
+			} else {
+				m = fmt.Sprintf("(%s : Except %s %s)", m, st.of, atom(st.typ))
+			}
 		}
 		out = fmt.Sprintf("%s >>= fun %s => %s", m, binder, out)
 	}

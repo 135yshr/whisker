@@ -29,9 +29,13 @@ import (
 // module from which the packages of the functions read can be imported (the
 // build directory a check reads the program's Go packages in), and Go makes a
 // go command to run in a directory, in the environment of that build.
+// Harmless, when it is not nil, says of a package with initialization code
+// that it is shown to do nothing but set the variables of its package (see
+// goeffect.Analyzer.Init); any other such package is not run.
 type GoBuild struct {
-	Dir string
-	Go  func(dir string, args ...string) *exec.Cmd
+	Dir      string
+	Go       func(dir string, args ...string) *exec.Cmd
+	Harmless func(importPath string) bool
 }
 
 // GoRunner runs Go functions of the user's module compiled: a program, built
@@ -142,8 +146,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
 	}
 	// What a package of the module does when the program starts was never
-	// read, so a program that would do it is not built.
-	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil, nil)
+	// read, so a program that would do it is not built, unless it is shown to
+	// only set the variables of its package.
+	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil, b.Harmless)
 	if err != nil {
 		return nil, err
 	}
@@ -159,9 +164,18 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	if buildPath == "" {
 		return nil, errors.New("error: the build module names no module path")
 	}
+	// The sentinel errors the functions may give, which a run names.
+	var sentinels []*goreader.Sentinel
+	for _, f := range funcs {
+		for _, s := range sentinelsOf(f) {
+			if !slices.Contains(sentinels, s) {
+				sentinels = append(sentinels, s)
+			}
+		}
+	}
 	r := &GoRunner{bins: map[string]string{}}
 	for i, g := range internalGroups(pkgs) {
-		bin, err := buildGoProgram(b, gomod, buildPath, g, i, names)
+		bin, err := buildGoProgram(b, gomod, buildPath, g, i, names, sentinels)
 		if err != nil {
 			return nil, err
 		}
@@ -300,7 +314,7 @@ func namedModules(gomod string) []string {
 // buildGoProgram builds the comparison program for the packages of g, the
 // i-th, in a module of its own in the build directory, and answers its file.
 // names are the names the packages they import declare, by import path.
-func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int, names map[string]string) (string, error) {
+func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int, names map[string]string, sentinels []*goreader.Sentinel) (string, error) {
 	dir, err := os.MkdirTemp(b.Dir, goDiffDir+"-")
 	if err != nil {
 		return "", fmt.Errorf("error: Cannot create the directory of the comparison program: %w", err)
@@ -349,6 +363,10 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	var main strings.Builder
 	main.WriteString("package main\n\nimport (\n")
 	var tables strings.Builder
+	// named are the sentinels the tables of the packages hold, and foreign the
+	// packages of the others, which the program imports.
+	named := map[*goreader.Sentinel]bool{}
+	var foreign []string
 	for n, p := range g.pkgs {
 		// The table is named by nothing else of the package, and its type is
 		// written with no name the package may declare for itself, as any or
@@ -363,6 +381,22 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 			fmt.Fprintf(&table, "\t%s,\n", p.exprs[p.path+"."+fn])
 		}
 		table.WriteString("}\n")
+		var own []*goreader.Sentinel
+		for _, s := range sentinels {
+			if s.Pkg == p.path {
+				own, named[s] = append(own, s), true
+			}
+		}
+		if len(own) > 0 {
+			fmt.Fprintf(&table, "\nvar %sErrors = []interface{}{\n", name)
+			for _, s := range own {
+				fmt.Fprintf(&table, "\t&%s,\n", s.Name)
+			}
+			table.WriteString("}\n")
+			for i, s := range own {
+				fmt.Fprintf(&tables, "\tsentinel(%q, p%d.%sErrors[%d])\n", sentinelKey(s), n, name, i)
+			}
+		}
 		file := filepath.Join(dir, fmt.Sprintf("table%d.go.txt", n))
 		if werr := os.WriteFile(file, []byte(table.String()), 0o644); werr != nil {
 			return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
@@ -375,6 +409,24 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 				fmt.Fprintf(&tables, "\tinouts[%q] = %#v\n", p.path+"."+fn, at)
 			}
 		}
+	}
+	// A sentinel of another package is named where the program may import
+	// it: an exported one of the standard library, or of the module behind no
+	// boundary. One that is not named is read as its message, which differs
+	// from the model's.
+	for _, s := range sentinels {
+		std := s.At.Line == 0
+		if named[s] || !token.IsExported(s.Name) || !std && internalRoot(s.Pkg) != "" && !pathWithin(g.root, internalRoot(s.Pkg)) ||
+			std && internalRoot(s.Pkg) != "" {
+			continue
+		}
+		at := slices.Index(foreign, s.Pkg)
+		if at < 0 {
+			at = len(foreign)
+			foreign = append(foreign, s.Pkg)
+			fmt.Fprintf(&main, "\ts%d %q\n", at, s.Pkg)
+		}
+		fmt.Fprintf(&tables, "\tsentinel(%q, &s%d.%s)\n", sentinelKey(s), at, s.Name)
 	}
 	main.WriteString(")\n\nfunc init() {\n")
 	main.WriteString(tables.String())
@@ -404,6 +456,9 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	}
 	return bin, nil
 }
+
+// sentinelKey is what a run of RunEach names a sentinel error by.
+func sentinelKey(s *goreader.Sentinel) string { return s.Pkg + "." + s.Name }
 
 // runnerName is the name the program that compares f with its model knows f
 // by: its name, but for a method read as writing what its receiver points
@@ -466,7 +521,8 @@ func freeElem(dir, under string, modules []string) string {
 
 // tableName is a name for the table of p's functions that p does not declare
 // at its top level, nor take for an import in one of its files: goDiffVar, or
-// goDiffVar with a number after it. An import with no name of its own takes
+// goDiffVar with a number after it. The same holds of the name with Errors after
+// it, which the table of p's errors has. An import with no name of its own takes
 // the name its package declares, in names by import path, which need not be
 // the last element of the path; both are kept from.
 func tableName(p goDiffPkg, names map[string]string) (string, error) {
@@ -512,7 +568,7 @@ func tableName(p goDiffPkg, names map[string]string) (string, error) {
 		if i > 0 {
 			name += strconv.Itoa(i)
 		}
-		if !taken[name] {
+		if !taken[name] && !taken[name+"Errors"] {
 			return name, nil
 		}
 	}
@@ -739,12 +795,20 @@ import (
 	"sync/atomic"
 )
 
-var left atomic.Int64
+var (
+	left atomic.Int64
+	// counting is set by the first Reset: what runs before it, as
+	// initialization code does, is not counted, as in a trial.
+	counting atomic.Bool
+)
 
 type out struct{}
 
 // Reset gives the next input its steps, and Spent says that they were all made.
-func Reset() { left.Store(%d) }
+func Reset() {
+	left.Store(%d)
+	counting.Store(true)
+}
 
 func Spent() bool { return left.Load() < 0 }
 
@@ -752,7 +816,7 @@ func Spent() bool { return left.Load() < 0 }
 func Step() { take(1) }
 
 func take(n int) {
-	if left.Add(-int64(n)) < 0 {
+	if counting.Load() && left.Add(-int64(n)) < 0 {
 		panic(out{})
 	}
 }
@@ -814,6 +878,17 @@ var funcs = map[string]reflect.Value{}
 // that holds after is written before the results.
 var inouts = map[string][]int{}
 
+// sentinels are the variables of the sentinel errors, by the key each is
+// named by; byName has a result that is one written by its key.
+var sentinels = map[string]*error{}
+var keys []string
+var byName bool
+
+func sentinel(key string, at any) {
+	sentinels[key] = at.(*error)
+	keys = append(keys, key)
+}
+
 // add makes the functions of the package path callable by path.name: the
 // table holds them in the order of names.
 func add(path string, names []string, table []any) {
@@ -842,7 +917,7 @@ func main() {
 				os.Exit(2)
 			}
 			debug.SetMaxStack(stack)
-			each = true
+			each, byName = true, true
 		}
 	}
 	in := bufio.NewScanner(os.Stdin)
@@ -1178,6 +1253,14 @@ func write(v reflect.Value) (string, error) {
 	if v.Type() == errorType {
 		if v.IsNil() {
 			return "nil", nil
+		}
+		if byName {
+			// Which sentinel it is, told by the value and not by its message.
+			for _, k := range keys {
+				if v.Interface() == any(*sentinels[k]) {
+					return "sentinel(" + quote(k) + ")", nil
+				}
+			}
 		}
 		return "error(" + quote(v.Interface().(error).Error()) + ")", nil
 	}

@@ -30,13 +30,3 @@ func TestAGoBufferIsItsBytes(t *testing.T) {
 		[2]string{"lib.Room (-1) 1", "Except.error (Whisker.Defect.index)"},
 	)
 }
-
-// WriteRune writes the bytes of a rune, which the export has no model of.
-func TestAGoRuneWrittenIsLeftOut(t *testing.T) {
-	t.Parallel()
-	r := exportGo(t, "import \"strings\"\n\nfunc One(r rune) string {\n\tvar w strings.Builder\n\tw.WriteRune(r)\n\treturn w.String()\n}\n",
-		"fn one(r Rune) String { lib.one(r) }\n")
-	if why := skippedFor(r, "one"); why == "" {
-		t.Errorf("written:\n%s", r.Source)
-	}
-}

@@ -21,6 +21,8 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 		{"int", rt.NewInt(math.MinInt64), "-9223372036854775808"},
 		{"uint", rt.NewUInt(math.MaxUint64), "18446744073709551615"},
 		{"bool", rt.NewBool(true), "true"},
+		{"rune", rt.NewRune(-1), "-1"},
+		{"list[anyrune]", rt.NewList(rt.NewRune(0xD800), rt.NewRune(math.MaxInt32), rt.NewRune('a')), "[55296,2147483647,97]"},
 		{"float", rt.NewFloat(math.Copysign(0, -1)), "~9223372036854775808"},
 		{"string", rt.NewString("a,\t\xff]\"字"), `"a,\t\xff]\"字"`},
 		{"list[(int, string)]", rt.NewList(rt.NewTuple(rt.NewInt(1), rt.NewString("")), rt.NewTuple(rt.NewInt(-2), rt.NewString("(,)"))), `[(1,""),(-2,"(,)")]`},
@@ -38,13 +40,13 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ typeName, tok string }{
-		{"int", "1x"}, {"(int, int)", "(1)"}, {"(int, int)", "(1,2,3)"}, {"list[int]", "[1;2]"}, {"float", "1.5"}, {"dict[int]", "{}"}, {"dict[int]", `%{"a"}`}, {"dict[int]", `%{a:1}`},
+		{"int", "1x"}, {"(int, int)", "(1)"}, {"(int, int)", "(1,2,3)"}, {"list[int]", "[1;2]"}, {"float", "1.5"}, {"rune", "2147483648"}, {"dict[int]", "{}"}, {"dict[int]", `%{"a"}`}, {"dict[int]", `%{a:1}`},
 	} {
 		if v, err := DecodeValue(c.typeName, c.tok); err == nil {
 			t.Errorf("%s %q read as %v", c.typeName, c.tok, v)
 		}
 	}
-	if !Decodable("dict[list[int]]") || Decodable("dict[rune]") || !Decodable("list[(int, string)]") {
+	if !Decodable("dict[list[int]]") || Decodable("dict[unit]") || !Decodable("list[(int, string)]") {
 		t.Error("Decodable says otherwise")
 	}
 }

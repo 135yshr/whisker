@@ -83,6 +83,8 @@ func (e *exporter) translateRequires(fn *ast.FuncStmt, key string) (b *body, why
 	defer func() { e.using = nil }()
 	t.monadic = e.stops[key]
 	t.b.monadic = t.monadic
+	t.st.inRun = e.run[key]
+	t.b.run = t.st.inRun
 	t.b.requiresOf = fn
 	for _, c := range fn.Requires {
 		maps.Copy(t.locals, clauseBinds(c))
@@ -98,9 +100,6 @@ func (e *exporter) translateRequires(fn *ast.FuncStmt, key string) (b *body, why
 		t.b.params = append(t.b.params, param{p.Name, lt, ft.Params[i]})
 		t.vars[p.Name] = lt
 	}
-	if e.usesRune(fn) {
-		return nil, "it uses a Rune inside: " + reasonRune
-	}
 	var conds []string
 	var lines strings.Builder
 	for _, c := range fn.Requires {
@@ -112,7 +111,9 @@ func (e *exporter) translateRequires(fn *ast.FuncStmt, key string) (b *body, why
 			return nil, err.reason
 		}
 		lines.WriteString(t.lines(t.st.take()))
-		if t.monadic {
+		if t.st.inRun {
+			fmt.Fprintf(&lines, "Run.check (!(%s)) .contract\n", s)
+		} else if t.monadic {
 			fmt.Fprintf(&lines, "if !(%s) then .error .contract\n", s)
 		}
 		conds = append(conds, s)
@@ -143,7 +144,7 @@ func (t *fnTranslator) checkRequires(callee *ast.FuncStmt, args []string) {
 	t.b.calls[key] = true
 	app := strings.Join(append([]string{key}, args...), " ")
 	if t.e.stops[key] {
-		t.st.run(app)
+		t.st.run(t.st.lift(app, t.e.run[key]))
 		return
 	}
 	t.st.check("!("+app+")", "contract")
@@ -175,7 +176,7 @@ func (t *fnTranslator) guardedValue(callee *ast.FuncStmt) (term string, bad *uns
 	pre := t.st.aside(func() {
 		t.checkRequires(callee, args)
 		if t.e.stops[callee.Name] {
-			value = t.st.bind(call, rt)
+			value = t.st.bind(t.st.lift(call, t.e.run[callee.Name]), rt)
 		}
 	})
 	body := t.st.monadic(pre, value)

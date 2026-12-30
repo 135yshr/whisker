@@ -65,8 +65,9 @@ var forbidden = wordSet(`
 // are refused outside comments and strings alone. where and rec, of let rec,
 // declare definitions, which a proof may not: one can take the place of a
 // name a statement uses, or be handed to Lean to run. stop and impossible close
-// a goal with a sorry.
-var forbiddenCode = wordSet(`where rec include omit recall recall? seal unseal public meta stop mstop impossible`)
+// a goal with a sorry. partial_fixpoint takes a recursion that need not end,
+// which whisker alone writes, for the definitions of a Run.
+var forbiddenCode = wordSet(`where rec include omit recall recall? seal unseal public meta stop mstop impossible partial_fixpoint`)
 
 // plainItem is an option set to a value written out.
 const plainItem = `[A-Za-z][A-Za-z0-9.]*\s*:=\s*(?:true|false|\(true\)|\(false\)|[0-9][0-9_]*|\.[A-Za-z]+)\s*`

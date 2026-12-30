@@ -283,12 +283,14 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 			conds = append(conds, fmt.Sprintf("%s > %s", num, room))
 		}
 		if !within(x.Cap) {
+			t.b.stricter = true
 			conds = append(conds, fmt.Sprintf("%s > %d", room, most))
 		}
 		if len(conds) > 0 {
 			t.st.check(strings.Join(conds, " || "), "index")
 		}
 	case !within(x.N):
+		t.b.stricter = true
 		cond := fmt.Sprintf("%s > %d", num, most)
 		if neg != "" {
 			cond = neg + " || " + cond
@@ -576,14 +578,14 @@ func (t *goTranslator) settleMaps(s *goreader.Assign, before map[string]bool) {
 			notNil = v.T.Kind == goreader.MapKind
 		case *goreader.Delete:
 			m, ok := v.X.(*goreader.Var)
-			notNil = ok && before[goIdent(m.Name)+".isNone"]
+			notNil = ok && before[varRef(goVar(m.Name))+".isNone"]
 		}
 		if notNil && kept(s.Targets, j) {
 			t.st.settled = maps.Clone(t.st.settled)
 			if t.st.settled == nil {
 				t.st.settled = map[string]bool{}
 			}
-			t.st.settled[goIdent(target)+".isNone"] = true
+			t.st.settled[varRef(goVar(target))+".isNone"] = true
 		}
 	}
 }

@@ -7,7 +7,10 @@
 // Lean (see leanprove.BuildLibrary).
 package lean
 
-import "embed"
+import (
+	"embed"
+	"slices"
+)
 
 // Sources are the sources of the library: Whisker.lean, which imports the
 // others, and Whisker/*.lean.
@@ -26,7 +29,7 @@ const (
 // of each, but the ones Lean makes for its macros, which start with _: a file
 // that declares one of them itself, as a Go package or a type of that name
 // does, cannot import the library.
-var Names = []string{
+var Names = slices.Concat([]string{
 	"Defect", "instReprDefect", "instDecidableEqDefect", "Bytes", "Dict", "instReprDict",
 	"check_eq_false_iff", "nat_check_eq_false_iff",
 	"int8_toInt_ofInt", "int16_toInt_ofInt", "int32_toInt_ofInt", "int64_toInt_ofInt",
@@ -34,6 +37,13 @@ var Names = []string{
 	"filter_eq_nil_iff_forall", "filter_beq_nil_iff_forall", "filter_beq_nil_eq_false_iff_exists",
 	"filter_map_eq_nil_iff_forall", "exists_mem_map_iff", "getElem!_eq_getElem", "getElem!_toNat_mem",
 	"whisker_norm_tactic", "whisker_tactic",
+}, IndexNames)
+
+// IndexNames are the names of Names that the lemmas about indices declare,
+// which StdModule imports too.
+var IndexNames = []string{
+	"i64_len", "i64_ofNat", "i64_add", "i64_sub", "slice_ok", "index_ok",
+	"getElem!_take_of_lt", "getElem!_drop'", "getElem!_zero_cons", "eq_cons_getElem!",
 }
 
 // StdModule is the module of the library with the models of Go's strings,
@@ -43,7 +53,16 @@ var Names = []string{
 const StdModule = "Whisker.Std"
 
 // StdNames are the first parts of the names StdModule declares.
-var StdNames = []string{"strings", "unicode", "utf8", "rt"}
+var StdNames = []string{"strings", "unicode", "utf8", "rt", "strconv"}
+
+// RunModule is the module of the library with Run, what a definition that may
+// not end is written into: a file with one imports it too. RunNames are the
+// first parts of the names it declares inside Namespace, which Module does
+// not.
+const RunModule = "Whisker.Run"
+
+// RunNames are the first parts of the names RunModule declares.
+var RunNames = []string{"Run"}
 
 // The Lean versions the library is built and tested with: from MinVersion up
 // to, but not including, BelowVersion. lean-toolchain names the one Lake
