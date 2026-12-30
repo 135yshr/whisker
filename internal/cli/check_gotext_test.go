@@ -71,7 +71,7 @@ var Table = map[key]int{{1}: 1}
 
 // Two Go values held whole that differ do not read the same: what a value of a
 // type whose String is judged to have no side effect says is its text, and that
-// of any other is made of its fields, without running its String.
+// of any other is a digest of its fields, without running its String.
 func TestTheTextOfAHeldValueBreaksAFalseContract(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
@@ -116,7 +116,7 @@ func (t thing) String() string { return fmt.Sprintf("thing %d", t.n) }
 
 func Any(n int) fmt.Stringer { return thing{n} }
 `)
-	for name, said := range map[string]string{"pay": "lib.Money 3.00", "shout": "lib.Loud {n: 3}", "open": "*lib.Handle #", "any": "lib.thing thing 3"} {
+	for name, said := range map[string]string{"pay": "lib.Money 3.00", "shout": "lib.Loud #", "open": "*lib.Handle #", "any": "lib.thing thing 3"} {
 		writeGuardFile(t, dir, name+".wsk", "import go \"example.com/app/lib\"\n\nfn same(a Int, b Int) Bool\n  requires a >= 0 && a < 100 && b >= 0 && b < 100\n  ensures result\n{\n"+
 			"  toString(lib."+name+"(a)) == toString(lib."+name+"(b))\n}\n\nfn again(a Int) Bool\n  requires a >= 0 && a < 100\n  ensures result\n{\n"+
 			"  toString(lib."+name+"(a)) == toString(lib."+name+"(a))\n}\n\nfn says() Bool\n  ensures result\n{\n"+

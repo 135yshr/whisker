@@ -5010,22 +5010,22 @@ made each time it is asked for, of what the value is then:
   change one, but once an effect of the program has, the text may differ. The
   type has to be one that the Go the program names gives, in its result or in
   what the methods and fields of that give.
-- Any other struct is shown by its fields, those not exported too, and none of its
-  methods is run: `<lib.Loud {n: 3}>`. A pointer among them is followed, the
-  entries of a map are in the order of their text, a value met again within
-  itself is written as how many levels up it is (`^2`), and a function, a channel
-  or an address as its type. A struct with a lock, an atomic or a channel in it
-  is written as its type alone, since another goroutine may be changing it. A long
-  text is cut, and ends with a digest of the whole (`… #` and 16 digits); what
-  lies past its first megabyte is not read.
-- A handle, a pointer to a struct with nothing to read, is shown with a digest of
-  those fields, `<*regexp.Regexp #` and 16 digits, since what a client keeps to
-  itself may be a password. Two with the same fields are shown alike.
+- Any other value is shown with a digest of what it holds, `<lib.Loud #` and 16
+  digits: of its fields, those not exported too, and what they lead to. None of its
+  methods is run, and what the fields hold is not shown, since it may be a
+  password. Two that hold the same are shown alike, on every run and system.
+- A value that another part of the program may be changing is shown as its type
+  alone, `<*http.Client>`, so two of them read the same: one with a lock, an atomic
+  or a channel anywhere in it, and one with a map behind a pointer. So is a
+  function.
 
-What is after the type is for telling values apart, not for a program to read: a
-new version of the library may change it. Fields show what a library keeps to
-itself, so do not print a value of a type that hides a secret. Call a method where
-its text is wanted.
+The digest leaves out what a function or an address is, what a pointer of package
+`unsafe` leads to (a text in a `slog.Value` is known by its length and first byte),
+and what lies past the first megabyte. It hides a secret only as well as the secret
+is hard to guess: whoever has the text of a value that holds a short password can
+try passwords until one gives the same digest. What is after the type is for telling
+values apart, not for a program to read: a new version of the library may change
+it. Call a method where its text is wanted.
 
 What is read also remembers what it was read out of, so it can still be called
 on and handed to the next call as itself:
@@ -5090,8 +5090,8 @@ record with no field to read and methods to call; a record met again while it is
 levels down. A pointer to a plain number or text
 (`*int`, `*string`, a named kind such as `*time.Duration`) is a value of its own,
 not the number or text it points at: it is typed `*Int`, `*UInt`, `*Float`,
-`*String` or `*Bool`, is held as the pointer, and shows as its Go type and what it
-points at now, `<*int 3>`. A nil one is
+`*String` or `*Bool`, is held as the pointer, and shows as its Go type and a digest
+of what it points at now, `<*int #f487350360a9832c>`. A nil one is
 `()`, so `p == ()` asks. `p.deref()` reads what it points at now, every time, as
 the type it points at (`Int`, `UInt`, `Float`, `String` or `Bool`); on a nil `p`
 it is a defect. `p + 1` and an `Int` binding given `p`

@@ -1,12 +1,14 @@
 package rt
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
-	"hash/fnv"
+	"hash"
+	"io"
 	"math/big"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -15,9 +17,11 @@ import (
 //
 // A pure function may ask for it (toString), so it runs no method of the value
 // that was not found free of side effects: the String of a type named with
-// ShownByString, and no other. The text of any other value is made of its type
-// and its fields by reflection, so two values that differ in one do not read
-// the same, and a contract that says they do is broken by a run.
+// ShownByString, and no other. Any other value is shown as its type and a digest
+// of its fields, which are read by reflection: two values that differ in one do
+// not read the same, so a contract that says they do is broken by a run. What
+// the fields hold is not shown, since a value may keep a secret in them, and may
+// have the String to hide it.
 //
 // It is made when it is asked for, not when the value is read: most values held
 // are never shown, and a large one costs as much as it holds.
@@ -45,33 +49,19 @@ func ShownByString(types ...string) struct{} {
 }
 
 const (
-	// maxHeldText is how many bytes of the text of a value are made at most,
-	// and maxHeldDepth how deep it is read.
-	maxHeldText  = 1 << 20
+	// maxHeldRead is how many bytes of what a value holds are read at most, and
+	// maxHeldDepth how deep it is read.
+	maxHeldRead  = 1 << 20
 	maxHeldDepth = 20000
-	// maxHeldShown is how much of it is shown.
-	maxHeldShown = 400
 )
 
 // heldString is what v, held whole, is shown as within < and >.
 func heldString(v any) string {
 	t := reflect.TypeOf(v)
-	name := t.String()
 	if said, ok := saysItself(v, t); ok {
-		return name + " " + said
+		return t.String() + " " + said
 	}
-	fields := heldFields(v)
-	switch {
-	case fields == strings.TrimPrefix(name, "*"):
-		return name
-	case t.Kind() == reflect.Pointer && isHandle(t):
-		// A client, a connection: what it keeps to itself is not written
-		// out, as it may be a password or most of the program's memory.
-		return name + " #" + digest(fields)
-	case len(fields) > maxHeldShown:
-		return name + " " + strings.ToValidUTF8(fields[:maxHeldShown], "") + "… #" + digest(fields)
-	}
-	return name + " " + fields
+	return digested(v)
 }
 
 // HeldDigest tells apart the Go values held whole in v: it is made of their
@@ -80,13 +70,23 @@ func HeldDigest(v *Opaque) string {
 	if v.V == nil {
 		return ""
 	}
-	return reflect.TypeOf(v.V).String() + " #" + digest(heldFields(v.V))
+	return digested(v.V)
 }
 
-func digest(s string) string {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(s))
-	return fmt.Sprintf("%016x", h.Sum64())
+// digested is the type of v and a digest of what it holds, or the type alone
+// where that is not to be read (see heldReader.shared) or is nothing that can be.
+func digested(v any) string {
+	name := reflect.TypeOf(v).String()
+	switch reflect.TypeOf(v).Kind() {
+	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return name
+	}
+	r := heldReader{Hash: sha256.New(), left: new(maxHeldRead), shared: new(false), path: map[container]int{}, guards: map[reflect.Type]bool{}}
+	r.read(reflect.ValueOf(v))
+	if *r.shared {
+		return name
+	}
+	return fmt.Sprintf("%s #%x", name, r.Sum(nil)[:8])
 }
 
 // saysItself is what the String of v says, where it is known to have no side
@@ -113,245 +113,270 @@ func saysItself(v any, t reflect.Type) (said string, ok bool) {
 	return s.String(), true
 }
 
-// heldFields is the text of the fields of v, or of the value it is.
-func heldFields(v any) string {
-	w := heldWriter{left: new(maxHeldText), path: map[container]int{}}
-	w.write(reflect.ValueOf(v))
-	return w.String()
-}
-
-type heldWriter struct {
-	strings.Builder
+// heldReader writes what a value holds to a digest. Each part is written so that
+// where it ends is known, and the same on every run and system.
+type heldReader struct {
+	hash.Hash
 	depth int
-	// left is how many bytes may still be written, shared with the writers of
-	// the entries of a map. Once it is below zero nothing more is read.
+	// pointed says that a pointer or an interface led to what is read.
+	pointed bool
+	// left is how many bytes may still be read, shared with the readers of the
+	// entries of a map. Once it is below zero nothing more is read.
 	left *int
-	// path is the pointers, maps and slices being written, and how deep each
-	// is: one met again within itself is written as how far up it is.
+	// shared says that the value holds what another goroutine may be changing.
+	// Reading a map that is being changed ends the program, and no recover
+	// stops that, so nothing more is read and the value has no digest.
+	shared *bool
+	// path is the pointers, maps and slices being read, and how deep each is:
+	// one met again within itself is written as how far up it is.
 	path map[container]int
+	// guards are the types looked through for a lock.
+	guards map[reflect.Type]bool
 }
 
-func (w *heldWriter) put(s string) {
-	*w.left -= len(s)
-	w.WriteString(s)
+func (r *heldReader) done() bool { return *r.left < 0 || *r.shared }
+
+// put writes s, after what it is and how long.
+func (r *heldReader) put(what, s string) {
+	if len(s) > *r.left {
+		s = s[:max(*r.left, 0)]
+		*r.left = -1
+	} else {
+		*r.left -= len(what) + 8 + len(s)
+	}
+	_, _ = io.WriteString(r, what)
+	r.number(uint64(len(s)))
+	_, _ = io.WriteString(r, s)
 }
 
-// enter notes that what the reference rv leads to is being written, unless it
-// is already.
-func (w *heldWriter) enter(rv reflect.Value) (leave func(), entered bool) {
+func (r *heldReader) number(n uint64) {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], n)
+	_, _ = r.Write(b[:])
+}
+
+// enter notes that what the reference rv leads to is being read, unless it is
+// already.
+func (r *heldReader) enter(rv reflect.Value) (leave func(), entered bool) {
 	key := container{t: rv.Type(), p: rv.Pointer()}
 	if rv.Kind() == reflect.Slice {
 		key.n = rv.Len()
 	}
-	if at, open := w.path[key]; open {
-		w.put("^" + strconv.Itoa(w.depth-at))
+	if at, open := r.path[key]; open {
+		r.put("^", fmt.Sprint(r.depth-at))
 		return nil, false
 	}
-	w.path[key] = w.depth
-	return func() { delete(w.path, key) }, true
+	r.path[key] = r.depth
+	return func() { delete(r.path, key) }, true
 }
 
-func (w *heldWriter) write(rv reflect.Value) {
-	if *w.left < 0 || w.depth >= maxHeldDepth {
-		w.put("…")
+func (r *heldReader) read(rv reflect.Value) {
+	if r.done() || r.depth >= maxHeldDepth {
+		r.put("…", "")
 		return
 	}
-	w.depth++
-	defer func() { w.depth-- }()
+	r.depth++
+	defer func() { r.depth-- }()
 	switch rv.Kind() {
 	case reflect.Invalid:
-		w.put("nil")
-	case reflect.Bool:
-		w.put(strconv.FormatBool(rv.Bool()))
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		w.put(strconv.FormatInt(rv.Int(), 10))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		w.put(strconv.FormatUint(rv.Uint(), 10))
-	case reflect.Float32, reflect.Float64:
-		w.put(strconv.FormatFloat(rv.Float(), 'g', -1, rv.Type().Bits()))
-	case reflect.Complex64, reflect.Complex128:
-		w.put(strconv.FormatComplex(rv.Complex(), 'g', -1, rv.Type().Bits()))
+		r.put("nil", "")
 	case reflect.String:
-		w.text(rv.String())
-	case reflect.Interface:
-		if rv.IsNil() {
-			w.put("nil")
-			return
-		}
-		// What it holds is not told by the type of the field.
-		w.put(rv.Elem().Type().String() + " ")
-		w.write(rv.Elem())
-	case reflect.Pointer:
-		w.pointer(rv)
+		r.put("text", rv.String())
+	case reflect.Interface, reflect.Pointer:
+		r.pointer(rv)
 	case reflect.Slice, reflect.Array:
-		w.elements(rv)
+		r.elements(rv)
 	case reflect.Map:
-		w.entries(rv)
+		r.entries(rv)
 	case reflect.Struct:
-		w.fields(rv)
+		r.fields(rv)
+	case reflect.Uintptr, reflect.UnsafePointer:
+		// An address, which differs from run to run.
+		r.put("address", "")
+	case reflect.Func, reflect.Chan:
+		r.put(rv.Type().String(), fmt.Sprint(rv.IsNil()))
 	default:
-		// A function, a channel, or an address, which differs from run to
-		// run: its type, or that there is none.
-		if k := rv.Kind(); (k == reflect.Func || k == reflect.Chan) && rv.IsNil() {
-			w.put("nil")
-			return
-		}
-		w.put(rv.Type().String())
+		r.put("is", plainText(rv))
 	}
 }
 
-func (w *heldWriter) text(s string) {
-	if len(s) > *w.left {
-		s = s[:max(*w.left, 0)]
-		*w.left = -1
+// plainText is the text of a number or a Bool, whatever methods its type has.
+func plainText(rv reflect.Value) string {
+	switch {
+	case rv.CanInt():
+		return fmt.Sprint(rv.Int())
+	case rv.CanUint():
+		return fmt.Sprint(rv.Uint())
+	case rv.CanFloat():
+		return fmt.Sprint(rv.Float())
+	case rv.CanComplex():
+		return fmt.Sprint(rv.Complex())
 	}
-	w.put(strconv.Quote(s))
+	return fmt.Sprint(rv.Bool())
 }
 
-func (w *heldWriter) pointer(rv reflect.Value) {
+// pointer reads what a pointer or an interface leads to.
+func (r *heldReader) pointer(rv reflect.Value) {
 	if rv.IsNil() {
-		w.put("nil")
+		r.put("nil", "")
 		return
 	}
-	switch t := rv.Type().Elem(); {
-	case t == locationType && rv.Pointer() == reflect.ValueOf(time.Local).Pointer():
-		// It is read when it is first used, so its fields change.
-		w.text("Local")
-		return
-	case t.PkgPath() == "internal/abi" || t.PkgPath() == "reflect":
-		// A type, as the program that was built has it.
-		w.put(rv.Type().String())
-		return
-	}
-	leave, ok := w.enter(rv)
-	if !ok {
-		return
-	}
-	defer leave()
-	w.write(rv.Elem())
-}
-
-func (w *heldWriter) elements(rv reflect.Value) {
-	if rv.Kind() == reflect.Slice {
-		if rv.Len() == 0 {
-			w.put("[]") // a nil one holds what an empty one does
+	if rv.Kind() == reflect.Interface {
+		// What it holds is not told by the type of the field.
+		r.put("type", rv.Elem().Type().String())
+	} else {
+		switch t := rv.Type().Elem(); {
+		case t == locationType && rv.Pointer() == reflect.ValueOf(time.Local).Pointer():
+			// It is read when it is first used, so its fields change.
+			r.put("local", "")
+			return
+		case ofTypes(t):
+			// A type, as the program that was built has it.
+			r.put("types", "")
 			return
 		}
-		if rv.Type().Elem().Kind() == reflect.Uint8 {
-			w.text(string(rv.Slice(0, min(rv.Len(), maxHeldText+1)).Bytes()))
-			return
-		}
-		leave, ok := w.enter(rv)
+		leave, ok := r.enter(rv)
 		if !ok {
 			return
 		}
 		defer leave()
 	}
-	w.put("[")
-	for i := 0; i < rv.Len() && *w.left >= 0; i++ {
-		if i > 0 {
-			w.put(", ")
-		}
-		w.write(rv.Index(i))
-	}
-	w.put("]")
+	was := r.pointed
+	r.pointed = true
+	r.read(rv.Elem())
+	r.pointed = was
 }
 
-// entries writes a map with its entries in the order of their text, which is
+func (r *heldReader) elements(rv reflect.Value) {
+	if rv.Kind() == reflect.Slice && rv.Len() > 0 { // a nil one holds what an empty one does
+		if rv.Type().Elem() == wordType {
+			r.put("number", string(numberOf(rv)))
+			return
+		}
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			r.put("text", string(rv.Slice(0, min(rv.Len(), maxHeldRead+1)).Bytes()))
+			return
+		}
+		leave, ok := r.enter(rv)
+		if !ok {
+			return
+		}
+		defer leave()
+	}
+	r.put("list", "")
+	r.number(uint64(rv.Len()))
+	for i := 0; i < rv.Len() && !r.done(); i++ {
+		r.read(rv.Index(i))
+	}
+}
+
+// entries reads a map, with its entries in the order of their digests, which is
 // the same on every run. Go gives them in any order, so where not all of them
-// can be written none is: whether they can does not depend on the order.
-func (w *heldWriter) entries(rv reflect.Value) {
-	if rv.Len() == 0 {
-		w.put("{}")
+// can be read none is: whether they can does not depend on the order.
+func (r *heldReader) entries(rv reflect.Value) {
+	if r.pointed || r.guarded(rv.Type()) {
+		// What a pointer leads to may be known to another goroutine, which
+		// keeps to a lock that is not seen from here.
+		*r.shared = true
 		return
 	}
-	leave, ok := w.enter(rv)
+	r.put("map", "")
+	r.number(uint64(rv.Len()))
+	if rv.Len() == 0 {
+		return
+	}
+	leave, ok := r.enter(rv)
 	if !ok {
 		return
 	}
 	defer leave()
 	entries := make([]string, 0, min(rv.Len(), 1024))
-	for it := rv.MapRange(); it.Next() && *w.left >= 0; {
-		one := heldWriter{depth: w.depth, left: w.left, path: w.path}
-		one.write(it.Key())
-		one.put(": ")
-		one.write(it.Value())
-		entries = append(entries, one.String())
+	for it := rv.MapRange(); it.Next() && !r.done(); {
+		one := *r
+		one.Hash = sha256.New()
+		one.read(it.Key())
+		one.read(it.Value())
+		entries = append(entries, string(one.Sum(nil)))
 	}
-	if *w.left < 0 {
-		w.put(fmt.Sprintf("{… %d entries}", rv.Len()))
+	if r.done() {
 		return
 	}
 	slices.Sort(entries)
-	w.WriteString("{" + strings.Join(entries, ", ") + "}") // counted already
+	for _, e := range entries {
+		_, _ = io.WriteString(r, e)
+	}
 }
 
-func (w *heldWriter) fields(rv reflect.Value) {
+func (r *heldReader) fields(rv reflect.Value) {
 	t := rv.Type()
-	if guarded(t) {
-		w.put(t.String())
+	if r.guarded(t) {
+		*r.shared = true
 		return
 	}
-	if t == bigIntType {
-		if n := bigIntOf(rv); n != nil {
-			w.put(n.String())
-			return
+	r.put("struct", "")
+	for i := 0; i < t.NumField() && !r.done(); i++ {
+		f := rv.Field(i)
+		if t == floatType && f.Kind() == reflect.Slice && f.Type().Elem() == wordType {
+			// Its digits begin at the first word, so where a word is wider
+			// more zeros are after them.
+			r.put("digits", strings.TrimRight(string(numberOf(f)), "\x00"))
+			continue
 		}
+		r.read(f)
 	}
-	w.put("{")
-	for i := 0; i < t.NumField() && *w.left >= 0; i++ {
-		if i > 0 {
-			w.put(", ")
-		}
-		w.put(t.Field(i).Name + ": ")
-		w.write(rv.Field(i))
-	}
-	w.put("}")
 }
 
 var (
 	locationType = reflect.TypeFor[time.Location]()
-	bigIntType   = reflect.TypeFor[big.Int]()
+	floatType    = reflect.TypeFor[big.Float]()
+	wordType     = reflect.TypeFor[big.Word]()
 )
 
-// guarded reports whether a struct has a lock, an atomic or a channel among its
-// fields: another goroutine may then be changing the rest, and reading a map
-// that is changed ends the program. It is shown as its type.
-func guarded(t reflect.Type) bool {
-	shared := func(t reflect.Type) bool {
-		p := t.PkgPath()
-		return t.Kind() == reflect.Chan || p == "sync" || p == "sync/atomic"
+// ofTypes reports whether t is of the packages that say what a type is.
+func ofTypes(t reflect.Type) bool { return t.PkgPath() == "internal/abi" || t.PkgPath() == "reflect" }
+
+// guarded reports whether a value of type t has a lock, an atomic or a channel,
+// in it or where a pointer in it leads: another goroutine may then be changing the
+// rest. What an interface holds is looked at when it is read.
+func (r *heldReader) guarded(t reflect.Type) bool {
+	if known, ok := r.guards[t]; ok {
+		return known // or being looked at
 	}
-	if shared(t) {
+	r.guards[t] = false
+	r.guards[t] = r.hasGuard(t)
+	return r.guards[t]
+}
+
+func (r *heldReader) hasGuard(t reflect.Type) bool {
+	if p := t.PkgPath(); p == "sync" || p == "sync/atomic" {
 		return true
 	}
-	for f := range t.Fields() {
-		ft := f.Type
-		for ft.Kind() == reflect.Pointer || ft.Kind() == reflect.Array {
-			ft = ft.Elem()
-		}
-		if shared(ft) {
-			return true
+	if ofTypes(t) {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Chan:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		return r.guarded(t.Elem())
+	case reflect.Map:
+		return r.guarded(t.Key()) || r.guarded(t.Elem())
+	case reflect.Struct:
+		for f := range t.Fields() {
+			if r.guarded(f.Type) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// bigIntOf is the number the fields of a big.Int spell, whose words are as wide
-// as the system's, or nil where they are not the fields known here.
-func bigIntOf(rv reflect.Value) *big.Int {
-	neg, abs := rv.FieldByName("neg"), rv.FieldByName("abs")
-	if neg.Kind() != reflect.Bool || abs.Kind() != reflect.Slice || abs.Type().Elem() != reflect.TypeFor[big.Word]() ||
-		abs.Len() > maxHeldText/64 {
-		return nil // the text of a long one takes time in the square of it
-	}
-	words := make([]big.Word, abs.Len())
+// numberOf is the bytes of a number that a slice of words holds, the highest
+// first, whatever the width of a word is.
+func numberOf(rv reflect.Value) []byte {
+	words := make([]big.Word, rv.Len())
 	for i := range words {
-		words[i] = big.Word(abs.Index(i).Uint())
+		words[i] = big.Word(rv.Index(i).Uint())
 	}
-	n := new(big.Int).SetBits(words)
-	if neg.Bool() {
-		n.Neg(n)
-	}
-	return n
+	return new(big.Int).SetBits(words).Bytes()
 }

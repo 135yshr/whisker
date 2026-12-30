@@ -22,7 +22,7 @@ func (env goEnv) generatorFor(gen *codegen.Generator) {
 // method says, which is judged to have no side effect (goeffect.Text). They are
 // looked for in the types of the members the program names: what those give, and
 // what the methods and the fields of that give in turn. Any other value is shown by
-// its type and fields.
+// its type and a digest.
 func (g *goPackages) shownByString() []string {
 	if g.effects == nil {
 		return nil

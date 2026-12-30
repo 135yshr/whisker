@@ -57,37 +57,70 @@ type deep struct {
 
 func (d deep) Do() {}
 
-type keeper struct {
-	mu    sync.Mutex
-	state map[string]int
-}
-
-func (k *keeper) Do() { k.mu.Lock(); defer k.mu.Unlock(); k.state["b"]++ }
-
 type client struct{ token string }
 
 func (c *client) Do() {}
 
+// secret has a String that hides what it holds, which is not judged.
+type secret[T any] struct{ v T }
+
+func (secret[T]) String() string { ran++; return "[REDACTED]" }
+
+type nested struct{ in secret[string] }
+
+func (nested) Do() {}
+
+type set struct{ m map[string]int }
+
+func (s set) Do() {}
+
+type fraction struct{ f *big.Float }
+
+func (fraction) Do() {}
+
 func text(v any) string { return rt.FromGo(v).String() }
 
+// Any value but one whose String was judged is shown as its type and a digest,
+// which tells it from another, runs none of its methods and says nothing of what
+// it holds.
 func TestTheTextOfAHeldValueTellsItFromAnother(t *testing.T) {
+	word := func(s string) *string { return &s }
+	loop := func(last string) part {
+		p := &part{name: "a"}
+		p.next = &part{last, p}
+		return *p
+	}
 	for _, c := range []struct {
 		name string
-		v    any
+		make func() any
+		not  any
 		want string
 	}{
-		{"fields", amount{big.NewInt(-15), -1}, "<rt_test.amount {value: -15, exp: -1}>"},
-		{"a nil pointer", amount{nil, 2}, "<rt_test.amount {value: nil, exp: 2}>"},
-		{"parts", deep{any: part{name: "a"}, parts: map[part]*part{{name: "b"}: {name: "c"}, {name: "a"}: nil}, fn: func() {}, f: math.NaN(), ch: nil, b: []byte("x"), none: nil, at: 7, loc: time.Local, list: []part{{name: "z"}}},
-			`<rt_test.deep {any: rt_test.part {name: "a", next: nil}, parts: {{name: "a", next: nil}: nil, {name: "b", next: nil}: {name: "c", next: nil}}, ` +
-				`fn: func(), ch: nil, f: NaN, b: "x", none: nil, at: uintptr, loc: "Local", list: [{name: "z", next: nil}]}>`},
-		{"a complex number", complex(1, 2), "<complex128 (1+2i)>"},
-		{"a function", TestTheTextOfAHeldValueTellsItFromAnother, "<func(*testing.T)>"},
-		{"an address", netip.MustParseAddr("10.0.0.1"), "<netip.Addr 10.0.0.1>"},
-		{"a lock beside it", &keeper{state: map[string]int{"a": 1}}, "<*rt_test.keeper>"},
+		{"a number behind a pointer", func() any { return amount{big.NewInt(-15), -1} }, amount{big.NewInt(-16), -1}, "rt_test.amount"},
+		{"a nil pointer", func() any { return amount{nil, 2} }, amount{new(big.Int), 2}, "rt_test.amount"},
+		{"many kinds", func() any {
+			return deep{any: part{name: "secret"}, parts: map[part]*part{{name: "b"}: {name: "c"}, {name: "a"}: nil}, fn: func() {}, f: math.NaN(), ch: nil, b: []byte("x"), none: nil, at: 7, loc: time.Local, list: []part{{name: "z"}}}
+		}, deep{any: part{name: "other"}, parts: map[part]*part{{name: "b"}: {name: "c"}, {name: "a"}: nil}, fn: func() {}, f: math.NaN(), b: []byte("x"), at: 7, loc: time.Local, list: []part{{name: "z"}}}, "rt_test.deep"},
+		{"a key of a map", func() any { return set{map[string]int{"a": 1, "secret": 2}} }, set{map[string]int{"a": 1, "b": 2}}, "rt_test.set"},
+		{"a complex number", func() any { return complex(1, 2) }, complex(1, 3), "complex128"},
+		{"a pointer to a text", func() any { return word("secret") }, word("other"), "*string"},
+		{"a handle", func() any { return &client{"secret"} }, &client{"other"}, "*rt_test.client"},
+		{"one that hides itself", func() any { return secret[string]{"secret"} }, secret[string]{"other"}, "rt_test.secret[string]"},
+		{"one within another", func() any { return nested{secret[string]{"secret"}} }, nested{secret[string]{"other"}}, "rt_test.nested"},
+		{"one that holds itself", func() any { return loop("secret") }, loop("other"), "rt_test.part"},
+		{"a real number", func() any { return fraction{big.NewFloat(1.5)} }, fraction{big.NewFloat(3)}, "rt_test.fraction"},
 	} {
-		if got := text(c.v); got != c.want {
-			t.Errorf("%s: %s\nwant %s", c.name, got, c.want)
+		a, again, b := text(c.make()), text(c.make()), text(c.not)
+		if a != again || a == b || !strings.HasPrefix(a, "<"+c.want+" #") || len(a) != len(c.want)+20 {
+			t.Errorf("%s: %s, again %s, and another %s", c.name, a, again, b)
+		}
+	}
+	for want, v := range map[string]any{
+		"<func(*testing.T)>":    TestTheTextOfAHeldValueTellsItFromAnother,
+		"<netip.Addr 10.0.0.1>": netip.MustParseAddr("10.0.0.1"),
+	} {
+		if got := text(v); got != want {
+			t.Errorf("%s, want %s", got, want)
 		}
 	}
 	if ran != 0 {
@@ -95,24 +128,13 @@ func TestTheTextOfAHeldValueTellsItFromAnother(t *testing.T) {
 	}
 }
 
-// What a handle keeps to itself is not written out, yet tells it from another.
-func TestAHandleIsShownByADigest(t *testing.T) {
+// The digests of numbers do not turn on how wide a word of the system is: these
+// are the same on one of 32 bits.
+func TestTheDigestIsTheSameOnEverySystem(t *testing.T) {
 	t.Parallel()
-	a, b := text(&client{"secret"}), text(&client{"other"})
-	if a == b || a != text(&client{"secret"}) || strings.Contains(a, "secret") || !strings.HasPrefix(a, "<*rt_test.client #") {
-		t.Errorf("shown as %s and %s", a, b)
-	}
-}
-
-func TestTheStringOfAJudgedTypeIsRun(t *testing.T) {
-	if got := text(judged{1}); got != "<rt_test.judged {n: 1}>" {
-		t.Errorf("not judged yet: %s", got)
-	}
-	rt.ShownByString("github.com/135yshr/whisker/runtime/rt_test.judged", "github.com/135yshr/whisker/runtime/rt_test.panics")
 	for want, v := range map[string]any{
-		"<rt_test.judged n=1>":    judged{1},
-		"<*rt_test.judged n=2>":   &judged{2},
-		"<rt_test.panics {n: 3}>": panics{3},
+		"<rt_test.amount #6e221744a862228f>":   amount{new(big.Int).Lsh(big.NewInt(3), 70), 1},
+		"<rt_test.fraction #fd076fd0a66204fb>": fraction{big.NewFloat(1.5)},
 	} {
 		if got := text(v); got != want {
 			t.Errorf("%s, want %s", got, want)
@@ -120,15 +142,118 @@ func TestTheStringOfAJudgedTypeIsRun(t *testing.T) {
 	}
 }
 
-// A value that holds itself, a long one and one with more than is read end, and
-// are shown alike each time.
+type base struct{ mu sync.Mutex }
+
+type embeds struct {
+	base
+	m map[int]int
+}
+
+func (*embeds) Do() {}
+
+type listed struct {
+	m  map[int]int
+	of [2][]*base
+}
+
+func (*listed) Do() {}
+
+type byValue struct {
+	m  map[int]int
+	to *embeds
+}
+
+func (byValue) Do() {}
+
+type hidden struct {
+	list []int
+	any  any
+}
+
+func (*hidden) Do() {}
+
+type receives struct{ c <-chan int }
+
+type sends struct {
+	m  map[int]int
+	to func() chan int
+	ch receives
+}
+
+func (*sends) Do() {}
+
+type bare struct{ m map[int]int }
+
+func (*bare) Do() {}
+
+type locker struct {
+	m  map[int]int
+	mu sync.Locker
+}
+
+func (locker) Do() {}
+
+// What another goroutine may be changing is not read, since reading a map as it
+// changes ends the program: a value with a lock anywhere in it, and a map behind a
+// pointer, the lock of which may be anywhere.
+func TestAHeldValueThatMayBeSharedIsShownByItsType(t *testing.T) {
+	t.Parallel()
+	m := map[int]int{}
+	var mu sync.Mutex
+	stop := make(chan struct{})
+	var ended sync.WaitGroup
+	ended.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			mu.Lock()
+			m[i%5000] = i
+			mu.Unlock()
+		}
+	})
+	defer func() { close(stop); ended.Wait() }()
+	for want, v := range map[string]any{
+		"<*rt_test.embeds>": &embeds{base: base{mu: sync.Mutex{}}, m: m},
+		"<*rt_test.listed>": &listed{m: m, of: [2][]*base{}},
+		"<rt_test.byValue>": byValue{m: m, to: nil},
+		"<*rt_test.hidden>": &hidden{list: nil, any: &embeds{m: m}},
+		"<*rt_test.sends>":  &sends{m: m, to: nil, ch: receives{c: nil}},
+		"<*rt_test.bare>":   &bare{m},
+		"<rt_test.locker>":  locker{m: m, mu: &mu},
+	} {
+		for range 200 {
+			if got := text(v); got != want {
+				t.Errorf("%s, want %s", got, want)
+				break
+			}
+		}
+	}
+}
+
+func TestTheStringOfAJudgedTypeIsRun(t *testing.T) {
+	if got := text(judged{1}); !strings.HasPrefix(got, "<rt_test.judged #") {
+		t.Errorf("not judged yet: %s", got)
+	}
+	rt.ShownByString("github.com/135yshr/whisker/runtime/rt_test.judged", "github.com/135yshr/whisker/runtime/rt_test.panics")
+	for want, v := range map[string]any{
+		"<rt_test.judged n=1>":  judged{1},
+		"<*rt_test.judged n=2>": &judged{2},
+	} {
+		if got := text(v); got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+	if got := text(panics{3}); !strings.HasPrefix(got, "<rt_test.panics #") {
+		t.Errorf("one that stops: %s", got)
+	}
+}
+
+// A value with more than is read ends, and reads the same each time.
 func TestTheTextOfALargeHeldValueEnds(t *testing.T) {
 	t.Parallel()
-	loop := &part{name: "a"}
-	loop.next = &part{"b", loop}
-	if got := text(*loop); got != `<rt_test.part {name: "a", next: {name: "b", next: {name: "a", next: ^4}}}>` {
-		t.Errorf("a loop: %s", got)
-	}
 	chain := func(last string) part {
 		p := part{name: last}
 		for range 5000 {
@@ -136,7 +261,7 @@ func TestTheTextOfALargeHeldValueEnds(t *testing.T) {
 		}
 		return p
 	}
-	if a, b := text(chain("x")), text(chain("y")); a == b || len(a) > 1000 {
+	if a, b := text(chain("x")), text(chain("y")); a == b {
 		t.Errorf("two long chains: %s and %s", a, b)
 	}
 	// Each level is there twice: as many parts as 2 to its depth.

@@ -69,12 +69,16 @@ func TestDerefOfAPointerToEachPlainKind(t *testing.T) {
 	}
 }
 
-func TestAPointerToANumberShowsAsWhatItPointsAt(t *testing.T) {
+func TestAPointerToANumberShowsWhetherItPointsAtTheSame(t *testing.T) {
 	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
-	if made.String() != "<*int 3>" {
-		t.Errorf("String: got %q", made.String())
+	was := made.String()
+	if !strings.HasPrefix(was, "<*int #") || made.String() != was {
+		t.Errorf("String: got %q", was)
+	}
+	if n = 4; made.String() == was {
+		t.Errorf("String: got %q for 3 and 4", was)
 	}
 }
 
@@ -128,7 +132,7 @@ func TestAPointerFieldIsUnitWhenNilAndAPointerWhenThere(t *testing.T) {
 	name := "tama"
 	made := rt.CallGo("make", func() optional { return optional{Name: &name} })
 	got := rt.GetMember(made, "name")
-	if got.String() != `<*string "tama">` {
+	if !strings.HasPrefix(got.String(), "<*string #") {
 		t.Errorf("name: got %s %q", got.Type(), got.String())
 	}
 	if deref := rt.CallMember(got, "deref"); deref.String() != "tama" {
