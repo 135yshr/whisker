@@ -52,13 +52,25 @@ func Spin(n int) int {
 // runGoLib.
 func exportedGo(t *testing.T, src string) (*leanprove.File, []leanexport.Def) {
 	t.Helper()
+	res := exportedLib(t, runGoLib, src)
+	f, err := leanprove.Read(res.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, res.Defs
+}
+
+// exportedLib is what export lean writes of a program that imports lib, a
+// package holding libGo.
+func exportedLib(t *testing.T, libGo, src string) *leanexport.Result {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
 	root := t.TempDir()
 	src = "import go \"example.com/app/lib\"\n\n" + src
 	for name, text := range map[string]string{
-		"go.mod": "module example.com/app\n\ngo 1.27\n", "lib/lib.go": runGoLib, "main.wsk": src,
+		"go.mod": "module example.com/app\n\ngo 1.27\n", "lib/lib.go": libGo, "main.wsk": src,
 	} {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -87,11 +99,7 @@ func exportedGo(t *testing.T, src string) (*leanprove.File, []leanexport.Def) {
 	if len(res.Skipped) > 0 {
 		t.Fatalf("skipped: %v", res.Skipped)
 	}
-	f, err := leanprove.Read(res.Source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f, res.Defs
+	return res
 }
 
 // sumRun answers as the program compiled does: what Sum of runGoLib gives.

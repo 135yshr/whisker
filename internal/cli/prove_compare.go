@@ -110,10 +110,17 @@ func compareModel(m model, stderr io.Writer) bool {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return false
 	}
+	var probe *leanprove.File
+	if m.res.Probe != "" {
+		if probe, err = leanprove.Read(plant(m.res.Probe)); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return false
+		}
+	}
 	run := &modelRun{m: m}
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
-		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
+		File: f, Defs: m.res.Defs, Probe: probe, Seed: seed, Count: count,
 		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: perInput, Start: leanTimeout,
 	})
 	if err != nil {

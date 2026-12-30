@@ -83,6 +83,7 @@ const (
 	SkipRefused  = "refused by its requires"
 	SkipContract = "stopped on a contract"
 	SkipStack    = "ran out of stack in Go"
+	SkipSpare    = "sliced a []rune past its length, where Go had room and the model gives .error .index"
 )
 
 // SkipSlow is the reason an input is not compared on which the program made all
@@ -96,6 +97,9 @@ type Config struct {
 	// leanexport.Result).
 	File *leanprove.File
 	Defs []leanexport.Def
+	// Probe is leanexport.Result.Probe, read as File is: nil when there is
+	// none.
+	Probe *leanprove.File
 	// Seed and Count are the seed the inputs are drawn from and how many are
 	// drawn for each definition.
 	Seed  uint64
@@ -205,7 +209,7 @@ func (d DefReport) counted() string {
 		return plural(d.Compared, "input")
 	}
 	var why []string
-	for _, k := range []string{SkipRefused, SkipContract, SkipStack, SkipSlow} {
+	for _, k := range []string{SkipRefused, SkipContract, SkipStack, SkipSlow, SkipSpare} {
 		if n := d.Skipped[k]; n > 0 {
 			why = append(why, fmt.Sprintf("%d %s", n, k))
 		}
@@ -304,6 +308,14 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	var outcomes []Outcome
+	for e := range evals {
+		outcomes = append(outcomes, owners[e].got[indexes[e]])
+	}
+	spare, err := c.spare(ctx, evals, outcomes, results)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, t := range targets {
 		first := -1
@@ -321,6 +333,10 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 					t.rep.Stuck = showArgs(t.def, t.cases[indexes[e]])
 				}
 				break
+			}
+			if spare[e] {
+				t.rep.Skipped[SkipSpare]++
+				continue
 			}
 			t.rep.Compared++
 			if first < 0 && !agree(t.got[indexes[e]], results[e]) {
@@ -341,6 +357,37 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 		}
 	}
 	return rep, nil
+}
+
+// spare answers which of the evals are left out as Go sliced a []rune past its
+// length, into room it had: Go returned, the model gave .error .index, and the
+// probe (see leanexport.Result.Probe) gives .error .shift, so the .error was
+// that of such a slice and of nothing else. got and results are what Go and the
+// model did on them, up to the last one Lean evaluated.
+func (c Config) spare(ctx context.Context, evals []evaluation, got []Outcome, results []leanResult) (map[int]bool, error) {
+	if c.Probe == nil {
+		return nil, nil
+	}
+	var asked []evaluation
+	var at []int
+	for e, r := range results {
+		if r.err == "index" && !got[e].Stopped {
+			asked, at = append(asked, evals[e]), append(at, e)
+		}
+	}
+	probe := c
+	probe.File = c.Probe
+	probed, _, err := probe.evaluate(ctx, asked)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]bool{}
+	for i, r := range probed {
+		if r.err == "shift" {
+			out[at[i]] = true
+		}
+	}
+	return out, nil
 }
 
 // leanResult is what Lean gave on one input: a value, or .error of a kind.
@@ -509,9 +556,17 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Diff
 		if results, hung, err = c.evaluate(ctx, evals); err != nil {
 			return nil, "", err
 		}
+		var outcomes []Outcome
+		for e := range results {
+			outcomes = append(outcomes, got[kept[e]])
+		}
+		var spare map[int]bool
+		if spare, err = c.spare(ctx, evals[:len(results)], outcomes, results); err != nil {
+			return nil, "", err
+		}
 		found := false
 		for e, r := range results {
-			if !agree(got[kept[e]], r) {
+			if !spare[e] && !agree(got[kept[e]], r) {
 				cur, found = cands[kept[e]], true
 				break
 			}

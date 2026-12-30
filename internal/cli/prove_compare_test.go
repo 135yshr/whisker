@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/internal/short"
+	"github.com/135yshr/whisker/pkg/leandiff"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
@@ -213,6 +214,25 @@ func TestProveHoldsTheModelOfAGoFunctionToGo(t *testing.T) {
 			t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
 		}
 	})
+}
+
+// Go slices a []rune past its length where it has room, and there the model
+// gives .error .index: such an input is left out, and prove goes on.
+func TestProveLeavesOutASliceIntoGosSpareRoom(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn head(s String) String\n  ensures true\n{\n  lib.head(s)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Head(s string) string {\n\tr := []rune(s)\n\treturn string(r[0:1])\n}\n")
+	setenv(t, "WHISKER_PROP_COUNT", "30")
+	ai, calls := countingAI("")
+	withAI(t, ai)
+	var errOut bytes.Buffer
+	runProve(envOf(t), []string{path, "-seed", "9", "-tries", "1"}, io.Discard, &errOut)
+	if *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Head on ") || !strings.Contains(errOut.String(), leandiff.SkipSpare) {
+		t.Fatalf("%d calls:\n%s", *calls, errOut.String())
+	}
 }
 
 // A Go function with a loop is compared with Go as a whole: the definition its

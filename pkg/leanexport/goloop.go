@@ -470,6 +470,8 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 		}
 	}
 	var conds []string
+	// past is the condition that the upper bound is past the length.
+	past := ""
 	add := func(c string) {
 		if c != "" {
 			conds = append(conds, c)
@@ -481,7 +483,7 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 		// j is at least i, which is not negative.
 		add(loNeg)
 		add(hiNum + " < " + loNum)
-		add(hiNum + " > " + s + ".length")
+		past = hiNum + " > " + s + ".length"
 		out = fmt.Sprintf("(%s.take %s).drop %s", s, hiNat, loNat)
 	case lo != nil:
 		add(loNeg)
@@ -489,12 +491,26 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 		out = s + ".drop " + loNat
 	case hi != nil:
 		add(hiNeg)
-		add(hiNum + " > " + s + ".length")
+		past = hiNum + " > " + s + ".length"
 		out = s + ".take " + hiNat
 	default:
 		return v, ty, nil
 	}
-	t.st.check(strings.Join(conds, " || "), "index")
+	// Only a slice of int32 may be one []rune(s) made, with room past its
+	// length (see Result.Probe).
+	spare := false
+	if el := x.X.Type().Elem; past != "" && x.X.Type().Kind == goreader.SliceKind && el != nil && isGoSigned(*el) && goBits(*el) == 32 {
+		spare, t.e.spare = true, true
+	}
+	if !spare || !t.e.opts.probe {
+		add(past)
+	}
+	if len(conds) > 0 {
+		t.st.check(strings.Join(conds, " || "), "index")
+	}
+	if spare && t.e.opts.probe {
+		t.st.check(past, "shift")
+	}
 	if parent > precApp {
 		out = "(" + out + ")"
 	}

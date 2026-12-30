@@ -104,6 +104,14 @@ type Result struct {
 	// Theorems are the theorems written, when Options.Theorems, in the order
 	// of the file.
 	Theorems []Theorem
+	// Probe, set when a definition slices a []rune or a []int32 to a bound of
+	// its own, is Source with that bound giving .error .shift past the length
+	// where Source gives .error .index, and nothing else changed. The []rune
+	// that []rune(s) makes may have room past its length, where Go's slice
+	// does not stop: an input on which Source gives .error .index, Probe
+	// .error .shift, and Go returns, is one the model leaves out on the safe
+	// side (see leandiff).
+	Probe string
 }
 
 // Theorem is a theorem the file states: its name as the file writes it
@@ -152,6 +160,8 @@ type Options struct {
 	// Tool is the command that wrote the file, as the first line names it:
 	// "whisker" when empty.
 	Tool string
+	// probe writes Result.Probe.
+	probe bool
 }
 
 // Export writes the pure functions of a program the checker has accepted.
@@ -617,6 +627,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
+	if e.spare && !opts.probe {
+		probed := opts
+		probed.probe = true
+		res.Probe = Export(prog, info, probed).Source
+	}
 	return res
 }
 
@@ -738,6 +753,8 @@ type exporter struct {
 	resultName string
 	using      map[string]bool
 	typeParams map[int]string
+	// spare is set where a slice that Result.Probe tells apart is written.
+	spare bool
 	// declared are the names of the declarations written so far.
 	declared map[string]bool
 }
