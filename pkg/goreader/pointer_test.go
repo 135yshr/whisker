@@ -9,7 +9,7 @@ const pointerImports = "import (\n\t\"bytes\"\n\t\"io\"\n\t\"strings\"\n)\n\nvar
 	"type P struct {\n\ts string\n\tpos int\n}\n\n" +
 	"type Q struct{ items []int }\n\n" +
 	"func (p *P) next() int {\n\tif p.pos >= len(p.s) {\n\t\treturn -1\n\t}\n\tc := p.s[p.pos]\n\tp.pos++\n\treturn int(c)\n}\n\n" +
-	"func (p *P) peek() int {\n\tif p.pos >= len(p.s) {\n\t\treturn -1\n\t}\n\treturn int(p.s[p.pos])\n}\n\n" +
+	"func (p *P) ahead() int {\n\tif p.pos >= len(p.s) {\n\t\treturn -1\n\t}\n\treturn int(p.s[p.pos])\n}\n\n" +
 	"func inc(n *int) bool {\n\t*n++\n\treturn *n > 3\n}\n\n" +
 	"func pad(b *bytes.Buffer, n int) {\n\tfor b.Len() < n {\n\t\tb.WriteByte(' ')\n\t}\n}\n\n"
 
@@ -76,7 +76,7 @@ func TestAFunctionThatWritesThroughAParameterIsNotRead(t *testing.T) {
 		}
 	}
 	// A method that only reads is read as it was.
-	mustRead(t, lib(t, pointerImports), "P.peek")
+	mustRead(t, lib(t, pointerImports), "P.ahead")
 }
 
 func TestWhatCouldShareAPointerWrittenThroughIsNotRead(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const localPtrTypes = "type T struct {\n\tN int\n\tS string\n}\n\nfunc (t T) get() int { return t.N }\n\nfunc (t *T) add() { t.N++ }\n\nfunc (t *T) peek() int { return t.N }\n\nfunc inc(n *int) { *n++ }\n\nfunc bump(t *T) { t.N += 3 }\n\n"
+const localPtrTypes = "type T struct {\n\tN int\n\tS string\n}\n\nfunc (t T) get() int { return t.N }\n\nfunc (t *T) add() { t.N++ }\n\nfunc (t *T) ahead() int { return t.N }\n\nfunc inc(n *int) { *n++ }\n\nfunc bump(t *T) { t.N += 3 }\n\n"
 
 // localPtrForms are local pointers to variables, each a body of
 // func(a, b int, xs []int) int.

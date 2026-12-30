@@ -356,7 +356,7 @@ func (t *fn) syncPointers(body []Stmt) []Stmt {
 			}
 			assigned[n] = true
 			if !slices.Contains(accs, n) {
-				accs = append(slices.Clip(accs), n)
+				accs = append(accs[:len(accs):len(accs)], n)
 			}
 		}
 		return body, accs
