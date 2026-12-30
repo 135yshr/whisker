@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -16,14 +17,27 @@ import (
 // each literal as long as it is and each value not known as 1.
 const maxTextSize = 1 << 16
 
-// unsupDoubles refuses the loop at at, of f, which doubles (see
-// translator.doubles). Only a loop of a function read with a form that was not
-// read before is refused: one that was read is translated as it was, since a
-// loop that concatenates two copies of what it carries need not grow, as
-// s = s[1:] + s[:1] does not, and many that do are proved.
-func unsupDoubles(at goreader.Pos, f *goreader.Func) error {
-	return unsup("%s: the loop in %s makes a text of more than one copy of itself, which may double each time round: it is not supported in a function with a buffer, a pointer written through or another of the forms that are only tried where not decided",
-		at, f.Qualified)
+// noteDoubles records that the loop at at, of f, doubles (see
+// translator.doubles). The first is kept, and refuses the translation at its
+// end if the contract is then over what is newly read (see refuseDoubled): a
+// later part of it can be what says so, and the loop may be of a function that
+// was read before. A contract over what was read is translated as it was,
+// since a loop that concatenates two copies of what it carries need not grow,
+// as s = s[1:] + s[:1] does not, and many that do are proved.
+func (t *translator) noteDoubles(at goreader.Pos, f *goreader.Func) {
+	if t.doubled == "" {
+		t.doubled = fmt.Sprintf("%s: the loop in %s makes a text of more than one copy of itself, which may double each time round: it is not supported in a contract over a buffer, a pointer written through or another of the forms that are only tried where not decided",
+			at, f.Qualified)
+	}
+}
+
+// refuseDoubled is why the translation is refused for a loop noteDoubles
+// recorded, "" when it is not.
+func (t *translator) refuseDoubled() string {
+	if !t.newly {
+		return ""
+	}
+	return t.doubled
 }
 
 // textParts counts, of the term e, what a text written out is made of: the

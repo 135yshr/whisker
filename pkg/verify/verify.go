@@ -721,6 +721,9 @@ type translator struct {
 	// longer than maxTextSize (see textSize).
 	textSizes map[string]int
 	longText  bool
+	// doubled is why a loop met doubles a text, "" when none does (see
+	// noteDoubles).
+	doubled string
 	// printed is set while a literal that assertEq compares is translated:
 	// what is compared is what each side prints, which is the same for 1 and
 	// 1u, so the literal takes the sort of the other side.
@@ -1184,6 +1187,9 @@ func (t *translator) run() (*Verification, error) {
 			return nil, &Unsupported{Func: t.fn.Name, Reason: u.reason}
 		}
 		return nil, err
+	}
+	if why := t.refuseDoubled(); why != "" {
+		return nil, &Unsupported{Func: t.fn.Name, Reason: why}
 	}
 	v.prog, v.info, v.fn = t.program, t.info, t.fn
 	return v, nil

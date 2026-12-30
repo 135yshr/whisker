@@ -84,3 +84,28 @@ func TestAStructWrittenManyTimesIsNotATextThatDoubles(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A contract over what is newly read refuses a loop that doubles a text though
+// the function that holds the loop was read before, whether what says it is
+// newly read is met before the loop or after it.
+func TestALoopThatDoublesIsRefusedForTheContractAsAWhole(t *testing.T) {
+	t.Parallel()
+	const dbl = "func Dbl(s string, n int) string {\n\tif n < 0 || n > 16 {\n\t\treturn s\n\t}\n\tfor i := 0; i < n; i++ {\n\t\ts = s + s\n\t}\n\treturn s\n}\n"
+	for name, c := range map[string]struct{ goSrc, body string }{
+		"a caller that writes through a pointer": {
+			"func bump(p *int) { *p = *p + 1 }\n\nfunc Via(s string, n int) string {\n\tbump(&n)\n\treturn Dbl(s, n)\n}\n",
+			"lib.via(s, n)",
+		},
+		"a builtin that converts, before": {"", "lib.dbl(toString(n), n)"},
+		"a builtin that converts, after":  {"", "toString(len(lib.dbl(s, n)))"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + dbl + c.goSrc}, "amd64",
+				"fn f(s String, n Int) String\n  requires n >= 0 && n < 10\n  ensures len(result) >= 0\n{\n  "+c.body+"\n}\n", "f")
+			if err == nil || !strings.Contains(err.Error(), "more than one copy of itself") {
+				t.Errorf("got %v, want the loop refused", err)
+			}
+		})
+	}
+}

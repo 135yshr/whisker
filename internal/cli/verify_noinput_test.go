@@ -143,3 +143,37 @@ func TestVerifyWhereThereIsNoInputForGo(t *testing.T) {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// That no input meets the requires is decided, over what is newly read too, so
+// it is not skipped and the run fails.
+func TestNoInputOfANewFormIsNotSkipped(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, `import go "example.com/app/lib"
+
+fn vac(n Int) Int
+  requires n >= 5 && n < 3
+  ensures result == n + 1
+{ lib.newly(n) }
+
+fn text(n Int) String
+  requires n > 5 && n < 3
+  ensures result == "x"
+{ toString(n) }
+`)
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc bump(p *int) { *p = *p + 1 }\n\nfunc Newly(n int) int {\n\tbump(&n)\n\treturn n\n}\n")
+	out, errs, code := verifyIn(t, path)
+	for _, want := range []string{
+		"unknown: vac (no input meets requires n >= 5 && n < 3, so there is nothing to prove of it)\n",
+		"unknown: text (no input meets requires n > 5 && n < 3, so there is nothing to prove of it)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if code != 1 || t.Failed() {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

@@ -621,13 +621,14 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 // newlyUnknown says that o is one skipNewlyUnknown reports as skipped.
 func (o *outcome) newlyUnknown() bool {
 	undecided := o.rep.Status == verify.Unknown || o.rep.Status == verify.Undecided
-	return o.newly && !o.held && o.err == nil && o.skipped == "" && undecided && len(o.differs) == 0
+	return o.newly && !o.held && o.err == nil && o.skipped == "" && undecided && !o.rep.NoInput && len(o.differs) == 0
 }
 
 // skipNewlyUnknown reports as skipped what translates something that was left
 // out before (see verify.Verification.Newly) and is not decided, so it does not
 // start to fail. A counterexample, of the solver or of a run, stands, and so
-// does a model that differs from Go, which is a mistake to see.
+// does a model that differs from Go, which is a mistake to see. So does a
+// requires that no input meets, which is decided and is a mistake too.
 func skipNewlyUnknown(outcomes map[string]*outcome) {
 	for _, o := range outcomes {
 		if o != nil && o.newlyUnknown() {

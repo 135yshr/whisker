@@ -364,6 +364,9 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 		}
 		return nil, err
 	}
+	if why := t.refuseDoubled(); why != "" {
+		return nil, &Unsupported{Func: f.Qualified, Reason: why}
+	}
 	for i, r := range results {
 		m.results = append(m.results, t.define(fmt.Sprintf("res%d", i+1), r))
 	}

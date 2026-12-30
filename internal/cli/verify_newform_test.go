@@ -93,3 +93,42 @@ fn grow(s String) String
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// A contract that writes through a pointer and calls a function that doubles a
+// text is skipped, though the function with the loop was read before: z3 does
+// not end on the loop in a time its steps bound.
+func TestANewFormOverALoopThatDoublesIsSkipped(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, `import go "example.com/app/lib"
+
+fn via(s String, n Int) String
+  requires n >= 0 && n < 10
+  ensures len(result) >= len(s)
+{ lib.via(s, n) }
+`)
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", `package lib
+
+func bump(p *int) { *p = *p + 1 }
+
+func Dbl(s string, n int) string {
+	if n < 0 || n > 16 {
+		return s
+	}
+	for i := 0; i < n; i++ {
+		s = s + s
+	}
+	return s
+}
+
+func Via(s string, n int) string {
+	bump(&n)
+	return Dbl(s, n)
+}
+`)
+	out, errs, code := verifyIn(t, "-no-try", path)
+	if code != 0 || !strings.Contains(out, "skipped: via (") || !strings.Contains(out, "more than one copy of itself") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
