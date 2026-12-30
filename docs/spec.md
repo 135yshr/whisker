@@ -5595,7 +5595,9 @@ What is read:
   bytes, where it makes any: `len` is what the buffer holds, and the room it
   already has is not read, so the model may stop where Go does not. `verify`
   asks the same of a buffer that may hold something on a 32-bit target and on
-  WebAssembly. Where an `int` is 32 bits,
+  WebAssembly. On another target it asks only that `n` is at most `2^32`: Go can
+  then panic only where the buffer holds about 2^47 bytes (2^39 on iOS), which is
+  outside the model as running out of memory is. Where an `int` is 32 bits,
   both take a page of 8192 bytes, less one, off the limit of a `Grow`, since Go
   rounds its size up to one) and `a.WriteTo(b)`
   of one `bytes.Buffer` into another, which leaves `a` empty, and
