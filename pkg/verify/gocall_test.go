@@ -584,3 +584,31 @@ func TestAGrowPastWhatGoAllocatesIsNotProved(t *testing.T) {
 		}
 	}
 }
+
+// A 64-bit target asks no more of a Grow than its count: a buffer would have to
+// hold close to 2^47 bytes for Go to panic there, which is outside the model.
+func TestAGrowOfABufferHoldingAStringOfAnyLength(t *testing.T) {
+	t.Parallel()
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	const lib = "package lib\n\nimport \"bytes\"\n\n" +
+		"func Add(s string, n int) int {\n\tvar b bytes.Buffer\n\tb.WriteString(s)\n\tb.Grow(n)\n\treturn 0\n}\n"
+	for arch, proved := range map[string]bool{"amd64": true, "386": false} {
+		v, err := goTranslate(t, map[string]string{"lib/lib.go": lib}, arch,
+			"fn add(s String, n Int) Int\n  requires n >= 0 && n <= 100\n  ensures result == 0\n{\n  lib.add(s, n)\n}\n", "add")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// z3 does not find a string of a gigabyte, so on 386 it gives up, and
+		// is not given long to.
+		rep, err := verify.Run(v, z3, verify.Limit{Steps: 500_000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (rep.Status == verify.Proved) != proved {
+			t.Errorf("%s: got %s (%s)", arch, rep.Status, rep.Detail)
+		}
+	}
+}

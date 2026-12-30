@@ -5594,7 +5594,8 @@ What is read:
   and any other where `2*len + 3*n` is, since Go then makes under that many
   bytes, where it makes any: `len` is what the buffer holds, and the room it
   already has is not read, so the model may stop where Go does not. `verify`
-  asks the same of a buffer that may hold something. Where an `int` is 32 bits,
+  asks the same of a buffer that may hold something on a 32-bit target and on
+  WebAssembly. Where an `int` is 32 bits,
   both take a page of 8192 bytes, less one, off the limit of a `Grow`, since Go
   rounds its size up to one) and `a.WriteTo(b)`
   of one `bytes.Buffer` into another, which leaves `a` empty, and
