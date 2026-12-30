@@ -3408,7 +3408,7 @@ one has a length `len` is assumed to give between 0 and 2^62, as any list does.
 A function that calls itself in a clause without a contract of its own
 (`contains(result, x)`) promises nothing of what it returns.
 
-Besides `len`, only `append`, `map`, `filter` and `fold`
+<a id="translated-builtins"></a>Besides `len`, only `append`, `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
@@ -3775,8 +3775,16 @@ The same code gets the same answer on any machine, busy or idle, with the same
 release of z3. So what decides when z3 gives up on a question is not time but
 steps, which z3 counts itself (its `rlimit`). A question on integers and `Bool`s
 alone is given 50 million, and one with strings, lists, records, floats or Go
-loops, whose steps take longer, 25 million. `-steps` gives every question as
-many as it says instead, in `verify`, `check` and `guard`: `-steps 200M` is 200
+loops, whose steps take longer, 25 million. A contract that translates the Go
+[that is tried where not decided and skipped where not tried](#contracts-over-go-that-is-only-run)
+(a `strings.Builder`, a write through a pointer and the others named there with
+them), another name of an error of the standard library, or one of the
+[builtins that convert a value](#translated-builtins)
+(`toString`, `parseInt`, `toUInt`, `toInt`, `reverse`), in itself or in the Go it
+calls, is given 12 million instead, for either kind of question: not being
+proved fails nothing of it, so z3 is not left long on it. `-steps` gives every question as
+many as it says instead, this one's too (raise it where such a contract is not
+decided), in `verify`, `check` and `guard`: `-steps 200M` is 200
 million, and the most is `4294M`.
 A question z3 gives up on is given up on at the same step each time. How long
 that takes depends on the machine and the question: seconds as a rule, and a

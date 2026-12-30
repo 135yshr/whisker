@@ -1184,7 +1184,10 @@ Flags:
                          input reaches is a failure too
   -steps <n>             How much z3 may do on each question before it is unknown, in
                          steps z3 counts itself (default: 50M, for 50 million, on
-                         integers and Bools alone, and 25M on the rest). The answer is
+                         integers and Bools alone, 25M on the rest, and 12M for a
+                         contract that uses toString, parseInt, toUInt, toInt,
+                         reverse, or Go such as a strings.Builder or a write through a
+                         pointer, which fails nothing where not decided). The answer is
                          the same on a slow or busy machine, which takes longer over it
   -timeout <duration>    Time z3 may run on each question (default: 30m). It is there
                          for a z3 that does not end: one that runs into it is

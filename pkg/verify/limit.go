@@ -48,6 +48,9 @@ type Limit struct {
 	short *atomic.Bool
 	// known are the answers kept (see Remembering), nil when none are.
 	known *answers
+	// newly is set for a question of a contract over what is newly read (see
+	// Verification.Newly), which has NewlyReadSteps unless Steps says more.
+	newly bool
 }
 
 // DefaultSteps is what z3 is given for a question on bit vectors alone, and
@@ -64,6 +67,13 @@ const (
 	DefaultTime       = 30 * time.Minute
 )
 
+// NewlyReadSteps is what z3 is given instead, when Steps is zero, for a question
+// of a contract over what is newly read (see Verification.Newly). One that is
+// not decided is tried on inputs or skipped, and fails nothing, so it does not
+// hold up the run as long: it is over twice what the proofs over such a
+// contract needed.
+const NewlyReadSteps = 12_000_000
+
 // memoryMB is the megabytes one z3 is given, several times what the proofs of
 // the tests take at most (under 450). Up to four are asked at once for one
 // question.
@@ -76,6 +86,9 @@ func (l Limit) steps(script string) uint32 {
 		n = DefaultMixedSteps
 		if bitVectorsAlone(script) {
 			n = DefaultSteps
+		}
+		if l.newly {
+			n = NewlyReadSteps
 		}
 	}
 	return max(n/max(l.part, 1)/max(l.early, 1), l.least, 1)
@@ -112,6 +125,12 @@ func (l Limit) earlyAtMost(n uint32) Limit {
 // whole is l with all the steps, in a first try too.
 func (l Limit) whole() Limit {
 	l.early = 0
+	return l
+}
+
+// of is l for the questions of v.
+func (l Limit) of(v *Verification) Limit {
+	l.newly = v.Newly
 	return l
 }
 

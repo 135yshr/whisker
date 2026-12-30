@@ -315,3 +315,26 @@ func TestASolverOutOfMemoryDecidesNothing(t *testing.T) {
 		t.Errorf("detail %q", got)
 	}
 }
+
+// Only a contract over what is newly read has fewer steps, and only where none
+// are asked for.
+func TestStepsOfWhatIsNewlyRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		limit        Limit
+		newly        bool
+		mixed, bytes uint32
+	}{
+		{Limit{}, false, DefaultMixedSteps, DefaultSteps},
+		{Limit{}, true, NewlyReadSteps, NewlyReadSteps},
+		{Limit{Steps: 40_000_000}, true, 40_000_000, 40_000_000},
+	} {
+		l := c.limit.of(&Verification{Newly: c.newly})
+		if got := l.steps(""); got != c.mixed {
+			t.Errorf("%+v, newly %t: %d steps, want %d", c.limit, c.newly, got, c.mixed)
+		}
+		if got := l.steps("(set-logic QF_BV)\n"); got != c.bytes {
+			t.Errorf("%+v, newly %t: %d steps on bit vectors, want %d", c.limit, c.newly, got, c.bytes)
+		}
+	}
+}
