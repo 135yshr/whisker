@@ -2171,9 +2171,10 @@ func (p *Parser) parseConstructorPattern() ast.Pattern {
 }
 
 // parseSubPattern reads a pattern in a field of a constructor pattern, where a
-// lower-case name binds the field.
+// lower-case name binds the field. true, false and nil are values there, as they
+// are in a pattern on its own, and match only themselves.
 func (p *Parser) parseSubPattern() ast.Pattern {
-	if p.cur.Type == token.IDENT && p.cur.Literal != "_" && !isCapitalised(p.cur.Literal) &&
+	if p.cur.Type == token.IDENT && p.cur.Literal != "_" && !constants[p.cur.Literal] && !isCapitalised(p.cur.Literal) &&
 		p.peek().Type != token.LPAREN && p.peek().Type != token.DOT && p.peek().Type != token.LBRACKET {
 		tok := p.advance()
 		p.bind(tok.Literal)

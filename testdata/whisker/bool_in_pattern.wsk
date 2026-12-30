@@ -1,0 +1,36 @@
+// true and false inside a pattern are values, not names that match anything.
+fn some(b Bool) Int {
+  match Some(b) {
+    Some(false) => 1
+    _ => 2
+  }
+}
+
+fn both(p (Bool, Bool)) Int {
+  match p {
+    (true, true) => 1
+    (true, false) => 2
+    (false, _) => 3
+  }
+}
+
+fn first(xs List[Bool]) Int {
+  match xs {
+    [true, .._] => 1
+    [false, .._] => 2
+    [] => 3
+  }
+}
+
+fn nested(o Option[Option[Bool]]) Int {
+  match o {
+    Some(Some(true)) => 1
+    Some(Some(false)) => 2
+    _ => 3
+  }
+}
+
+print([some(true), some(false)])
+print([both((true, true)), both((true, false)), both((false, true))])
+print([first([true, false]), first([false, true]), first([])])
+print([nested(Some(Some(true))), nested(Some(Some(false))), nested(None)])

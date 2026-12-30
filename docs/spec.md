@@ -1171,8 +1171,8 @@ matches a value built by that constructor — a variant of a [sum
 type](#sum-types), a struct, or a new type — and matches each field, in
 declaration order, against the pattern in its position. Inside the parentheses
 a lower-case name *binds* the field: taking the value apart is what the
-parentheses are for. `_` ignores a field, a literal compares it, and
-constructor patterns nest.
+parentheses are for. `_` ignores a field, a literal compares it (`true` and
+`false` are literals here, as everywhere), and constructor patterns nest.
 
 A tuple is covered once every combination of its elements is, and the error names the missing one: leave the `(Err(_), Err(_))` arm out of the `match` above and it does not compile (`match does not cover (Err(_), Err(_)); add an arm for it or a _ arm`). An arm of a tuple pattern that earlier arms already cover is `unreachable-arm` too.
 
