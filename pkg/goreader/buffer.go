@@ -567,6 +567,8 @@ func (t *fn) bufferEffect(call *ast.CallExpr, v *types.Var, method string, taken
 			N: zeroLit(n.Type(), at), Cap: n, Zero: zeroOf(byteT, at), Grow: true,
 			T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), Most: t.r.mostMake(types.Typ[types.Uint8]), At: at,
 		}
+		room.Most = t.r.mostGrown()
+		room.Max = min(room.Max, room.Most)
 		if !t.freshGrows[call] {
 			room.Held = t.bufferRead(v, at)
 		}

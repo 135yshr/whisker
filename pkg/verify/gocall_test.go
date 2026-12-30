@@ -550,3 +550,37 @@ func TestARepeatPastWhatMakeMayMakeIsNotProved(t *testing.T) {
 		}
 	}
 }
+
+// Grow of a buffer that holds bytes makes under 2*len+3*n of them, so the
+// count alone does not say whether Go panics. And where an int is 32 bits, a
+// Grow within a page of the largest one panics too, as its size is rounded up
+// to a whole page.
+func TestAGrowPastWhatGoAllocatesIsNotProved(t *testing.T) {
+	t.Parallel()
+	const lib = "package lib\n\nimport (\n\t\"bytes\"\n\t\"strings\"\n)\n\n" +
+		"func Held(n int) int {\n\tvar b bytes.Buffer\n\tb.WriteString(\"0123456789\")\n\tb.Grow(n)\n\treturn b.Len()\n}\n\n" +
+		"func Fresh(n int) int {\n\tvar b strings.Builder\n\tb.Grow(n)\n\treturn b.Len()\n}\n"
+	for _, c := range []struct {
+		arch, fn, limit, result string
+		proved                  bool
+	}{
+		{"386", "held", "1000", "10", true},
+		// (2^31 - 8192 - 20) / 3 is 715825145.3.
+		{"386", "held", "715825145", "10", true},
+		{"386", "held", "715825146", "10", false},
+		{"386", "held", "2147483647", "10", false},
+		{"386", "fresh", "2147475456", "0", true},
+		{"386", "fresh", "2147475457", "0", false},
+		{"amd64", "held", "4294967296", "10", true},
+		{"amd64", "fresh", "4294967296", "0", true},
+	} {
+		rep := goRunFiles(t, map[string]string{"lib/lib.go": lib}, c.arch,
+			"fn "+c.fn+"(n Int) Int\n  requires n >= 0 && n <= "+c.limit+"\n  ensures result == "+c.result+"\n{\n  lib."+c.fn+"(n)\n}\n", c.fn)
+		switch {
+		case c.proved && rep.Status != verify.Proved:
+			t.Errorf("%s %s n <= %s: got %s (%s)", c.arch, c.fn, c.limit, rep.Status, rep.Detail)
+		case !c.proved && (rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "passes a limit of the model")):
+			t.Errorf("%s %s n <= %s: got %s (%s)", c.arch, c.fn, c.limit, rep.Status, rep.Detail)
+		}
+	}
+}

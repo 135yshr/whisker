@@ -41,6 +41,9 @@ func (e *exporter) goRegisterModel(f *goreader.Func, std *goreader.Std) *goFunc 
 	pkg := stdPkgName(std.Pkg)
 	g := &goFunc{f: f, name: pkg + "." + std.Name, key: pkg + "." + f.Name}
 	m := &stdModelFunc{std: std}
+	if std.Stricter {
+		e.stricterModels[g.key] = true
+	}
 	g.model = m
 	model, ok := stdModels[g.name]
 	m.model = model

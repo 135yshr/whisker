@@ -693,6 +693,9 @@ type exporter struct {
 	// stdcall.go).
 	goModels   []*goFunc
 	modelsUsed map[string]bool
+	// stricterModels are the keys of the calls of models that stop where Go
+	// may not (see goreader.Std.Stricter).
+	stricterModels map[string]bool
 	// modelWhy holds, by its key, why a call of a model cannot be written,
 	// and "" where it can.
 	modelWhy   map[string]string
@@ -881,12 +884,16 @@ type body struct {
 
 // reasonStricter is said of a theorem left out as a hypothesis of it would
 // leave out inputs the program accepts.
-const reasonStricter = "its requires reach a slice of a slice, past whose length Go may have room, or a make of a length Go may allocate, where the model stops and Go may not"
+const reasonStricter = "its requires reach a slice of a slice, past whose length Go may have room, or a make or a strings.Repeat of a length Go may allocate, where the model stops and Go may not"
 
 // stricterReached reports whether a run of what calls names can reach a place
-// where only the model stops.
-func stricterReached(calls map[string]bool, bodies map[string]*body) bool {
-	return reaches(calls, bodies, func(_ string, b *body) bool { return b.stricter })
+// where only the model stops: one of a definition, or a call of one of the
+// models, which have no definition here.
+func stricterReached(calls map[string]bool, bodies map[string]*body, models map[string]bool) bool {
+	model := func(calls map[string]bool) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(calls)), func(c string) bool { return models[c] })
+	}
+	return model(calls) || reaches(calls, bodies, func(_ string, b *body) bool { return b.stricter || model(b.calls) })
 }
 
 // reaches reports whether a definition that a run of what calls names can
@@ -2656,7 +2663,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), unmarked.Replace(s))
 	}
 	// calls holds what the requires clauses name, and nothing else yet.
-	if stricterReached(calls, bodies) {
+	if stricterReached(calls, bodies, e.stricterModels) {
 		return nil, false, calls, reasonStricter
 	}
 	// A theorem that reaches Go code with a loop or a make assumes shorter

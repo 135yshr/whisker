@@ -2772,7 +2772,9 @@ Three tools use contracts:
   which takes no memory to ask for: 2^48 bytes on a 64-bit target, and on iOS
   and WebAssembly the limit of a `make` of bytes there, written
   `strings.RepeatWithin 1099511627776`; the bound of 2^32 that `verify` puts on
-  what it makes is not stated. As `verify` does, a call
+  what it makes is not stated. On WebAssembly Go allocates up to 2^32 bytes, so
+  there a contract whose requires reach a `strings.Repeat` is not written. As
+  `verify` does, a call
   is refused where the target's `int` is not 64 bits (`skipped: strings.Index
   (strings.Index is modeled for an int of 64 bits, and this target's int is of
   32)`) and where a function of the module handed to it can panic (`skipped:
@@ -5591,7 +5593,10 @@ What is read:
   `Grow` that names it, stops where `n` is past what `make([]byte, n)` takes,
   and any other where `2*len + 3*n` is, since Go then makes under that many
   bytes, where it makes any: `len` is what the buffer holds, and the room it
-  already has is not read, so the model may stop where Go does not) and `a.WriteTo(b)`
+  already has is not read, so the model may stop where Go does not. `verify`
+  asks the same of a buffer that may hold something. Where an `int` is 32 bits,
+  both take a page of 8192 bytes, less one, off the limit of a `Grow`, since Go
+  rounds its size up to one) and `a.WriteTo(b)`
   of one `bytes.Buffer` into another, which leaves `a` empty, and
   [`fmt.Fprintf`](#formats) into it. A write gives the
   length written and a `nil` error. The variable may only be the receiver of one

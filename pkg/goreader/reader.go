@@ -492,6 +492,18 @@ func (r *Reader) mostMake(elem types.Type) uint64 {
 	return limit / size
 }
 
+// mostGrown is the most bytes a buffer grows by: as many as make([]byte, n)
+// makes, but where an int is 32 bits a page less. Growing rounds the size up
+// to a whole page of 8192 bytes (roundupsize of runtime/msize.go), and a size
+// within a page of 2^31 rounds to one no int holds, on which Go panics.
+func (r *Reader) mostGrown() uint64 {
+	most := r.mostMake(types.Typ[types.Uint8])
+	if r.word == 32 {
+		most -= 8192 - 1
+	}
+	return most
+}
+
 // isBufferName reports whether goType is a pointer to a buffer.
 func isBufferName(goType string) bool {
 	return goType == "*bytes.Buffer" || goType == "*strings.Builder"

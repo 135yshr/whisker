@@ -72,6 +72,7 @@ func (e *exporter) goPackages(prog *ast.Program) {
 	e.goPkgClash = map[string]string{}
 	e.goStructs = map[string]*goStruct{}
 	e.modelsUsed = map[string]bool{}
+	e.stricterModels = map[string]bool{}
 	src, _ := e.info.GoPackages.(goSource)
 	for _, s := range prog.Stmts {
 		fn, ok := s.(*ast.FuncStmt)
