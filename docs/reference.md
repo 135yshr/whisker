@@ -846,7 +846,9 @@ alongside it. A test is a value: `test(name, body)` makes one and
 `describe(name, tests)` groups a list of them, and every test bound at the top
 level is run, in order. In a name written as a literal, `{x}` is the value of
 `x`. `exampleXxx` functions compare what they print with the `// Output:`
-comment at their end. Functions named `propXxx` are properties: `whisker test`
+comment at their end. The names that start with `test`, `prop`, `fuzz` or
+`example` and a capital or a digit are kept for these in every file, and count as
+having side effects, so a pure helper needs another name. Functions named `propXxx` are properties: `whisker test`
 runs each on 100 generated inputs (`-prop-count <n>`; `-seed <n>` fixes the
 inputs) and shrinks a failing input. Their parameters need type annotations:
 `Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`, `Unit`, `List`, `Dict`,

@@ -1487,9 +1487,12 @@ Where effects are allowed:
 
 - an `effect fn` may call anything;
 - the top level of a program is an effect context, like Go's `main`;
-- a function of a test file the test runner calls (a name that starts with
-  `prop`, `fuzz` or `example`) is an effect context without being marked, and
-  so is the body of a test, which the runner calls;
+- a function with a name the test runner calls (it starts with `test`, `prop`,
+  `fuzz` or `example`, followed by a capital or a digit) is an effect context
+  without being marked, and so is the body of a test, which the runner calls.
+  These names are kept for that in every file, a test file or not, so such a
+  function counts as having side effects wherever it is declared: a pure
+  function cannot call it, and a helper needs another name;
 - a contract clause (`requires`, `ensures`) is always pure: it may call any
   function that has no effects, and nothing that has them.
 

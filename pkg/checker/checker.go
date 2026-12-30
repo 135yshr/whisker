@@ -202,6 +202,9 @@ func (e *TypeError) Error() string {
 type Checker struct {
 	// testFile is set for a test file (WithTestFile).
 	testFile bool
+	// namedForRunner holds the functions that have side effects for their
+	// names alone (see keptName).
+	namedForRunner map[string]bool
 	// strict is set by WithStrict: what cannot be shown to have no side
 	// effects counts as having them (see effects.go).
 	strict bool
@@ -1149,6 +1152,12 @@ func (c *Checker) funcSignatureType(fn *ast.FuncStmt) types.FuncType {
 	leave()
 	ft.TypeParams = vars
 	ft.Effect = c.declEffect(fn) || c.doubted(fn)
+	if !fn.Effect && c.isEffectName(fn.Name) {
+		if c.namedForRunner == nil {
+			c.namedForRunner = map[string]bool{}
+		}
+		c.namedForRunner[fn.Name] = true
+	}
 	return ft
 }
 
