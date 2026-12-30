@@ -49,17 +49,23 @@ it, not that it is what was wanted.
   So is a contract over Go that is read but [hard to
   prove](spec.md#contracts-over-go-that-is-only-run): one that was proved, and is
   not after a change to that Go, is counted there and does not fail.
-- **Go that is wrongly taken to have no side effects.** Go that is only run is gone
-  over in source for effects, and the standard library by a list. What the list says
-  of a function is trusted. So are the methods by which Whisker makes text of what a
-  function gives back or panics with (`Error`, `String` and `Format`): they are gone
-  over with the function, those of your module's Go that is read completely too. A
-  Go variable that is read without a call is not: its `Error` or `String` method
-  runs unjudged. A package variable is taken to hold what it was given
-  at the start when no function of its own package may change it or what it leads
-  to: a package that the function does not reach, and that assigns an exported one
-  or writes to what one leads to, is not seen. A mistake
-  here lets a pure `fn` have an effect. It gets no contract proved.
+- **Go that is wrongly taken to have no side effects.** Go that is only run is
+  gone over in source for effects, and the standard library by a list. What the
+  list says of a function is trusted. Making a Whisker value of a Go one runs
+  few methods, and they are gone over with the function, those of your module's
+  Go that is read completely too: `Error` of a trailing error that is not nil,
+  what `fmt` calls of the key of a map that is copied (of a variable that is
+  read, too) and of a value panicked with, and `Is` and `Unwrap` of the standard
+  library's errors where errors are compared. A value carried whole is shown by
+  its type, and its `String` is not run. A value put in an interface field of a
+  struct of the standard library, such as the `R` of an `io.LimitedReader` or
+  the `Err` of a `url.Error`, is taken to be handed to the standard library,
+  which may call it. One put there by code that is not gone over, or through
+  `reflect` or `unsafe`, is not seen. A package variable is taken to hold what
+  it was given at the start when no function of its own package may change it or
+  what it leads to: a package that the function does not reach, and that assigns
+  an exported one or writes to what one leads to, is not seen. A mistake here
+  lets a pure `fn` have an effect. It gets no contract proved.
 - **A Go package variable written from where Whisker does not look.** A package
   variable that is read as the value written for it does count for `proved`. Every
   use of it in the files of the module that the build compiles is looked at, and
