@@ -98,3 +98,32 @@ func TestAHeldGoErrorIsNotComparedWhereverItSits(t *testing.T) {
 	}
 	leanTakesWhole(t, r.Source)
 }
+
+// A value whose type is not known in full may hold a Go error, as one does
+// that was taken out of a value whose other branch holds none, so two such are
+// not compared. A value of a known type that holds none still is.
+func TestAValueOfAnUnknownTypeMayHoldAGoError(t *testing.T) {
+	t.Parallel()
+	const mixed = "(if a == 5 { Err(\"s\") } else { Ok(lib.only(a)) })"
+	const listed = "(if a == 5 { [] } else { [lib.only(a)] })"
+	r := exportGo(t, goOnly,
+		"fn taken(a Int) Bool {\n  match "+mixed+" {\n    Ok(x) => x == lib.only(5)\n    _ => true\n  }\n}\n\n"+
+			"fn takenBoth(a Int) Bool {\n  match "+mixed+" {\n    Ok(x) => match "+mixed+" {\n      Ok(y) => x != y\n      _ => true\n    }\n    _ => true\n  }\n}\n\n"+
+			"fn wrapped(a Int) Bool {\n  match "+mixed+" {\n    Ok(x) => Some(x) == Some(lib.only(5))\n    _ => true\n  }\n}\n\n"+
+			"fn bound(a Int) Bool {\n  y := match "+mixed+" {\n    Ok(x) => [x]\n    _ => []\n  }\n  y == [lib.only(5)]\n}\n\n"+
+			"fn heads(a Int) Bool {\n  match "+listed+" {\n    [x, ..rest] => x == lib.only(5)\n    _ => true\n  }\n}\n\n"+
+			"fn patterned(a Int) Bool {\n  e := lib.only(5)\n  match "+mixed+" {\n    Ok(x) => match x {\n      e => true\n      _ => false\n    }\n    _ => true\n  }\n}\n\n"+
+			"fn plain(a Int) Bool { (if a == 5 { Err(\"s\") } else { Ok(a) }) == Ok(1) }\n\n"+
+			"fn counted(a Int) Bool {\n  n := match parseInt(\"1\") {\n    Some(v) => v\n    _ => 0\n  }\n  n == a\n}\n")
+	for _, fn := range []string{"taken", "takenBoth", "wrapped", "bound", "heads", "patterned"} {
+		if strings.Contains(r.Source, "def "+fn+" ") || skippedFor(r, fn) == "" {
+			t.Errorf("%s is not left out: %q", fn, skippedFor(r, fn))
+		}
+	}
+	for _, fn := range []string{"plain", "counted"} {
+		if !strings.Contains(r.Source, "def "+fn+" ") {
+			t.Errorf("%s is not written: %q", fn, skippedFor(r, fn))
+		}
+	}
+	leanTakesWhole(t, r.Source)
+}

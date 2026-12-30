@@ -124,10 +124,13 @@ func (t *fnTranslator) errorFree(x ast.Expr, typ string) bool {
 }
 
 // mayHoldGoError reports whether x, a term of the type typ, may hold a Go
-// error: by its own type, or by the type of anything it is made of. The
-// checker's type of an `if` or a match may be of one branch alone, as
-// Result[Unit, String] is of `if c { Err("s") } else { lib.f() }`, whose other
-// branch holds a Go error. What gives a number or a Bool holds none.
+// error: by its own type, or by that of anything it is made of. The checker's
+// type of an `if` or a match may be of one branch alone, as Result[Unit,
+// String] is of `if c { Err("s") } else { lib.f() }`, whose other branch holds
+// a Go error, and what is taken out of such a value has a type that is not
+// known in full. So what has no such type may hold one, unless its parts are
+// written out, each of which is asked in turn. What gives a number or a Bool
+// holds none.
 func (t *fnTranslator) mayHoldGoError(x ast.Expr, typ string) bool {
 	// Nothing read here is a type the file uses.
 	using := t.e.using
@@ -136,28 +139,76 @@ func (t *fnTranslator) mayHoldGoError(x ast.Expr, typ string) bool {
 	if t.holdsGoError(x, typ) {
 		return true
 	}
-	scalar := map[ast.Node]bool{}
+	skip := map[ast.Node]bool{}
+	under := func(n ast.Node) {
+		for u := range ast.Preorder(n) {
+			skip[u] = true
+		}
+	}
 	for n := range ast.Preorder(x) {
 		y, ok := n.(ast.Expr)
-		if !ok || scalar[n] {
+		if !ok || skip[n] {
 			continue
 		}
-		switch types.Unwrap(t.e.info.ExprTypes[y]).(type) {
+		// What is called gives what the call does, which is asked itself.
+		if call, ok := y.(*ast.CallExpr); ok {
+			under(call.Fn)
+		}
+		ty := t.e.info.ExprTypes[y]
+		switch types.Unwrap(ty).(type) {
 		case types.IntType, types.UIntType, types.BoolType, types.FloatType, types.RuneType:
-			for under := range ast.Preorder(n) {
-				scalar[under] = true
-			}
+			under(n)
 			continue
 		}
 		var vt string
 		if id, ok := y.(*ast.Ident); ok {
 			vt = t.vars[id.Name]
 		}
-		if t.holdsGoError(y, vt) {
+		if t.holdsGoError(y, vt) || !t.madeOfParts(y) && !knownInFull(ty) {
 			return true
 		}
 	}
 	return false
+}
+
+// madeOfParts reports whether what x gives is what the expressions inside it
+// give, so that its own type says nothing they do not.
+func (t *fnTranslator) madeOfParts(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.IntLit, *ast.UIntLit, *ast.RuneLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit, *ast.UnitLit,
+		*ast.UnaryExpr, *ast.BinaryExpr, *ast.ListLit, *ast.TupleLit, *ast.IfStmt, *ast.MatchExpr, *ast.BlockExpr:
+		return true
+	case *ast.Ident:
+		return t.e.info.VariantRefs[x]
+	case *ast.CallExpr:
+		if id, ok := x.Fn.(*ast.Ident); ok && !t.e.info.FuncRefs[id] && !t.e.info.TakenByBinding[id] {
+			_, _, isCtor := t.e.ctorOf(id.Name)
+			return isCtor
+		}
+	}
+	return false
+}
+
+// knownInFull reports whether ty says of every part of a value what it is.
+func knownInFull(ty types.Type) bool {
+	all := func(ts []types.Type) bool {
+		return !slices.ContainsFunc(ts, func(t types.Type) bool { return !knownInFull(t) })
+	}
+	switch tt := types.Unwrap(ty).(type) {
+	case nil, types.AnyType, types.TypeVar, *types.TypeVar:
+		return false
+	case types.ListType:
+		return knownInFull(tt.Elem)
+	case types.MapType:
+		return knownInFull(tt.Val)
+	case types.TupleType:
+		return all(tt.Elems)
+	case types.StructType:
+		return all(tt.Args)
+	case types.SumType:
+		return all(tt.Args)
+	}
+	return true
 }
 
 // errorsCompared says why a comparison of x with y, the terms of the types xt
