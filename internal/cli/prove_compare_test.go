@@ -154,24 +154,23 @@ func TestProveComparesAFloatDividedByZero(t *testing.T) {
 
 // [AC4] A definition Lean does not evaluate on an input in the time it is
 // given is not passed: prove stops with status 1 and names it and the input.
+// Lean would count for days, so that prove ends at all shows that it was stopped:
+// how long prove takes in all is the machine's, and is not held to anything. Where
+// Lean is not stopped, the -timeout of go test ends the test.
 func TestProveStopsWhereLeanDoesNotEvaluateInTime(t *testing.T) {
 	// Not parallel: gives Lean 2s an input, which the inputs that end can take under the load of other tests.
 	short.Skip(t)
 	ai, calls := countingAI("")
 	withAI(t, ai)
 	setEnv(t).perInput = 2 * time.Second
-	// On n = 1, the third edge, Lean counts to two thousand million first.
+	// On n = 1, the third edge, Lean counts to two thousand million million first.
 	withPlant(t, replaced(t, "def big (n : Int) : Int := n",
-		"def big (n : Int) : Int := if n == 1 then Id.run do\n    let mut a : Nat := 0\n    for i in [0:2000000000] do\n      a := a + i\n    return n + (a - a)\n  else n"))
+		"def big (n : Int) : Int := if n == 1 then Id.run do\n    let mut a : Nat := 0\n    for i in [0:2000000000000000] do\n      a := a + i\n    return n + (a - a)\n  else n"))
 	setenv(t, "WHISKER_PROP_COUNT", "10")
-	start := time.Now()
 	_, errOut, code := proveFile(t, "fn big(n Int) Int\n  ensures true\n{\n  n\n}\n", "-seed", "1")
 	if code != 1 || *calls != 0 || !strings.Contains(errOut, "  not evaluated by Lean: big (") ||
 		!strings.Contains(errOut, "on n = 1 did not end within 2s, so it is not compared with Go (seed 1)\n") {
 		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut)
-	}
-	if took := time.Since(start); took > 2*time.Minute {
-		t.Errorf("Lean was not stopped: prove took %s", took)
 	}
 }
 
