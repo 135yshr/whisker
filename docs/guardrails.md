@@ -306,6 +306,48 @@ The whole of it, for a Go module that has no Whisker yet:
    run and the models by Whisker's tests; the
    [specification](spec.md#what-a-proof-rests-on) lists what each covers.
 
+## Candidate contracts for a Go library
+
+A library you use has no contracts to read. `whisker suggest` writes some from
+the types of its functions, tries each on generated inputs, and shows you what
+to judge. Run it in a module that requires the package:
+
+```bash
+whisker suggest github.com/huandu/xstrings                 # every function
+whisker suggest github.com/huandu/xstrings ToSnakeCase     # these alone
+whisker suggest -write snake.wsk github.com/huandu/xstrings ToSnakeCase
+```
+
+Each claim is a function of its own with a contract, so that one that breaks
+hides no other:
+
+- the call does not stop;
+- text with nothing to do comes back as it is: ASCII lowercase letters, digits,
+  letters of any language, lowercase letters with combining marks or with
+  characters of no width; where there is one number, only what fits in it;
+- the characters that are not ASCII space come back in order, no character
+  appears that was not given, and no `-`, `_`, space or `.` is left;
+- the result, and each of its lines, is no longer than the number given, and a
+  number that comes back is not negative and is no more than twice the length of
+  the text.
+
+A claim that no input broke, on at least 100 that meet its `requires`, is shown
+as held. One that some broke, 5% or fewer, is shown with one of them: it is a
+bug, or a thing the library does not promise, and you decide which. The others
+are counted, with how often they broke. **Nothing is proved.** Keep the claims
+you mean and run `whisker check`, which proves what it can of them and tries the
+rest. A proof of Go that is read can take long, or find an input that the run
+did not.
+
+Only a function that is shown to have no side effects, as [for a pure
+`fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
+out and why. Of the standard library that is what `verify` models. Methods, and
+functions that take a struct, a pointer, a function or an interface, are not
+tried. The same code gives the same output on every run.
+
+`-write` puts the claims that held in a new file, and those to be looked at
+there as comments. It never writes over a file.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the
