@@ -154,3 +154,13 @@ func TestTheClaimOfNoStopSaysStopWithAnError(t *testing.T) {
 		t.Errorf("says %q", c.Says)
 	}
 }
+
+// Checking a claim can take a minute, so the file says to keep a few.
+func TestAWrittenFileSaysToCheckAFewClaimsAtATime(t *testing.T) {
+	t.Parallel()
+	got := Result{Tried: []Tried{{Func: Func{Name: "F"}, Candidates: []Candidate{{Name: "fKeeps", Source: "fn fKeeps() Bool\n  ensures result\n{\n  true\n}\n"}},
+		Trials: []Trial{{Cases: 200}}}}}.File(func(string) bool { return true })
+	if !strings.Contains(got, "check a few claims at a time") {
+		t.Errorf("got:\n%s", got)
+	}
+}

@@ -385,6 +385,11 @@ find an input that the run did not, as one with bytes that are no character, or
 answer `unknown`, which `check` refuses too. Delete a claim it refuses, or keep
 it as a property in a `_test.wsk` file, where it is tried and not proved.
 
+Checking is much slower than suggesting. A claim the solver cannot decide
+takes it about a minute on a 4-core machine, and a file for ten functions can
+hold sixty claims, so `check` can run for half an hour. Keep the claims you
+mean, a few at a time, rather than the whole file.
+
 Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
 out and why. Of the standard library that is what `verify` models. Functions
