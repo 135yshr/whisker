@@ -405,3 +405,33 @@ func TestProveCheckWithLean(t *testing.T) {
 		t.Errorf("-check of the file written again: code %d:\n%s", code, errOut)
 	}
 }
+
+// The proof file docs/proving-loops.md shows to be written by hand, only the
+// marked lines and no hash, is taken by -check.
+func TestProveCheckTakesTheHandWrittenFileOfTheDocument(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	setenv(t, "WHISKER_PROP_COUNT", "20")
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "proving-loops.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(strings.ReplaceAll(string(doc), "\r\n", "\n"), "\n## A proof file written by hand\n")
+	block := func(lang string) string {
+		_, rest, found := strings.Cut(section, "\n```"+lang+"\n")
+		body, _, closed := strings.Cut(rest, "\n```\n")
+		if !found || !closed {
+			t.Fatalf("no %s block in the section on a proof file written by hand", lang)
+		}
+		return body + "\n"
+	}
+	dest := filepath.Join(t.TempDir(), "double.lean")
+	if err := os.WriteFile(dest, []byte(block("lean")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withAI(t, noAI(t))
+	_, errOut, code := proveFile(t, block("whisker"), "-check", dest, "-seed=1")
+	if code != 0 || !strings.Contains(errOut, "proved by "+dest+": double_ensures_1\n") {
+		t.Errorf("code %d:\n%s", code, errOut)
+	}
+}

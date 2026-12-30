@@ -55,12 +55,17 @@ the lemmas section, ahead of the ones that use it, and use that theorem.
    match; refine Run.Ends.check h ?_ at each Run.check (h : the condition = false); apply
    Run.Ends.bind (the theorem of what is called), then intro v hv; exact Run.Ends.pure h where it returns;
    Run.Ends.mono h (fun v hv => ...) to weaken what a theorem gives.
+   Where split runs out of steps, refine Run.Ends.ite (fun h => ?_) (fun h => ?_) shows each branch under its
+   side of the condition; in a goal that is not a Run.Ends, by_cases h : c, then rw [if_pos h] and rw [if_neg h].
 Loops or functions that call each other: a mutual block is refused. Where the caller only calls the loop
 and returns, first prove that the caller ends if the loop does (theorem caller_of_loop ... (h : Run.Ends
 (f.loop1 x) Q) : Run.Ends (f x) Q'), then let the loop's theorem use it on its recursive call:
 exact caller_of_loop _ (f_loop1 smaller ...). Otherwise state both at once, as a conjunction over every
 state whose measure is n, and prove it by induction on n (induction n using Nat.strongRecOn).
 
+In the proof file, each part stands between two marker lines, -- whisker: lemmas, -- whisker: termination
+<definition> or -- whisker: proof <theorem>, and -- whisker: end, without which -check does not read it.
+whisker writes them around the sections of your reply: write none yourself.
 Lemmas of the library for this (the file is in namespace Whisker):
 - Run.Ends.pure, bind, check, mono, ite, lift, and Run.Ends.loop.
 - slice_ok i n (0 ≤ i) (i ≤ n) and index_ok i n (0 ≤ i) (i < n): the check of a slice bound or an index is false.

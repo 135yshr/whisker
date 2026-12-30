@@ -11,6 +11,42 @@ A definition of the type `Whisker.Run a` may not end. The goal `Run.Ends x P` sa
 3. Prove it by a theorem that calls itself on the state of the recursive call, with `termination_by` a `Nat` that falls at each call (`s.length - i.toInt.toNat`, `str.length + pat.length`). Name the fact that it falls (`have falls : ... < ...`) ahead of the call, and where Lean still cannot show it, end with `decreasing_by exact falls`. For a loop with one state value, `Run.Ends.loop f I μ Q step x hx` does the same from an invariant `I` and a measure `μ`.
 4. Unfold the loop once (`unfold f.loop1` or `rw [f.loop1]`) and follow the code: `split` at each `if` and `match`; `refine Run.Ends.check h ?_` at each `Run.check`, where `h` says the condition is false; `apply Run.Ends.bind` with the theorem of what is called, then `intro`; `exact Run.Ends.pure h` where it returns; `Run.Ends.mono` to weaken what a theorem gives.
 
+Where `split` runs out of steps, as it can in a large definition, take the `if` apart yourself: `refine Run.Ends.ite (fun h => ?_) (fun h => ?_)` shows each branch under its side of the condition, and for a goal that is not a `Run.Ends`, `by_cases h : c` followed by `rw [if_pos h]` in one case and `rw [if_neg h]` in the other does the same.
+
+## A proof file written by hand
+
+`whisker prove -check` takes from a proof file only what stands between `-- whisker:` marker lines. The statements and definitions always come from the source, so a proof typed over a `sorry` with no markers around it is not read. The markers are:
+
+| Before the part | What the part is | Where `export lean`'s file has it |
+| --- | --- | --- |
+| `-- whisker: lemmas` | helper theorems | ahead of the theorems |
+| `-- whisker: termination <definition>` | its `termination_by` and `decreasing_by` | under the body of that definition |
+| `-- whisker: proof <theorem>` | the tactics of that theorem | after its `:= by` |
+
+Each part ends with `-- whisker: end`. `prove -o` also writes `sha256:` and a hash of the statement after the theorem's name, so that `-check` can name a theorem whose statement has changed since; you may leave it out, and Lean still checks the proof against the statement of today.
+
+For this program,
+
+```whisker
+fn double(n Int) Int
+  requires n >= 0 && n < 100
+  ensures result >= n
+{
+  n * 2
+}
+```
+
+take the output of `whisker export lean double.wsk -o double.lean` and put the markers in, in place of the `sorry`:
+
+```lean
+theorem double_ensures_1 (n : Int) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0 && n < 100) : match double n with | .ok result => (result >= n) | .error _ => False := by
+  -- whisker: proof double_ensures_1
+  whisker [double]
+  -- whisker: end
+```
+
+Then `whisker prove -check double.lean double.wsk`. It notes that the file is not as `prove -o` would write it, since there is no hash, and says `proved by`.
+
 ## Loops that call each other
 
 A `mutual` block is refused in a proof. Where the caller only calls the loop and returns, first prove that the caller ends if the loop does:
