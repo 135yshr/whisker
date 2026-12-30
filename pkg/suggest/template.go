@@ -68,8 +68,10 @@ var helpers = map[string]string{
 	"endsSeparator":   ending("endsSeparator", "reverse(toRunes(s))", "c == '-' || c == '_' || c == '.'"),
 	"endsSpace":       ending("endsSpace", "reverse(toRunes(s))", "c == ' ' || c >= '\\t' && c <= '\\r'"),
 	"upTo": `fn upTo(s String, sep String) String {
-  parts := split(s, sep)
-  if len(parts) <= 1 { s } else { join(reverse(tail(reverse(parts))), sep) }
+  match reverse(split(s, sep)) {
+    [last, ..before] => if len(before) == 0 { s } else { join(reverse(before), sep) }
+    [] => s
+  }
 }
 `,
 	// changed adds, drops or replaces one part of s, parts being set apart
@@ -95,12 +97,13 @@ var helperImports = map[string]string{
 }
 
 // ending is a helper that says whether the first of chars, the characters of
-// a text from one of its ends, is one cond holds of.
+// a text from one of its ends, is one cond holds of. It takes the list apart
+// with match, which verify can look through, as head it cannot.
 func ending(name, chars, cond string) string {
 	return fmt.Sprintf(`fn %s(s String) Bool {
-  match head(%s) {
-    Some(c) => %s
-    None => false
+  match %s {
+    [c, ..rest] => %s
+    [] => false
   }
 }
 `, name, chars, cond)

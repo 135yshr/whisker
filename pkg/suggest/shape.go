@@ -2,11 +2,13 @@ package suggest
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -49,11 +51,30 @@ type shape struct {
 	object bool
 }
 
+// boundNames are the names a written claim or a helper binds: a package of one
+// of these names would be hidden by it.
+var boundNames = regexp.MustCompile(`^((v|s|n|u|x|b|c|xs|how)[0-9]*|a|k|w|line|rest|last|sep|parts|part|before|result)$`)
+
+// isTaken reports whether a written claim means something else by name than the
+// package at path.
+func isTaken(path, name string) bool {
+	if boundNames.MatchString(name) || slices.Contains(builtins.Names(), name) || helpers[name] != "" {
+		return true
+	}
+	for _, imported := range helperImports {
+		if name == imported && path != imported {
+			return true
+		}
+	}
+	return false
+}
+
 // qualifierOf is what a program calls the Go package at path, called pkg, by,
 // and the line that imports it: the package's own name, but where the path
-// does not end in it or it is a keyword, which the import then names.
+// does not end in it, or a claim means something else by it, which the import
+// then names.
 func qualifierOf(path, pkg string) (name, line string) {
-	if dialect.Whisker.Lookup(pkg) != token.IDENT {
+	if dialect.Whisker.Lookup(pkg) != token.IDENT || isTaken(path, pkg) {
 		return pkg + "Package", fmt.Sprintf("import go %sPackage %q", pkg, path)
 	}
 	if (&ast.FetchStmt{Path: path, Go: true}).Name() != pkg {
@@ -72,6 +93,19 @@ func (f Func) takes() []Type {
 	return append([]Type{{Kind: Object, Object: f.Recv}}, f.Params...)
 }
 
+// claimBase is base as the start of a claim's name: one that starts as the
+// name of a test, a property or an example does is read as one of those, which
+// carries no contract.
+func claimBase(base string) string {
+	p := dialect.Whisker.Prefixes
+	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
+		if strings.HasPrefix(base, prefix) {
+			return "claim" + strings.ToUpper(base[:1]) + base[1:]
+		}
+	}
+	return base
+}
+
 // emptyShape is a shape of f with no operand yet. sized says that f takes
 // text or a list, itself or to make what it takes.
 func emptyShape(pkg Package, f Func, takes []Type) *shape {
@@ -80,6 +114,7 @@ func emptyShape(pkg Package, f Func, takes []Type) *shape {
 	if f.Recv != "" {
 		s.base = camel(f.Recv) + f.Name
 	}
+	s.base = claimBase(s.base)
 	for _, t := range takes {
 		params := []Type{t}
 		if t.Kind == Object {

@@ -152,7 +152,7 @@ func (s *shape) limits() []Candidate {
 			out = append(out, lines)
 		}
 	case Int, UInt:
-		if r.Kind == Int {
+		if r.Kind == Int && !isThreeWay(s.f) {
 			out = append(out, s.onResult(Limits, "IsNotNegative", "gives no negative number", func(v string) string { return v + " >= 0" }))
 		}
 		var most, suffix, says string
@@ -491,7 +491,7 @@ func (s *shape) validators() []Candidate {
 // notNegative claims of a number made from a value of the package that it is
 // not negative.
 func (s *shape) notNegative() []Candidate {
-	if r := s.f.Result; r == nil || r.Kind != Int || s.f.Fails {
+	if r := s.f.Result; r == nil || r.Kind != Int || s.f.Fails || isThreeWay(s.f) {
 		return nil
 	}
 	return []Candidate{s.holds(Limits, s.base+"IsNotNegative", "gives no negative number", nil, s.invoke("")+" >= 0")}
@@ -520,6 +520,10 @@ func (s *shape) writtenAndRead() []Candidate {
 // and threeWayWords one that gives a number below, at or above 0 for it.
 var orderWords = []string{"Less", "LessThan", "Before", "After", "Greater", "GreaterThan"}
 
+// isThreeWay reports whether the name of f says it compares, giving a number
+// below, at or above 0.
+func isThreeWay(f Func) bool { return strings.HasPrefix(f.Name, "Compare") || f.Name == "Cmp" }
+
 // orders are the laws of an order, for a function or method that compares two
 // values of one sort.
 func orders(pkg Package, f Func) []Candidate {
@@ -529,7 +533,7 @@ func orders(pkg Package, f Func) []Candidate {
 		return nil
 	}
 	strict := slices.Contains(orderWords, f.Name) && r.Kind == Bool
-	threeWay := (strings.HasPrefix(f.Name, "Compare") || f.Name == "Cmp") && r.Kind == Int
+	threeWay := isThreeWay(f) && r.Kind == Int
 	if !strict && !threeWay {
 		return nil
 	}

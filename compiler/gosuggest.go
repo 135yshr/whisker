@@ -49,6 +49,11 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 		if f.LeftOut != "" {
 			return
 		}
+		// A member is written camelCase, so no program calls this one.
+		if strings.Contains(f.Name, "_") {
+			f.LeftOut = suggest.Unwritable
+			return
+		}
 		if pure, _ := g.Pure(importPath, f.Key()); !pure {
 			if free, _ := g.NoEffect(importPath, f.Key()); !free {
 				f.LeftOut = suggest.MayHaveEffects

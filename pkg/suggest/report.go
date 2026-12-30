@@ -304,7 +304,10 @@ func (r Result) File(passes func(name string) bool) string {
 	imports, used := uses(all)
 	var b strings.Builder
 	fmt.Fprintf(&b, "// Claims about %s, written by whisker suggest with seed %d.\n", r.Path, r.Seed)
-	fmt.Fprintf(&b, "// Each held on the inputs it was tried on. None is proved.\n\n")
+	b.WriteString("// Each held on the inputs it was tried on. None is proved. `whisker check`\n" +
+		"// proves each, counts as tried and not proved one over Go it cannot prove,\n" +
+		"// or refuses it, as where its solver answers `unknown`. Delete a claim it\n" +
+		"// refuses, or keep it as a property in a _test.wsk file.\n\n")
 	writeHead(&b, imports, used)
 	commented := func(f found) {
 		for line := range strings.Lines(format(f.c.Source)) {

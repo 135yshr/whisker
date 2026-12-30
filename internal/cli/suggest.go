@@ -15,6 +15,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/suggest"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -137,6 +138,9 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 		if _, statErr := os.Lstat(a.write); !errors.Is(statErr, fs.ErrNotExist) {
 			return fmt.Errorf("error: %s already exists, and suggest does not write over a file", a.write)
 		}
+		if info, statErr := os.Stat(filepath.Dir(src)); statErr != nil || !info.IsDir() {
+			return fmt.Errorf("error: Cannot write %s: there is no directory %s", a.write, filepath.Dir(src))
+		}
 	}
 	if first, _, _ := strings.Cut(a.path, "/"); strings.Contains(first, ".") && moduleAbove(filepath.Dir(src)) == "" {
 		return fmt.Errorf("error: No go.mod in %s or above it. suggest reads %s as your module has it: run it in a module that requires the package (go mod init, then go get %s)", filepath.Dir(src), a.path, a.path)
@@ -187,6 +191,10 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	suggest.Unique(all)
 
 	trials, dropped, err := tryCandidates(c, compiler.Suggestions{Path: src, Seed: seed, Count: a.count, Literals: pkg.Literals, Skip: skipImplied(all)}, all)
+	var code *goreader.InitCode
+	if errors.As(err, &code) {
+		return fmt.Errorf("error: %s (%s) has initialization code, which suggest does not run: no function of %s is tried", code.Pkg, code.At, a.path)
+	}
 	if err != nil {
 		return err
 	}
@@ -209,7 +217,13 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	if a.write == "" {
 		return nil
 	}
-	passes, err := passingCheck(c, src, result, seed)
+	// What `whisker check` makes its inputs from, whatever -seed said of
+	// these.
+	checkSeed, _, err := (&propSettings{}).get()
+	if err != nil {
+		return err
+	}
+	passes, err := passingCheck(c, src, result, checkSeed)
 	if err != nil {
 		return err
 	}

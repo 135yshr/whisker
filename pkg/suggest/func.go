@@ -86,8 +86,9 @@ const (
 	TakesNothing   Reason = "it takes nothing to generate"
 	MayHaveEffects Reason = "it may have side effects, so it is never run"
 	NoMaker        Reason = "no exported function makes the value it takes from ones that can be made"
+	Unwritable     Reason = "its Go name has an underscore, which Whisker cannot write"
 	NotChecked     Reason = "a claim about it does not pass the type checker"
 )
 
 // reasons is the order the reasons are shown in.
-var reasons = []Reason{MayHaveEffects, NoMaker, CannotMake, Generic, TakesNothing, NotChecked}
+var reasons = []Reason{MayHaveEffects, NoMaker, CannotMake, Generic, TakesNothing, Unwritable, NotChecked}

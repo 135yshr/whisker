@@ -357,7 +357,9 @@ Methods are claimed of values the package makes itself: a function such as
 `Parse` or `New` that gives the type, alone or with an error, is given generated
 arguments, and the inputs it refuses are left aside. `Version.LessThan` asks
 for one method. A type no such function makes has its methods left out, and the
-output says so.
+output says so. So is a function whose Go name has an underscore, which
+Whisker cannot write. A claim of a function named as a test or a property is,
+`PropName` say, has `claim` before its name.
 
 The inputs hold the characters that code which reads text treats apart, numbers
 near limits, the short texts the package's source and tests name, alone and with
@@ -376,9 +378,11 @@ share. The other claims are counted. **Nothing is proved.**
 
 `-code` with the name of a function gives the code of the claims that held too,
 and `-write` puts every claim's in a file. Keep the claims you mean and run
-`whisker check`, which proves what it can of them and tries the rest. A proof of
-Go that is read can take long, find an input that the run did not, as one with
-bytes that are no character, or answer `unknown`.
+`whisker check`. It proves each claim, counts as tried and not proved one over
+Go it cannot prove, or refuses it: a proof of Go that is read can take long,
+find an input that the run did not, as one with bytes that are no character, or
+answer `unknown`, which `check` refuses too. Delete a claim it refuses, or keep
+it as a property in a `_test.wsk` file, where it is tried and not proved.
 
 Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
@@ -387,8 +391,9 @@ that take a function, an interface, a map, or a struct no function of the
 package makes, are not tried. The same code gives the same output on every run.
 
 `-write` puts in a new file the claims that held, those the inputs of `whisker
-check` try without breaking them, and the others as comments. It never writes
-over a file.
+check` try without breaking them, and the others as comments. Those inputs are
+made from the seed `check` uses, whatever `-seed` says. It never writes over a
+file.
 
 ## Gating what an agent does
 
