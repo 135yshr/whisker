@@ -123,9 +123,10 @@ type heldReader struct {
 	// left is how many bytes may still be read, shared with the readers of the
 	// entries of a map. Once it is below zero nothing more is read.
 	left *int
-	// shared says that the value holds what another goroutine may be changing.
+	// shared says that the value has no digest: it holds what another goroutine
+	// may be changing, or a map with more in it than is read (see entries).
 	// Reading a map that is being changed ends the program, and no recover
-	// stops that, so nothing more is read and the value has no digest.
+	// stops that, so nothing more is read.
 	shared *bool
 	// path is the pointers, maps and slices being read, and how deep each is:
 	// one met again within itself is written as how far up it is.
@@ -272,7 +273,8 @@ func (r *heldReader) elements(rv reflect.Value) {
 
 // entries reads a map, with its entries in the order of their digests, which is
 // the same on every run. Go gives them in any order, so where not all of them
-// can be read none is: whether they can does not depend on the order.
+// can be read the value has no digest: which were read, and whether one of them
+// is shared, would turn on the order.
 func (r *heldReader) entries(rv reflect.Value) {
 	if r.pointed || r.guarded(rv.Type()) {
 		// What a pointer leads to may be known to another goroutine, which
@@ -299,6 +301,7 @@ func (r *heldReader) entries(rv reflect.Value) {
 		entries = append(entries, string(one.Sum(nil)))
 	}
 	if r.done() {
+		*r.shared = true
 		return
 	}
 	slices.Sort(entries)

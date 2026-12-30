@@ -5017,7 +5017,7 @@ made each time it is asked for, of what the value is then:
 - A value that another part of the program may be changing is shown as its type
   alone, `<*http.Client>`, so two of them read the same: one with a lock, an atomic
   or a channel anywhere in it, and one with a map behind a pointer. So is a
-  function.
+  function, and a value with a map in which the first megabyte ends (below).
 
 The digest leaves out what a function or an address is, what a pointer of package
 `unsafe` leads to (a text in a `slog.Value` is known by its length and first byte),

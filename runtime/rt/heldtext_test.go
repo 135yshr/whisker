@@ -27,6 +27,10 @@ type judged struct{ n int }
 
 func (j judged) String() string { return fmt.Sprint("n=", j.n) }
 
+type unjudged struct{ n int }
+
+func (u unjudged) String() string { return fmt.Sprint("n=", u.n) }
+
 type panics struct{ n int }
 
 func (p panics) String() string { panic("no") }
@@ -234,8 +238,8 @@ func TestAHeldValueThatMayBeSharedIsShownByItsType(t *testing.T) {
 }
 
 func TestTheStringOfAJudgedTypeIsRun(t *testing.T) {
-	if got := text(judged{1}); !strings.HasPrefix(got, "<rt_test.judged #") {
-		t.Errorf("not judged yet: %s", got)
+	if got := text(unjudged{1}); !strings.HasPrefix(got, "<rt_test.unjudged #") {
+		t.Errorf("not judged: %s", got)
 	}
 	rt.ShownByString("github.com/135yshr/whisker/runtime/rt_test.judged", "github.com/135yshr/whisker/runtime/rt_test.panics")
 	for want, v := range map[string]any{
@@ -280,6 +284,25 @@ func TestTheTextOfALargeHeldValueEnds(t *testing.T) {
 			if b := text(v); a != b {
 				t.Errorf("%s: %s and then %s", name, a, b)
 			}
+		}
+	}
+}
+
+type table struct{ m map[int]any }
+
+func (table) Do() {}
+
+// Where more is in a map than is read, what is read of it turns on the order Go
+// gives its entries in, and the text does not.
+func TestTheTextOfALargeMapDoesNotTurnOnItsOrder(t *testing.T) {
+	t.Parallel()
+	m := map[int]any{0: &bare{map[int]int{1: 1}}}
+	for i := range 4 {
+		m[i+1] = strings.Repeat("x", 400_000)
+	}
+	for range 100 {
+		if got := text(table{m}); got != "<rt_test.table>" {
+			t.Fatalf("shown as %s", got)
 		}
 	}
 }
