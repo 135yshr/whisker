@@ -329,24 +329,54 @@ hides no other:
   appears that was not given, and no `-`, `_`, space or `.` is left;
 - the result, and each of its lines, is no longer than the number given, and a
   number that comes back is not negative and is no more than twice the length of
-  the text.
+  the text;
+- the result is the same with a character of no width before or after the text,
+  with `-` and `_` changed for one another, and in upper or lower case. Where
+  that does not hold of all text, it is tried on ASCII, on letters with
+  combining marks and on letters;
+- two functions that are named as each other's reverse, as `Encode` and
+  `Decode` or `Parse` and `String` are, give back what the other was given;
+- a function named as another is with `String`, `InString` or `Bytes` after it
+  answers as that one does, `RuneX` as `StringX` does of one character, and a
+  validator accepts what the functions that take the same text do;
+- a comparison, `Less`, `Before` or `Compare` among its names, is an order:
+  nothing comes before itself, not both ways round, and it carries over.
+
+Methods are claimed of values the package makes itself: a function such as
+`Parse` or `New` that gives the type, alone or with an error, is given generated
+arguments, and the inputs it refuses are left aside. `Version.LessThan` asks
+for one method. A type no such function makes has its methods left out, and the
+output says so.
+
+The inputs hold the characters that code which reads text treats apart, numbers
+near limits, the short texts the package's source and tests name, alone and with
+a tail, and numbers joined as in a version. These are `suggest`'s own: `whisker
+check` makes its inputs as it always has, so it may not break a claim that
+`suggest` did.
 
 A claim that no input broke, on at least 100 that meet its `requires`, is shown
-as held. One that some broke, 5% or fewer, is shown with one of them: it is a
-bug, or a thing the library does not promise, and you decide which. The others
-are counted, with how often they broke. **Nothing is proved.** Keep the claims
-you mean and run `whisker check`, which proves what it can of them and tries the
-rest. A proof of Go that is read can take long, or find an input that the run
-did not.
+as held, but where a claim that held says more. One that some broke, 5% or
+fewer, is to be looked at, those fewest broke first: it is a bug, or a thing the
+library does not promise, and you decide which. A call that stops is shown
+however often it does. Of the inputs that broke a claim, the first 200 are made
+small and grouped by their shape, the sorts of their characters and the size of
+their numbers, and the smallest of up to five shapes is shown with its share.
+The other claims are counted, with how often they broke. **Nothing is proved.**
+
+Keep the claims you mean and run `whisker check`, which proves what it can of
+them and tries the rest. A proof of Go that is read can take long, find an input
+that the run did not, as one with bytes that are no character, or answer
+`unknown`.
 
 Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
-out and why. Of the standard library that is what `verify` models. Methods, and
-functions that take a struct, a pointer, a function or an interface, are not
-tried. The same code gives the same output on every run.
+out and why. Of the standard library that is what `verify` models. Functions
+that take a function, an interface, a map, or a struct no function of the
+package makes, are not tried. The same code gives the same output on every run.
 
-`-write` puts the claims that held in a new file, and those to be looked at
-there as comments. It never writes over a file.
+`-write` puts in a new file the claims that held, those the inputs of `whisker
+check` try without breaking them, and the others as comments. It never writes
+over a file.
 
 ## Gating what an agent does
 
