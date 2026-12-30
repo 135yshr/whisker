@@ -109,6 +109,9 @@ type Std struct {
 	Funcs  []StdFunc
 	T      []Type
 	At     Pos
+	// Most is, of strings.Repeat, the longest string Go makes on the target
+	// (see Make.Most): past it, Go panics. It is 0 of every other function.
+	Most uint64
 }
 
 // FormatPart is a run of a format that is written as it is, Text, or a verb
@@ -155,7 +158,7 @@ func (t *fn) stdCall(e *ast.CallExpr, fo *types.Func) Expr {
 	if sig.Variadic() && e.Ellipsis.IsValid() {
 		t.reject(e.Pos(), "passing a slice to %s with ... is not read", q)
 	}
-	std := &Std{Pkg: path, Name: name, At: at}
+	std := &Std{Pkg: path, Name: name, Most: t.r.mostRepeated(path, name), At: at}
 	g := &Func{Pkg: path, Qualified: q, At: at}
 	var args []Expr
 	for i, a := range e.Args {
@@ -298,7 +301,7 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 	}
 	sig := fo.Type().(*types.Signature)
 	g := &Func{Pkg: importPath, Name: name, Qualified: q}
-	std := &Std{Pkg: importPath, Name: name}
+	std := &Std{Pkg: importPath, Name: name, Most: r.mostRepeated(importPath, name)}
 	for i := range sig.Params().Len() {
 		pt := sig.Params().At(i).Type()
 		if sig.Variadic() || isRangeTable(pt) || isRangeTables(pt) || isFunc(pt) {
@@ -322,6 +325,14 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 	}
 	g.Body = []Stmt{&Return{Values: []Expr{std}}}
 	return g, nil
+}
+
+// mostRepeated is Std.Most of the function name of the package path.
+func (r *Reader) mostRepeated(path, name string) uint64 {
+	if path != "strings" || name != "Repeat" {
+		return 0
+	}
+	return r.mostMake(types.Typ[types.Uint8])
 }
 
 // Model reports whether f is the Func made for a call of a function that is

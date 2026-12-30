@@ -231,3 +231,28 @@ func leanAxioms(t *testing.T, src, name string) {
 		}
 	}
 }
+
+// Go panics on a Repeat longer than maxAlloc of the target, which takes no
+// memory to ask for, so the model stops there too.
+func TestARepeatStopsWhereGoMayNotAllocateIt(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Long(n int) int { return len(strings.Repeat(\"ab\", n)) }\n"
+	const src = "fn long(n Int) Int { lib.long(n) }\n\nfn direct(s String, n Int) String { strings.repeat(s, n) }\n"
+	const stops = "Except.error (Whisker.Defect.panic)"
+	r := exportGo(t, lib, "import go \"strings\"\n\n"+src)
+	wants(t, r, "def long ", "def direct ")
+	leanEvals(t, r.Source,
+		[2]string{"long 2", "Except.ok 4"},
+		[2]string{"long 140737488355329", stops},
+		[2]string{"long 562949953421312", stops},
+		[2]string{"direct [97] 281474976710657", stops},
+		[2]string{"direct [] 281474976710657", "Except.ok []"},
+	)
+	r = exportGoIn(t, append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1"), lib, "import go \"strings\"\n\n"+src)
+	wants(t, r, "strings.RepeatWithin 1099511627776 ")
+	leanEvals(t, r.Source,
+		[2]string{"long 2", "Except.ok 4"},
+		[2]string{"long 549755813889", stops},
+		[2]string{"direct [97] 1099511627777", stops},
+	)
+}

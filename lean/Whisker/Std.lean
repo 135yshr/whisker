@@ -343,11 +343,16 @@ def strings.Join : List Bytes → Bytes → Bytes
   | [x], _ => x
   | x :: xs, sep => x ++ sep ++ strings.Join xs sep
 
-def strings.Repeat (s : Bytes) (k : Int64) : Except Defect Bytes :=
+/-- strings.Repeat on a target whose longest string is most bytes: Go panics
+on a longer result, which takes no memory to ask for. -/
+def strings.RepeatWithin (most : Nat) (s : Bytes) (k : Int64) : Except Defect Bytes :=
   if k < 0 then .error .panic
-  else if s.length * k.toInt.toNat ≥ 2 ^ 63 then .error .panic
+  else if s.length * k.toInt.toNat > most then .error .panic
   else if s.isEmpty then pure []
   else pure (List.replicate k.toInt.toNat s).flatten
+
+/-- Within maxAlloc of a 64-bit target, 2^48 bytes. -/
+def strings.Repeat (s : Bytes) (k : Int64) : Except Defect Bytes := strings.RepeatWithin (2 ^ 48) s k
 
 def strings.replaceLoop (old new : Bytes) : Nat → Bool → Bytes → Bytes
   | 0, _, s => s

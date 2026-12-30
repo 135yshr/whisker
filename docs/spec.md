@@ -2764,8 +2764,11 @@ Three tools use contracts:
   one of the module by its definition (`strings.IndexFunc s lib.isVowel`),
   and a table by its runs (`unicode.Is unicode.Han r`, `unicode.In r
   [unicode.Latin, unicode.Greek]`). `strings.Repeat` gives `.error .panic`
-  where Go panics, on a negative count or a length past the largest `int`; the
-  bound `verify` puts on what it makes is not stated. As `verify` does, a call
+  where Go panics, on a negative count or a result longer than Go can allocate,
+  which takes no memory to ask for: 2^48 bytes on a 64-bit target, and on iOS
+  and WebAssembly the limit of a `make` of bytes there, written
+  `strings.RepeatWithin 1099511627776`; the bound of 2^32 that `verify` puts on
+  what it makes is not stated. As `verify` does, a call
   is refused where the target's `int` is not 64 bits (`skipped: strings.Index
   (strings.Index is modeled for an int of 64 bits, and this target's int is of
   32)`) and where a function of the module handed to it can panic (`skipped:
@@ -5685,7 +5688,9 @@ expanded as the model. The functions modeled are:
   cannot panic.
 
 A negative count given to `strings.Repeat`, or one that makes the result longer
-than Go allows, is a panic, an obligation like an index out of range. Anything
+than Go allows, is a panic, an obligation like an index out of range. A result
+longer than 2^32 bytes, which Go may make or panic on, is asked not to be made,
+as of a `make`, so an input that asks for one is `unknown`. Anything
 else of these packages is refused with its reason: `strings.NewReplacer`
 (a `Replacer` is not modeled), `strings.NewReader`, a use of a
 `strings.Builder` other than those of a [buffer](#go-functions-that-are-pure),

@@ -1254,7 +1254,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 	}
 	f := g.f
 	params := f.Params
-	parts := []string{g.name}
+	parts := []string{g.written()}
 	var recv string
 	if method {
 		// The receiver is the method's first parameter: a struct, handed

@@ -535,3 +535,18 @@ func TestAStdModelOfIntIsNotTranslatedOnA32BitTarget(t *testing.T) {
 	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Has(s string) bool { return strings.Contains(s, \"b\") }\n"}
 	wantProved(t, goRunFiles(t, files, "386", "fn has(s String) Bool\n  requires s == \"ab\"\n  ensures result\n{\n  lib.has(s)\n}\n", "has"))
 }
+
+// Go panics on a Repeat longer than it can allocate, which takes no memory to
+// ask for, so a count that large is not proved past, as of make.
+func TestARepeatPastWhatMakeMayMakeIsNotProved(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Long(n int) int {\n\t_ = strings.Repeat(\"a\", n)\n\treturn n\n}\n"
+	for limit, want := range map[string]bool{"4294967296": true, "4294967297": false, "1125899906842624": false} {
+		rep := goRun(t, lib, "fn long(n Int) Int\n  requires n >= 0 && n <= "+limit+"\n  ensures true\n{\n  lib.long(n)\n}\n", "long")
+		if want {
+			wantProved(t, rep)
+		} else if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "passes a limit of the model") {
+			t.Errorf("n <= %s: got %s (%s)", limit, rep.Status, rep.Detail)
+		}
+	}
+}
