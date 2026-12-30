@@ -18,8 +18,9 @@ type operand struct {
 	// expr is how the operand is written in the call: a parameter's name, or
 	// the name a made value is bound to.
 	expr string
-	// made is the call that makes the value, "" for a parameter, and fails
-	// says that it gives a Result.
+	// made is the call that makes the value from args, "" for a parameter,
+	// and fails says that it gives a Result.
+	args  []string
 	made  string
 	fails bool
 }
@@ -36,6 +37,8 @@ type shape struct {
 	bounds       []string // the requires that keep the numbers in range
 	wide         []string // the same, negative numbers included
 	imports      []string
+	// helpers are those the values of the call use.
+	helpers []string
 	// text is the parameter that is a String, the first, and -1 without one.
 	text int
 	// size is the parameter that is the one number, and -1 when there is none
@@ -142,12 +145,59 @@ func (s *shape) add(t Type) {
 	for i, p := range maker.Params {
 		args[i] = s.param(p)
 	}
+	s.addMade(t, args)
+}
+
+// text is the first parameter of an operand that is a String, the operand
+// itself or one of what makes it, and -1 when it has none.
+func (s *shape) textOf(t Type) int {
+	params := []Type{t}
+	if t.Kind == Object {
+		params = s.pkg.Makers[t.Object].Params
+	}
+	return slices.IndexFunc(params, func(p Type) bool { return p.Kind == String && !p.Named })
+}
+
+// vary gives the call one more value of type t, made as the first one was but
+// for its text, which is that of the first changed by one part. It says false,
+// and adds nothing, where the value is made from no text.
+func (s *shape) vary(t Type) bool {
+	at := s.textOf(t)
+	if at < 0 || len(s.operands) == 0 {
+		return false
+	}
+	first := s.operands[0]
+	// Which change is made is a number of its own, with its own range.
+	s.count["how"]++
+	how := "how"
+	if s.count["how"] > 1 {
+		how = fmt.Sprintf("how%d", s.count["how"])
+	}
+	s.names, s.types = append(s.names, how), append(s.types, "Int")
+	part := s.param(Type{Kind: String})
+	s.bounds = append(s.bounds, how+" >= 0", how+" <= 7")
+	changed := func(text string) string { return fmt.Sprintf("changed(%s, %s, %s)", text, how, part) }
+	s.helpers = append(s.helpers, "changed")
+	if t.Kind != Object {
+		s.operands = append(s.operands, operand{t: t, expr: changed(first.expr)})
+		return true
+	}
+	args := slices.Clone(first.args)
+	args[at] = changed(args[at])
+	s.addMade(t, args)
+	return true
+}
+
+// addMade gives the call one more value of the package's type t, made from
+// args.
+func (s *shape) addMade(t Type, args []string) {
+	maker := s.pkg.Makers[t.Object]
 	s.count["v"]++
 	name := "v"
 	if s.count["v"] > 1 {
 		name = fmt.Sprintf("v%d", s.count["v"])
 	}
-	s.operands = append(s.operands, operand{t: t, expr: name, fails: maker.Fails,
+	s.operands = append(s.operands, operand{t: t, expr: name, args: args, fails: maker.Fails,
 		made: s.qualifier + "." + member(maker.Name) + "(" + strings.Join(args, ", ") + ")"})
 }
 
@@ -252,8 +302,11 @@ func (s *shape) decl(name, result string, requires []string, ensures, body strin
 	return b.String()
 }
 
-func (s *shape) candidate(typ int, name, result string, requires []string, ensures, body string, used ...string) Candidate {
-	c := Candidate{Name: name, Type: typ, Source: s.decl(name, result, requires, ensures, body), Imports: slices.Clone(s.imports)}
+func (s *shape) candidate(typ int, name, says, result string, requires []string, ensures, body string, used ...string) Candidate {
+	c := Candidate{Name: name, Says: says, Type: typ, Source: s.decl(name, result, requires, ensures, body), Imports: slices.Clone(s.imports)}
+	for i := 0; i < len(used); i++ {
+		used = append(used, helperNeeds[used[i]]...)
+	}
 	for _, h := range used {
 		if h == "" || slices.Contains(c.Helpers, h) {
 			continue
@@ -267,9 +320,9 @@ func (s *shape) candidate(typ int, name, result string, requires []string, ensur
 }
 
 // holds is the candidate that claim, an expression of the values, is true.
-func (s *shape) holds(typ int, name string, requires []string, claim string, used ...string) Candidate {
+func (s *shape) holds(typ int, name, says string, requires []string, claim string, used ...string) Candidate {
 	requires = slices.Concat(s.bounds, s.madeRequires(), requires)
-	return s.candidate(typ, name, "Bool", requires, "result", s.binding(claim, "true"), used...)
+	return s.candidate(typ, name, says, "Bool", requires, "result", s.binding(claim, "true"), used...)
 }
 
 func typeName(k, elem Kind) string {

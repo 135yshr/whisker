@@ -78,6 +78,14 @@ func Save(s string) string {
 	return s
 }
 
+// RuneWidth is how many columns a character takes.
+func RuneWidth(r rune) int {
+	if unicode.IsMark(r) || r == 0x200B || r == 0x200C || r == 0x200D || r == 0x2060 || r == 0xFEFF {
+		return 0
+	}
+	return 1
+}
+
 type Kind struct{}
 
 func Sort(k *Kind) {}
@@ -139,11 +147,13 @@ func TestSuggestFindsThePlantedMistakes(t *testing.T) {
 		}
 		look, held := sectionsOf(out, c.rightFn)
 		claim := strings.Replace(c.broken, strings.ToLower(c.fn[:1])+c.fn[1:], strings.ToLower(c.rightFn[:1])+c.rightFn[1:], 1)
+		// A claim that held is a line: its name and what it says.
+		claim = strings.TrimSuffix(strings.TrimPrefix(claim, "fn "), "(") + ": "
 		if !strings.Contains(held, claim) || look != "" {
 			t.Errorf("%s: %s did not hold:\n%s", c.rightFn, claim, out)
 		}
 	}
-	for _, want := range []string{"stops with: ", "a tab comes first", "may have side effects, so it is never run: Save", "no exported function makes the value it takes from ones that can be made: Sort", "which is not a proof"} {
+	for _, want := range []string{"stops with: ", "a tab comes first", "may have side effects, so it is never run: Save", "no exported function makes the value it takes from ones that can be made: Sort", "which is not a proof", "runeWidthIsNothingForNoWidth: gives 0"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

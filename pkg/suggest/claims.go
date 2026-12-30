@@ -22,6 +22,8 @@ func Candidates(pkg Package, f Func) []Candidate {
 	} else {
 		out = append(out, s.identities()...)
 		out = append(out, s.characters()...)
+		out = append(out, s.ends()...)
+		out = append(out, s.noWidth()...)
 		out = append(out, s.limits()...)
 		out = append(out, s.invariances()...)
 		out = append(out, s.roundTrips()...)
@@ -33,7 +35,7 @@ func Candidates(pkg Package, f Func) []Candidate {
 
 func (s *shape) stops() Candidate {
 	inner := "_ := " + s.invoke("") + "\ntrue"
-	c := s.candidate(NoStop, s.base+"DoesNotStop", "Bool", slices.Concat(s.wide, s.madeRequires()), "result", s.binding(inner, "true"))
+	c := s.candidate(NoStop, s.base+"DoesNotStop", "does not stop", "Bool", slices.Concat(s.wide, s.madeRequires()), "result", s.binding(inner, "true"))
 	c.Stops = true
 	return c
 }
@@ -69,7 +71,7 @@ func (s *shape) identities() []Candidate {
 		if s.f.Fails {
 			want = "Ok(" + given + ")"
 		}
-		c := s.candidate(Unchanged, s.base+class.suffix, result, requires, "result == "+want, s.invoke(given), class.helper)
+		c := s.candidate(Unchanged, s.base+class.suffix, "gives back "+class.what+" as they are", result, requires, "result == "+want, s.invoke(given), class.helper)
 		for _, wider := range class.wider {
 			c.Wider = append(c.Wider, s.base+wider)
 		}
@@ -90,7 +92,7 @@ func (s *shape) atMost(expr string) string {
 // onResult writes the candidate that claim holds of the result, which is of
 // the value v. A call that fails claims nothing, and an input it fails on is
 // not one of those the claim was tried on.
-func (s *shape) onResult(typ int, suffix string, claim func(v string) string, used ...string) Candidate {
+func (s *shape) onResult(typ int, suffix, says string, claim func(v string) string, used ...string) Candidate {
 	result, _ := resultName(s.f)
 	requires := slices.Clone(s.bounds)
 	ensures := claim("result")
@@ -98,7 +100,7 @@ func (s *shape) onResult(typ int, suffix string, claim func(v string) string, us
 		requires = append(requires, "match "+s.invoke("")+" { Ok(_) => true, Err(_) => false }")
 		ensures = "match result { Ok(v) => " + claim("v") + ", Err(_) => true }"
 	}
-	c := s.candidate(typ, s.base+suffix, result, requires, ensures, s.invoke(""), used...)
+	c := s.candidate(typ, s.base+suffix, says, result, requires, ensures, s.invoke(""), used...)
 	c.Whole = !s.f.Fails
 	return c
 }
@@ -116,13 +118,13 @@ func (s *shape) characters() []Candidate {
 	}
 	given := strings.Join(texts, " + ")
 	out := []Candidate{
-		s.onResult(Characters, "KeepsInk", func(v string) string { return "inkOf(" + v + ") == inkOf(" + text + ")" }, "inkOf"),
-		s.onResult(Characters, "AddsNoCharacter", func(v string) string {
+		s.onResult(Characters, "KeepsInk", "keeps every character but ASCII space, in order", func(v string) string { return "inkOf(" + v + ") == inkOf(" + text + ")" }, "inkOf"),
+		s.onResult(Characters, "AddsNoCharacter", "gives no character it was not given", func(v string) string {
 			return "len(filter(toRunes(" + v + "), fn(c Rune) { !contains(" + given + ", runesToString([c])) })) == 0"
 		}),
 	}
 	for _, sym := range symbols {
-		out = append(out, s.onResult(Characters, sym.suffix, func(v string) string { return fmt.Sprintf("!contains(%s, %q)", v, sym.text) }))
+		out = append(out, s.onResult(Characters, sym.suffix, "leaves no "+sym.what, func(v string) string { return fmt.Sprintf("!contains(%s, %q)", v, sym.text) }))
 	}
 	return out
 }
@@ -141,9 +143,9 @@ func (s *shape) limits() []Candidate {
 		if r.Kind == List {
 			length = "len(%s)"
 		}
-		out = append(out, s.onResult(Limits, "FitsTheLimit", func(v string) string { return s.atMost(fmt.Sprintf(length, v)) }))
+		out = append(out, s.onResult(Limits, "FitsTheLimit", "gives no more than the number asked for", func(v string) string { return s.atMost(fmt.Sprintf(length, v)) }))
 		if r.Kind == String {
-			lines := s.onResult(Limits, "LinesFitTheLimit", func(v string) string {
+			lines := s.onResult(Limits, "LinesFitTheLimit", "gives no line longer than the number asked for", func(v string) string {
 				return fmt.Sprintf("len(filter(split(%s, \"\\n\"), fn(line String) { !(%s) })) == 0", v, s.atMost("len(toRunes(line))"))
 			})
 			lines.Wider = []string{s.base + "FitsTheLimit"}
@@ -151,18 +153,18 @@ func (s *shape) limits() []Candidate {
 		}
 	case Int, UInt:
 		if r.Kind == Int {
-			out = append(out, s.onResult(Limits, "IsNotNegative", func(v string) string { return v + " >= 0" }))
+			out = append(out, s.onResult(Limits, "IsNotNegative", "gives no negative number", func(v string) string { return v + " >= 0" }))
 		}
-		var most, suffix string
+		var most, suffix, says string
 		switch {
 		case s.text >= 0:
-			most, suffix = "2 * len(toRunes("+s.names[s.text]+"))", "IsAtMostTwiceTheLength"
+			most, suffix, says = "2 * len(toRunes("+s.names[s.text]+"))", "IsAtMostTwiceTheLength", "gives no more than twice the length of the text"
 		case len(s.types) == 1 && s.types[0] == "Rune":
-			most, suffix = "2", "IsAtMostTwo"
+			most, suffix, says = "2", "IsAtMostTwo", "gives no more than 2"
 		default:
 			return out
 		}
-		out = append(out, s.onResult(Limits, suffix, func(v string) string {
+		out = append(out, s.onResult(Limits, suffix, says, func(v string) string {
 			if r.Kind == UInt {
 				return fmt.Sprintf("match toInt(%s) { Some(k) => k <= %s, None => false }", v, most)
 			}
@@ -170,6 +172,12 @@ func (s *shape) limits() []Candidate {
 		}))
 	}
 	return out
+}
+
+// require is c with one more requires.
+func (s *shape) require(c Candidate, clause string) Candidate {
+	c.Source = strings.Replace(c.Source, "  ensures ", "  requires "+clause+"\n  ensures ", 1)
+	return c
 }
 
 // same says that the calls a and b of f came to the same: where f fails, both
@@ -181,16 +189,44 @@ func same(f Func, a, b string) string {
 	return fmt.Sprintf("match (%s, %s) { (Ok(a), Ok(b)) => a == b, (Err(_), Err(_)) => true, _ => false }", a, b)
 }
 
+// texts is how many of the parameters are text or a list.
+func (s *shape) texts() int {
+	n := 0
+	for _, t := range s.types {
+		if t == "String" || strings.HasPrefix(t, "List[") {
+			n++
+		}
+	}
+	return n
+}
+
+// promises reports whether a change of the text of f might well change
+// nothing: f is given one text, and gives a text or a number. What says yes or
+// no of a text, or looks for one in another, turns on the very characters.
+func (s *shape) promises() bool {
+	r := s.f.Result
+	return s.text >= 0 && s.texts() == 1 && r != nil && (r.Kind == String || r.Kind == Int || r.Kind == UInt || r.Kind == Float)
+}
+
+// measuresWidth reports whether f says it measures how wide something is.
+func measuresWidth(f Func) bool {
+	return strings.Contains(f.Name, "Width") && f.Result != nil && f.Result.Kind == Int
+}
+
 func (s *shape) invariances() []Candidate {
 	result, ok := resultName(s.f)
-	if !ok || s.text < 0 {
+	if !ok || !s.promises() {
 		return nil
 	}
 	var out []Candidate
 	for _, change := range changes {
+		if change.width && !measuresWidth(s.f) {
+			continue
+		}
 		for _, domain := range domains {
-			// A text of letters has no hyphen to change.
-			if change.helper == "swappedOf" && strings.Contains(domain.suffix, "Letters") {
+			// A text of letters has no hyphen to change, and what is added to
+			// the end of a text is tried on all of it.
+			if change.width && domain.helper != "" || change.helper == "swappedOf" && strings.Contains(domain.suffix, "Letters") {
 				continue
 			}
 			text := s.names[s.text]
@@ -204,21 +240,68 @@ func (s *shape) invariances() []Candidate {
 			if change.helper == "swappedOf" && domain.helper == "" {
 				compared = "runesToString(toRunes(" + text + "))"
 			}
+			// Nothing is changed of no text, and a character that is the one
+			// looked for is not one that changes nothing.
+			requires := append(slices.Clone(s.bounds), text+` != ""`)
+			for i, t := range s.types {
+				if t == "Rune" {
+					requires = append(requires, fmt.Sprintf(`%[1]s != '\u{200B}' && %[1]s != '-' && %[1]s != '_'`, s.names[i]))
+				}
+			}
 			given, against := change.given(text), s.invoke(compared)
-			c := s.candidate(Invariant, s.base+change.suffix+domain.suffix, result, s.bounds,
+			c := s.candidate(Invariant, s.base+change.suffix+domain.suffix, "gives the same "+change.what+domain.what, result, requires,
 				same(s.f, "result", against), s.invoke(given), change.helper, domain.helper)
 			if domain.helper != "" {
 				c.Wider = []string{s.base + change.suffix}
 				if domain.suffix == "OfLetters" {
 					c.Wider = append(c.Wider, s.base+change.suffix+"OfLettersWithMarks")
 				}
-			} else {
-				c.Whole = true
 			}
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// ends are what the result of a function of text does not start or end with,
+// where the text did not: an upper case letter, a separator, a space.
+var ends = []struct{ suffix, helper, says string }{
+	{"StartsNoUpper", "startsUpper", "gives no text that starts in upper case, of one that does not"},
+	{"StartsNoSeparator", "startsSeparator", "gives no text that starts with -, _ or ., of one that does not"},
+	{"StartsNoSpace", "startsSpace", "gives no text that starts with a space, of one that does not"},
+	{"EndsNoSeparator", "endsSeparator", "gives no text that ends with -, _ or ., of one that does not"},
+	{"EndsNoSpace", "endsSpace", "gives no text that ends with a space, of one that does not"},
+}
+
+func (s *shape) ends() []Candidate {
+	// Of more than one text, or with none, how a result starts is as likely
+	// another's doing.
+	if _, ok := resultName(s.f); !ok || s.text < 0 || s.texts() != 1 || s.f.Result.Kind != String {
+		return nil
+	}
+	text := s.names[s.text]
+	out := make([]Candidate, len(ends))
+	for i, end := range ends {
+		// A piece cut out of the text starts and ends where it was cut: what
+		// is claimed is of what the function writes itself.
+		c := s.onResult(Characters, end.suffix, end.says, func(v string) string {
+			return "contains(" + text + ", " + v + ") || !" + end.helper + "(" + v + ")"
+		}, end.helper)
+		c = s.require(c, "!"+end.helper+"("+text+")")
+		out[i] = c
+	}
+	return out
+}
+
+// noWidth claims of what measures the width of a character that one of no
+// width has none.
+func (s *shape) noWidth() []Candidate {
+	if !measuresWidth(s.f) || len(s.f.Params) != 1 || s.f.Params[0].Kind != Rune || s.f.Fails {
+		return nil
+	}
+	c := s.candidate(Characters, s.base+"IsNothingForNoWidth", "gives 0 for a character of no width, as a combining mark is", "Int",
+		[]string{"isNoWidth(" + s.names[0] + ")"}, "result == 0", s.invoke(""), "isNoWidth")
+	return []Candidate{c}
 }
 
 // partners are the pairs of words two functions that undo each other are told
@@ -249,7 +332,7 @@ func reads(r, w Func) bool {
 
 // undone is the candidate that second gives back what first was given: where
 // first fails, only what it takes is tried.
-func (s *shape) undone(name string, first, second Func) Candidate {
+func (s *shape) undone(name, says, partner string, first, second Func) Candidate {
 	in := newShape(s.pkg, first)
 	arg := in.names[0]
 	requires := slices.Clone(in.bounds)
@@ -267,7 +350,9 @@ func (s *shape) undone(name string, first, second Func) Candidate {
 	if first.Fails {
 		body = fmt.Sprintf("match %s {\nOk(v) => %s\nErr(_) => %s\n}", given, in.call(second, []string{"v"}), want)
 	}
-	return in.candidate(RoundTrip, name, result, requires, ensures, body)
+	c := in.candidate(RoundTrip, name, says, result, requires, ensures, body)
+	c.Partner = partner
+	return c
 }
 
 func (s *shape) roundTrips() []Candidate {
@@ -280,22 +365,38 @@ func (s *shape) roundTrips() []Candidate {
 		if !ok || w.Name == s.f.Name || !reads(s.f, w) {
 			continue
 		}
-		out = append(out, s.undone(s.base+"ReadsBack"+capital(w.Name), w, s.f), s.undone(s.base+"WritesBackFor"+capital(w.Name), s.f, w))
+		out = append(out, s.undone(s.base+"ReadsBack"+capital(w.Name), s.f.Name+" reads back what "+w.Name+" writes", w.Key(), w, s.f),
+			s.undone(s.base+"WritesBackFor"+capital(w.Name), w.Name+" writes back what "+s.f.Name+" read", w.Key(), s.f, w))
 		break
 	}
-	// A number written as text reads back as itself.
-	if r := s.f.Result; (strings.HasPrefix(s.f.Name, "Parse") || s.f.Name == "Atoi") && len(s.f.Params) == 1 && s.text == 0 &&
-		r != nil && !r.Named && (r.Kind == Int || r.Kind == UInt) {
-		n := emptyShape(s.pkg, s.f, nil)
-		name := n.param(Type{Kind: r.Kind})
-		want := name
-		if s.f.Fails {
-			want = "Ok(" + name + ")"
-		}
-		result, _ := resultName(s.f)
-		out = append(out, n.candidate(RoundTrip, s.base+"ReadsNumbersBack", result, nil, "result == "+want, n.call(s.f, []string{"toString(" + name + ")"})))
+	return append(out, s.numbersRead()...)
+}
+
+// numbersRead claims of a parser that a number written as text is read as
+// that number, up to the limits of its type and about 2^53, where a number
+// read by way of a Float stops being the same.
+func (s *shape) numbersRead() []Candidate {
+	r := s.f.Result
+	parses := strings.Contains(s.f.Name, "Parse") || strings.HasPrefix(s.f.Name, "Atoi") || strings.HasPrefix(s.f.Name, "From")
+	if !parses || len(s.f.Params) != 1 || s.text != 0 || r == nil || r.Named || r.Kind != Int && r.Kind != UInt && r.Kind != Float {
+		return nil
 	}
-	return out
+	written := Type{Kind: r.Kind}
+	if r.Kind == Float {
+		written.Kind = Int
+	}
+	n := emptyShape(s.pkg, s.f, nil)
+	name := n.param(written)
+	want := name
+	if r.Kind == Float {
+		want = "toFloat(" + name + ")"
+	}
+	if s.f.Fails {
+		want = "Ok(" + want + ")"
+	}
+	result, _ := resultName(s.f)
+	return []Candidate{n.candidate(RoundTrip, s.base+"ReadsNumbersBack", "reads a number written as text as that number", result, nil,
+		"result == "+want, n.call(s.f, []string{"toString(" + name + ")"}))}
 }
 
 // variants are what the name of a function that does what another does, for
@@ -317,8 +418,8 @@ func (s *shape) agreements() []Candidate {
 		if !found || g.Fails != s.f.Fails || g.Result == nil || *g.Result != *s.f.Result || !slices.Equal(g.Params, s.f.Params) {
 			continue
 		}
-		c := s.candidate(Agreement, s.base+"AgreesWith"+capital(g.Name), result, s.bounds, same(s.f, "result", s.call(g, s.args(""))), s.invoke(""))
-		c.Whole = true
+		c := s.candidate(Agreement, s.base+"AgreesWith"+capital(g.Name), "answers as "+g.Name+" does", result, s.bounds, same(s.f, "result", s.call(g, s.args(""))), s.invoke(""))
+		c.Whole, c.Partner = true, g.Key()
 		out = append(out, c)
 	}
 	// RuneWidth is StringWidth of a text of that one character.
@@ -328,7 +429,8 @@ func (s *shape) agreements() []Candidate {
 			g.Params[0].Kind == String && slices.Equal(g.Params[1:], s.f.Params[1:]) {
 			args := s.args("")
 			args[0] = "runesToString([" + args[0] + "])"
-			c := s.candidate(Agreement, s.base+"AgreesWith"+capital(g.Name), result, s.bounds, same(s.f, "result", s.call(g, args)), s.invoke(""))
+			c := s.candidate(Agreement, s.base+"AgreesWith"+capital(g.Name), "answers as "+g.Name+" does of one character", result, s.bounds, same(s.f, "result", s.call(g, args)), s.invoke(""))
+			c.Partner = g.Key()
 			out = append(out, c)
 		}
 	}
@@ -373,10 +475,14 @@ func (s *shape) validators() []Candidate {
 		case g.Fails:
 			accepted = "match " + call + " { Ok(_) => true, Err(_) => false }"
 		}
-		out = append(out, in.holds(Agreement, s.base+"AcceptsWhat"+capital(g.Name)+"Accepts", []string{accepted}, valid))
+		c := in.holds(Agreement, s.base+"AcceptsWhat"+capital(g.Name)+"Accepts", "accepts what "+g.Name+" accepts", []string{accepted}, valid)
+		c.Partner = g.Key()
+		out = append(out, c)
 		if g.Fails {
 			fails := "match " + call + " { Ok(_) => true, Err(_) => false }"
-			out = append(out, in.holds(Agreement, s.base+"AcceptsOnlyWhat"+capital(g.Name)+"Takes", []string{valid}, fails))
+			only := in.holds(Agreement, s.base+"AcceptsOnlyWhat"+capital(g.Name)+"Takes", "accepts only what "+g.Name+" takes", []string{valid}, fails)
+			only.Partner = g.Key()
+			out = append(out, only)
 		}
 	}
 	return out
@@ -388,7 +494,7 @@ func (s *shape) notNegative() []Candidate {
 	if r := s.f.Result; r == nil || r.Kind != Int || s.f.Fails {
 		return nil
 	}
-	return []Candidate{s.holds(Limits, s.base+"IsNotNegative", nil, s.invoke("")+" >= 0")}
+	return []Candidate{s.holds(Limits, s.base+"IsNotNegative", "gives no negative number", nil, s.invoke("")+" >= 0")}
 }
 
 // writtenAndRead claims that what the String method of a value writes makes a
@@ -405,7 +511,9 @@ func (s *shape) writtenAndRead() []Candidate {
 	if maker.Fails {
 		claim = fmt.Sprintf("match %s {\nOk(w) => w.%s() == %s\nErr(_) => false\n}", again, member(s.f.Name), written)
 	}
-	return []Candidate{s.holds(RoundTrip, s.base+"ReadsBack", nil, claim)}
+	c := s.holds(RoundTrip, s.base+"ReadsBack", "what String writes makes a value that writes the same", nil, claim)
+	c.Partner = maker.Key()
+	return []Candidate{c}
 }
 
 // orderWords name a function that says whether one value comes before another,
@@ -426,26 +534,31 @@ func orders(pkg Package, f Func) []Candidate {
 		return nil
 	}
 	s := emptyShape(pkg, f, takes)
-	for range 3 {
-		s.add(takes[0])
+	s.add(takes[0])
+	for range 2 {
+		// Values that have nothing in common seldom put an order to the test:
+		// the others are the first with a part changed, where it has parts.
+		if !s.vary(takes[0]) {
+			s.add(takes[0])
+		}
 	}
 	a, b, c := s.operands[0].expr, s.operands[1].expr, s.operands[2].expr
 	call := func(x, y string) string { return s.call(f, []string{x, y}) }
-	laws := [][2]string{
-		{"IsNotBeforeItself", "!" + call(a, a)},
-		{"IsNotBothWays", fmt.Sprintf("!(%s && %s)", call(a, b), call(b, a))},
-		{"CarriesOver", fmt.Sprintf("!%s || !%s || %s", call(a, b), call(b, c), call(a, c))},
+	laws := [][3]string{
+		{"IsNotBeforeItself", "puts nothing before itself", "!" + call(a, a)},
+		{"IsNotBothWays", "puts no two values before one another", fmt.Sprintf("!(%s && %s)", call(a, b), call(b, a))},
+		{"CarriesOver", "carries its order over three values", fmt.Sprintf("!%s || !%s || %s", call(a, b), call(b, c), call(a, c))},
 	}
 	if threeWay {
-		laws = [][2]string{
-			{"IsNothingToItself", call(a, a) + " == 0"},
-			{"IsTheOppositeTheOtherWay", fmt.Sprintf("(%s < 0) == (%s > 0)", call(a, b), call(b, a))},
-			{"CarriesOver", fmt.Sprintf("!(%s < 0 && %s < 0) || %s < 0", call(a, b), call(b, c), call(a, c))},
+		laws = [][3]string{
+			{"IsNothingToItself", "gives 0 for a value and itself", call(a, a) + " == 0"},
+			{"IsTheOppositeTheOtherWay", "gives the opposite the other way round", fmt.Sprintf("(%s < 0) == (%s > 0)", call(a, b), call(b, a))},
+			{"CarriesOver", "carries its order over three values", fmt.Sprintf("!(%s < 0 && %s < 0) || %s < 0", call(a, b), call(b, c), call(a, c))},
 		}
 	}
 	out := make([]Candidate, len(laws))
 	for i, law := range laws {
-		out[i] = s.holds(Order, s.base+law[0], nil, law[1])
+		out[i] = s.holds(Order, s.base+law[0], law[1], nil, law[2], s.helpers...)
 	}
 	return out
 }

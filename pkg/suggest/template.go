@@ -9,6 +9,11 @@ type Candidate struct {
 	Name string
 	// Source is its declaration.
 	Source string
+	// Says is what the claim says, in a line.
+	Says string
+	// Partner is the Key of the other function a claim of two is about, and
+	// "" for a claim of one.
+	Partner string
 	// Type is which of the design's sorts of claim it is (see the types
 	// below).
 	Type int
@@ -51,9 +56,29 @@ var helpers = map[string]string{
 	"lowercaseAndMarksOf": keeping("lowercaseAndMarksOf",
 		"c >= 'a' && c <= 'z' || unicode.isMark(c)"),
 	"lowercaseAndZeroWidthOf": keeping("lowercaseAndZeroWidthOf",
-		`c >= 'a' && c <= 'z' || c == '\u{200B}' || c == '\u{200C}' || c == '\u{200D}' || c == '\u{2060}' || c == '\u{FEFF}'`),
+		`c >= 'a' && c <= 'z' || c == '\u{200B}' || c == '\u{200C}' || c == '\u{200D}' || c == '\u{2060}' || c == '\u{FEFF}' || c >= '\u{FE00}' && c <= '\u{FE0F}'`),
 	"lettersAndMarksOf": keeping("lettersAndMarksOf", "unicode.isLetter(c) || unicode.isMark(c)"),
-	"asciiOf":           keeping("asciiOf", "c < '\\u{80}'"),
+	"isNoWidth": `fn isNoWidth(c Rune) Bool {
+  c >= '\u{200B}' && c <= '\u{200D}' || c == '\u{2060}' || c == '\u{FEFF}' || c >= '\u{FE00}' && c <= '\u{FE0F}' || c >= '\u{300}' && c <= '\u{36F}' || c >= '\u{20D0}' && c <= '\u{20F0}'
+}
+`,
+	"startsUpper":     ending("startsUpper", "toRunes(s)", "unicode.isUpper(c)"),
+	"startsSeparator": ending("startsSeparator", "toRunes(s)", "c == '-' || c == '_' || c == '.'"),
+	"startsSpace":     ending("startsSpace", "toRunes(s)", "c == ' ' || c >= '\\t' && c <= '\\r'"),
+	"endsSeparator":   ending("endsSeparator", "reverse(toRunes(s))", "c == '-' || c == '_' || c == '.'"),
+	"endsSpace":       ending("endsSpace", "reverse(toRunes(s))", "c == ' ' || c >= '\\t' && c <= '\\r'"),
+	"upTo": `fn upTo(s String, sep String) String {
+  parts := split(s, sep)
+  if len(parts) <= 1 { s } else { join(reverse(tail(reverse(parts))), sep) }
+}
+`,
+	// changed adds, drops or replaces one part of s, parts being set apart
+	// by dots and hyphens.
+	"changed": `fn changed(s String, how Int, part String) String {
+  if how == 0 { s + "." + part } else if how == 1 { s + "-" + part } else if how == 2 { s + part } else if how == 3 { upTo(s, ".") } else if how == 4 { upTo(s, "-") } else if how == 5 { upTo(s, ".") + "." + part } else if how == 6 { upTo(s, "-") + "-" + part } else { part }
+}
+`,
+	"asciiOf": keeping("asciiOf", "c < '\\u{80}'"),
 	"swappedOf": `fn swappedOf(s String) String {
   runesToString(map(toRunes(s), fn(c Rune) { if c == '-' { '_' } else if c == '_' { '-' } else { c } }))
 }
@@ -66,8 +91,23 @@ var helpers = map[string]string{
 
 // helperImports are the Go packages a helper calls.
 var helperImports = map[string]string{
-	"lettersOf": "unicode", "lowercaseAndMarksOf": "unicode", "lettersAndMarksOf": "unicode",
+	"lettersOf": "unicode", "lowercaseAndMarksOf": "unicode", "lettersAndMarksOf": "unicode", "startsUpper": "unicode",
 }
+
+// ending is a helper that says whether the first of chars, the characters of
+// a text from one of its ends, is one cond holds of.
+func ending(name, chars, cond string) string {
+	return fmt.Sprintf(`fn %s(s String) Bool {
+  match head(%s) {
+    Some(c) => %s
+    None => false
+  }
+}
+`, name, chars, cond)
+}
+
+// helperNeeds are the helpers a helper calls.
+var helperNeeds = map[string][]string{"changed": {"upTo"}}
 
 func keeping(name, cond string) string {
 	return fmt.Sprintf(`fn %s(s String) String {
@@ -80,35 +120,52 @@ func keeping(name, cond string) string {
 // be expected to give back as they are, the wider of two first: a claim of one
 // that holds says what the narrower would, which is then not tried.
 var classes = []struct {
-	suffix, helper string
-	wider          []string
+	suffix, helper, what string
+	wider                []string
 }{
-	{"KeepsDigits", "digitsOf", nil},
-	{"KeepsLetters", "lettersOf", nil},
-	{"KeepsLowercaseWithMarks", "lowercaseAndMarksOf", nil},
-	{"KeepsLowercaseWithZeroWidth", "lowercaseAndZeroWidthOf", nil},
-	{"KeepsLowercase", "lowercaseOf", []string{"KeepsLetters", "KeepsLowercaseWithMarks", "KeepsLowercaseWithZeroWidth"}},
+	{"KeepsDigits", "digitsOf", "ASCII digits", nil},
+	{"KeepsLetters", "lettersOf", "letters", nil},
+	{"KeepsLowercaseWithMarks", "lowercaseAndMarksOf", "lowercase letters with combining marks", nil},
+	{"KeepsLowercaseWithZeroWidth", "lowercaseAndZeroWidthOf", "lowercase letters with characters of no width", nil},
+	{"KeepsLowercase", "lowercaseOf", "ASCII lowercase letters", []string{"KeepsLetters", "KeepsLowercaseWithMarks", "KeepsLowercaseWithZeroWidth"}},
 }
 
 // domains are what a claim that a change of the input changes nothing is tried
 // on: all text, and, where that does not hold, parts of it.
-var domains = []struct{ suffix, helper string }{
-	{"", ""},
-	{"OfASCII", "asciiOf"},
-	{"OfLettersWithMarks", "lettersAndMarksOf"},
-	{"OfLetters", "lettersOf"},
+var domains = []struct{ suffix, helper, what string }{
+	{"", "", ""},
+	{"OfASCII", "asciiOf", " (of ASCII text)"},
+	{"OfLettersWithMarks", "lettersAndMarksOf", " (of letters and combining marks)"},
+	{"OfLetters", "lettersOf", " (of letters)"},
 }
 
 // changes are the changes of a text that might change nothing: each writes the
-// text given and the one it is compared with.
+// text given and the one it is compared with. Those that are width are only
+// of what measures a width.
 var changes = []struct {
-	suffix, helper string
-	given, against func(s string) string
+	suffix, helper, what string
+	width                bool
+	given, against       func(s string) string
 }{
-	{"IgnoresZeroWidthBefore", "", func(s string) string { return zeroWidth + " + " + s }, asIs},
-	{"IgnoresZeroWidthAfter", "", func(s string) string { return s + " + " + zeroWidth }, asIs},
-	{"IgnoresHyphenOrUnderscore", "swappedOf", func(s string) string { return "swappedOf(" + s + ")" }, asIs},
-	{"IgnoresCase", "", func(s string) string { return "upper(" + s + ")" }, func(s string) string { return "lower(" + s + ")" }},
+	{"IgnoresZeroWidthBefore", "", "with a character of no width before the text", false, adding(zeroWidth, true), asIs},
+	{"IgnoresZeroWidthAfter", "", "with a character of no width after the text", false, adding(zeroWidth, false), asIs},
+	{"IgnoresHyphenOrUnderscore", "swappedOf", "with - and _ changed for one another", false,
+		func(s string) string { return "swappedOf(" + s + ")" }, asIs},
+	{"IgnoresCase", "", "in upper or lower case", false,
+		func(s string) string { return "upper(" + s + ")" }, func(s string) string { return "lower(" + s + ")" }},
+	{"IgnoresCombiningMark", "", "with a combining mark after the text", true, adding(`runesToString(['\u{301}'])`, false), asIs},
+	{"IgnoresVariationSelector", "", "with a variation selector after the text", true, adding(`runesToString(['\u{FE0F}'])`, false), asIs},
+	{"IgnoresJoiner", "", "with a joiner after the text", true, adding(`runesToString(['\u{200D}'])`, false), asIs},
+}
+
+// adding puts what before the text, or after it.
+func adding(what string, before bool) func(string) string {
+	return func(s string) string {
+		if before {
+			return what + " + " + s
+		}
+		return s + " + " + what
+	}
 }
 
 func asIs(s string) string { return s }
@@ -117,11 +174,11 @@ func asIs(s string) string { return s }
 const zeroWidth = `runesToString(['\u{200B}'])`
 
 // symbols are the characters a conversion may be expected to leave none of.
-var symbols = []struct{ suffix, text string }{
-	{"LeavesNoHyphen", "-"},
-	{"LeavesNoUnderscore", "_"},
-	{"LeavesNoSpace", " "},
-	{"LeavesNoDot", "."},
+var symbols = []struct{ suffix, text, what string }{
+	{"LeavesNoHyphen", "-", "hyphen"},
+	{"LeavesNoUnderscore", "_", "underscore"},
+	{"LeavesNoSpace", " ", "space"},
+	{"LeavesNoDot", ".", "dot"},
 }
 
 // maxSize is the largest number a candidate gives a function that also takes

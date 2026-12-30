@@ -26,6 +26,8 @@ type suggestArgs struct {
 	write string
 	seed  *uint64
 	count int
+	// code asks for the code of the claims that held, of the functions named.
+	code bool
 }
 
 func parseSuggestArgs(args []string) (suggestArgs, error) {
@@ -45,6 +47,10 @@ func parseSuggestArgs(args []string) (suggestArgs, error) {
 		return args[*i], true, nil
 	}
 	for i := 0; i < len(args); i++ {
+		if args[i] == "-code" {
+			out.code = true
+			continue
+		}
 		if v, ok, err := value(&i, "-write"); err != nil {
 			return out, err
 		} else if ok {
@@ -82,6 +88,9 @@ func parseSuggestArgs(args []string) (suggestArgs, error) {
 	}
 	if out.path == "" {
 		return out, errors.New("error: Please specify the import path of a Go package")
+	}
+	if out.code && len(out.names) == 0 {
+		return out, errors.New("error: -code takes the name of a function: -write puts the code of every claim in a file")
 	}
 	if out.write != "" && !strings.HasSuffix(out.write, dialect.Whisker.Ext) {
 		return out, fmt.Errorf("error: -write takes the name of a %s file, got %q", dialect.Whisker.Ext, out.write)
@@ -143,17 +152,28 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 		return err
 	}
 
-	result := suggest.Result{Path: a.path, Seed: seed, Count: a.count}
+	result := suggest.Result{Path: a.path, Seed: seed, Count: a.count, Code: a.code}
+	asked := map[string]bool{}
+	for _, f := range funcs {
+		asked[f.Key()] = true
+	}
 	var all [][]suggest.Candidate
 	var tried []suggest.Func
-	for _, f := range funcs {
+	for _, f := range pkg.Funcs {
 		if f.LeftOut != "" {
-			result.LeftOut = append(result.LeftOut, f)
+			if asked[f.Key()] {
+				result.LeftOut = append(result.LeftOut, f)
+			}
 			continue
 		}
-		// A function no claim says anything of is left out as one is that
-		// cannot be checked.
 		cands := suggest.Candidates(pkg, f)
+		// A claim of two functions is shown when either is asked for.
+		if !asked[f.Key()] {
+			cands = slices.DeleteFunc(cands, func(c suggest.Candidate) bool { return !asked[c.Partner] })
+			if len(cands) == 0 {
+				continue
+			}
+		}
 		all = append(all, cands)
 		tried = append(tried, f)
 	}

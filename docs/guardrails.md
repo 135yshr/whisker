@@ -327,21 +327,31 @@ hides no other:
   characters of no width; where there is one number, only what fits in it;
 - the characters that are not ASCII space come back in order, no character
   appears that was not given, and no `-`, `_`, space or `.` is left;
-- the result, and each of its lines, is no longer than the number given, and a
+- where a function is given one text, a text that does not start in upper case,
+  with `-`, `_` or `.`, or with a space gives none that does, and the same of how
+  it ends, but for a piece cut out of the text;
+- the result, and each of its lines, is no longer than the number given, a
   number that comes back is not negative and is no more than twice the length of
-  the text;
-- the result is the same with a character of no width before or after the text,
-  with `-` and `_` changed for one another, and in upper or lower case. Where
-  that does not hold of all text, it is tried on ASCII, on letters with
-  combining marks and on letters, and only the widest to be looked at or held
-  is shown;
+  the text, and a character of no width has no width;
+- where a function is given one text and gives a text or a number, the result is
+  the same with a character of no width before or after the text, with `-` and
+  `_` changed for one another, and in upper or lower case; a function that
+  measures a width also gives the same with a combining mark, a variation
+  selector or a joiner after it. Where that does not hold of all text, it is
+  tried on ASCII, on letters with combining marks and on letters, and only the
+  widest to be looked at or held is shown;
 - two functions that are named as each other's reverse, as `Encode` and
-  `Decode` or `Parse` and `String` are, give back what the other was given;
+  `Decode` or `Parse` and `String` are, give back what the other was given, and
+  a parser reads a number written as text as that number;
 - a function named as another is with `String`, `InString` or `Bytes` after it
   answers as that one does, `RuneX` as `StringX` does of one character, and a
   validator accepts what the functions that take the same text do;
 - a comparison, `Less`, `Before` or `Compare` among its names, is an order:
-  nothing comes before itself, not both ways round, and it carries over.
+  nothing comes before itself, not both ways round, and it carries over. Where
+  the values are made from text, the others are the first with one part added,
+  dropped or replaced, so that they are close to one another.
+
+A claim of two functions is shown when either of them is asked for.
 
 Methods are claimed of values the package makes itself: a function such as
 `Parse` or `New` that gives the type, alone or with an error, is given generated
@@ -356,18 +366,19 @@ check` makes its inputs as it always has, so it may not break a claim that
 `suggest` did.
 
 A claim that no input broke, on at least 100 that meet its `requires`, is shown
-as held, but where a claim that held says more. One that some broke, 5% or
-fewer, is to be looked at, those fewest broke first: it is a bug, or a thing the
-library does not promise, and you decide which. A call that stops is shown
-however often it does. Of the inputs that broke a claim, the first 200 are made
-small and grouped by their shape, the sorts of their characters and the size of
-their numbers, and the smallest of up to five shapes is shown with its share.
-The other claims are counted, with how often they broke. **Nothing is proved.**
+as held, in a line, but where a claim that held says more. One that some broke,
+5% or fewer, is to be looked at, those fewest broke first: it is a bug, or a
+thing the library does not promise, and you decide which. A call that stops is
+shown however often it does. Of the inputs that broke a claim, the first 200 are
+made small and grouped by their shape, the sorts of characters they hold and the
+size of their numbers, and the smallest of up to three shapes is shown with its
+share. The other claims are counted. **Nothing is proved.**
 
-Keep the claims you mean and run `whisker check`, which proves what it can of
-them and tries the rest. A proof of Go that is read can take long, find an input
-that the run did not, as one with bytes that are no character, or answer
-`unknown`.
+`-code` with the name of a function gives the code of the claims that held too,
+and `-write` puts every claim's in a file. Keep the claims you mean and run
+`whisker check`, which proves what it can of them and tries the rest. A proof of
+Go that is read can take long, find an input that the run did not, as one with
+bytes that are no character, or answer `unknown`.
 
 Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left

@@ -458,7 +458,7 @@ func (c *Compiler) runGroup(bin string, group []string, skip func(string, *Contr
 
 // nearLimits are numbers at and beside the sizes things are often cut to.
 var nearLimits = []int64{-1, 0, 1, 2, 7, 8, 15, 16, 31, 32, 63, 64, 100, 127, 128, 255, 256, 1000, 1023, 1024,
-	32767, 65535, 1<<31 - 1, 1 << 31, 1<<32 - 1, 1<<63 - 1, -1 << 63}
+	32767, 65535, 1<<31 - 1, 1 << 31, 1<<32 - 1, 1<<53 - 1, 1 << 53, 1<<53 + 1, 1<<63 - 1, -1 << 63}
 
 // suggestValues is the text of the values of a trial of a claim about a
 // function: those given, "" for none, with what the program names where

@@ -174,6 +174,16 @@ func (n *namedValues) int(r *rand.Rand) (int64, bool) {
 	return n.ints[r.IntN(len(n.ints))] + int64(r.IntN(3)-1), true
 }
 
+// uint is one of the numbers named, or beside it, for `whisker suggest`
+// alone, so that the inputs of a run of `check` are as they were.
+func (n *namedValues) uint(r *rand.Rand) (uint64, bool) {
+	if n == nil || len(n.heads) == 0 || len(n.ints) == 0 || r.IntN(4) != 0 {
+		return 0, false
+	}
+	v := n.ints[r.IntN(len(n.ints))] + int64(r.IntN(3)-1)
+	return uint64(v), v >= 0
+}
+
 // numbered makes a string of a few numbers with one separator between them, as
 // a version, an address or a date is written, with a tail at times.
 func (n *namedValues) numbered(r *rand.Rand) string {

@@ -757,7 +757,7 @@ func printSubcommandHelp(cmd string) {
 // no such command.
 func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
-		"suggest": `Usage: whisker suggest [-write file.wsk] [-seed n] [-prop-count n] <package> [function...]
+		"suggest": `Usage: whisker suggest [-write file.wsk] [-code] [-seed n] [-prop-count n] <package> [function...]
 
 Write candidate contracts for the exported functions of a Go package, from their
 types, and try each on generated inputs. A claim that no input broke is shown as

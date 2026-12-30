@@ -26,7 +26,7 @@ const (
 	// maxGrouped is how many of the inputs that broke a claim are made small
 	// and grouped by shape, and maxExamples how many shapes are shown.
 	maxGrouped  = 200
-	maxExamples = 5
+	maxExamples = 3
 )
 
 // group makes each of the broken inputs small, within the steps of b, and
@@ -79,9 +79,8 @@ func givenBy(f *Failure) string {
 	return ""
 }
 
-// shapeOf is what sort of input args is: of text, the classes of its
-// characters in order, each run of one class written once; of a number, its
-// sign and size.
+// shapeOf is what sort of input args is: of text, the classes its characters
+// are of, whatever their order and number; of a number, its sign and size.
 func shapeOf(args []rt.Value) string {
 	out := make([]string, len(args))
 	for i, a := range args {
@@ -95,10 +94,11 @@ func shapeOfValue(v rt.Value) string {
 	case *rt.String:
 		var b []rune
 		for _, c := range v.Val {
-			if k := classOf(c); len(b) == 0 || b[len(b)-1] != k {
+			if k := classOf(c); !slices.Contains(b, k) {
 				b = append(b, k)
 			}
 		}
+		slices.Sort(b)
 		return string(b)
 	case *rt.Rune:
 		return string(classOf(v.Val))

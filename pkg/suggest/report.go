@@ -29,6 +29,9 @@ type Result struct {
 	// not, both in the order of their names.
 	Tried   []Tried
 	LeftOut []Func
+	// Code has the report give the code of the claims that held too, which a
+	// line says otherwise.
+	Code bool
 }
 
 // Program writes the Whisker program that declares candidates: the imports
@@ -148,9 +151,13 @@ func (r Result) Write(w io.Writer) {
 		}
 	}
 	kept, looked := r.shown()
-	if len(kept)+len(looked) > 0 {
+	given := slices.Clone(looked)
+	if r.Code {
+		given = append(given, kept...)
+	}
+	if len(given) > 0 {
 		var all []Candidate
-		for _, f := range slices.Concat(kept, looked) {
+		for _, f := range given {
 			all = append(all, f.c)
 		}
 		imports, used := uses(all)
@@ -159,13 +166,13 @@ func (r Result) Write(w io.Writer) {
 		fmt.Fprintf(w, "\nThe claims below use:\n\n%s", indent(format(b.String())))
 	}
 	for _, t := range r.Tried {
-		t.write(w)
+		t.write(w, r.Code)
 	}
 	fmt.Fprintf(w, "\n%d %s held on every input tried, %d to be looked at. Nothing here is proved: `whisker check` proves what it can of the claims you keep.\n",
 		len(kept), plural(len(kept), "claim"), len(looked))
 }
 
-func (t Tried) write(w io.Writer) {
+func (t Tried) write(w io.Writer, code bool) {
 	fs := t.found()
 	fmt.Fprintf(w, "\n== %s\n", t.Func.Key())
 	if look := look(fs); len(look) > 0 {
@@ -183,8 +190,10 @@ func (t Tried) write(w io.Writer) {
 		fmt.Fprintf(w, "\nHeld on every input tried, which is not a proof:\n")
 		for _, f := range held {
 			cases, _ := Counts(f.c, f.t)
-			fmt.Fprintf(w, "\n%s", indent(format(f.c.Source)))
-			fmt.Fprintf(w, "  held on %d inputs%s\n", cases, slow(f.t))
+			if code {
+				fmt.Fprintf(w, "\n%s", indent(format(f.c.Source)))
+			}
+			fmt.Fprintf(w, "  %s: %s, on %d inputs%s\n", f.c.Name, f.c.Says, cases, slow(f.t))
 		}
 	}
 	for _, line := range notShown(fs) {
@@ -262,21 +271,8 @@ func notShown(fs []found) []string {
 	claims := func(n int, what string) string {
 		return fmt.Sprintf("Not shown: %d %s %s", n, plural(n, "claim"), what)
 	}
-	add(Often, func(n int, some []found) string {
-		// A part of a domain is not said again where all of it is.
-		names := map[string]bool{}
-		for _, f := range some {
-			names[f.c.Name] = true
-		}
-		var rates []string
-		for _, f := range some {
-			if slices.ContainsFunc(f.c.Wider, func(w string) bool { return names[w] }) {
-				continue
-			}
-			cases, broken := Counts(f.c, f.t)
-			rates = append(rates, f.c.Name+" "+Rate(broken, cases))
-		}
-		return claims(n, fmt.Sprintf("broke on more than %d%% of inputs (%s).", MaxBroken, strings.Join(rates, ", ")))
+	add(Often, func(n int, _ []found) string {
+		return claims(n, fmt.Sprintf("broke on more than %d%% of inputs.", MaxBroken))
 	})
 	add(Few, func(n int, _ []found) string {
 		return claims(n, fmt.Sprintf("had fewer than %d inputs that meet the requires.", MinCases))
