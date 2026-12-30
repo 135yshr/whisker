@@ -48,6 +48,11 @@ type Info struct {
 	// Err is what go list said was wrong with the package, such as that it
 	// cannot be found. It is empty for a package that was read.
 	Err string
+	// DepsErrs are what go list said was wrong with the packages this one
+	// needs. go list says nothing more of a package it left unfinished because
+	// of one of them, as one that uses cgo when the C compiler fails on
+	// runtime/cgo: its Err is empty and it has no CompiledGoFiles.
+	DepsErrs []string
 }
 
 // Exports returns the exported top-level names of the package described by
