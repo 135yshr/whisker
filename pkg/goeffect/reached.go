@@ -1,0 +1,216 @@
+package goeffect
+
+import (
+	"go/ast"
+	"go/types"
+	"slices"
+)
+
+// What a value of an interface may be is one of the types that the packages of
+// the modules write: a type they declare, a generic one with the types they give
+// it, or a struct with no name that has the methods of what it embeds.
+
+// reachedPackages are the package judged and those of the modules it imports.
+func (w *walk) reachedPackages() []*pkg {
+	seen := map[*types.Package]bool{}
+	var out []*pkg
+	var add func(tp *types.Package)
+	add = func(tp *types.Package) {
+		if seen[tp] {
+			return
+		}
+		seen[tp] = true
+		p := w.a.pkgs[tp.Path()]
+		if p == nil || p.types != tp {
+			return
+		}
+		out = append(out, p)
+		for _, imp := range tp.Imports() {
+			add(imp)
+		}
+	}
+	add(w.p.types)
+	return out
+}
+
+// namedTypes are the types declared in the package judged and in those of the
+// modules it imports, in order.
+func (w *walk) namedTypes() []*types.Named {
+	if w.named != nil {
+		return w.named
+	}
+	w.named = []*types.Named{}
+	for _, p := range w.reachedPackages() {
+		w.named = append(w.named, p.wrote().named...)
+	}
+	return w.named
+}
+
+// unnamedTypes are the structs with no name written there that embed something,
+// and so may have methods.
+func (w *walk) unnamedTypes() []*types.Struct {
+	if w.unnamed != nil {
+		return w.unnamed
+	}
+	w.unnamed = []*types.Struct{}
+	for _, p := range w.reachedPackages() {
+		w.unnamed = append(w.unnamed, p.wrote().structs...)
+	}
+	return w.unnamed
+}
+
+// typesWritten are the types a package writes, in the order of its source.
+type typesWritten struct {
+	named []*types.Named
+	// structs are those with no name that embed a field.
+	structs []*types.Struct
+	// keys are the key types of its maps, and args what it gives the type
+	// parameters of generic types and functions.
+	keys, args []types.Type
+}
+
+// wrote finds them in the types of all the expressions of the package, those
+// that are not written out included: what a generic function gives, say.
+func (p *pkg) wrote() *typesWritten {
+	if p.typed != nil {
+		return p.typed
+	}
+	t := &typesWritten{}
+	p.typed = t
+	seen := map[types.Type]bool{}
+	add := func(list []types.Type, t types.Type) []types.Type {
+		if seenBefore(list, t) {
+			return list
+		}
+		return append(list, t)
+	}
+	var look func(typ types.Type)
+	look = func(typ types.Type) {
+		if typ == nil || seen[typ] {
+			return
+		}
+		seen[typ] = true
+		switch u := types.Unalias(typ).(type) {
+		case *types.Named:
+			for arg := range u.TypeArgs().Types() {
+				t.args = add(t.args, arg)
+				look(arg)
+			}
+			look(u.Underlying())
+		case *types.Pointer:
+			look(u.Elem())
+		case *types.Slice:
+			look(u.Elem())
+		case *types.Array:
+			look(u.Elem())
+		case *types.Chan:
+			look(u.Elem())
+		case *types.Map:
+			t.keys = add(t.keys, u.Key())
+			look(u.Key())
+			look(u.Elem())
+		case *types.Struct:
+			embeds := false
+			for f := range u.Fields() {
+				embeds = embeds || f.Embedded()
+				look(f.Type())
+			}
+			if embeds {
+				t.structs = append(t.structs, u)
+			}
+		case *types.Tuple:
+			for v := range u.Variables() {
+				look(v.Type())
+			}
+		case *types.Signature:
+			look(u.Params())
+			look(u.Results())
+		}
+	}
+	for _, f := range p.files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok {
+				look(p.info.TypeOf(e))
+			}
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			for arg := range p.info.Instances[id].TypeArgs.Types() {
+				t.args = add(t.args, arg)
+				look(arg)
+			}
+			if obj, declares := p.info.Defs[id]; declares && obj != nil {
+				look(obj.Type())
+				if tn, isType := obj.(*types.TypeName); isType && !tn.IsAlias() {
+					if n, isNamed := tn.Type().(*types.Named); isNamed && !types.IsInterface(n) {
+						t.named = append(t.named, n)
+					}
+				}
+			}
+			return true
+		})
+	}
+	return t
+}
+
+// boxed is read of a value of an interface: of each type that may be it.
+func (w *walk) boxed(iface *types.Interface, seen map[types.Type]bool) {
+	d := dynamic{iface: iface}
+	for _, t := range w.namedTypes() {
+		switch {
+		case !d.maybe(t):
+		case t.TypeParams().Len() == 0:
+			w.read(t, seen)
+		case holds(t, func(t types.Type) bool {
+			_, isMap := t.Underlying().(*types.Map)
+			_, isParam := types.Unalias(t).(*types.TypeParam)
+			return isMap || isParam || types.IsInterface(t)
+		}):
+			// What it was given for its parameters is told by no type here.
+			w.anyKey()
+		}
+	}
+	if iface.Empty() {
+		// A map or a slice with no name, among others.
+		w.anyKey()
+		return
+	}
+	for _, t := range w.unnamedTypes() {
+		if d.maybeStruct(t) {
+			w.read(t, seen)
+		}
+	}
+}
+
+// anyKey notes that what names the entries of any map the packages reached write
+// may be run.
+func (w *walk) anyKey() {
+	if w.keysAsked {
+		return
+	}
+	w.keysAsked = true
+	var keys, args []types.Type
+	for _, p := range w.reachedPackages() {
+		keys, args = append(keys, p.wrote().keys...), append(args, p.wrote().args...)
+	}
+	if slices.ContainsFunc(keys, isGeneric) {
+		keys = slices.Concat(keys, slices.DeleteFunc(args, func(t types.Type) bool { return !types.Comparable(t) }))
+	}
+	for _, key := range keys {
+		// A type parameter stands for one of args.
+		seen := map[types.Type]bool{}
+		holds(key, func(t types.Type) bool {
+			if _, isParam := types.Unalias(t).(*types.TypeParam); isParam {
+				seen[types.Unalias(t)] = true
+			}
+			return false
+		})
+		w.written(key, seen)
+	}
+}
+
+// maybeStruct is maybe of a struct with no name.
+func (d dynamic) maybeStruct(t *types.Struct) bool {
+	return types.Implements(t, d.iface) || types.Implements(types.NewPointer(t), d.iface)
+}

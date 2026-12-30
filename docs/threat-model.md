@@ -67,7 +67,8 @@ it, not that it is what was wanted.
   library's errors where errors are compared. A value carried whole is shown by
   its type, and its `String` is not run. A value put in an interface field of a
   struct of the standard library, such as the `R` of an `io.LimitedReader` or
-  the `Err` of a `url.Error`, is taken to be handed to the standard library,
+  the `Err` of a `url.Error`, by a struct with no name that is given to one
+  included, is taken to be handed to the standard library,
   which may call it. One put there by code that is not gone over, or through
   `reflect` or `unsafe`, is not seen. A package variable is taken to hold what
   it was given at the start when no function of its own package may change it or

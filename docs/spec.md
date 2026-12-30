@@ -6150,7 +6150,11 @@ where it, or one of those:
   nothing else (the clock, files, the network, random numbers and locks are not;
   most of `strings`, `strconv`, `math`, `sort`, `slices`, `regexp`, `errors` and
   `fmt.Sprintf` are), or prints an address;
-- takes an interface or a function from the caller, whose code is not known.
+- takes an interface or a function from the caller, whose code is not known;
+- gives a value that Whisker cannot read without running a method that does one
+  of these: the `Error` of the error it ends with, or what `fmt` writes of the key
+  of a map, wherever in the value the map is. A package variable that a pure
+  `fn` reads, of your module or of a library, is held to this too.
 
 So is one of a package whose initialization does more than set variables of the
 packages of the modules, its own or an exported one of another; that it ends is

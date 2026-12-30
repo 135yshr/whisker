@@ -123,6 +123,8 @@ type pkg struct {
 	// writes are those the functions of the package may make, and what they
 	// call, of memory not made there: see changedBy.
 	writes *walk
+	// typed is what wrote answered.
+	typed *typesWritten
 	// changed is what changedBy answered of each variable.
 	changed map[*types.Var]*Effect
 	err     error
@@ -211,7 +213,7 @@ func (a *Analyzer) read(p *pkg) error {
 	p.info = &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Implicits: map[ast.Node]types.Object{},
+		Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{},
 	}
 	conf := types.Config{Importer: a, Sizes: types.SizesFor("gc", a.cfg.GOARCH)}
 	tp, err := conf.Check(p.path, p.fset, p.files, p.info)
@@ -619,6 +621,7 @@ func (a *Analyzer) Init(path string) *Effect {
 		for _, d := range f.Decls {
 			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
 				for _, spec := range g.Specs {
+					w.valueGives(p, spec.(*ast.ValueSpec))
 					for _, v := range spec.(*ast.ValueSpec).Values {
 						w.queue(p, v)
 					}

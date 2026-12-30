@@ -254,7 +254,7 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 		if holds(param, types.IsInterface) {
 			w.handed(at, shown, t, methodsUsedBy(path))
 		}
-		if changes && (path != "fmt" || i == 0) && isReference(t) && !isFuncOrChan(t) {
+		if changes && !readsArgument(fn, i) && (path != "fmt" || i == 0) && isReference(t) && !isFuncOrChan(t) {
 			if _, isPtr := t.Underlying().(*types.Interface); !isPtr {
 				w.changes(it, arg)
 			} else {
