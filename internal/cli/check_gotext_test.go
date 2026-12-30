@@ -68,3 +68,38 @@ var Table = map[key]int{{1}: 1}
 		t.Error("a method with a side effect was run")
 	}
 }
+
+// A variable of a library the module requires is judged where it is read, as
+// one of the module is.
+func TestCheckJudgesAVariableOfARequiredLibrary(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	offlineGo(t)
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	writeGuardFile(t, dir, "dep/go.mod", "module example.com/dep\n\ngo 1.27\n")
+	writeGuardFile(t, dir, "dep/dep.go", `package dep
+
+import "os"
+
+type Key struct{ N int }
+
+func (Key) String() string { _, _ = os.Create("`+filepath.ToSlash(mark)+`"); return "k" }
+
+var Table = map[Key]int{{1}: 2}
+
+var Names = map[string]int{"a": 1}
+`)
+	writeGuardFile(t, dir, "app/go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ../dep\n")
+	for name, refused := range map[string]bool{"table": true, "names": false} {
+		file := filepath.Join(dir, "app", name+".wsk")
+		writeGuardFile(t, dir, "app/"+name+".wsk", "import go \"example.com/dep\"\n\nfn f(n Int) Bool\n  ensures result\n{\n  _ := dep."+name+"\n  true\n}\n")
+		out, errs, code := checkIn(t, "-no-lean", file)
+		if strings.Contains(out+errs, "side effects") != refused {
+			t.Errorf("%s: exit %d:\n%s%s", name, code, out, errs)
+		}
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the String of a key was run")
+	}
+}

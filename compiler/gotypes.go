@@ -214,7 +214,7 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 		m.Kind = types.GoVarMember
 		m.Type = convertGoType(obj.Type())
 		// Reading it runs what names the keys of a map it holds.
-		if g.effects != nil && g.reader != nil && g.reader.InModule(path) && mayHoldMap(obj.Type(), map[gotypes.Type]bool{}) {
+		if g.effects != nil && !g.effects.IsStd(path) && mayHoldMap(obj.Type(), map[gotypes.Type]bool{}) {
 			if effect := g.effects.Converted(path, pick); effect != nil {
 				m.Effect = effect.Error()
 			}
