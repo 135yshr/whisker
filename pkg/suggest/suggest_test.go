@@ -223,3 +223,27 @@ func TestAPartOfADomainIsNotShownAgain(t *testing.T) {
 		t.Errorf("output:\n%s", got)
 	}
 }
+
+// What left too few inputs is said as it was: a call that stopped is not an
+// input that does not meet the requires.
+func TestReportSaysWhatLeftTooFewInputs(t *testing.T) {
+	t.Parallel()
+	claim := func(name string) suggest.Candidate {
+		return suggest.Candidate{Name: name, Source: "fn " + name + "(s String) String\n  ensures true\n{\n  s\n}\n"}
+	}
+	var b strings.Builder
+	suggest.Result{Path: "p", Count: 100, Tried: []suggest.Tried{{
+		Func:       suggest.Func{Name: "F"},
+		Candidates: []suggest.Candidate{claim("a"), claim("b"), claim("c")},
+		Trials:     []suggest.Trial{{Cases: 100, Stops: 100}, {Cases: 40, Slow: 60}, {Cases: 40, Stops: 40}},
+	}}}.Write(&b)
+	for _, want := range []string{
+		"Not shown: 1 claim gave a result on fewer than 100 inputs: the call stopped on others",
+		"Not shown: 1 claim ran to an end on fewer than 100 inputs: others did not end",
+		"Not shown: 1 claim had fewer than 100 inputs that meet the requires.",
+	} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("no %q in\n%s", want, b.String())
+		}
+	}
+}

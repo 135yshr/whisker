@@ -79,9 +79,29 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 		}
 	}
 
+	// The types that some function takes a pointer to that no value of the type
+	// can be given as.
+	pointed := map[*gotypes.TypeName]bool{}
+	note := func(fn *gotypes.Func) {
+		for v := range fn.Signature().Params().Variables() {
+			if tn := typeOf(v.Type()); tn != nil && isPointerType(v.Type()) && heldByValue(tn) {
+				pointed[tn] = true
+			}
+		}
+	}
+	for _, fn := range funcs {
+		note(fn)
+	}
+	for _, tn := range named {
+		for m := range gotypes.NewMethodSet(gotypes.NewPointer(tn.Type())).Methods() {
+			if fn, ok := m.Obj().(*gotypes.Func); ok && fn.Exported() {
+				note(fn)
+			}
+		}
+	}
 	makers := map[string]*gotypes.Func{}
 	for _, tn := range named {
-		if maker, f := makerOf(tn, funcs, effects); maker != nil {
+		if maker, f := makerOf(tn, funcs, effects, pointed[tn]); maker != nil {
 			makers[tn.Name()] = maker
 			out.Makers[tn.Name()] = f
 		}
@@ -121,8 +141,10 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 // makerOf is the function of funcs a value of the type tn is made by, and
 // nil when there is none: one that gives the type or a pointer to it, alone or
 // with an error, from values that can be made and with no side effects. One
-// that panics rather than fails, as a Must function does, is not taken.
-func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.Func)) (maker *gotypes.Func, made suggest.Func) {
+// that panics rather than fails, as a Must function does, is not taken. Where
+// pointer is set, one that gives a pointer goes before the others: what it
+// gives can be given where the type is taken too.
+func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.Func), pointer bool) (maker *gotypes.Func, made suggest.Func) {
 	better := func(a, b suggest.Func) int {
 		return cmp.Or(cmp.Compare(min(len(b.Params), 1), min(len(a.Params), 1)), cmp.Compare(makerRank(a.Name, tn.Name()), makerRank(b.Name, tn.Name())),
 			cmp.Compare(len(a.Params), len(b.Params)), strings.Compare(a.Name, b.Name))
@@ -145,11 +167,44 @@ func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.
 			f.LeftOut = ""
 		}
 		effects(&f)
-		if f.LeftOut == "" && (maker == nil || better(f, made) < 0) {
+		if f.LeftOut != "" {
+			continue
+		}
+		if maker != nil && pointer && givesPointer(fn) != givesPointer(maker) {
+			if givesPointer(fn) {
+				maker, made = fn, f
+			}
+			continue
+		}
+		if maker == nil || better(f, made) < 0 {
 			maker, made = fn, f
 		}
 	}
 	return maker, made
+}
+
+func isPointerType(t gotypes.Type) bool {
+	_, ok := gotypes.Unalias(t).(*gotypes.Pointer)
+	return ok
+}
+
+// givesPointer reports whether the first result of fn is a pointer.
+func givesPointer(fn *gotypes.Func) bool { return isPointerType(fn.Signature().Results().At(0).Type()) }
+
+// heldByValue reports whether a value of the type tn is held as it is (see
+// heldWhole in runtime/rt): a struct with methods and no exported field. The
+// bridge gives no pointer to one for it.
+func heldByValue(tn *gotypes.TypeName) bool {
+	st, ok := tn.Type().Underlying().(*gotypes.Struct)
+	if !ok || !slices.ContainsFunc(slices.Collect(gotypes.NewMethodSet(gotypes.NewPointer(tn.Type())).Methods()), func(m *gotypes.Selection) bool { return m.Obj().Exported() }) {
+		return false
+	}
+	for f := range st.Fields() {
+		if f.Exported() {
+			return false
+		}
+	}
+	return true
 }
 
 // makerRank orders the names a maker of the type typ goes by.
@@ -278,7 +333,7 @@ func describeGoFunc(pkg *gotypes.Package, fn *gotypes.Func, makers map[string]*g
 				f.LeftOut = suggest.CannotMake
 				return f
 			}
-			if _, made := makers[tn.Name()]; !made {
+			if maker, made := makers[tn.Name()]; !made || isPointerType(pt) && !givesPointer(maker) && heldByValue(tn) {
 				f.LeftOut = suggest.NoMaker
 				return f
 			}
@@ -287,8 +342,8 @@ func describeGoFunc(pkg *gotypes.Package, fn *gotypes.Func, makers map[string]*g
 		f.Params = append(f.Params, p)
 	}
 	if len(f.Params) == 0 && sig.Recv() == nil {
+		// What it gives is told all the same: it may be a maker.
 		f.LeftOut = suggest.TakesNothing
-		return f
 	}
 	results := sig.Results()
 	n := results.Len()

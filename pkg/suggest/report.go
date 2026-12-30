@@ -279,14 +279,31 @@ func notShown(fs []found) []string {
 	add(Often, func(n int, _ []found) string {
 		return claims(n, fmt.Sprintf("broke on more than %d%% of inputs.", MaxBroken))
 	})
-	add(Few, func(n int, some []found) string {
-		// Which of the two left too few is the difference between a claim
-		// that asks too much and a function that is slow.
-		if slices.ContainsFunc(some, func(f found) bool { return f.t.Slow > 0 }) {
-			return claims(n, fmt.Sprintf("ran to an end on fewer than %d inputs: others did not end within the steps a run has.", MinCases))
+	// What left too few is the difference between a claim that asks too much and
+	// a function that stops, or is slow.
+	var stopped, unended, unmet int
+	for _, f := range of(fs, Few) {
+		switch {
+		case f.t.Cases >= MinCases:
+			stopped++
+		case f.t.Slow > 0:
+			unended++
+		default:
+			unmet++
 		}
-		return claims(n, fmt.Sprintf("had fewer than %d inputs that meet the requires.", MinCases))
-	})
+	}
+	for _, few := range []struct {
+		n   int
+		why string
+	}{
+		{stopped, "gave a result on fewer than %d inputs: the call stopped on others (see the claim that it never stops with an error)."},
+		{unended, "ran to an end on fewer than %d inputs: others did not end within the steps a run has."},
+		{unmet, "had fewer than %d inputs that meet the requires."},
+	} {
+		if few.n > 0 {
+			out = append(out, claims(few.n, fmt.Sprintf(few.why, MinCases)))
+		}
+	}
 	add(Stopping, func(n int, _ []found) string {
 		return claims(n, "broke on no input, but the call stopped on some (see the claim that it never stops with an error).")
 	})

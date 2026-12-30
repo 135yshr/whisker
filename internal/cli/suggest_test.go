@@ -74,7 +74,7 @@ func First(s string) string {
 }
 
 func Save(s string) string {
-	_ = os.WriteFile("saved", []byte(s), 0o600)
+	_ = os.WriteFile("SAVED", []byte(s), 0o600)
 	return s
 }
 
@@ -96,7 +96,8 @@ func suggestModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n")
-	writeGuardFile(t, dir, "text/text.go", suggestGo)
+	// A run is in a directory of its own, so the file is named in full.
+	writeGuardFile(t, dir, "text/text.go", strings.Replace(suggestGo, "SAVED", filepath.ToSlash(filepath.Join(dir, "saved")), 1))
 	return dir
 }
 
@@ -161,7 +162,7 @@ func TestSuggestFindsThePlantedMistakes(t *testing.T) {
 	if strings.Contains(out, "\nproved:") || strings.Contains(out, "== Save") {
 		t.Errorf("output:\n%s", out)
 	}
-	if _, statErr := os.Stat("saved"); statErr == nil {
+	if _, statErr := os.Stat(filepath.Join(dir, "saved")); statErr == nil {
 		t.Error("a function with a side effect was run")
 	}
 	again, err := suggestIn(t, dir, args...)
