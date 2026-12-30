@@ -16,6 +16,11 @@ import (
 // not end the trials of the others.
 const EnvTrialFunc = "WHISKER_TRIAL_FUNC"
 
+// EnvTrialCount is the variable that, when it is "1", has a trial go on after an input breaks the
+// contract and count every one that does, in Broken and Stops: `whisker
+// suggest` runs its candidates so, to say how often each breaks.
+const EnvTrialCount = "WHISKER_TRIAL_COUNT"
+
 // TrialMark starts the line TryContract prints, which `whisker verify` reads
 // back from the program it built to try contracts.
 const TrialMark = "whisker-contract-trial: "
@@ -67,6 +72,21 @@ type ContractTrial struct {
 	// and an error, why.
 	Message string `json:"message,omitempty"`
 	Seed    uint64 `json:"seed"`
+	// Broken is, for a trial that counts (see EnvTrialCount), how many of the
+	// Cases broke an ensures of the function tried, and Stops how many stopped
+	// on something else, as a panic of Go does. Args, Argv and Message are
+	// those of the first that broke an ensures, and Stop of the first that
+	// stopped.
+	Broken int        `json:"broken,omitempty"`
+	Stops  int        `json:"stops,omitempty"`
+	Stop   *TrialStop `json:"stop,omitempty"`
+}
+
+// TrialStop is the first input a trial that counts stopped on, made as small as
+// was found, and what it stopped with.
+type TrialStop struct {
+	Args    string `json:"args"`
+	Message string `json:"message"`
 }
 
 // TryContract tries the contract of a function on generated inputs, the seed
@@ -96,7 +116,8 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, trustCallees, &budget{left: TrialSteps}, hints)
+		counting := os.Getenv(EnvTrialCount) == "1"
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, trialMode{trustCallees: trustCallees, counting: counting}, &budget{left: TrialSteps}, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -115,13 +136,18 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // enough, however many more were asked for. hints, what the requires says of
 // the inputs, narrow the generators and give inputs to run first (see Hint).
 func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
-	return trialContract(fnName, names, typeNames, fn, seed, count, false, nil, hints)
+	return trialContract(fnName, names, typeNames, fn, seed, count, trialMode{}, nil, hints)
 }
 
-// trialContract is TrialContract, dropping as well, when trustCallees is set,
-// an input on which another function breaks its ensures, and ending with the
-// steps of b, when it is not nil.
-func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool, b *budget, hints []Hint) ContractTrial {
+// trialMode is how a trial reads what an input does: trustCallees drops an
+// input on which another function breaks its ensures, and counting goes on
+// after a break (see EnvTrialCount).
+type trialMode struct{ trustCallees, counting bool }
+
+// trialContract is TrialContract in the given mode, ending with the steps of b,
+// when it is not nil.
+func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, mode trialMode, b *budget, hints []Hint) ContractTrial {
+	trustCallees := mode.trustCallees
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
@@ -204,18 +230,17 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		if fromSolver {
 			trial.Solved++
 		}
+		if f != nil && mode.counting {
+			trial.count(fnName, names, gens, args, f, prop)
+			continue
+		}
 		if f != nil {
 			small, sf, _ := Shrink(prop, gens, args, f)
 			if sf == nil {
 				sf = f
 			}
 			trial.Outcome = TrialFailed
-			trial.Args = formatArgs(names, small)
-			trial.Argv, trial.Raw, _ = sourceArgs(small)
-			if original := formatArgs(names, args); original != trial.Args {
-				trial.Original = original
-			}
-			trial.Breaks, trial.Message = breaksOf(fnName, sf), sf.Msg
+			trial.failedOn(fnName, names, args, small, sf)
 			return trial
 		}
 		again.keep(args)
@@ -246,7 +271,56 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		return trial
 	}
 	trial.Outcome = TrialPassed
+	if trial.Broken > 0 || trial.Stops > 0 {
+		trial.Outcome = TrialFailed
+	}
 	return trial
+}
+
+// failedOn puts in t the input args, made small, that broke the contract as f
+// says.
+func (t *ContractTrial) failedOn(fnName string, names []string, args, small []rt.Value, f *Failure) {
+	t.Args = formatArgs(names, small)
+	t.Argv, t.Raw, _ = sourceArgs(small)
+	if original := formatArgs(names, args); original != t.Args {
+		t.Original = original
+	}
+	t.Breaks, t.Message = breaksOf(fnName, f), f.Msg
+}
+
+// count counts the failure f of the input args in a trial that goes on after
+// one, and keeps the first of each sort, made small without leaving its sort.
+func (t *ContractTrial) count(fnName string, names []string, gens []Gen, args []rt.Value, f *Failure, prop func([]rt.Value) *Failure) {
+	broke := func(f *Failure) bool {
+		return f.Violation != nil && f.Violation.Kind == rt.KindEnsures && f.Violation.Function == fnName
+	}
+	isBreak := broke(f)
+	first := false
+	if isBreak {
+		t.Broken++
+		first = t.Broken == 1
+	} else {
+		t.Stops++
+		first = t.Stops == 1
+	}
+	if !first {
+		return
+	}
+	small, sf, _ := Shrink(func(args []rt.Value) *Failure {
+		if g := prop(args); g != nil && broke(g) == isBreak {
+			return g
+		}
+		return nil
+	}, gens, args, f)
+	if sf == nil {
+		small, sf = args, f
+	}
+	if isBreak {
+		t.failedOn(fnName, names, args, small, sf)
+		return
+	}
+	line, _, _ := strings.Cut(sf.Msg, "\n")
+	t.Stop = &TrialStop{Args: formatArgs(names, small), Message: line}
 }
 
 // mostRefusing is the clause that refused the most inputs, the first in the

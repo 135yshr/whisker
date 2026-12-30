@@ -195,3 +195,30 @@ func TestTryContractPrintsOneMarkedLine(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// With WHISKER_TRIAL_COUNT set, a trial goes on after a break, counts what
+// broke the contract apart from what stopped, and keeps the first of each.
+// Not parallel: writes the package's shared output, and TryContract reads WHISKER_PROP_* from the process environment.
+func TestTryContractCountsEveryBreak(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvTrialCount, "1")
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	t.Setenv(rttesting.EnvPropCount, "400")
+	rttesting.TryContract("g", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		n, _ := rt.TryAsInt(args[0])
+		if n < 0 {
+			rt.Violated(rt.KindEnsures, "g", "result >= 0", "t.wsk:1:1", "result", args[0])
+		}
+		if n > 50 {
+			panic("too large")
+		}
+		return args[0]
+	})
+	got := readTrial(t, out.String())
+	if got.Outcome != rttesting.TrialFailed || got.Cases != 400 || got.Broken == 0 || got.Stops == 0 || got.Broken+got.Stops >= got.Cases {
+		t.Errorf("got %+v", got)
+	}
+	if got.Args != "x = -1" || got.Stop == nil || got.Stop.Args != "x = 51" {
+		t.Errorf("the first of each, made small: %q and %+v", got.Args, got.Stop)
+	}
+}

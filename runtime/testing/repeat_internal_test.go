@@ -57,7 +57,7 @@ func TestTrialThatMadeItsStepsRunsAgain(t *testing.T) {
 		"one no longer": {func(...rt.Value) rt.Value { calls++; turn(TrialSteps / 100 * (1 + calls/101*9)); return rt.NewInt(1) }, "1, and then no end"},
 	} {
 		calls = 0
-		got := trialContract("f", []string{"n"}, []string{"int"}, c.fn, 1, 10_000, false, &budget{left: TrialSteps}, nil)
+		got := trialContract("f", []string{"n"}, []string{"int"}, c.fn, 1, 10_000, trialMode{}, &budget{left: TrialSteps}, nil)
 		if c.want == "" && (got.Outcome != TrialPassed || got.Cases < 100) || c.want != "" && (got.Outcome != TrialSkipped || !strings.Contains(got.Message, c.want)) {
 			t.Errorf("%s: %+v", name, got)
 		}
