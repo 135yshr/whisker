@@ -394,7 +394,9 @@ Only a function that is shown to have no side effects, as [for a pure
 `fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
 out and why. Of the standard library that is what `verify` models. Functions
 that take a function, an interface, a map, or a struct no function of the
-package makes, are not tried.
+package makes, are not tried. None is where a package it links has
+initialization code that does more than set variables: the error says what of it
+is not accepted, and where.
 
 The same code gives the same output on every run where the steps a run may make
 are what end it, since those are the same everywhere. Two things end a run that

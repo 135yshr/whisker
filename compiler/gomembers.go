@@ -67,6 +67,15 @@ func (s *buildSite) startsPlainly(path string) bool {
 	return startsPlainly(s.effects, path)
 }
 
+// startEffect is what the package path is known to do when the program starts
+// but that, or nil where it was not judged.
+func (s *buildSite) startEffect(path string) *goeffect.Effect {
+	if s.effects == nil || s.effects.IsStd(path) {
+		return nil
+	}
+	return s.effects.Init(path)
+}
+
 // startsPlainly is that judgement, of effects, which is nil where nothing was
 // judged: nothing is then known to start so.
 func startsPlainly(effects *goeffect.Analyzer, path string) bool {

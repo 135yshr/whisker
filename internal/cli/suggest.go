@@ -197,7 +197,11 @@ func suggestContracts(out, notes io.Writer, dir string, args []string) error {
 	trials, dropped, err := tryCandidates(c, compiler.Suggestions{Path: src, Seed: seed, Count: a.count, Literals: pkg.Literals, Skip: skipImplied(all)}, all)
 	var code *goreader.InitCode
 	if errors.As(err, &code) {
-		return fmt.Errorf("error: %s (%s) has initialization code, which suggest does not run: no function of %s is tried", code.Pkg, code.At, a.path)
+		why := ""
+		if code.Why != "" {
+			why = "\nerror: it does more than give the variables of the package their values: " + code.Why
+		}
+		return fmt.Errorf("error: %s (%s) has initialization code, which suggest does not run: no function of %s is tried%s", code.Pkg, code.At, a.path, why)
 	}
 	if err != nil {
 		return err

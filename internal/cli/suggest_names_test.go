@@ -75,7 +75,8 @@ func TestSuggestSaysItDoesNotRunInitializationCode(t *testing.T) {
 	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n")
 	writeGuardFile(t, dir, "ini/ini.go", "package ini\n\nimport \"os\"\n\nfunc init() { _ = os.Setenv(\"A\", \"1\") }\n\nfunc ID(s string) string { return s }\n")
 	_, err := suggestIn(t, dir, "example.com/app/ini")
-	if err == nil || !strings.Contains(err.Error(), "has initialization code, which suggest does not run") || strings.Contains(err.Error(), "verify") {
+	if err == nil || !strings.Contains(err.Error(), "has initialization code, which suggest does not run") || strings.Contains(err.Error(), "verify") ||
+		!strings.Contains(err.Error(), "ini/ini.go:5: it calls os.Setenv") {
 		t.Errorf("err: %v", err)
 	}
 }
