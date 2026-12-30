@@ -359,12 +359,20 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (mod build
 
 // pinnedReplaces answers the modules that um replaces and that an import with
 // an @ is read from. Which module that is, go says for the version named, in a
-// directory that knows nothing of um: the start of the path does not, since a
-// module may lie below another. It asks only where a replace could be one.
+// directory that holds no replace that could be of it: the start of the path
+// does not say, since a module may lie below another. um's other replaces and
+// its excludes are there, since what the module imports is found through them.
+// It asks only where a replace could be one.
 func (c *Compiler) pinnedReplaces(um *userModule, modRoot string) ([]string, error) {
-	var specs, paths []string
+	var specs, paths, could []string
 	for p, v := range c.goPins {
-		if slices.ContainsFunc(um.replaces, func(r userReplace) bool { return importsModule([]string{p}, r.oldPath) }) {
+		n := len(could)
+		for _, r := range um.replaces {
+			if importsModule([]string{p}, r.oldPath) {
+				could = append(could, r.oldPath)
+			}
+		}
+		if len(could) > n {
 			specs, paths = append(specs, p+"@"+v), append(paths, p)
 		}
 	}
@@ -378,8 +386,13 @@ func (c *Compiler) pinnedReplaces(um *userModule, modRoot string) ([]string, err
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
 	defer os.RemoveAll(dir)
-	content := fmt.Sprintf("module whisker_pins\n\ngo %s\n", goVersionFor(modRoot))
-	if werr := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content), 0o644); werr != nil {
+	var content strings.Builder
+	fmt.Fprintf(&content, "module whisker_pins\n\ngo %s\n", goVersionFor(modRoot))
+	um.writeReplaces(&content, could)
+	if xerr := um.writeExcludes(&content); xerr != nil {
+		return nil, xerr
+	}
+	if werr := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content.String()), 0o644); werr != nil {
 		return nil, fmt.Errorf("error: Cannot write go.mod: %w", werr)
 	}
 	if gerr := c.goCommand(dir, append([]string{"get"}, specs...)...).Run(); gerr != nil {
