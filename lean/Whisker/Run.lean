@@ -62,4 +62,17 @@ theorem Run.Ends.lift {α : Type} {x : Except Defect α} {P : α → Prop} {v : 
     Run.Ends (Run.lift x) P :=
   ⟨v, by subst e; rfl, h⟩
 
+/-! ## Loops of Run -/
+
+/-- Total correctness of a loop by an invariant I and a measure μ: each run from
+a state with I ends with Q, given that every run from a smaller state with I
+does. f is the loop, its state one value (a tuple where it has more). -/
+theorem Run.Ends.loop {σ α : Type} (f : σ → Run α) (I : σ → Prop) (μ : σ → Nat) (Q : σ → α → Prop)
+    (step : ∀ x, I x → (∀ y, I y → μ y < μ x → Run.Ends (f y) (Q y)) → Run.Ends (f x) (Q x))
+    (x : σ) (hx : I x) : Run.Ends (f x) (Q x) := by
+  induction h : μ x using Nat.strongRecOn generalizing x with
+  | ind n ih =>
+    subst h
+    exact step x hx (fun y hy hlt => ih _ hlt y hy rfl)
+
 end Whisker

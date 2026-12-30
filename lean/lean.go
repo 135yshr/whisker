@@ -7,7 +7,10 @@
 // Lean (see leanprove.BuildLibrary).
 package lean
 
-import "embed"
+import (
+	"embed"
+	"slices"
+)
 
 // Sources are the sources of the library: Whisker.lean, which imports the
 // others, and Whisker/*.lean.
@@ -26,7 +29,7 @@ const (
 // of each, but the ones Lean makes for its macros, which start with _: a file
 // that declares one of them itself, as a Go package or a type of that name
 // does, cannot import the library.
-var Names = []string{
+var Names = slices.Concat([]string{
 	"Defect", "instReprDefect", "instDecidableEqDefect", "Bytes", "Dict", "instReprDict",
 	"check_eq_false_iff", "nat_check_eq_false_iff",
 	"int8_toInt_ofInt", "int16_toInt_ofInt", "int32_toInt_ofInt", "int64_toInt_ofInt",
@@ -34,6 +37,13 @@ var Names = []string{
 	"filter_eq_nil_iff_forall", "filter_beq_nil_iff_forall", "filter_beq_nil_eq_false_iff_exists",
 	"filter_map_eq_nil_iff_forall", "exists_mem_map_iff", "getElem!_eq_getElem", "getElem!_toNat_mem",
 	"whisker_norm_tactic", "whisker_tactic",
+}, IndexNames)
+
+// IndexNames are the names of Names that the lemmas about indices declare,
+// which StdModule imports too.
+var IndexNames = []string{
+	"i64_len", "i64_ofNat", "i64_add", "i64_sub", "slice_ok", "index_ok",
+	"getElem!_take_of_lt", "getElem!_drop'", "getElem!_zero_cons", "eq_cons_getElem!",
 }
 
 // StdModule is the module of the library with the models of Go's strings,

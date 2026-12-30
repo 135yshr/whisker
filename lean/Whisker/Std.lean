@@ -27,6 +27,7 @@ pkg/leanexport).
 import Whisker.Defect
 import Whisker.Bytes
 import Whisker.Unicode
+import Whisker.Index
 
 namespace Whisker
 
@@ -915,5 +916,497 @@ theorem utf8.encodeRunes_cons (r : Int32) (rs : List Int32) :
 theorem utf8.encodeRunes_append (a b : List Int32) :
     utf8.encodeRunes (a ++ b) = utf8.encodeRunes a ++ utf8.encodeRunes b := by
   simp [utf8.encodeRunes]
+
+/-! ## ASCII -/
+
+theorem utf8.rest_ascii (c : UInt8) (s : Bytes) (h : c < 0x80) : utf8.rest c s = (Int32.ofNat c.toNat, 0) := by
+  unfold utf8.rest; simp [h]
+
+theorem utf8.decode_ascii (s : Bytes) (hs : 0 < s.length) (h : s[0]! < 0x80) :
+    utf8.decode s = (Int32.ofNat s[0]!.toNat, 1) := by
+  cases s with
+  | nil => simp at hs
+  | cons c t =>
+    simp only [getElem!_zero_cons] at h ⊢
+    simp [utf8.decode, utf8.rest_ascii c t h]
+
+private theorem int32_ofNat_toInt (n : Nat) (h : n < 2^31) : (Int32.ofNat n).toInt = n := by
+  exact Int32.toInt_ofNat_of_lt (by omega)
+
+private theorem cont_toNat (b : UInt8) (h : utf8.cont b = true) : 128 ≤ b.toNat ∧ b.toNat ≤ 191 := by
+  simpa [utf8.cont, UInt8.le_iff_toNat_le] using h
+
+private theorem second_cont (c b : UInt8) (h : utf8.second c b = true) : utf8.cont b = true := by
+  unfold utf8.second at h
+  simp only [utf8.cont, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h ⊢
+  repeat' split at h
+  all_goals simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.reduceToNat] at h ⊢
+  all_goals omega
+
+/-- A first byte that is not ASCII gives a rune of 0x80 or more (U+FFFD where
+it starts no sequence). -/
+theorem utf8.rest_ge (c : UInt8) (s : Bytes) (h : ¬c < 0x80) : 0x80 ≤ (utf8.rest c s).1.toInt := by
+  have hc : 128 ≤ c.toNat := by
+    simp only [UInt8.lt_iff_toNat_lt, UInt8.reduceToNat] at h; omega
+  have h255 := c.toNat_lt
+  unfold utf8.rest; simp only [h, ite_false]
+  split
+  · rename_i h2
+    simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, UInt8.reduceToNat] at h2
+    split
+    · split
+      · simp only []; rw [int32_ofNat_toInt _ (by omega)]; omega
+      · decide
+    · decide
+  · split
+    · rename_i h3
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, UInt8.reduceToNat] at h3
+      split
+      · rename_i b1 b2 _
+        split
+        · rename_i hb
+          simp only [Bool.and_eq_true] at hb
+          have := cont_toNat _ hb.2
+          have hb1 := cont_toNat _ (second_cont _ _ hb.1)
+          simp only []; rw [int32_ofNat_toInt _ (by omega)]
+          have : c.toNat = 224 → 160 ≤ b1.toNat := by
+            intro e
+            have ce : c = 0xE0 := UInt8.toNat_inj.mp e
+            have := hb.1
+            simp only [ce, utf8.second, ite_true, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, UInt8.reduceToNat] at this
+            exact this.1
+          omega
+        · decide
+      · decide
+    · split
+      · rename_i h4
+        simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, UInt8.reduceToNat] at h4
+        split
+        · rename_i b1 b2 b3 _
+          split
+          · rename_i hb
+            simp only [Bool.and_eq_true] at hb
+            have := cont_toNat _ hb.2
+            have := cont_toNat _ hb.1.2
+            have hb1 := cont_toNat _ (second_cont _ _ hb.1.1)
+            simp only []; rw [int32_ofNat_toInt _ (by omega)]
+            have : c.toNat = 240 → 144 ≤ b1.toNat := by
+              intro e
+              have ce : c = 0xF0 := UInt8.toNat_inj.mp e
+              have := hb.1.1
+              simp [ce, utf8.second, UInt8.le_iff_toNat_le] at this
+              exact this.1
+            omega
+          · decide
+        · decide
+      · decide
+
+theorem utf8.decode_lt_0x80_iff (s : Bytes) (hs : 0 < s.length) :
+    (utf8.decode s).1 < 0x80 ↔ s[0]! < 0x80 := by
+  cases s with
+  | nil => simp at hs
+  | cons c t =>
+    simp only [getElem!_zero_cons, utf8.decode]
+    by_cases h : c < 0x80
+    · simp only [utf8.rest_ascii c t h, h, iff_true]
+      have : c.toNat < 128 := by simpa [UInt8.lt_iff_toNat_lt] using h
+      rw [Int32.lt_iff_toInt_lt, int32_ofNat_toInt _ (by omega)]
+      simp; omega
+    · have := utf8.rest_ge c t h
+      simp only [h, iff_false, Int32.lt_iff_toInt_lt, Int32.reduceToInt]; omega
+
+/-- The first rune as Go code reads it by hand: the byte where it is ASCII, else decoded. -/
+theorem utf8.first_rune (s : Bytes) (hs : 0 < s.length) :
+    (if Int32.ofNat s[0]!.toNat > 127 then utf8.DecodeRuneInString s else (Int32.ofNat s[0]!.toNat, 1))
+      = ((utf8.decode s).1, Int64.ofNat (utf8.decode s).2) := by
+  split
+  · rfl
+  · rename_i h
+    have hb := s[0]!.toNat_lt
+    have : s[0]! < 0x80 := by
+      rw [UInt8.lt_iff_toNat_lt]
+      rw [gt_iff_lt, Int32.lt_iff_toInt_lt, Int32.toInt_ofNat_of_lt (by omega)] at h
+      simp at h ⊢; omega
+    rw [utf8.decode_ascii s hs this]; rfl
+
+/-- An ASCII rune was read from that byte. -/
+theorem utf8.byte_eq_of_decode (s : Bytes) (hs : 0 < s.length) (b : UInt8) (hb : b < 0x80)
+    (h : (utf8.decode s).1 = Int32.ofNat b.toNat) : s[0]! = b := by
+  have hb' : b.toNat < 128 := by simpa [UInt8.lt_iff_toNat_lt] using hb
+  have h1 : s[0]! < 0x80 := by
+    apply (utf8.decode_lt_0x80_iff s hs).mp
+    rw [h, Int32.lt_iff_toInt_lt, int32_ofNat_toInt _ (by omega)]
+    simp; omega
+  have h2 : s[0]!.toNat < 128 := by simpa [UInt8.lt_iff_toNat_lt] using h1
+  rw [utf8.decode_ascii s hs h1] at h
+  have := congrArg Int32.toInt h
+  simp only [] at this
+  rw [int32_ofNat_toInt _ (by omega), int32_ofNat_toInt _ (by omega)] at this
+  exact UInt8.toNat_inj.mp (by omega)
+
+/-! ## The last rune does not cut into the first -/
+
+/-- A sequence of more than one byte does not start with a continuation byte. -/
+private theorem rest_lead (c : UInt8) (s : Bytes) (h : 1 ≤ (utf8.rest c s).2) : c &&& 0xC0 ≠ 0x80 := by
+  have hc : 0xC2 ≤ c.toNat := by
+    unfold utf8.rest at h; simp only [] at h
+    repeat' split at h
+    all_goals first
+      | (simp at h; done)
+      | (simp_all [UInt8.le_iff_toNat_le]; done)
+      | (simp_all [UInt8.le_iff_toNat_le]; omega)
+  set_option maxRecDepth 100000 in
+  have key : ∀ n : Fin 256, 0xC2 ≤ n.val → UInt8.ofNat n.val &&& 0xC0 ≠ 0x80 := by decide
+  have := key ⟨c.toNat, c.toNat_lt⟩ hc
+  simpa using this
+
+/-- A byte of a sequence after its first is a continuation byte. -/
+private theorem rest_tail (c : UInt8) (s : Bytes) (i : Nat) (h : i < (utf8.rest c s).2) :
+    utf8.cont (s.getD i 0) = true := by
+  unfold utf8.rest at h; simp only [] at h
+  repeat' split at h
+  all_goals try (simp at h; done)
+  · rename_i hb
+    have : i = 0 := by simp at h; omega
+    subst this; simpa using hb
+  · rename_i hb
+    simp only [Bool.and_eq_true] at hb
+    have : i = 0 ∨ i = 1 := by simp at h; omega
+    rcases this with rfl | rfl
+    · simpa using second_cont _ _ hb.1
+    · simpa using hb.2
+  · rename_i hb
+    simp only [Bool.and_eq_true] at hb
+    have : i = 0 ∨ i = 1 ∨ i = 2 := by simp at h; omega
+    rcases this with rfl | rfl | rfl
+    · simpa using second_cont _ _ hb.1.1
+    · simpa using hb.1.2
+    · simpa using hb.2
+
+private theorem cont_and (b : UInt8) (h : utf8.cont b = true) : b &&& 0xC0 = 0x80 := by
+  have hb := cont_toNat b h
+  set_option maxRecDepth 100000 in
+  have key : ∀ n : Fin 256, 128 ≤ n.val → n.val ≤ 191 → UInt8.ofNat n.val &&& 0xC0 = 0x80 := by decide
+  have := key ⟨b.toNat, b.toNat_lt⟩ hb.1 hb.2
+  simpa using this
+
+/-- Where s holds more than one rune, its last rune starts after its first one
+ends. True of any bytes, valid UTF-8 or not. -/
+theorem utf8.decode_add_decodeLast_le (s : Bytes) (h : (utf8.decode s).2 < s.length) :
+    (utf8.decode s).2 + (utf8.decodeLast s).2 ≤ s.length := by
+  unfold utf8.decodeLast; simp only []
+  split
+  · omega
+  · split
+    · simp; omega
+    · split
+      · rename_i he
+        have hst := utf8.lastStart_le s (s.length - 4) (s.length - 1)
+        generalize utf8.lastStart s (s.length - 4) (s.length - 1) = st at *
+        have e1 : (s.drop st).take (s.length - st) = s.drop st := by
+          apply List.take_of_length_le; simp
+        rw [e1] at he ⊢
+        -- one byte, or a sequence that starts with a lead byte
+        cases hd : s.drop st with
+        | nil => simp at hd; omega
+        | cons c t =>
+          rw [hd] at he
+          have hc1 : (utf8.decode (c :: t)).2 = (utf8.rest c t).2 + 1 := rfl
+          by_cases hw : (utf8.rest c t).2 = 0
+          · omega
+          · have hlead := rest_lead c t (by omega)
+            cases s with
+            | nil => simp at h
+            | cons a u =>
+              have ha1 : (utf8.decode (a :: u)).2 = (utf8.rest a u).2 + 1 := rfl
+              rw [hc1] at he ⊢
+              rw [ha1] at h ⊢
+              rcases Nat.eq_zero_or_pos st with h0 | h0
+              · exfalso
+                subst h0
+                simp at hd
+                obtain ⟨rfl, rfl⟩ := hd
+                simp at he h; omega
+              · by_cases hlt : (utf8.rest a u).2 + 1 ≤ st
+                · omega
+                · exfalso
+                  have hc := rest_tail a u (st - 1) (by omega)
+                  have : u.getD (st - 1) 0 = c := by
+                    have h1 : (a :: u)[st]? = some c := by
+                      rw [← List.head?_drop, hd]; rfl
+                    have h2 : (a :: u)[st]? = u[st - 1]? := by
+                      cases st with
+                      | zero => omega
+                      | succ n => simp
+                    rw [List.getD_eq_getElem?_getD, ← h2, h1]; rfl
+                  rw [this] at hc
+                  exact hlead (cont_and c hc)
+      · have := (utf8.decode_width s).2.2 (by intro e; subst e; simp at h)
+        simp; omega
+
+/-- Where s is one rune, DecodeLastRune takes all of it. -/
+theorem utf8.decodeLast_of_decode_eq (s : Bytes) (h : (utf8.decode s).2 = s.length) :
+    (utf8.decodeLast s).2 = s.length := by
+  cases s with
+  | nil => simp [utf8.decodeLast]
+  | cons c t =>
+    simp only [utf8.decode, List.length_cons, Nat.add_right_cancel_iff] at h
+    have h3 := utf8.rest_le_three c t
+    unfold utf8.decodeLast; simp only [List.length_cons, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel]
+    split
+    · rename_i ha
+      cases ht : t.length with
+      | zero => rfl
+      | succ n =>
+        exfalso
+        have hc := rest_tail c t n (by omega)
+        have := cont_toNat _ hc
+        rw [ht] at ha
+        simp only [List.getD_cons_succ, UInt8.lt_iff_toNat_lt, UInt8.reduceToNat] at ha
+        omega
+    · have hs : utf8.lastStart (c :: t) (t.length + 1 - 4) t.length = 0 := by
+        have l0 : t.length + 1 - 4 = 0 := by omega
+        rw [l0]
+        have : ∀ j, j ≤ t.length → utf8.lastStart (c :: t) 0 j = 0 := by
+          intro j
+          induction j with
+          | zero => simp [utf8.lastStart]
+          | succ j ih =>
+            intro hj
+            cases j with
+            | zero => simp [utf8.lastStart]
+            | succ k =>
+              have hc := cont_and _ (rest_tail c t k (by omega))
+              have : utf8.lastStart (c :: t) 0 (k + 1 + 1) = utf8.lastStart (c :: t) 0 (k + 1) := by
+                rw [utf8.lastStart]
+                simp only [Nat.not_lt_zero, ite_false, List.getD_cons_succ, hc, bne_self_eq_false, Bool.false_eq_true]
+              rw [this]; exact ih (by omega)
+        exact this _ (Nat.le_refl _)
+      rw [hs]
+      simp [utf8.decode, h]
+
+/-- Decoding a prefix that holds the whole first rune gives the same rune. -/
+theorem utf8.decode_take (s : Bytes) (n : Nat) (h : (utf8.decode s).2 ≤ n) (hn : 0 < n) :
+    utf8.decode (s.take n) = utf8.decode s := by
+  cases s with
+  | nil => simp
+  | cons c t =>
+    cases n with
+    | zero => omega
+    | succ m =>
+      simp only [utf8.decode, Nat.add_le_add_iff_right] at h
+      have key : utf8.rest c (t.take m) = utf8.rest c t := by
+        have h3 := utf8.rest_le_three c t
+        revert h
+        match m, t with
+        | 0, [] | 1, [] | 2, [] | _ + 3, [] => simp
+        | 0, [a] | 1, [a] | 2, [a] | _ + 3, [a] => unfold utf8.rest; simp only [List.take_succ_cons, List.take_zero, List.take_nil] <;> (repeat' split) <;> simp_all
+        | 0, [a, b] | 1, [a, b] | 2, [a, b] | _ + 3, [a, b] => unfold utf8.rest; simp only [List.take_succ_cons, List.take_zero, List.take_nil] <;> (repeat' split) <;> simp_all
+        | 0, a :: b :: d :: u | 1, a :: b :: d :: u | 2, a :: b :: d :: u | _ + 3, a :: b :: d :: u =>
+          unfold utf8.rest; simp only [List.take_succ_cons, List.take_zero] <;> (repeat' split) <;> simp_all
+      simp only [List.take_succ_cons, utf8.decode, key]
+
+/-- t is s with runes perhaps trimmed off its end, the first rune kept whole
+unless all is gone. -/
+def utf8.Trimmed (s t : Bytes) : Prop :=
+  t = s.take t.length ∧ (t = [] ∨ (utf8.decode t = utf8.decode s ∧ (utf8.decode s).2 ≤ t.length))
+
+theorem utf8.Trimmed.refl (s : Bytes) : utf8.Trimmed s s := by
+  refine ⟨by simp, Or.inr ⟨rfl, (utf8.decode_width s).1⟩⟩
+
+/-- One more `t = t[:len(t)-size]` after DecodeLastRune keeps it so. -/
+theorem utf8.Trimmed.step {s t : Bytes} (h : utf8.Trimmed s t) :
+    utf8.Trimmed s (t.take (t.length - (utf8.decodeLast t).2)) := by
+  obtain ⟨hp, hc⟩ := h
+  generalize hu : t.take (t.length - (utf8.decodeLast t).2) = u
+  have hul : u.length = t.length - (utf8.decodeLast t).2 := by rw [← hu]; simp
+  have hut : u = t.take u.length := by rw [hul, hu]
+  have hus : u = s.take u.length := by
+    have : u.length ≤ t.length := by omega
+    calc u = t.take u.length := hut
+      _ = (s.take t.length).take u.length := by rw [← hp]
+      _ = s.take u.length := by rw [List.take_take, Nat.min_eq_left this]
+  refine ⟨hus, ?_⟩
+  rcases hc with rfl | ⟨hd, hle⟩
+  · left; simpa using hu.symm
+  · by_cases hu0 : u = []
+    · exact Or.inl hu0
+    right
+    have hupos : 0 < u.length := by
+      rcases u with _ | ⟨a, b⟩
+      · exact absurd rfl hu0
+      · simp
+    rcases Nat.lt_or_ge (utf8.decode t).2 t.length with hlt | hge
+    · have := utf8.decode_add_decodeLast_le t hlt
+      rw [hd] at this
+      refine ⟨?_, by omega⟩
+      rw [hut, utf8.decode_take t _ (by rw [hd]; omega) hupos, hd]
+    · have := utf8.decodeLast_of_decode_eq t (by have := (utf8.decode_width t).1; omega)
+      omega
+
+/-- What a loop needs that trims the end of a string whose first rune was read
+before it: the string is empty, or still holds that rune. -/
+theorem utf8.Trimmed.first {s t : Bytes} (h : utf8.Trimmed s t) (ht : t ≠ []) :
+    utf8.decode t = utf8.decode s ∧ (utf8.decode s).2 ≤ t.length :=
+  h.2.resolve_left ht
+
+theorem utf8.Trimmed.length_le {s t : Bytes} (h : utf8.Trimmed s t) : t.length ≤ s.length := by
+  have := congrArg List.length h.1
+  simp at this; omega
+
+/-! ## Widths as Go's int -/
+
+theorem utf8.DecodeRuneInString_width (s : Bytes) :
+    (utf8.DecodeRuneInString s).2.toInt = (utf8.decode s).2 ∧ (utf8.decode s).2 ≤ s.length ∧
+      (s ≠ [] → 1 ≤ (utf8.decode s).2) := by
+  have h := utf8.decode_width s
+  exact ⟨i64_ofNat _ (by omega), h.1, h.2.2⟩
+
+theorem utf8.DecodeLastRuneInString_width (s : Bytes) (hs : 0 < s.length) :
+    (utf8.DecodeLastRuneInString s).2.toInt = (utf8.decodeLast s).2 ∧ (utf8.decodeLast s).2 ≤ s.length ∧
+      1 ≤ (utf8.decodeLast s).2 := by
+  have h := utf8.decodeLast_width s hs
+  have : (utf8.decodeLast s).2 ≤ 4 := by
+    unfold utf8.decodeLast; simp only []
+    split
+    · simp
+    · split
+      · simp
+      · split
+        · exact (utf8.decode_width _).2.1
+        · simp
+  exact ⟨i64_ofNat _ (by omega), h⟩
+
+/-- An ASCII first byte is left by trimming the last rune. -/
+theorem utf8.decodeLast_ascii_first (s : Bytes) (hs : 1 < s.length) (h0 : s[0]! < 0x80) :
+    (utf8.decodeLast s).2 + 1 ≤ s.length := by
+  have hd := utf8.decode_ascii s (by omega) h0
+  have := utf8.decode_add_decodeLast_le s (by rw [hd]; simpa using hs)
+  rw [hd] at this; simp only [] at this; omega
+
+/-! ## utf8.runes -/
+
+theorem utf8.runes_nil : utf8.runes [] = [] := by simp [utf8.runes, utf8.pieces]
+
+theorem utf8.runes_cons (c : UInt8) (s : Bytes) :
+    utf8.runes (c :: s) = (utf8.decode (c :: s)).1 :: utf8.runes ((c :: s).drop (utf8.decode (c :: s)).2) := by
+  simp [utf8.runes, utf8.pieces, utf8.decode]
+
+theorem utf8.runes_ascii_append (a b : Bytes) (h : ∀ c ∈ a, c < 0x80) :
+    utf8.runes (a ++ b) = a.map (fun c => Int32.ofNat c.toNat) ++ utf8.runes b := by
+  induction a with
+  | nil => rfl
+  | cons c t ih =>
+    have hc := h c (by simp)
+    rw [List.cons_append, utf8.runes_cons]
+    simp only [utf8.decode, utf8.rest_ascii c (t ++ b) hc, Nat.zero_add, List.drop_succ_cons, List.drop_zero,
+      List.map_cons, List.cons_append]
+    rw [ih (fun x hx => h x (by simp [hx]))]
+
+theorem utf8.runes_ascii (s : Bytes) (h : ∀ c ∈ s, c < 0x80) :
+    utf8.runes s = s.map (fun c => Int32.ofNat c.toNat) := by
+  have := utf8.runes_ascii_append s [] h
+  simpa [utf8.runes_nil] using this
+
+private theorem u8 (n : Nat) (h : n < 256) : (UInt8.ofNat n).toNat = n := by
+  simp; omega
+
+/-- A valid code point, written and then decoded, is itself, whatever follows. -/
+theorem utf8.decode_encode (r : Int32) (hr : utf8.ValidRune r = true) (t : Bytes) :
+    utf8.decode (utf8.encode r ++ t) = (r, (utf8.encode r).length) := by
+  have hv : (0 ≤ r.toInt ∧ r.toInt < 0xD800) ∨ (0xDFFF < r.toInt ∧ r.toInt ≤ 0x10FFFF) := by
+    simpa [utf8.ValidRune, Int32.lt_iff_toInt_lt, Int32.le_iff_toInt_le] using hr
+  have h0 : ¬ r < 0 := by
+    rw [Int32.lt_iff_toInt_lt]; simp; omega
+  obtain ⟨c, hc⟩ : ∃ c : Nat, r.toInt = c := ⟨r.toInt.toNat, by omega⟩
+  have hr' : r = Int32.ofNat c := by
+    apply Int32.toInt_inj.mp
+    rw [hc, int32_ofNat_toInt c (by omega)]
+  have hs : (decide (55296 ≤ c) && decide (c ≤ 57343)) = false := by
+    simp; omega
+  unfold utf8.encode; simp only [h0, ite_false, hc, Int.toNat_natCast, hs, Bool.false_eq_true]
+  rw [hr']
+  split
+  · rename_i h1
+    have e : (UInt8.ofNat c).toNat = c := u8 _ (by omega)
+    have : UInt8.ofNat c < 0x80 := by rw [UInt8.lt_iff_toNat_lt, e]; simpa using h1
+    simp [utf8.decode, utf8.rest_ascii _ _ this, e]
+  split
+  · rename_i h1 h2
+    have e0 : (UInt8.ofNat (192 + c / 64)).toNat = 192 + c / 64 := u8 _ (by omega)
+    have e1 : (UInt8.ofNat (128 + c % 64)).toNat = 128 + c % 64 := u8 _ (by omega)
+    have a : ¬ UInt8.ofNat (192 + c / 64) < 0x80 := by rw [UInt8.lt_iff_toNat_lt, e0]; simp; omega
+    have b : (0xC2 ≤ UInt8.ofNat (192 + c / 64) && UInt8.ofNat (192 + c / 64) ≤ 0xDF) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have d : utf8.cont (UInt8.ofNat (128 + c % 64)) = true := by
+      simp only [utf8.cont, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e1, UInt8.reduceToNat]; omega
+    simp only [List.cons_append, List.nil_append, utf8.decode, utf8.rest, a, ite_false, b, ite_true, d, e0, e1,
+      List.length_cons, List.length_nil, Prod.mk.injEq]
+    refine ⟨congrArg _ (by omega), trivial⟩
+  split
+  · rename_i h1 h2 h3
+    have e0 : (UInt8.ofNat (224 + c / 4096)).toNat = 224 + c / 4096 := u8 _ (by omega)
+    have e1 : (UInt8.ofNat (128 + c / 64 % 64)).toNat = 128 + c / 64 % 64 := u8 _ (by omega)
+    have e2 : (UInt8.ofNat (128 + c % 64)).toNat = 128 + c % 64 := u8 _ (by omega)
+    have a : ¬ UInt8.ofNat (224 + c / 4096) < 0x80 := by rw [UInt8.lt_iff_toNat_lt, e0]; simp; omega
+    have b : (0xC2 ≤ UInt8.ofNat (224 + c / 4096) && UInt8.ofNat (224 + c / 4096) ≤ 0xDF) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have b' : (0xE0 ≤ UInt8.ofNat (224 + c / 4096) && UInt8.ofNat (224 + c / 4096) ≤ 0xEF) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have d : utf8.second (UInt8.ofNat (224 + c / 4096)) (UInt8.ofNat (128 + c / 64 % 64)) = true := by
+      unfold utf8.second utf8.cont
+      simp only [← UInt8.toNat_inj, UInt8.le_iff_toNat_le, e0, e1, UInt8.reduceToNat]
+      repeat' split
+      all_goals simp only [Bool.and_eq_true, decide_eq_true_eq]
+      all_goals omega
+    have f : utf8.cont (UInt8.ofNat (128 + c % 64)) = true := by
+      simp only [utf8.cont, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e2, UInt8.reduceToNat]; omega
+    simp only [List.cons_append, List.nil_append, utf8.decode, utf8.rest, a, ite_false, b, b', Bool.false_eq_true, ite_true,
+      d, f, Bool.and_self, e0, e1, e2, List.length_cons, List.length_nil, Prod.mk.injEq]
+    refine ⟨congrArg _ (by omega), trivial⟩
+  split
+  · rename_i h1 h2 h3 h4
+    have e0 : (UInt8.ofNat (240 + c / 262144)).toNat = 240 + c / 262144 := u8 _ (by omega)
+    have e1 : (UInt8.ofNat (128 + c / 4096 % 64)).toNat = 128 + c / 4096 % 64 := u8 _ (by omega)
+    have e2 : (UInt8.ofNat (128 + c / 64 % 64)).toNat = 128 + c / 64 % 64 := u8 _ (by omega)
+    have e3 : (UInt8.ofNat (128 + c % 64)).toNat = 128 + c % 64 := u8 _ (by omega)
+    have a : ¬ UInt8.ofNat (240 + c / 262144) < 0x80 := by rw [UInt8.lt_iff_toNat_lt, e0]; simp; omega
+    have b : (0xC2 ≤ UInt8.ofNat (240 + c / 262144) && UInt8.ofNat (240 + c / 262144) ≤ 0xDF) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have b' : (0xE0 ≤ UInt8.ofNat (240 + c / 262144) && UInt8.ofNat (240 + c / 262144) ≤ 0xEF) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have b'' : (0xF0 ≤ UInt8.ofNat (240 + c / 262144) && UInt8.ofNat (240 + c / 262144) ≤ 0xF4) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e0, UInt8.reduceToNat]; omega
+    have d : utf8.second (UInt8.ofNat (240 + c / 262144)) (UInt8.ofNat (128 + c / 4096 % 64)) = true := by
+      unfold utf8.second utf8.cont
+      simp only [← UInt8.toNat_inj, UInt8.le_iff_toNat_le, e0, e1, UInt8.reduceToNat]
+      repeat' split
+      all_goals simp only [Bool.and_eq_true, decide_eq_true_eq]
+      all_goals omega
+    have f : utf8.cont (UInt8.ofNat (128 + c / 64 % 64)) = true := by
+      simp only [utf8.cont, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e2, UInt8.reduceToNat]; omega
+    have g : utf8.cont (UInt8.ofNat (128 + c % 64)) = true := by
+      simp only [utf8.cont, Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le, e3, UInt8.reduceToNat]; omega
+    simp only [List.cons_append, List.nil_append, utf8.decode, utf8.rest, a, ite_false, b, b', b'', Bool.false_eq_true,
+      ite_true, d, f, g, Bool.and_self, e0, e1, e2, e3, List.length_cons, List.length_nil, Prod.mk.injEq]
+    refine ⟨congrArg _ (by omega), trivial⟩
+  · omega
+
+theorem utf8.runes_encode_append (r : Int32) (hr : utf8.ValidRune r = true) (t : Bytes) :
+    utf8.runes (utf8.encode r ++ t) = r :: utf8.runes t := by
+  have hd := utf8.decode_encode r hr t
+  have hl := (utf8.length_encode r).1
+  cases h : utf8.encode r ++ t with
+  | nil => simp at h; rw [h.1] at hl; simp at hl
+  | cons c u =>
+    rw [utf8.runes_cons, ← h, hd]
+    simp
+
+theorem utf8.runes_encodeRunes (rs : List Int32) (h : ∀ r ∈ rs, utf8.ValidRune r = true) :
+    utf8.runes (utf8.encodeRunes rs) = rs := by
+  induction rs with
+  | nil => simp [utf8.encodeRunes_nil, utf8.runes_nil]
+  | cons r t ih =>
+    rw [utf8.encodeRunes_cons, utf8.runes_encode_append r (h r (by simp)), ih (fun x hx => h x (by simp [hx]))]
 
 end Whisker

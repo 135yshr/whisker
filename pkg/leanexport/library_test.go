@@ -102,7 +102,7 @@ func TestAGoPackageWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 // gives a name the library does not declare keeps the import.
 func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"check_eq_false_iff", "whisker_tactic"} {
+	for _, id := range []string{"check_eq_false_iff", "whisker_tactic", "slice_ok"} {
 		r := export(t, "fn f(x Bool) Bool\n  ensures \""+id+"\": result == x\n{\n  x\n}\n", withTheorems)
 		if strings.Contains(r.Source, "import Whisker") || len(r.Theorems) != 1 || r.Theorems[0].Name != id {
 			t.Errorf("%s: theorems %v, skipped %v, got:\n%s", id, r.Theorems, r.Skipped, r.Source)
@@ -127,7 +127,7 @@ func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	}
 	for module, want := range map[string][]string{
 		leanlib.Module:    leanlib.Names,
-		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.StdNames),
+		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.IndexNames, leanlib.StdNames),
 		leanlib.RunModule: slices.Concat([]string{"Defect", "instDecidableEqDefect", "instReprDefect"}, leanlib.RunNames),
 	} {
 		namesOf(t, lean, module, slices.Clone(want))
