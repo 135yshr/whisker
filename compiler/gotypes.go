@@ -205,6 +205,12 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 	default:
 		m.Kind = types.GoVarMember
 		m.Type = convertGoType(obj.Type())
+		// Reading it runs what names the keys of a map it holds.
+		if g.effects != nil && g.reader != nil && g.reader.InModule(path) && mayHoldMap(obj.Type(), map[gotypes.Type]bool{}) {
+			if effect := g.effects.Converted(path, pick); effect != nil {
+				m.Effect = effect.Error()
+			}
+		}
 		// A sentinel error of the module never changes, and is read as its
 		// message. Any other error variable is a value of Go's, as it was.
 		if g.reader != nil && g.reader.InModule(path) && implementsError(obj.Type()) {
@@ -397,4 +403,30 @@ func (l *exportLoader) open(path string) (io.ReadCloser, error) {
 // unavailable marks err as a package that could not be read, keeping the cause.
 func unavailable(err error) error {
 	return fmt.Errorf("%w: %w", types.ErrGoUnavailable, err)
+}
+
+// mayHoldMap reports whether a value of type t may hold a map, itself or
+// behind an interface.
+func mayHoldMap(t gotypes.Type, seen map[gotypes.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *gotypes.Map, *gotypes.Interface:
+		return true
+	case *gotypes.Pointer:
+		return mayHoldMap(u.Elem(), seen)
+	case *gotypes.Slice:
+		return mayHoldMap(u.Elem(), seen)
+	case *gotypes.Array:
+		return mayHoldMap(u.Elem(), seen)
+	case *gotypes.Struct:
+		for f := range u.Fields() {
+			if f.Exported() && mayHoldMap(f.Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
 }

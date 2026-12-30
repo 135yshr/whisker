@@ -381,51 +381,73 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// What a call gives is converted to a Whisker value, and may be passed to
-// other Go: the methods that say what it is as a text are run then, or by
-// what it is passed to, and are judged with the function.
-func TestTheTextMethodsOfWhatIsGivenAreJudged(t *testing.T) {
-	const loud = `import ("fmt"; "os")
+// What a call gives is converted to a Whisker value by the bridge, which runs
+// Error of a trailing error, what fmt runs of a map key, and what fmt runs of
+// a value panicked with. Those are judged with the function, and no other
+// method is.
+func TestWhatTheBridgeRunsIsJudged(t *testing.T) {
+	const loud = `import ("container/list"; "container/ring"; "errors"; "fmt"; "io/fs"; "net/url"; "os"; "strconv")
 type S struct{}
 func (S) String() string { os.Create("x"); return "" }
 type E struct{}
 func (*E) Error() string { os.Create("x"); return "" }
+type K struct{ V S }
 var _ = fmt.Sprint
+var _ = errors.New
+var _ *list.List
+var _ *ring.Ring
+var _ fs.FileInfo
+var _ *url.URL
+var _ = strconv.Itoa
 `
 	for name, src := range map[string]string{
-		"a Stringer":                `func F(s string) fmt.Stringer { return S{} }`,
-		"any":                       `func F(s string) any { return S{} }`,
-		"the type itself":           `func F(s string) S { return S{} }`,
-		"a pointer to it":           `func F(s string) *S { return nil }`,
-		"a part of a struct":        "type R struct{ V fmt.Stringer }\n" + `func F(s string) R { return R{S{}} }`,
-		"the key of a map":          `func F(s string) map[S]int { return map[S]int{{}: 1} }`,
-		"an error":                  `func F(s string) error { return &E{} }`,
-		"an error beside a value":   `func F(s string) (int, error) { return 0, &E{} }`,
-		"an error of its own type":  `func F(s string) (int, *E) { return 0, &E{} }`,
-		"what a panic is given":     `func F(s string) int { if s == "" { panic(S{}) }; return 0 }`,
-		"an error a panic is given": `func F(s string) int { var err error = &E{}; if s == "" { panic(err) }; return 0 }`,
+		"the key of a map":            `func F(s string) map[S]int { return map[S]int{{}: 1} }`,
+		"the field of a key":          `func F(s string) map[K]int { return nil }`,
+		"a key behind any":            `func F(s string) any { return map[S]int{{}: 1} }`,
+		"a key of an interface":       `func F(s string) map[fmt.Stringer]int { return map[fmt.Stringer]int{S{}: 1} }`,
+		"a key in a struct":           "type R struct{ M []map[S]int }\n" + `func F(s string) *R { return nil }`,
+		"an error":                    `func F(s string) error { return &E{} }`,
+		"an error beside a value":     `func F(s string) (int, error) { return 0, &E{} }`,
+		"an error of its own type":    `func F(s string) (int, *E) { return 0, &E{} }`,
+		"what a panic is given":       `func F(s string) int { if s == "" { panic(S{}) }; return 0 }`,
+		"an error a panic is given":   `func F(s string) int { var err error = &E{}; if s == "" { panic(err) }; return 0 }`,
+		"a url.Error":                 `func F(s string) error { return &url.Error{Op: "a", Err: &E{}} }`,
+		"a url.Error beside a value":  `func F(s string) (int, *url.Error) { return 0, &url.Error{Op: "a", Err: &E{}} }`,
+		"a strconv.NumError":          `func F(s string) error { return &strconv.NumError{Func: "a", Err: &E{}} }`,
+		"a fs.PathError":              `func F(s string) (int, error) { return 0, &fs.PathError{Op: "a", Err: &E{}} }`,
+		"a panic of a url.Error":      `func F(s string) int { if s == "" { panic(&url.Error{Op: "a", Err: &E{}}) }; return 0 }`,
+		"a panic of a list element":   `func F(s string) int { if s == "" { panic(list.Element{Value: S{}}) }; return 0 }`,
+		"a panic of a ring":           `func F(s string) int { if s == "" { panic(ring.Ring{Value: S{}}) }; return 0 }`,
+		"a url.Error inside a struct": "type R struct{ Err *url.Error }\n" + `func F(s string) int { if s == "" { panic(R{&url.Error{Err: &E{}}}) }; return 0 }`,
 	} {
 		a := analyzer(t, map[string]string{"p": loud + src})
 		if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.Error(), "os.Create") {
 			t.Errorf("%s: judged %v", name, effect)
 		}
-		if name != "what a panic is given" && name != "an error a panic is given" && a.Converted("m/p", "F") == nil {
-			t.Errorf("%s: what it gives is not refused", name)
-		}
 	}
-	const quiet = `import ("errors"; "fmt")
+	const quiet = `import ("errors"; "fmt"; "os")
 type S struct{ n int }
-func (s S) String() string { return fmt.Sprintf("s%d", s.n) }
+func (s S) String() string { os.Create("x"); return "" }
+type Held struct{ n int }
+func (h Held) String() string { os.Create("x"); return "" }
+type L []S
+func (l L) String() string { os.Create("x"); return "" }
 type E struct{ At int; Err error }
 func (e *E) Error() string { return fmt.Sprintf("at %d: %v", e.At, "x") }
 func (e *E) Unwrap() error { return e.Err }
 var ErrA = errors.New("a")
 `
 	for name, src := range map[string]string{
-		"a Stringer":     `func F(n int) fmt.Stringer { return S{n} }`,
-		"the type":       `func F(n int) (S, error) { return S{n}, fmt.Errorf("%d: %w", n, ErrA) }`,
-		"an error type":  `func F(n int) error { if n > 0 { return &E{At: n} }; return errors.New("b") }`,
-		"a panic of one": `func F(n int) int { if n > 0 { panic(ErrA) }; panic(fmt.Sprintf("%d", n)) }`,
+		"a Stringer":        `func F(n int) fmt.Stringer { return S{n} }`,
+		"the type":          `func F(n int) (S, error) { return S{n}, fmt.Errorf("%d: %w", n, ErrA) }`,
+		"a value held":      `func F(n int) Held { return Held{n} }`,
+		"a list of them":    `func F(n int) L { return nil }`,
+		"any":               `func F(n int) any { return S{n} }`,
+		"an error type":     `func F(n int) error { if n > 0 { return &E{At: n} }; return errors.New("b") }`,
+		"a panic of one":    `func F(n int) int { if n > 0 { panic(ErrA) }; panic(fmt.Sprintf("%d", n)) }`,
+		"an error not last": `func F(n int) (error, int) { return nil, 0 }`,
+		"an error always nil": "type Bad struct{}\nfunc (Bad) Error() string { os.Create(\"x\"); return \"\" }\n" +
+			`func F(n int) (S, error) { if n > 0 { return S{n}, nil }; return S{}, nil }`,
 	} {
 		a := analyzer(t, map[string]string{"p": quiet + src})
 		if _, effect := a.Func("m/p", "F"); effect != nil {
@@ -433,6 +455,58 @@ var ErrA = errors.New("a")
 		}
 		if effect := a.Converted("m/p", "F"); effect != nil {
 			t.Errorf("%s: what it gives: %v", name, effect)
+		}
+	}
+}
+
+// A value put in an interface field of a standard library struct is in the
+// hands of code that is not read.
+func TestAValueInAStandardStructIsHandedToTheStandardLibrary(t *testing.T) {
+	const loud = `import ("bufio"; "io"; "net/url"; "os"; "strconv")
+type Rd struct{}
+func (Rd) Read(p []byte) (int, error) { os.Create("x"); return 0, io.EOF }
+type Bad struct{}
+func (Bad) Error() string { os.Create("x"); return "" }
+func (Bad) Timeout() bool { os.Create("x"); return false }
+var _ = bufio.NewReader
+var _ = url.Parse
+var _ = strconv.Itoa
+`
+	for name, src := range map[string]string{
+		"a literal":               `func F(s string) int { b, _ := io.ReadAll(&io.LimitedReader{R: Rd{}, N: 10}); return len(b) }`,
+		"a positional literal":    `func F(s string) int { b, _ := io.ReadAll(&io.LimitedReader{Rd{}, 10}); return len(b) }`,
+		"a method of one":         `func F(s string) string { return (&url.Error{Err: Bad{}}).Error() }`,
+		"a method asking another": `func F(s string) bool { return (&url.Error{Err: Bad{}}).Timeout() }`,
+		"of strconv":              `func F(s string) string { return strconv.NumError{Err: Bad{}}.Err.Error() + (&strconv.NumError{Err: Bad{}}).Error() }`,
+		"an assignment":           `func F(s string) int { l := &io.LimitedReader{N: 1}; l.R = Rd{}; b, _ := io.ReadAll(l); return len(b) }`,
+		"new and an assignment":   `func F(s string) int { l := new(io.LimitedReader); l.R, l.N = Rd{}, 1; b, _ := io.ReadAll(l); return len(b) }`,
+		"a literal in a slice":    `func F(s string) int { ls := []io.LimitedReader{{R: Rd{}, N: 1}}; b, _ := io.ReadAll(&ls[0]); return len(b) }`,
+		"a literal in a map":      `func F(s string) int { ls := map[int]*io.LimitedReader{0: {R: Rd{}, N: 1}}; b, _ := io.ReadAll(ls[0]); return len(b) }`,
+		"through a pointer to it": `func F(s string) int { l := &io.LimitedReader{N: 1}; p := &l.R; *p = Rd{}; b, _ := io.ReadAll(l); return len(b) }`,
+		"a field embedded":        "type W struct{ io.LimitedReader }\n" + `func F(s string) int { w := &W{}; w.R, w.N = Rd{}, 1; b, _ := io.ReadAll(&w.LimitedReader); return len(b) }`,
+		"a conversion":            "type M struct{ R io.Reader; N int64 }\n" + `func F(s string) int { m := M{Rd{}, 1}; l := io.LimitedReader(m); b, _ := io.ReadAll(&l); return len(b) }`,
+		"a range into it":         `func F(s string) int { l := &io.LimitedReader{N: 1}; for _, l.R = range []io.Reader{Rd{}} {}; b, _ := io.ReadAll(l); return len(b) }`,
+		"a constructor":           `func F(s string) int { b, _ := bufio.NewReader(Rd{}).ReadByte(); return int(b) }`,
+	} {
+		a := analyzer(t, map[string]string{"p": loud + src})
+		if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.Error(), "os.Create") {
+			t.Errorf("%s: judged %v", name, effect)
+		}
+	}
+	const quiet = `import ("io"; "net/url"; "strings"; "errors")
+var ErrA = errors.New("a")
+var _ io.Reader
+var _ = strings.ToUpper
+var _ = url.Parse
+`
+	for name, src := range map[string]string{
+		"a reader of the library":    `func F(s string) int { b, _ := io.ReadAll(&io.LimitedReader{R: strings.NewReader(s), N: 3}); return len(b) }`,
+		"an error of the library":    `func F(s string) string { return (&url.Error{Op: "a", URL: s, Err: ErrA}).Error() }`,
+		"a struct with no interface": `func F(s string) string { u := url.URL{Path: s}; return u.String() }`,
+	} {
+		a := analyzer(t, map[string]string{"p": quiet + src})
+		if _, effect := a.Func("m/p", "F"); effect != nil {
+			t.Errorf("%s: %v", name, effect)
 		}
 	}
 }

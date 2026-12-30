@@ -556,7 +556,7 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 		return nil, w.effect
 	}
 	w.reach(fn)
-	w.converted(sig)
+	w.converted(fn)
 	w.finish()
 	if w.effect != nil {
 		return nil, w.effect
@@ -565,21 +565,26 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 }
 
 // Converted answers why giving what the function name of the package path
-// gives to the program may have effects, or nil: its Error, String and Format
-// methods are run to make a Whisker value of it, or by Go it is passed to.
-// Func judges this too; it is asked on its own of a function that is read
-// completely.
+// gives to the program may have effects, or nil: the bridge runs some of its
+// methods to make a Whisker value of it (see converted). Func judges this too;
+// it is asked on its own of a function that is read completely, and of a
+// package variable that is read.
 func (a *Analyzer) Converted(path, name string) *Effect {
 	p := a.load(path)
 	if p.err != nil {
 		return &Effect{What: p.err.Error()}
 	}
-	fn, err := p.lookup(name)
-	if err != nil {
-		return &Effect{What: err.Error()}
-	}
 	w := newWalk(a, p)
-	w.converted(fn.Type().(*types.Signature))
+	if v, ok := p.types.Scope().Lookup(name).(*types.Var); ok {
+		w.read(v.Type(), map[types.Type]bool{})
+	} else {
+		fn, err := p.lookup(name)
+		if err != nil {
+			return &Effect{What: err.Error()}
+		}
+		w.converted(fn)
+	}
+	// What is written is not asked: only what the methods run do.
 	w.finish()
 	return w.effect
 }
