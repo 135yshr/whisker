@@ -1280,8 +1280,9 @@ all, check refuses and says so once; -allow-empty makes that a pass.
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -steps <n>             As in verify: how much z3 may do on each question
-                         (default: 50M on integers and Bools alone, and 25M on the
-                         rest)
+                         (default: 50M on integers and Bools alone, 25M on the
+                         rest, and 12M for a contract that fails nothing where not
+                         decided, as verify -h says)
   -timeout <duration>    As in verify: the time z3 may run on each question
                          (default: 30m)
   -no-try                Pass -no-try to verify: a function that is not proved is not run

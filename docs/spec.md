@@ -3786,6 +3786,10 @@ proved fails nothing of it, so z3 is not left long on it. `-steps` gives every q
 many as it says instead, this one's too (raise it where such a contract is not
 decided), in `verify`, `check` and `guard`: `-steps 200M` is 200
 million, and the most is `4294M`.
+Two questions beside the proof have the usual steps, such a contract's too:
+whether any input meets the `requires` of a contract that was proved is given
+the 50 or 25 million, and each search for a branch no input reaches a part of
+them.
 A question z3 gives up on is given up on at the same step each time. How long
 that takes depends on the machine and the question: seconds as a rule, and a
 minute or more for a few that z3 does not decide. Two things z3 is used for prove nothing, and are given less: `prove` looks
@@ -3798,7 +3802,9 @@ Nor do the steps count the memory z3 takes, which a few of them can make
 gigabytes: a text the model builds by adding to itself is one way. Each z3 is
 given 2,048 MB (its `memory_max_size`), several times what the proofs of the
 tests take. A question it needs more for is not decided, as one it runs out of
-steps on is not, and is never proved; the others are asked as ever:
+steps on is not, and is never proved; the others are asked as ever. z3 says the
+same where the machine has less than that to give it, so this line can also
+come of the machine's memory, and another machine may then decide the question:
 
 ```text
 unknown: f (z3 needed more memory than it is given (exit status 101), so it was not decided)
@@ -5891,10 +5897,11 @@ verb or operand, `%w`, a slice passed with `...`, and `Sprint`, `Sprintln`,
 The steps do not bound what z3 takes to work out a long text, so some are
 not translated, and the contract is tried: one a function builds that is
 longer than 65,536 bytes written out (a string added to itself again and
-again); in a function with a buffer, or another of the [forms that are only
-tried where not decided](#contracts-over-go-that-is-only-run), one a loop
-makes of more than one copy of what it carries (a buffer written with its own
-content); and one given to a function of `strings` other than `Contains`,
+again); in a contract that translates a buffer, or another of the [forms that
+are only tried where not decided](#contracts-over-go-that-is-only-run),
+anywhere in it, one a loop makes of more than one copy of what it carries (a
+buffer written with its own content), whichever function the loop is in; and
+one given to a function of `strings` other than `Contains`,
 `HasPrefix`, `HasSuffix`, `Index`, `Cut`, `CutPrefix`, `CutSuffix`,
 `TrimPrefix`, `TrimSuffix` and `Clone` where a part of it is quoted as above.
 These are not all the texts z3 is slow on. Over the others it is stopped by
