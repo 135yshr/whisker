@@ -138,6 +138,11 @@ func TestTypesFromSourceAreTheBuilds(t *testing.T) {
 		}
 	}
 	if out, err := buildTrivialCgo(t); err != nil {
+		// The runners of GitHub have a C compiler: a skip there would hide
+		// that the job set up a wrong one.
+		if os.Getenv("GITHUB_ACTIONS") == "true" && runtime.GOOS == "darwin" {
+			t.Fatalf("cgo does not build here: %v\n%s", err, out)
+		}
 		t.Skipf("cgo cannot build a package here: %v\n%s", err, out)
 	}
 	if got := constant(hostTarget(), "example.com/c", "Answer"); got != "42" {
