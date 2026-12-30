@@ -5113,6 +5113,19 @@ Each is said once, and again only if a later file of the same run reads it
 otherwise. `guard` also says what it read of the revision it compares with
 (`at HEAD: Go module ...`). `run` and `build` say nothing.
 
+##### One version of each package
+
+A file that another imports, and one that a test file tests, is verified on its
+own, with the Go that its own imports and `go.mod` give. The program that
+imports it has the Go of all its files in one build, which may settle on a
+later version of a module: an `@` in one file, or a dependency of another's
+import. What is proved must be what is built, so `verify` and `check` compare,
+for every package outside the standard library that the file is built from, the
+module, version and `replace` it is read from with those of the whole program,
+and fail when one differs, naming both. `export lean` and `prove` refuse such a
+program too. Require that version in `go.mod`, or name it with the same
+`@version` in each file.
+
 ##### Errors held from Go
 
 A Go function whose last result is an `error` gives a `Result[T, error]`. Its

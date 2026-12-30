@@ -80,6 +80,9 @@ func isTestFile(path string) bool {
 // verification is one run of verify.
 type verification struct {
 	modules *moduleNotes
+	// builds are the programs verified so far that import Go, or may be part
+	// of one that does (see sameGo).
+	builds []built
 	// units is how many files the run reports on.
 	units          int
 	z3             string
@@ -510,6 +513,76 @@ func (v *verification) saying(said string) {
 	v.said[said] = true
 }
 
+// built is a program verified and the Go it was built with: the file read, the
+// test file when there is one, and the files it imports, by where they are.
+type built struct {
+	path, shown string
+	// tested is the file that path tests, where the two were read together.
+	tested  string
+	imports []verifyUnit
+	deps    map[string]string
+}
+
+// builtWith records what p was built with (see compiler.GoDeps).
+func (v *verification) builtWith(p program, deps map[string]string) {
+	b := built{path: realPath(p.path), shown: p.path, imports: p.imported, deps: deps}
+	if p.test != nil {
+		b.tested = realPath(inferSourceFile(p.path))
+	}
+	v.builds = append(v.builds, b)
+}
+
+// sameGo refuses a run where a file was proved with other Go than a program it
+// is part of is built with. What is proved of a file that is imported, or
+// tested, is proved in a build of its own, with the versions that build settles
+// on; the program that imports it has all their Go in one build, which may
+// settle on others, and then runs what nothing was proved of.
+func (v *verification) sameGo() {
+	alone := map[string]built{}
+	for _, b := range v.builds {
+		if b.tested == "" {
+			alone[b.path] = b
+		}
+	}
+	for _, whole := range v.builds {
+		var parts []string
+		for _, u := range whole.imports {
+			parts = append(parts, realPath(u.source))
+		}
+		if whole.tested != "" {
+			parts = append(parts, whole.tested)
+		}
+		for _, at := range parts {
+			part, ok := alone[at]
+			if !ok {
+				continue // it could not be read, which has failed the run
+			}
+			if why := differentGo(part.shown, part.deps, whole.shown, whole.deps); why != nil {
+				v.fail(why)
+			}
+		}
+	}
+}
+
+// differentGo says why what is proved of the file part, built with the packages
+// deps, is not proved of the program whole, built with those of wholeDeps, or
+// nil when it has each of them from the same place.
+func differentGo(part string, deps map[string]string, whole string, wholeDeps map[string]string) error {
+	for _, pkg := range slices.Sorted(maps.Keys(deps)) {
+		other, ok := wholeDeps[pkg]
+		if ok && other == deps[pkg] {
+			continue
+		}
+		if !ok {
+			other = "nothing"
+		}
+		return fmt.Errorf("error: %s is proved with other Go than %s is built with: the package %s is from %s for %s, and from %s for %s, so what is proved of %s is not proved of the program\n"+
+			"error: have both read one version: require it in go.mod, or name it with the same @version in each file",
+			part, whole, pkg, deps[pkg], part, other, whole, part)
+	}
+	return nil
+}
+
 // verify proves the functions of p that target answers, and reports them and
 // the types with requires clauses, each as reported says. ok is false when p
 // does not check. The error is one that stops the whole run.
@@ -530,6 +603,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 	}
 	v.modules.say(v.stderr, compiler.GoModulesRead(gp))
+	v.builtWith(p, compiler.GoDeps(gp))
 	// The packages are kept until the proofs are done: the Go functions
 	// they read are built where they were read, to be compared.
 	info, terrs := checker.New(opts...).Check(p.prog)

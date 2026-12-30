@@ -210,6 +210,31 @@ func namedIn(file string, read *linked, names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !named[n] })
 }
 
+// sameGoImported holds the files that file imports to the Go it is built with,
+// as verify does (see sameGo): a theorem is of the file as this program builds
+// it, and the theorems of a file it imports, which are its own export's, are of
+// that file alone.
+func sameGoImported(files *reader, read *linked, file string, deps map[string]string, stderr io.Writer) bool {
+	for _, u := range read.imported {
+		alone, err := files.program(u.source)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return false
+		}
+		gp, release, err := compiler.New(nil).GoPackages(alone.prog, u.source)
+		if err != nil {
+			report(stderr, err)
+			return false
+		}
+		release()
+		if why := differentGo(u.source, compiler.GoDeps(gp), file, deps); why != nil {
+			report(stderr, why)
+			return false
+		}
+	}
+	return true
+}
+
 // exportLeanKeeping is exportLean, answering as well the bytes of the files it
 // read, the program and the Go packages it was checked with, which are kept
 // until release is called: prove builds the Whisker functions from the same
@@ -260,6 +285,9 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 	}
 	new(moduleNotes).say(stderr, compiler.GoModulesRead(gp))
+	if !sameGoImported(ex.files, read, file, compiler.GoDeps(gp), stderr) {
+		return ex, release, false
+	}
 	info, terrs := checker.New(opts...).Check(prog)
 	if len(terrs) > 0 {
 		for _, e := range terrs {

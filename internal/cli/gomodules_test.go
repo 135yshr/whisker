@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/goproxytest"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -53,4 +54,66 @@ func writeTree(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// What is proved is what is built. A file another imports is verified with the
+// Go its own imports give, so one whose program reads another version of a
+// package, by an @ or by a dependency of another import, is refused.
+func TestAFileProvedWithOtherGoThanItsProgramIsRefused(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	needZ3(t)
+	mod := func(path, rest string) string { return "module " + path + "\n\ngo 1.21\n" + rest }
+	lim := func(n string) map[string]string {
+		return map[string]string{
+			"go.mod": mod("example.com/lim", ""),
+			"lim.go": "package lim\n\nconst Max = " + n + "\n\nfunc Clamp(n int) int {\n\tif n > Max {\n\t\treturn Max\n\t}\n\treturn n\n}\n",
+		}
+	}
+	proxy := goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/lim@v1.0.0": lim("10"),
+		"example.com/lim@v1.2.0": lim("30"),
+		"example.com/ulim@v1.0.0": {
+			"go.mod": mod("example.com/ulim", "\nrequire example.com/lim v1.2.0\n"),
+			"u.go":   "package ulim\n\nimport \"example.com/lim\"\n\nfunc Top() int { return lim.Max }\n",
+		},
+	})
+	t.Setenv("GOPROXY", proxy)
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	const lib = "import go \"example.com/lim\"\n\nfn clamp(n Int) Int\n  ensures result <= 10\n{\n  lim.clamp(n)\n}\n"
+	for name, main := range map[string]string{
+		"an @":         "import \"lib\"\nimport go \"example.com/lim@v1.2.0\"\n\nprint(lib.clamp(500))\nprint(lim.max)\n",
+		"a dependency": "import \"lib\"\nimport go \"example.com/ulim\"\n\nprint(lib.clamp(500))\nprint(ulim.top())\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{
+				"go.mod":   "module example.com/app\n\ngo 1.27\n\nrequire example.com/lim v1.0.0\n",
+				"lib.wsk":  lib,
+				"main.wsk": main,
+			})
+			file := filepath.Join(dir, "main.wsk")
+			const want = "the package example.com/lim is from example.com/lim v1.0.0 for "
+			for command, run := range map[string]func() (string, string, int){
+				"check":  func() (string, string, int) { return checkIn(t, file) },
+				"verify": func() (string, string, int) { return verifyIn(t, file) },
+				"export": func() (string, string, int) {
+					var o, e strings.Builder
+					code := runExport([]string{"lean", file}, &o, &e)
+					return o.String(), e.String(), code
+				},
+			} {
+				out, errs, code := run()
+				if code == 0 || !strings.Contains(errs, want) {
+					t.Errorf("%s: code %d, want a refusal saying %q\n%s%s", command, code, want, out, errs)
+				}
+			}
+			if name == "a dependency" {
+				_, errs, _ := checkIn(t, file)
+				if want := "Go module example.com/lim v1.2.0: "; !strings.Contains(errs, want) {
+					t.Errorf("want %q, a dependency read at another version than go.mod requires:\n%s", want, errs)
+				}
+			}
+		})
+	}
 }

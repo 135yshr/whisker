@@ -185,6 +185,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 			return 1, left
 		}
 	}
+	v.sameGo()
 	if v.imports {
 		if path := v.files.changed(); path != "" {
 			v.fail(fmt.Errorf("error: %s changed while it was verified: run verify again", path))
