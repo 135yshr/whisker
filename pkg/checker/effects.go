@@ -112,7 +112,7 @@ func (c *Checker) keptName(fn string) string {
 			if kind == "example" {
 				a = "an"
 			}
-			return fmt.Sprintf("%s, which its name makes %s %s: a name that starts with %s is kept for what the test runner calls, in any file, and counts as having side effects (give the function another name to call it here)", name, a, kind, prefix)
+			return fmt.Sprintf("%s, which its name makes %s %s: a name that starts with %s is kept for what the test runner calls, in any file, and counts as having side effects (give the function another name to call it here)", fn, a, kind, prefix)
 		}
 	}
 	return ""
