@@ -4979,8 +4979,20 @@ print(fmt.sprintf("%s has %d", "whisker", 4))     // whisker has 4
 print(toString(j.marshal({"name": "whisker"})))     // {"name":"whisker"}
 ```
 
-**Versions and side effects.** The version is the toolchain's choice unless the
-path names one with `@`: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`.
+**Versions and side effects.** A path that names a version with `@` reads that
+one: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.0"`. With no `@`,
+a `.wsk` file under a `go.mod` (the first found going up from its directory)
+that requires the module of the package, directly or as `// indirect`, or
+replaces it, reads what that `go.mod` gives: the version it requires, or the
+module or directory it replaces it with, whether or not the program imports a
+package of the `go.mod`'s own module. All of its requirements and replaces are
+then taken, and its `go.sum`, so that Go settles on the versions it does for the
+module; an `@` version, of this import or of another, can still move them, as
+`go get` does. With no `go.mod`, or with one that says nothing of the module,
+the version is the toolchain's choice, the latest release. A `go.mod` that
+would have to be read for this and cannot be is an error, which naming a version
+with `@` avoids. The whisker source tree's own `go.mod` is not used. What was
+read is [said](#go-modules-read).
 A package imported and never called is still imported, for what its `init`
 does, as Go's `import _` is: `import go "image/png"` registers the format.
 
@@ -4992,8 +5004,9 @@ module is the first `go.mod` found going up from the directory of the `.wsk`
 file, so a file in a subdirectory finds the module above it. Its path is read
 from the `module` directive, written on one line or as a block (`module (` and
 the path on a line of its own before `)`), as Go reads it. It is added to the
-build only when the program imports its path or a path below it; a program that
-does not is built exactly as it would be outside any module. An imported path
+build only when the program imports its path or a path below it; for a program
+that does not, only its requirements count (see Versions and side effects
+above). An imported path
 under the module that belongs to another module its `go.mod` requires or
 replaces, such as a nested module with `require example.com/app/sub v0.0.0`
 and `replace example.com/app/sub => ./sub`, is reached through that module, as
@@ -5019,9 +5032,10 @@ packages a Go file there may.) An import that Go would refuse to build, such
 as an `internal` package outside the directory's tree, is an error for
 `whisker check` as well as for the build. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
-module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
-toolchain only when the program imports that module: under any other `go.mod`
-the program is built as it would be outside it. Whisker reads the module and
+module's own directory, and so is its `go.sum`; a module that an import names a
+version of with `@` is not replaced. The `go.mod` is read by the Go toolchain
+only when the program imports that module, or imports with no `@` a path
+outside the standard library. Whisker reads the module and
 never writes to it: no `go.mod`, `go.sum` or other file appears in it, because
 the program is built in a temporary directory. A `go.work` file is not read, and
 neither is a `vendor/` directory; point at the modules this one needs with

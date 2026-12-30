@@ -114,3 +114,119 @@ func TestGoModulesReadSaysTheVersion(t *testing.T) {
 		})
 	}
 }
+
+// An import with no @version under a go.mod that requires or replaces its
+// module reads what that go.mod gives, whether or not the program imports the
+// module of the go.mod. An @version still wins, and with no requirement the
+// latest is read, as with no go.mod.
+func TestGoModulesReadFollowsTheGoMod(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, versionedProxy(t, "versioned", "v1.0.0", "v1.1.0", "v1.2.0"))
+	const (
+		mod      = "module example.com/app\n\ngo 1.27\n"
+		use      = "\nimport go \"example.com/versioned\"\n\nprint(versioned.version())\n"
+		own      = "import go \"example.com/app/calc\"\n" + "import go \"example.com/versioned\"\n\nprint(calc.one() + len(versioned.version()))\n"
+		calc     = "package calc\n\nimport \"example.com/versioned\"\n\nfunc One() int { return len(versioned.Version()) }\n"
+		latest   = "Go module example.com/versioned v1.2.0: chosen by Go, as no @version is given"
+		required = "Go module example.com/versioned v1.0.0: the version that GOMOD requires"
+		local    = "Go module example.com/versioned: replaced by LOCAL, as GOMOD says"
+	)
+	for _, tc := range []struct {
+		name, gomod, source, want, wantErr string
+	}{
+		{name: "required", gomod: mod + "require example.com/versioned v1.0.0\n", source: use, want: required},
+		{name: "indirect", gomod: mod + "require example.com/versioned v1.0.0 // indirect\n", source: use, want: required},
+		{name: "required, the module imported too", gomod: mod + "require example.com/versioned v1.0.0\n", source: own, want: required},
+		{name: "replaced by a directory", gomod: mod + "require example.com/versioned v1.0.0\nreplace example.com/versioned => ./local\n", source: use, want: local},
+		{name: "replaced and not required", gomod: mod + "replace example.com/versioned => ./local\n", source: use, want: local},
+		{name: "replaced by a version", gomod: mod + "require example.com/versioned v1.0.0\nreplace example.com/versioned => example.com/versioned v1.1.0\n", source: use,
+			want: "Go module example.com/versioned v1.0.0: replaced by example.com/versioned v1.1.0, as GOMOD says"},
+		{name: "@ wins", gomod: mod + "require example.com/versioned v1.0.0\n", source: "import go \"example.com/versioned@v1.1.0\"\n\nprint(versioned.version())\n",
+			want: "Go module example.com/versioned v1.1.0: the version that @v1.1.0 names"},
+		{name: "@ wins over a replace", gomod: mod + "require example.com/versioned v1.0.0\nreplace example.com/versioned => ./local\n",
+			source: strings.Replace(own, "versioned\"", "versioned@v1.1.0\"", 1),
+			want:   "Go module example.com/versioned v1.1.0: the version that @v1.1.0 names"},
+		{name: "not required", gomod: mod, source: use, want: latest},
+		{name: "another one required", gomod: mod + "require example.com/other v1.0.0\n", source: use, want: latest},
+		{name: "a go.mod that cannot be read", gomod: mod + "nonsense here\n", source: use, wantErr: "name a version with @"},
+		{name: "a go.mod that cannot be read and @", gomod: mod + "nonsense here\n", source: "import go \"example.com/versioned@v1.0.0\"\n\nprint(versioned.version())\n",
+			want: "Go module example.com/versioned v1.0.0: the version that @v1.0.0 names"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for file, text := range map[string]string{
+				"go.mod":           tc.gomod,
+				"calc/calc.go":     calc,
+				"local/go.mod":     "module example.com/versioned\n\ngo 1.21\n",
+				"local/version.go": "package versioned\n\nfunc Version() string { return \"local\" }\n",
+			} {
+				path := filepath.Join(dir, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			said, err := modulesSaid(t, env, filepath.Join(dir, "p.wsk"), tc.source)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.NewReplacer("GOMOD", filepath.Join(dir, "go.mod"), "LOCAL", filepath.Join(dir, "local")).Replace(tc.want)
+			said = slices.DeleteFunc(said, func(s string) bool { return strings.Contains(s, "own module") })
+			if !slices.Equal(said, []string{want}) {
+				t.Errorf("said %q, want %q", said, want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "go.sum")); err == nil {
+				t.Error("a go.sum was written in the module")
+			}
+		})
+	}
+}
+
+// A module replaced with a directory is read with no import of the go.mod's own
+// module, so a change to it counts as a change to what the program is built of.
+func TestGoSnapshotImportedByAReplacedDirectory(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	dir := t.TempDir()
+	for file, text := range map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\nreplace example.com/dep => ./dep\n",
+		"dep/go.mod":   "module example.com/dep\n\ngo 1.27\n",
+		"dep/dep.go":   "package dep\n",
+		"other/x.wsk":  "",
+		"other/go.txt": "",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := whiskerCompiler()
+	s, err := c.SnapshotGoSources(filepath.Join(dir, "p.wsk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, want := range map[string]bool{
+		"import go \"example.com/dep\"\n":   true,
+		"import go \"example.com/other\"\n": false,
+	} {
+		prog, err := c.parse(source, "p.wsk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.ImportedBy(prog); got != want {
+			t.Errorf("ImportedBy(%q) = %v, want %v", source, got, want)
+		}
+	}
+}

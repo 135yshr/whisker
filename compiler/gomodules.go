@@ -76,9 +76,10 @@ func (c *Compiler) listImports(dir string, paths []string) ([]listedPackage, err
 	}
 }
 
-// modulesRead says which modules the listed imports were read from and why. um
-// is the module of the .wsk file when the program imports it, or nil.
-func (c *Compiler) modulesRead(listed []listedPackage, um *userModule) []GoModule {
+// modulesRead says which modules the listed imports were read from and why. own
+// is the module of the .wsk file when the program imports it, and um its go.mod
+// when its versions are used; either may be nil.
+func (c *Compiler) modulesRead(listed []listedPackage, own, um *userModule) []GoModule {
 	var out []GoModule
 	seen := map[string]bool{}
 	for _, p := range listed {
@@ -98,8 +99,8 @@ func (c *Compiler) modulesRead(listed []listedPackage, um *userModule) []GoModul
 			}
 		}
 		switch {
-		case um != nil && m.Path == um.path:
-			read.Version, read.Why = "", "this program's own module, read from "+um.dir
+		case own != nil && m.Path == own.path:
+			read.Version, read.Why = "", "this program's own module, read from "+own.dir
 		case read.ReplacedBy != "" && um != nil:
 			read.Why = fmt.Sprintf("replaced by %s, as %s says", read.ReplacedBy, um.goMod())
 		case c.pinnedIn(m.Path) != "":
@@ -107,7 +108,7 @@ func (c *Compiler) modulesRead(listed []listedPackage, um *userModule) []GoModul
 		case um != nil && um.requireVersions[m.Path] == m.Version:
 			read.Why = "the version that " + um.goMod() + " requires"
 		case um != nil && um.requireVersions[m.Path] != "":
-			read.Why = fmt.Sprintf("%s requires %s, and another requirement needs this one", um.goMod(), um.requireVersions[m.Path])
+			read.Why = fmt.Sprintf("%s requires %s, and the other requirements and @ versions make it this one", um.goMod(), um.requireVersions[m.Path])
 		default:
 			read.Why = "chosen by Go, as no @version is given"
 		}
