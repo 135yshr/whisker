@@ -471,11 +471,12 @@ func (r *Reader) maxMake(elem types.Type) uint64 {
 // bytes are at most maxAlloc of Go's runtime/malloc.go, 2^48 on a 64-bit
 // target and 2^40 on iOS; of a 32-bit target and WebAssembly they are taken to
 // be at most 2^31 - 1, which the least of them allows. Elements of no size take
-// no memory: of them it is the largest int.
+// no memory, so nothing but the largest int would stop a make of them: the
+// model stops past 2^32 of them, sooner than Go (see also append, which export
+// lean does not write of them).
 func (r *Reader) mostMake(elem types.Type) uint64 {
-	limit, largest := uint64(1<<31-1), uint64(1<<31-1)
+	limit := uint64(1<<31 - 1)
 	if r.word == 64 {
-		largest = 1<<63 - 1
 		switch {
 		case r.cfg.GOARCH == "wasm":
 		case r.cfg.GOOS == "ios" && r.cfg.GOARCH == "arm64":
@@ -486,9 +487,9 @@ func (r *Reader) mostMake(elem types.Type) uint64 {
 	}
 	size := uint64(r.sizes.Sizeof(elem))
 	if size == 0 {
-		return largest
+		return 1 << 32
 	}
-	return min(largest, limit/size)
+	return limit / size
 }
 
 // isBufferName reports whether goType is a pointer to a buffer.

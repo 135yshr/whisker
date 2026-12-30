@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,32 @@ func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
 		[2]string{"lib.Build (-1) 0", "Except.error (Whisker.Defect.index)"},
 		[2]string{"lib.Build 2 2", "Except.error (Whisker.Defect.index)"},
 	)
+}
+
+// A slice of elements that take no memory is as long as Go lets an int be for
+// nothing, and append then wraps its length or panics, so no append to one is
+// written, and a make of one stops past 2^32.
+func TestAGoSliceOfElementsThatTakeNoMemoryDoesNotGrow(t *testing.T) {
+	t.Parallel()
+	const lib = "type E struct{ A [0]int64 }\n\n" +
+		"func One(n int) int {\n\tvar e E\n\txs := make([]E, n)\n\txs = append(xs, e)\n\treturn len(xs)\n}\n\n" +
+		"func grown(xs []E) int {\n\tvar e E\n\txs = append(xs, e)\n\treturn len(xs)\n}\n\n" +
+		"func Handed(n int) int { return grown(make([]E, n)) }\n\n" +
+		"func Arrays(n int) int {\n\txs := make([][0]int, 0)\n\tfor i := 0; i < n; i++ {\n\t\txs = append(xs, [0]int{})\n\t}\n\treturn len(xs)\n}\n\n" +
+		"func Long(n int) int { return len(make([]E, n)) }\n"
+	skipped := exportGo(t, lib, "fn one(n Int) Int { lib.one(n) }\n\nfn handed(n Int) Int { lib.handed(n) }\n\nfn arrays(n Int) Int { lib.arrays(n) }\n")
+	why := fmt.Sprint(skipped.Skipped)
+	for _, fn := range []string{"lib.One", "lib.grown", "lib.Arrays"} {
+		if !strings.Contains(why, fn) {
+			t.Errorf("%s is written: %s", fn, why)
+		}
+	}
+	if n := strings.Count(why, "append to a slice of elements that take no memory"); n != 3 {
+		t.Errorf("%d of 3 appends skipped: %s", n, why)
+	}
+	r := exportGo(t, lib, "fn long(n Int) Int { lib.long(n) }\n")
+	wants(t, r, "n.toInt > 4294967296 then .error .index")
+	leanEvals(t, r.Source, [2]string{"lib.Long 4294967297", "Except.error (Whisker.Defect.index)"})
 }
 
 // Past 2^32 elements Go still makes a slice, and so does the model: up to what

@@ -2485,7 +2485,10 @@ Three tools use contracts:
   and WebAssembly, so `n <= 281474976710656` for a `[]bool` on `amd64` say;
   `make([]T, n, c)` is the same, with `.error .index` also where `n` is more
   than `c` or `c` is too long. Running out of memory below that is outside the
-  model, as it is for a Whisker program. `verify` asks more of a `make`, at
+  model, as it is for a Whisker program. A slice of elements that take no memory
+  (`struct{ A [0]int64 }`) could be as long as an `int` goes, so a `make` of one
+  stops past 2^32, sooner than Go, and a function that appends to one is not
+  written. `verify` asks more of a `make`, at
   most 2^32 elements and what every target of the architecture allocates) or
   `nil` (`[]`); a buffer is the
   `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is

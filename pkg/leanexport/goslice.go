@@ -299,6 +299,11 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 
 // appendList writes append(xs, a, b): xs ++ [a, b].
 func (t *goTranslator) appendList(x *goreader.Append) (term, typ string, bad *unsupported) {
+	if x.T.Elem != nil && noSize(*x.T.Elem) {
+		// Such a slice is as long as an int goes for no memory: its length
+		// then wraps, or Go panics, where the model only has a longer list.
+		return "", "", unsup("%s: append to a slice of elements that take no memory is not written", x.At)
+	}
 	ty, err := t.e.goType(x.T)
 	if err != nil {
 		return "", "", unsup("%s: %s", x.At, err.reason)
