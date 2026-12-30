@@ -880,9 +880,16 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return t.bytesPart(x, parent)
 		}
 	case *goreader.Runes:
-		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+		// []rune(s): its runes as Go reads them (see utf8.runes).
+		return t.utf8Call("utf8.runes", x.X, x.At, ty, terr, parent)
 	case *goreader.RunesString:
-		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+		// string(rs); of one rune, as WriteRune writes it, that rune's.
+		if c, ok := x.X.(*goreader.Composite); ok && c.T.Kind == goreader.SliceKind && len(c.Fields) == 1 {
+			return t.utf8Call("utf8.encode", c.Fields[0], x.At, ty, terr, parent)
+		}
+		return t.utf8Call("utf8.encodeRunes", x.X, x.At, ty, terr, parent)
+	case *goreader.RuneWidth:
+		return t.runeWidth(x, ty, terr, parent)
 	case *goreader.ByteString:
 		v, _, err := t.expr(x.X, 0)
 		if err != nil {
@@ -960,11 +967,46 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 	return "", "", unsup("%s: the Go expression %s is not supported", x.Pos(), goExprKind(x))
 }
 
+// utf8Call writes what Go does with runes as the model n of Whisker's Lean
+// library applied to x, giving a value of the Lean type ty.
+func (t *goTranslator) utf8Call(n string, x goreader.Expr, at goreader.Pos, ty string, terr *unsupported, parent int) (term, typ string, bad *unsupported) {
+	v, _, err := t.expr(x, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if terr != nil {
+		return "", "", unsup("%s: %s", at, terr.reason)
+	}
+	if why := t.e.useModels(n); why != "" {
+		return "", "", unsup("%s: %s", at, why)
+	}
+	return wrapAt(n+" "+atom(v), parent), ty, nil
+}
+
+// runeWidth writes the width of the rune at a byte of a string, in a range
+// over it: what utf8.decode takes there. The byte is below the length of the
+// string, so it is not negative.
+func (t *goTranslator) runeWidth(x *goreader.RuneWidth, ty string, terr *unsupported, parent int) (term, typ string, bad *unsupported) {
+	s, _, err := t.expr(x.X, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	i, _, err := t.expr(x.At, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if terr != nil {
+		return "", "", unsup("%s: %s", x.Loc, terr.reason)
+	}
+	if why := t.e.useModels("utf8.decode"); why != "" {
+		return "", "", unsup("%s: %s", x.Loc, why)
+	}
+	return wrapAt(fmt.Sprintf("%s.ofNat (utf8.decode (%s.drop %s.toInt.toNat)).2", ty, atom(s), atom(i)), parent), ty, nil
+}
+
 // goExprKind says what an expression that is not written is.
 func goExprKind(x goreader.Expr) string {
 	switch x := x.(type) {
-	case *goreader.RuneWidth:
-		return "the width of a rune in a range over a string"
 	case *goreader.Composite:
 		return "of a " + x.T.Go + " written out"
 	case *goreader.Index:

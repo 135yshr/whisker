@@ -91,6 +91,10 @@ def utf8.encode (r : Int32) : Bytes :=
     else if c ≤ 0x10FFFF then [b (0xF0 + c / 262144), b (0x80 + c / 4096 % 64), b (0x80 + c / 64 % 64), b (0x80 + c % 64)]
     else err
 
+/-- Go's string(rs) of a []rune, and runesToString: each rune's UTF-8, one
+after another, U+FFFD's for one that is no code point. -/
+def utf8.encodeRunes (rs : List Int32) : Bytes := (rs.map utf8.encode).flatten
+
 def utf8.lastStart (s : Bytes) (lim : Nat) : Nat → Nat
   | 0 => 0
   | j + 1 => if j < lim then j else if s.getD j 0 &&& 0xC0 != 0x80 then j else utf8.lastStart s lim j
@@ -136,6 +140,11 @@ def utf8.FullRuneInString : Bytes → Bool
 def utf8.DecodeRuneInString (s : Bytes) : Int32 × Int64 := ((utf8.decode s).1, Int64.ofNat (utf8.decode s).2)
 
 def utf8.DecodeLastRuneInString (s : Bytes) : Int32 × Int64 := ((utf8.decodeLast s).1, Int64.ofNat (utf8.decodeLast s).2)
+
+/-- The runtime's intToRune: the Rune of the code point n, none where n is no
+code point (negative, a surrogate, or above 0x10FFFF). -/
+def rt.IntToRune (n : Int) : Option Int32 :=
+  if n < 0 || n > 0x10FFFF || (0xD800 ≤ n && n ≤ 0xDFFF) then none else some (Int32.ofInt n)
 
 def strings.index : Option Nat → Int64
   | some i => Int64.ofNat i
@@ -463,5 +472,73 @@ theorem strings.Join_Split (s sep : Bytes) : strings.Join (strings.Split s sep) 
     subst h
     simp [strings.explode, strings.Join_nil, utf8.flatten_chunks]
   · exact strings.Join_splitLoop sep _ s
+
+theorem utf8.rest_le (c : UInt8) (s : Bytes) : (utf8.rest c s).2 ≤ s.length := by
+  unfold utf8.rest; simp only []
+  repeat' split
+  all_goals simp_all <;> omega
+
+theorem utf8.rest_le_three (c : UInt8) (s : Bytes) : (utf8.rest c s).2 ≤ 3 := by
+  unfold utf8.rest; simp only []
+  repeat' split
+  all_goals simp_all
+
+/-- What utf8.decode takes of a string is at most 4 bytes and no more than it
+has, and at least one of a string that has any. -/
+theorem utf8.decode_width (s : Bytes) :
+    (utf8.decode s).2 ≤ s.length ∧ (utf8.decode s).2 ≤ 4 ∧ (s ≠ [] → 1 ≤ (utf8.decode s).2) := by
+  cases s with
+  | nil => simp [utf8.decode]
+  | cons c t =>
+    have := utf8.rest_le c t
+    have := utf8.rest_le_three c t
+    simp [utf8.decode]; omega
+
+theorem utf8.lastStart_le (s : Bytes) (lim : Nat) : ∀ e, utf8.lastStart s lim e ≤ e
+  | 0 => by simp [utf8.lastStart]
+  | j + 1 => by
+    unfold utf8.lastStart
+    repeat' split
+    all_goals first | omega | (have := utf8.lastStart_le s lim j; omega)
+
+theorem utf8.decodeLast_width (s : Bytes) (hs : 0 < s.length) :
+    (utf8.decodeLast s).2 ≤ s.length ∧ 1 ≤ (utf8.decodeLast s).2 := by
+  unfold utf8.decodeLast; simp only []
+  have hl := utf8.lastStart_le s (s.length - 4) (s.length - 1)
+  split
+  · omega
+  · split
+    · simp; omega
+    · split
+      · rename_i he; constructor <;> omega
+      · simp; omega
+
+/-- A string has no more runes than bytes. -/
+theorem utf8.length_runes : ∀ s : Bytes, (utf8.runes s).length ≤ s.length
+  | [] => by simp [utf8.runes, utf8.pieces]
+  | c :: s => by
+    have ih := utf8.length_runes (s.drop (utf8.rest c s).2)
+    simp only [utf8.runes, List.length_map] at ih ⊢
+    rw [utf8.pieces]
+    simp only [List.length_cons, List.length_drop] at ih ⊢
+    omega
+termination_by s => s.length
+decreasing_by simp only [List.length_drop, List.length_cons]; omega
+
+/-- A rune is written in 1 to 4 bytes. -/
+theorem utf8.length_encode (r : Int32) : 1 ≤ (utf8.encode r).length ∧ (utf8.encode r).length ≤ 4 := by
+  unfold utf8.encode; simp only []
+  repeat' split
+  all_goals simp
+
+theorem utf8.encodeRunes_nil : utf8.encodeRunes [] = [] := rfl
+
+theorem utf8.encodeRunes_cons (r : Int32) (rs : List Int32) :
+    utf8.encodeRunes (r :: rs) = utf8.encode r ++ utf8.encodeRunes rs := by
+  simp [utf8.encodeRunes]
+
+theorem utf8.encodeRunes_append (a b : List Int32) :
+    utf8.encodeRunes (a ++ b) = utf8.encodeRunes a ++ utf8.encodeRunes b := by
+  simp [utf8.encodeRunes]
 
 end Whisker

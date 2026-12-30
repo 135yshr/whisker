@@ -91,6 +91,9 @@ const (
 	ShapeMap
 	// ShapeDict is a Whisker.Dict of values of Elems[0].
 	ShapeDict
+	// ShapeRune is Lean's Int32 of a Whisker Rune, any int32 (a Go rune's
+	// shape is ShapeSigned of 32 bits).
+	ShapeRune
 )
 
 // Shape is a Lean type a definition takes or gives, taken apart.
@@ -201,6 +204,8 @@ func (e *exporter) takeShape(t types.Type, left *int) (Shape, bool) {
 		s.Kind = ShapeNat
 	case types.BoolType:
 		s.Kind = ShapeBool
+	case types.RuneType:
+		s.Kind = ShapeRune
 	case types.FloatType:
 		s.Kind = ShapeFloat
 	case types.StringType:

@@ -245,23 +245,23 @@ func TestGoStrings(t *testing.T) {
 	)
 }
 
-// [9] What is not written yet of a string, its runes, is left out, and says
-// so.
-func TestGoStringBytesAreLeftOut(t *testing.T) {
+// [9] The runes of a string, []rune(s) and a range over it, and a string of
+// runes, are written with the models of Go's UTF-8 (see Whisker.Std).
+func TestGoStringRunesAreWritten(t *testing.T) {
 	t.Parallel()
 	const onString, onInt = "fn f(x String) Int { lib.f(x) }\n", "fn f(x Int) Int { lib.f(x) }\n"
-	for name, tc := range map[string]struct{ goSrc, wsk, why string }{
-		"its runes":  {"func F(s string) int { return len([]rune(s)) }\n", onString, "the runes of a string"},
-		"a range":    {"func F(s string) int { n := 0; for range s { n++ }; return n }\n", onString, "the runes of a string"},
-		"from runes": {"func F(n int) int { return len(string([]rune{rune(n)})) }\n", onInt, "a string of runes"},
+	for name, tc := range map[string]struct{ goSrc, wsk, want string }{
+		"its runes":  {"func F(s string) int { return len([]rune(s)) }\n", onString, "Int64.ofNat (utf8.runes s).length"},
+		"a range":    {"func F(s string) int { n := 0; for range s { n++ }; return n }\n", onString, "List Int32 := utf8.runes s"},
+		"from runes": {"func F(n int) int { return len(string([]rune{rune(n)})) }\n", onInt, "utf8.encode"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := exportGo(t, tc.goSrc, tc.wsk)
-			if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, tc.why) ||
-				r.Skipped[1].Func != "f" || !strings.Contains(r.Skipped[1].Reason, "it calls lib.F, which cannot be exported") {
-				t.Errorf("skipped %v", r.Skipped)
+			if len(r.Skipped) != 0 || !strings.Contains(r.Source, tc.want) {
+				t.Errorf("skipped %v, want %q in:\n%s", r.Skipped, tc.want, r.Source)
 			}
+			leanTakesWhole(t, r.Source)
 		})
 	}
 }

@@ -103,7 +103,7 @@ type typeNode struct {
 func parseType(s string) (*typeNode, bool) {
 	s = strings.TrimSpace(s)
 	switch s {
-	case "int", "uint", "rune", "float", "bool", "string", "unit":
+	case "int", "uint", "rune", "anyrune", "float", "bool", "string", "unit":
 		return &typeNode{kind: s}, true
 	case "list":
 		return &typeNode{kind: "list", elems: []*typeNode{{kind: "int"}}}, true
@@ -349,6 +349,8 @@ func scalarGen(kind string) (Gen, bool) {
 		return UIntGen(), true
 	case "rune":
 		return RuneGen(), true
+	case "anyrune":
+		return AnyRuneGen(), true
 	case "float":
 		return FloatGen(), true
 	case "bool":

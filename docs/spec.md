@@ -2335,7 +2335,21 @@ Three tools use contracts:
   sep) == s` holds of every string and separator, and has a proof by the lemma
   the file writes beside the models, `strings.Join_Split` (`simp [roundTrip,
   strings.Join_Split]` of `fn roundTrip(s String, sep String) String ensures
-  result == s { join(split(s, sep), sep) }`). Any other builtin (`flatMap`,
+  result == s { join(split(s, sep), sep) }`).
+
+  A `Rune` is Lean's `Int32`, any `int32`, not its `Char`, which is a code
+  point: a theorem is of every `int32`, as a `Rune` from Go may be negative, a
+  surrogate or above `0x10FFFF`, so a contract that holds only of code points
+  needs a `requires` that says so, and a property that takes a `Rune`, which a
+  test tries on code points, states a theorem of every `int32`. A rune literal
+  is its code point (`(97 : Int32)`), `==`, `<` and the like and a `match` on
+  literals and ranges are the `Int32`s', `toRunes(s)` is `utf8.runes s`, the
+  runes of `s` as Go reads them, `runesToString(cs)` `utf8.encodeRunes cs`, a
+  rune that is no code point the three bytes of U+FFFD, `runeToInt(c)`
+  `Int32.toInt c` and `intToRune(n)` `rt.IntToRune n`, an `Option`. The library
+  proves of them that a string has no more runes than bytes
+  (`utf8.length_runes`) and that a rune takes 1 to 4 bytes
+  (`utf8.length_encode`, `utf8.decode_width`). Any other builtin (`flatMap`,
   `keys`, `toString`, ...) is not written yet, called or handed to `map`: the
   function is skipped, with the builtin named (`skipped: flat (it calls the
   builtin flatMap, which is not written yet)`).
@@ -2403,8 +2417,8 @@ Three tools use contracts:
   variant with no fields, is the Lean pattern (`| Action.Write area =>`,
   `| Option.some (Option.some 0) =>`), inside a tuple or a list pattern too. A
   type that contains itself, directly or through other types (a tree), is not
-  written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide),
-  a `Rune` or a function at any depth, or a `Dict` of values of no known type, nor one with the name of a type
+  written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide)
+  or a function at any depth, or a `Dict` of values of no known type, nor one with the name of a type
   of Lean's that the file uses (`Nat`, `Option`) or a field Lean gives a
   structure itself (`mk`, `rec`): a function that uses one is skipped, with the
   type and the field named (`skipped: total (parameter m: the type Money is not
@@ -2413,7 +2427,7 @@ Three tools use contracts:
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
   those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
-  `int32` is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
+  `int32` (and a `rune`) is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
   `UInt64`, a `bool` a `Bool`, a `string` its bytes, `Whisker.Bytes` (above), a
   struct of the module a `structure` written ahead of the definitions, and a
   pointer an `Option`, with nil as `none`. A Whisker value handed to it is
@@ -2456,7 +2470,13 @@ Three tools use contracts:
   with `.error .index` where `n` is negative or longer than `verify` lets
   `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
   `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
-  `Whisker.Bytes` written to it (`WriteRune` is not written); `xs[i] = v` binds `xs` to `xs.set
+  `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is
+  `utf8.runes s`, with `.error .index` where a slice of it is bounded past its
+  length (Go, whose capacity of it the language does not say, may not stop there), and
+  `string(rs)` of a `[]rune` is `utf8.encodeRunes rs`; a range over the runes of a
+  string, `for i, r := range s`, is a range over `[]rune(s)` that, where it names
+  `i`, carries the byte offset, adding `(utf8.decode (s.drop i.toInt.toNat)).2`,
+  the bytes of the rune there; `xs[i] = v` binds `xs` to `xs.set
   i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
@@ -2534,8 +2554,7 @@ Three tools use contracts:
   there, and a `break` the loop's end: a fold gives the variables as they
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
-  `verify` does not read either, and a range over the runes of a string are
-  not written yet; nor is a call, in a loop, of a function that calls the one
+  `verify` does not read either, is not written yet; nor is a call, in a loop, of a function that calls the one
   the loop is in, or of that one itself (`a call, in a loop, of lib.Walk,
   which calls lib.Walk in turn, is not written yet`), since the termination
   proof under the loop's definition is of the loop alone. A loop `verify` does
@@ -2665,8 +2684,7 @@ Three tools use contracts:
   with Go on strings that are not valid UTF-8, empty strings and separators,
   and matches that overlap, and the builtins of strings with the runtime.
 
-  The runes of a string are not written: the Go function is skipped with the
-  reason, and so is a function that calls it. A recursive Go function needs
+  A recursive Go function needs
   its termination shown in Lean, as a Whisker one does; `prove` names it as
   the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
@@ -2753,7 +2771,9 @@ function's inputs are drawn as a `propXxx` function's are, and a Go function's
 as `verify` draws them (see [Verify](#verify)): 100 for each definition
 (`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
 drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; it is 1 when neither is
-given, so every run compares the same inputs). Where Go returns, Lean must give the same value, `.ok` of it
+given, so every run compares the same inputs). A `Rune`, and a Go `rune` or
+`[]rune`, is drawn from every `int32`, the ends of the surrogates, of each
+length of UTF-8 and of `int32` often among them. Where Go returns, Lean must give the same value, `.ok` of it
 for a definition that gives an Except. Where Go stops on a defect, Lean must
 give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
 negative shift count, `.nil`, `.index` for an index or a slice out of range,
@@ -3465,10 +3485,8 @@ against Go's on edge cases and on random bytes, invalid UTF-8 among them.
 Known limits: the bytes of a string decoded in a function given to `map`,
 `filter` or `fold` are not tied to its characters, so a claim about its runes
 there is `unknown` rather than a counterexample. The comparison with Go works
-the model out on each input on its own, every byte of each string known. A
-function with a `Rune` anywhere in it, in its signature or in a value its body
-makes, is not exported to Lean, whose `Char` is a code point and so is narrower
-than a `Rune`.
+the model out on each input on its own, every byte of each string known. In
+Lean, a `Rune` is an `Int32` too (see [Contracts](#contracts)).
 
 The builtins of strings are translated as the runtime runs them, on the models
 of the functions of Go's `strings` it calls (see
@@ -4444,7 +4462,7 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
   and `ensures` written out around the call, and each is checked as a run
   checks it.
 - A property is left out, as `skipped: propName (reason)`, when the model would
-  not do what the run does: it uses or reaches a `Float` or a `Rune`; it
+  not do what the run does: it uses or reaches a `Float`; it
   reaches a function with a contract through another function, or hands one over
   as a value (a definition in Lean does not check the `ensures` of what it
   calls); it binds a name that such a contract calls a function by; `assertEq`

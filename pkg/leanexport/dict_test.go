@@ -237,7 +237,6 @@ fn apart(d Dict[List[UInt]]) Int {
 		"inPair":       "whose type is not known",
 		"inOption":     "never matches",
 		"inSigned":     "never matches",
-		"runes":        "Rune",
 		"mixedSum":     "not known to be of one type",
 		"wrongReturn":  "Int is wanted",
 		"wrongArg":     "Int is wanted",
@@ -252,7 +251,7 @@ fn apart(d Dict[List[UInt]]) Int {
 		}
 	}
 	for _, n := range r.Exported {
-		if n != "take" && n != "id" {
+		if n != "take" && n != "id" && n != "runes" {
 			t.Errorf("%s is written:\n%s", n, r.Source)
 		}
 	}

@@ -244,18 +244,6 @@ func TestAGoLoopKeepsTheWidthOfA32BitInt(t *testing.T) {
 	leanTakesWhole(t, r.Source)
 }
 
-// [AC7] A range over the runes of a string is not written until runes are:
-// the Go function is skipped, and so is the function that calls it.
-func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
-	t.Parallel()
-	r := exportGo(t, "func F(s string) int {\n\tn := 0\n\tfor _, r := range s {\n\t\tn += int(r)\n\t}\n\treturn n\n}\n",
-		"fn f(s String) Int { lib.f(s) }\n")
-	if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, "the runes of a string are not supported") ||
-		r.Skipped[1].Func != "f" || r.Skipped[1].Reason != "it calls lib.F, which cannot be exported" {
-		t.Errorf("skipped %v", r.Skipped)
-	}
-}
-
 // [AC8] A loop verify does not read is not read at all: the function that calls
 // the Go function is left out, and why is said in verify's words.
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
@@ -308,7 +296,7 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 func TestAGoLoopThatCallsWhatCannotBeWrittenGoesWithItsFunction(t *testing.T) {
 	t.Parallel()
 	r := exportGo(t,
-		"func F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool { return len([]rune(\"ab\")) > i }\n",
+		"import \"strconv\"\n\nfunc F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool { return len(strconv.Itoa(i)) > i }\n",
 		"fn f(n Int) Int { lib.f(n) }\n")
 	var got []string
 	for _, s := range r.Skipped {

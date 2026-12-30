@@ -24,11 +24,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
 	"github.com/135yshr/whisker/pkg/types"
@@ -572,7 +574,7 @@ func gensOf(d *leanexport.Def) (gens []rttesting.Gen, left string) {
 			return nil, notDrawn
 		}
 		if d.Go != nil {
-			gens[i] = verify.GoGen(p.GoType)
+			gens[i] = goGen(p.GoType)
 			continue
 		}
 		g, ok := genOf(p.Shape)
@@ -591,6 +593,45 @@ func gensOf(d *leanexport.Def) (gens []rttesting.Gen, left string) {
 		return nil, "its result is of " + resultType(d) + ", which the comparison does not read yet"
 	}
 	return gens, ""
+}
+
+// goGen draws the values of a Go parameter's type as verify does, but for an
+// int32, a rune, and a slice of them: half of those are the runes where UTF-8
+// and the code points have their edges (see rttesting.AnyRuneGen), which
+// numbers drawn from all of int32 rarely are.
+func goGen(ty goreader.Type) rttesting.Gen {
+	isRune := func(t goreader.Type) bool { return t.Kind == goreader.Int && t.Signed && t.Bits == 32 }
+	odd := rttesting.AnyRuneGen()
+	number := func(v rt.Value) rt.Value {
+		if c, ok := v.(*rt.Rune); ok {
+			return rt.NewInt(int64(c.Val))
+		}
+		return v
+	}
+	g := verify.GoGen(ty)
+	switch {
+	case isRune(ty):
+		base := g.Generate
+		g.Generate = func(r *rand.Rand, i int) rt.Value {
+			if i%2 == 1 {
+				return number(odd.Generate(r, i/2))
+			}
+			return base(r, i/2)
+		}
+	case ty.Kind == goreader.SliceKind && isRune(*ty.Elem):
+		base := g.Generate
+		g.Generate = func(r *rand.Rand, i int) rt.Value {
+			if i%2 == 1 {
+				items := make([]rt.Value, 1+r.IntN(5))
+				for j := range items {
+					items[j] = number(odd.Generate(r, i/2+j))
+				}
+				return rt.NewList(items...)
+			}
+			return base(r, i/2)
+		}
+	}
+	return g
 }
 
 // paramType names the type of a parameter as the program writes it.
@@ -650,6 +691,10 @@ func genOf(s leanexport.Shape) (rttesting.Gen, bool) {
 			return "uint", true
 		case leanexport.ShapeBool:
 			return "bool", true
+		case leanexport.ShapeRune:
+			// Any int32: the theorems are of every one, as a Rune from Go
+			// may be.
+			return "anyrune", true
 		case leanexport.ShapeFloat:
 			return "float", true
 		case leanexport.ShapeBytes:

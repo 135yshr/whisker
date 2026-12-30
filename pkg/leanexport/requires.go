@@ -98,9 +98,6 @@ func (e *exporter) translateRequires(fn *ast.FuncStmt, key string) (b *body, why
 		t.b.params = append(t.b.params, param{p.Name, lt, ft.Params[i]})
 		t.vars[p.Name] = lt
 	}
-	if e.usesRune(fn) {
-		return nil, "it uses a Rune inside: " + reasonRune
-	}
 	var conds []string
 	var lines strings.Builder
 	for _, c := range fn.Requires {

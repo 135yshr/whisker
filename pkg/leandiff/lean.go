@@ -129,6 +129,8 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 		return fmt.Sprintf("UInt%d", s.Bits)
 	case leanexport.ShapeBool:
 		return "Bool"
+	case leanexport.ShapeRune:
+		return "Int32"
 	case leanexport.ShapeFloat:
 		return "Float"
 	case leanexport.ShapeBytes:
@@ -175,6 +177,10 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 		return n
 	}
 	switch s.Kind {
+	case leanexport.ShapeRune:
+		if c, ok := v.(*rt.Rune); ok {
+			return neg(strconv.FormatInt(int64(c.Val), 10)), nil
+		}
 	case leanexport.ShapeInt, leanexport.ShapeSigned, leanexport.ShapeNat, leanexport.ShapeUnsigned:
 		switch n := v.(type) {
 		case *rt.Int:
@@ -332,7 +338,7 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 	switch s.Kind {
 	case leanexport.ShapeInt, leanexport.ShapeNat, leanexport.ShapeBool:
 		return "(toString " + x + ")"
-	case leanexport.ShapeSigned:
+	case leanexport.ShapeSigned, leanexport.ShapeRune:
 		return "(toString " + x + ".toInt)"
 	case leanexport.ShapeUnsigned:
 		return "(toString " + x + ".toNat)"

@@ -40,8 +40,6 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 		return thm, modelReason(e.info.UsesModel(fn))
 	case e.info.GoPackages != nil:
 		return thm, "its program imports Go, and a property of such a program is not written yet"
-	case e.usesRune(fn):
-		return thm, "it uses a Rune inside: " + reasonRune
 	}
 	reached, why := e.propertyReaches(fn)
 	if why != "" {
