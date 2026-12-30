@@ -775,8 +775,8 @@ Flags:
   -prop-count n    Try each claim on n inputs (default 10000)
 
 Examples:
-  whisker suggest github.com/huandu/xstrings
-  whisker suggest -write snake.wsk github.com/huandu/xstrings ToSnakeCase`,
+  whisker suggest golang.org/x/mod/semver
+  whisker suggest -write semver.wsk golang.org/x/mod/semver Canonical`,
 
 		"run": `Usage: whisker run <file.wsk> [program arguments...]
 

@@ -313,9 +313,9 @@ the types of its functions, tries each on generated inputs, and shows you what
 to judge. Run it in a module that requires the package:
 
 ```bash
-whisker suggest github.com/huandu/xstrings                 # every function
-whisker suggest github.com/huandu/xstrings ToSnakeCase     # these alone
-whisker suggest -write snake.wsk github.com/huandu/xstrings ToSnakeCase
+whisker suggest golang.org/x/mod/semver                 # every function
+whisker suggest golang.org/x/mod/semver Canonical       # these alone
+whisker suggest -write semver.wsk golang.org/x/mod/semver Canonical
 ```
 
 Each claim is a function of its own with a contract, so that one that breaks
