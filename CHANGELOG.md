@@ -1,3 +1,8 @@
+# [v0.156.1](https://github.com/135yshr/whisker/compare/v0.156.0...v0.156.1) (2026-12-30)
+
+## 🐛 Bug Fixes
+- [`28e4634`](https://github.com/135yshr/whisker/commit/28e4634)  fix: Prove a program with the Go modules it is built with (#363) (Issues: [`#363`](https://github.com/135yshr/whisker/issues/363))
+
 # [v0.156.0](https://github.com/135yshr/whisker/compare/v0.155.0...v0.156.0) (2026-12-30)
 
 ## ✨ New Features
