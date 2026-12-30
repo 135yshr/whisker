@@ -302,8 +302,10 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 			out[i] = leandiff.Outcome{Skip: leandiff.SkipStack}
 		case o.Ended:
 			out[i] = leandiff.Outcome{Stopped: true, Message: o.Message}
-		case o.Panic == "" && len(o.Results) == 1:
+		case o.Panic == "" && len(o.Results) == 1 && len(f.Results) == 1:
 			out[i] = leandiff.Outcome{Value: o.Results[0]}
+		case o.Panic == "" && len(o.Results) > 1 && len(o.Results) == len(f.Results):
+			out[i] = leandiff.Outcome{Value: "(" + strings.Join(o.Results, ",") + ")"}
 		case o.Panic == "":
 			out[i] = leandiff.Outcome{Fail: fmt.Sprintf("it returned %d results", len(o.Results))}
 		default:

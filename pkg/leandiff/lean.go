@@ -151,6 +151,8 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 			parts[i] = leanTypeOf(ns, e)
 		}
 		return "(" + strings.Join(parts, " × ") + ")"
+	case leanexport.ShapeError:
+		return ns + "." + s.Name
 	case leanexport.ShapeStruct, leanexport.ShapeSum:
 		name := ns + "." + s.Name
 		if s.Type == prelude.Option {
@@ -356,6 +358,13 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 		v := fresh()
 		return fmt.Sprintf(`("[" ++ String.intercalate "," (List.map (fun (%s : %s) => %s) %s) ++ "]")`,
 			v, leanTypeOf(ns, s.Elems[0]), encoder(ns, s.Elems[0], v, n), x)
+	case leanexport.ShapeError:
+		at := ns + "." + s.Name
+		arms := []string{fmt.Sprintf(`| %s.nil => "nil"`, at)}
+		for _, c := range s.Errors {
+			arms = append(arms, fmt.Sprintf("| %s.%s => %q", at, c.Name, "sentinel("+strconv.Quote(c.Key)+")"))
+		}
+		return fmt.Sprintf("(match (%s : %s) with %s)", x, at, strings.Join(arms, " "))
 	case leanexport.ShapeOption:
 		v := fresh()
 		return fmt.Sprintf(`(match %s with | none => "nil" | some %s => "&" ++ %s)`, x, v, encoder(ns, s.Elems[0], v, n))

@@ -597,6 +597,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if strings.Contains(defs.String(), e.bytes) && !e.library {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
 	}
+	for i := range res.Defs {
+		e.errorShapes(&res.Defs[i].Result, e.errorCtors())
+	}
 	if strings.Contains(defs.String(), e.goError) {
 		b.WriteString("\n" + e.goErrorDecl())
 	}
