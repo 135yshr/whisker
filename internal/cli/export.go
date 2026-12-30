@@ -259,6 +259,7 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 	}
+	new(moduleNotes).say(stderr, compiler.GoModulesRead(gp))
 	info, terrs := checker.New(opts...).Check(prog)
 	if len(terrs) > 0 {
 		for _, e := range terrs {

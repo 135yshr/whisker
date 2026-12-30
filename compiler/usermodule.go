@@ -23,6 +23,8 @@ type userModule struct {
 	dir      string // the directory holding its go.mod, absolute
 	replaces []userReplace
 	requires []string // the module paths of its require directives
+	// requireVersions is the version each of them is required at.
+	requireVersions map[string]string
 }
 
 // userReplace is one replace directive of the user's go.mod.
@@ -83,7 +85,7 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	}
 	var mod struct {
 		Module  struct{ Path string }
-		Require []struct{ Path string }
+		Require []struct{ Path, Version string }
 		Replace []struct {
 			Old struct{ Path, Version string }
 			New struct{ Path, Version string }
@@ -95,7 +97,7 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	if !validModulePath(mod.Module.Path) {
 		return nil, fmt.Errorf("error: %s: the module path %q is not one that can be used", gomod, mod.Module.Path)
 	}
-	um := &userModule{path: mod.Module.Path, dir: dir}
+	um := &userModule{path: mod.Module.Path, dir: dir, requireVersions: map[string]string{}}
 	for _, r := range mod.Replace {
 		rep := userReplace{r.Old.Path, r.Old.Version, r.New.Path, r.New.Version}
 		if err := rep.check(); err != nil {
@@ -105,9 +107,13 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	}
 	for _, r := range mod.Require {
 		um.requires = append(um.requires, r.Path)
+		um.requireVersions[r.Path] = r.Version
 	}
 	return um, nil
 }
+
+// goMod is the path of the module's go.mod.
+func (um *userModule) goMod() string { return filepath.Join(um.dir, "go.mod") }
 
 // namedModules are the module paths the user's go.mod names in its require
 // and replace directives, its own excepted.

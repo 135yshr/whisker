@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -44,6 +45,33 @@ type goSince struct {
 	tree       string   // the revision's tree, extracted; "" until read
 	release    func()
 	held       []func() // the Go packages goSides read, and their release
+	// said, when not nil, is told of the Go modules read, the revision's too.
+	said func(read []compiler.GoModule, old bool)
+}
+
+// say tells said, when there is one, of the modules gp was read from.
+func (g *goSince) say(gp types.GoPackages, old bool) {
+	if g.said != nil {
+		g.said(compiler.GoModulesRead(gp), old)
+	}
+}
+
+// sayModules tells stderr of the modules read. Of the revision's side only the
+// published ones are said, after the revision: its tree is written to a
+// directory of its own, which is not named.
+func sayModules(notes *moduleNotes, stderr io.Writer, since, tree string, read []compiler.GoModule, old bool) {
+	if !old {
+		notes.say(stderr, read)
+		return
+	}
+	for _, m := range read {
+		if m.Version != "" {
+			if tree != "" {
+				m.Why = strings.ReplaceAll(m.Why, tree+string(filepath.Separator), since+":")
+			}
+			fmt.Fprintf(stderr, "at %s: %s\n", since, m)
+		}
+	}
 }
 
 // goSides reads the Go packages that one side of a comparison imports.
@@ -67,6 +95,7 @@ func (g *goSince) goSides(rel, path string) goSides {
 			return nil, err
 		}
 		g.held = append(g.held, release)
+		g.say(gp, old)
 		return gp, nil
 	}
 }
@@ -372,6 +401,7 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", f.name, g.since, err)
 	}
 	defer releaseOld()
+	g.say(oldGP, true)
 	var reads []goRead
 	if f.reads {
 		if f.all != nil {
@@ -409,6 +439,7 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		return nil, fmt.Errorf("cannot read the Go of %s: %v", f.name, err)
 	}
 	defer releaseNew()
+	g.say(newGP, false)
 	oldSrc, ok1 := oldGP.(verify.GoSource)
 	newSrc, ok2 := newGP.(verify.GoSource)
 	if !ok1 || !ok2 {

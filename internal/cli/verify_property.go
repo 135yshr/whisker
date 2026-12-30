@@ -79,6 +79,7 @@ func isTestFile(path string) bool {
 
 // verification is one run of verify.
 type verification struct {
+	modules *moduleNotes
 	// units is how many files the run reports on.
 	units          int
 	z3             string
@@ -527,6 +528,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 	}
+	v.modules.say(v.stderr, compiler.GoModulesRead(gp))
 	// The packages are kept until the proofs are done: the Go functions
 	// they read are built where they were read, to be compared.
 	info, terrs := checker.New(opts...).Check(p.prog)

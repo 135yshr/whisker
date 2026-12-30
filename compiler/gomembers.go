@@ -48,6 +48,8 @@ type buildSite struct {
 	// effects judges the Go of the build, once it is prepared for a program
 	// that imports some.
 	effects *goeffect.Analyzer
+	// modules are the modules the program's Go imports are read from.
+	modules []GoModule
 }
 
 // startsPlainly reports whether the package path, of a module, does nothing
@@ -117,6 +119,7 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		target = targetOf()
 		site.effects = newEffects(site.userPath, paths, target, lister, load)
 		pkgs.(*goPackages).effects = site.effects
+		pkgs.(*goPackages).modules = site.modules
 	}
 	switch {
 	case site != nil && site.userPath != "":
@@ -171,7 +174,18 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	if err := c.tidy(dir); err != nil {
 		return err
 	}
-	return c.checkImportsAllowed(dir)
+	if err := c.checkImportsAllowed(dir); err != nil {
+		return err
+	}
+	listed, err := c.listImports(dir, paths)
+	if err != nil {
+		return err
+	}
+	site.modules = c.modulesRead(listed, um)
+	if c.onModules != nil {
+		c.onModules(site.modules)
+	}
+	return nil
 }
 
 // checkImportsAllowed refuses an import that Go finds but does not let the

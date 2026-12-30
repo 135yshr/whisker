@@ -177,7 +177,7 @@ func runVerifyCounting(e *runEnv, args []string, stdout, stderr io.Writer) (stat
 		return 1, left
 	}
 
-	v := &verification{z3: z3, strict: strict, try: try, limit: limit, settings: settings, stdout: stdout, stderr: stderr}
+	v := &verification{modules: &e.modules, z3: z3, strict: strict, try: try, limit: limit, settings: settings, stdout: stdout, stderr: stderr}
 	units := v.withImports(pairTests(files))
 	v.units = len(units)
 	for _, u := range units {

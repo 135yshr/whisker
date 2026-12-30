@@ -68,6 +68,8 @@ type Compiler struct {
 	// go.mod is written. An import with no pin is left for the toolchain to
 	// resolve like any other.
 	goPins map[string]string
+	// onModules is told the modules each build reads its Go imports from.
+	onModules func([]GoModule)
 	// newGoSource, when set, replaces the go list reader of the build
 	// directory, so that a test can see when the directory is read from and
 	// answer without a toolchain.
@@ -243,6 +245,10 @@ func (c *Compiler) generate(filename string, typeInfo *checker.TypeInfo, goSrc g
 	}
 	return string(formatted), nil
 }
+
+// OnGoModules has f told the modules that each program built from here reads its
+// Go imports from.
+func (c *Compiler) OnGoModules(f func([]GoModule)) { c.onModules = f }
 
 // recordGoPins reads the versions the program pinned its Go imports to.
 //

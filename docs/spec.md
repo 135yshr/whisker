@@ -5049,6 +5049,23 @@ and runs nothing; a proof that rests on Go's Unicode tables still asks the Go
 toolchain which version of Unicode it has (`go env GOROOT`), which runs none of
 the program's code.
 
+##### Go modules read
+
+A command that reports on a program's Go
+(`check`, `verify`, `test`, `guard`, `prove` and `export lean`) says, on its
+error stream, each module other than the standard library's that the imports
+were read from: the version and what chose it, or the directory, for the
+program's own module and for one a `replace` points at a directory.
+
+```text
+Go module example.com/app: this program's own module, read from /home/me/app
+Go module github.com/x/y v0.3.1: chosen by Go, as no @version is given
+```
+
+Each is said once, and again only if a later file of the same run reads it
+otherwise. `guard` also says what it read of the revision it compares with
+(`at HEAD: Go module ...`). `run` and `build` say nothing.
+
 ##### Errors held from Go
 
 A Go function whose last result is an `error` gives a `Result[T, error]`. Its
