@@ -1514,7 +1514,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if types.IsHeldError(t.e.info.ExprTypes[e]) && !t.heldError {
 				return "", "", heldErrorUse(e.Name)
 			}
-			return name(e.Name), vt, nil
+			return varRef(name(e.Name)), vt, nil
 		}
 		return "", "", unsup("the name %s is not a parameter or a local", e.Name)
 	case *ast.UnaryExpr:
@@ -2523,7 +2523,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 				s = fmt.Sprintf("((%s) : Except %s Bool) = .ok true", t.st.finish(pre, s), e.defect)
 			}
 		}
-		return s, ""
+		return e.fromNamespace(s, b.params, "", t.b.calls), ""
 	}
 
 	// A hypothesis is named so that it hides neither a parameter nor a function.

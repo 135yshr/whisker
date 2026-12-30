@@ -117,7 +117,7 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 	}
 	thm.Theorem = Theorem{Name: name(tn), Func: fn, Property: true}
 	thm.text = fmt.Sprintf("-- %s: for every %s, no assertion fails and nothing stops the run.\ntheorem %s%s%s : ((%s) : Except %s Unit) = .ok () := by sorry\n",
-		fn.Name, strings.Join(names, ", "), name(tn), binders.String(), hyps, flat(term), e.defect)
+		fn.Name, strings.Join(names, ", "), name(tn), binders.String(), hyps, flat(e.fromNamespace(term, params, "", t.b.calls)), e.defect)
 	return thm, ""
 }
 

@@ -784,7 +784,7 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 		if t.reads != nil {
 			t.reads[goIdent(x.Name)] = true
 		}
-		return goIdent(x.Name), ty, nil
+		return varRef(goIdent(x.Name)), ty, nil
 	case *goreader.Unary:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
