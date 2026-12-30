@@ -1,3 +1,8 @@
+# [v0.156.0](https://github.com/135yshr/whisker/compare/v0.155.0...v0.156.0) (2026-12-30)
+
+## ✨ New Features
+- [`6972a5e`](https://github.com/135yshr/whisker/commit/6972a5e)  feat: Read far more of the Go a contract calls (#362) (Issues: [`#362`](https://github.com/135yshr/whisker/issues/362))
+
 # [v0.155.0](https://github.com/135yshr/whisker/compare/v0.154.2...v0.155.0) (2026-12-29)
 
 ## ✨ New Features
