@@ -750,11 +750,9 @@ func (m *goModelOf) question(head string, c []rt.Value, asked, sorts []string, i
 // evalOne evaluates the model at the input of q, in a z3 of its own.
 func (m *goModelOf) evalOne(z3 string, q evalQuestion) (GoOutcome, error) {
 	limit := m.evalLimit.atLeast(evalSteps)
-	ctx, cancel := limit.within(context.Background())
-	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, q.script, limit.args(q.script)...)
-	if ctx.Err() != nil {
+	timedOut, runErr := runBounded(context.Background(), z3, &out, q.script, limit, limit.args(q.script))
+	if timedOut {
 		return GoOutcome{}, limit.stillRunning()
 	}
 	if err := endedEarly(runErr); err != nil {
@@ -822,11 +820,9 @@ func (m *goModelOf) evalTogether(z3 string, qs []evalQuestion) map[int]GoOutcome
 		b.WriteString("\n(echo \"" + evalMark + "\")\n(pop 1)\n")
 	}
 	limit := m.evalLimit.atLeast(evalSteps)
-	ctx, cancel := limit.within(context.Background())
-	defer cancel()
 	var out bytes.Buffer
-	runErr := runSolver(ctx, z3, &out, b.String(), limit.args(b.String())...)
-	if runErr != nil || ctx.Err() != nil {
+	timedOut, runErr := runBounded(context.Background(), z3, &out, b.String(), limit, limit.args(b.String()))
+	if runErr != nil || timedOut {
 		return nil
 	}
 	text := out.String()

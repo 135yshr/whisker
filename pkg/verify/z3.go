@@ -633,11 +633,13 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	// the script. The image
 	// is made while the script is asked, and is given the script's time, and
 	// its steps or a part of them (imageLimit).
-	// Each solver has the time of limit from when it starts. late bounds the
-	// wait for an image once the script is not decided.
+	// Each solver has the time of limit from when it starts. Making the image
+	// has none, so late bounds that once the script is not decided, and only
+	// that: an image made waits for its turn and then has its own time.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var late <-chan time.Time
+	made := make(chan struct{})
 	type answer struct {
 		verdict, rest string
 		err           error
@@ -654,6 +656,7 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	prepare := prepareImage
 	go func() {
 		image := prepare(script)
+		close(made)
 		if image == "" || ctx.Err() != nil {
 			answers <- answer{image: true}
 			return
@@ -666,9 +669,12 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 	// long the image took.
 	var kept answer
 	var stopped error
-	for range 2 {
+	for left := 2; left > 0; {
 		select {
+		case <-made:
+			made, late = nil, nil
 		case a := <-answers:
+			left--
 			if errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, context.Canceled) {
 				// It ended with ctx, whose end is seen here or there first.
 				if err := parent.Err(); err != nil {
@@ -686,7 +692,9 @@ func askScript(parent context.Context, z3, script string, limit Limit) (verdict,
 				return a.verdict, a.rest, nil
 			default:
 				kept = a
-				late = time.After(limit.time())
+				if made != nil {
+					late = time.After(limit.time())
+				}
 			}
 		case <-late:
 			// An image still being made is not waited for any longer.

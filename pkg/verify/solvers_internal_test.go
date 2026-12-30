@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/135yshr/whisker/pkg/goreader"
 )
 
 func TestSolversAtOnceByMemory(t *testing.T) {
@@ -191,4 +193,82 @@ func TestWaitingForATurnDoesNotCountAsTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// A comparison of a model with Go asks z3 through the gate as every question
+// does: none runs beside one that runs alone.
+func TestEvaluatingAModelWaitsForItsTurn(t *testing.T) {
+	old := solvers
+	t.Cleanup(func() { solvers = old })
+	solvers = newGate(1)
+	z3, runs := countingSolver(t, `echo unknown`)
+	m := &goModelOf{f: &goreader.Func{Qualified: "lib.F"}}
+	q := evalQuestion{script: "(check-sat)\n"}
+	leave, err := solvers.enter(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{}, 2)
+	go func() { _, _ = m.evalOne(z3, q); done <- struct{}{} }()
+	go func() { m.evalTogether(z3, []evalQuestion{q, q}); done <- struct{}{} }()
+	time.Sleep(200 * time.Millisecond)
+	if n := runs(); n != 0 {
+		t.Errorf("%d z3 ran while the one turn was taken", n)
+	}
+	leave()
+	<-done
+	<-done
+	if n := runs(); n != 2 {
+		t.Errorf("%d runs, want 2", n)
+	}
+}
+
+// The wait for an image made is not timed once it is made: it waits for its
+// turn, and has its own time then.
+func TestAnImageWaitingForItsTurnIsNotGivenUp(t *testing.T) {
+	old, prepared := solvers, prepareImage
+	t.Cleanup(func() { solvers, prepareImage = old, prepared })
+	solvers = newGate(1)
+	prepareImage = func(string) string { return "(check-sat) ; image\n" }
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	z3 := filepath.Join(dir, "z3")
+	if runtime.GOOS == "windows" {
+		t.Skip("the solver stood in is a shell script")
+	}
+	script := "#!/bin/sh\nif grep -q image; then echo unsat; else : > " + started + "; sleep 0.3; echo unknown; fi\n"
+	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Another takes the turn after the script, and keeps it longer than the
+	// time of a question: the image waits behind it.
+	held := make(chan struct{})
+	go func() {
+		defer close(held)
+		for {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		leave, err := solvers.enter(context.Background(), true)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		time.Sleep(1500 * time.Millisecond)
+		leave()
+	}()
+	// The time model is what has a script asked as its image too.
+	timed := "(declare-datatypes ((GoTime 0)) (((t))))\n(check-sat)\n"
+	// The image must not take the turn before the script does.
+	prepareImage = func(string) string {
+		<-time.After(100 * time.Millisecond)
+		return "(check-sat) ; image\n"
+	}
+	verdict, _, err := askScript(context.Background(), z3, timed, Limit{Time: time.Second})
+	<-held
+	if verdict != "unsat" || err != nil {
+		t.Errorf("verdict %q, error %v, want unsat", verdict, err)
+	}
 }
