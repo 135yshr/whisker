@@ -50,7 +50,8 @@ func TestAGoSliceParameterIsAList(t *testing.T) {
 // [AC2] A slice the function makes, written out, with make or nil, may be
 // written to and appended to: the local is bound to the new list, xs.set i v
 // or xs ++ [a, b], after .error .index where i is out of range, or where make
-// is asked for a negative length or for more than verify lets it make.
+// is asked for a negative length or for more than Go makes on the target,
+// 2^48 bytes of memory on a 64-bit one.
 func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
 	t.Parallel()
 	r := exportGo(t,
@@ -58,7 +59,7 @@ func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
 		"fn build(n Int, i Int) Int { lib.build(n, i) }\n")
 	wants(t, r,
 		"def lib.Build (n : Int64) (i : Int64) : Except Whisker.Defect Int64 := do\n"+
-			"  if n.toInt < 0 || n.toInt > 4294967296 then .error .index\n"+
+			"  if n.toInt < 0 || n.toInt > 35184372088832 then .error .index\n"+
 			"  let ys : List Int64 := (List.replicate n.toInt.toNat 0 : List Int64)\n"+
 			"  if i.toInt < 0 || i.toInt >= ys.length then .error .index\n"+
 			"  let ys : List Int64 := ys.set i.toInt.toNat 7\n"+
@@ -73,6 +74,24 @@ func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
 		[2]string{"lib.Build 0 0", "Except.error (Whisker.Defect.index)"},
 		[2]string{"lib.Build (-1) 0", "Except.error (Whisker.Defect.index)"},
 		[2]string{"lib.Build 2 2", "Except.error (Whisker.Defect.index)"},
+	)
+}
+
+// Past 2^32 elements Go still makes a slice, and so does the model: up to what
+// Go refuses, which the size of an element divides.
+func TestAGoMakePast32BitsIsWhatGoMakes(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t,
+		"func Room(n int) int {\n\tbs := make([]bool, 0, n)\n\treturn len(bs)\n}\n\nfunc Wide(n int) int { return len(make([]int32, n)) }\n",
+		"fn room(n Int) Int { lib.room(n) }\n\nfn wide(n Int) Int { lib.wide(n) }\n")
+	wants(t, r,
+		"n.toInt > 281474976710656 then .error .index",
+		"n.toInt > 70368744177664 then .error .index",
+	)
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Room 4294967297", "Except.ok 0"},
+		[2]string{"lib.Room 281474976710657", "Except.error (Whisker.Defect.index)"},
 	)
 }
 

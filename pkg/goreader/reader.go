@@ -46,6 +46,9 @@ type Config struct {
 	// int and uint are. When it is not one Go knows, what depends on that
 	// width is not read.
 	GOARCH string
+	// GOOS is the operating system the module is built for, which with
+	// GOARCH says how much Go allocates at most (see mostMake).
+	GOOS string
 	// GoVersion is the version of the Go toolchain that builds the module,
 	// as go env GOVERSION says it (go1.27.5). What encoding/json does with
 	// the tag option string on a string changed in Go 1.27.1: with no
@@ -461,6 +464,31 @@ func (r *Reader) maxMake(elem types.Type) uint64 {
 		return most
 	}
 	return min(most, limit/size)
+}
+
+// mostMake is the longest slice of elem Go makes on the target: past it make
+// panics, and up to it the program allocates the memory or runs out of it. Its
+// bytes are at most maxAlloc of Go's runtime/malloc.go, 2^48 on a 64-bit
+// target and 2^40 on iOS; of a 32-bit target and WebAssembly they are taken to
+// be at most 2^31 - 1, which the least of them allows. Elements of no size take
+// no memory: of them it is the largest int.
+func (r *Reader) mostMake(elem types.Type) uint64 {
+	limit, largest := uint64(1<<31-1), uint64(1<<31-1)
+	if r.word == 64 {
+		largest = 1<<63 - 1
+		switch {
+		case r.cfg.GOARCH == "wasm":
+		case r.cfg.GOOS == "ios" && r.cfg.GOARCH == "arm64":
+			limit = 1 << 40
+		default:
+			limit = 1 << 48
+		}
+	}
+	size := uint64(r.sizes.Sizeof(elem))
+	if size == 0 {
+		return largest
+	}
+	return min(largest, limit/size)
 }
 
 // isBufferName reports whether goType is a pointer to a buffer.

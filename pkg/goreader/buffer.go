@@ -475,7 +475,7 @@ func (t *fn) bufferEffect(call *ast.CallExpr, v *types.Var, method string, taken
 		n := Expr(held(t.expr(call.Args[0])))
 		room := &Make{
 			N: zeroLit(n.Type(), at), Cap: n, Zero: zeroOf(byteT, at), Grow: true,
-			T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), At: at,
+			T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), Most: t.r.mostMake(types.Typ[types.Uint8]), At: at,
 		}
 		pkg := "strings.Builder"
 		if t.buffers[v].bytes {
@@ -641,7 +641,7 @@ func (t *fn) makeRoom(e ast.Expr) []Stmt {
 	byteT := Type{Kind: Int, Bits: 8, Go: "byte"}
 	m := &Make{
 		N: t.expr(call.Args[1]), Zero: zeroOf(byteT, at),
-		T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), At: at,
+		T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), Most: t.r.mostMake(types.Typ[types.Uint8]), At: at,
 	}
 	if len(call.Args) == 3 {
 		m.Cap = t.expr(call.Args[2])

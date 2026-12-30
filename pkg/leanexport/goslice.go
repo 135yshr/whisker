@@ -56,11 +56,6 @@ import (
 // So m[key()] = value() stops in key, ys[zs[i]+0] = 10 / n at the index of
 // zs, and ys[zs[i]] = 10 / n and m[xs[i]] = 10 / n at the division.
 
-// maxMakeLen is the longest slice make is written to make, the bound verify
-// asks of make (see maxMake in pkg/verify): past it, as past what the target
-// allocates, the function stops.
-const maxMakeLen = 1 << 32
-
 // isGoList reports whether t is a slice or an array, which is written as a
 // List.
 func isGoList(t goreader.Type) bool {
@@ -240,14 +235,15 @@ func (t *goTranslator) listLit(x *goreader.Composite) (term, typ string, bad *un
 }
 
 // makeList writes make([]T, n): n zero values, after .error .index where n is
-// negative, which Go panics on, or past the longest slice every target
-// allocates, which verify asks it is not (see maxMakeLen).
+// negative, which Go panics on, or past the longest slice Go makes on the
+// target (goreader.Make.Most). That memory runs out before then is not in the
+// model.
 func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupported) {
 	ty, err := t.e.goType(x.T)
 	if err != nil {
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
-	most := min(x.Max, maxMakeLen)
+	most := x.Most
 	nat, num, neg, err := t.index(x.N)
 	if err != nil {
 		return "", "", err

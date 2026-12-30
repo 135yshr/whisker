@@ -2470,9 +2470,15 @@ Three tools use contracts:
   negative or past the length (a slice from Whisker has no room past its
   elements), or `i > j`. A slice the function makes is written out
   (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
-  with `.error .index` where `n` is negative or longer than `verify` lets
-  `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
-  `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
+  with `.error .index` where `n` is negative or longer than Go makes on the
+  target: its bytes are at most `maxAlloc` of Go's runtime, 2^48 on a 64-bit
+  target and 2^40 on iOS, and are taken to be at most 2^31 - 1 on a 32-bit one
+  and WebAssembly, so `n <= 281474976710656` for a `[]bool` on `amd64` say;
+  `make([]T, n, c)` is the same, with `.error .index` also where `n` is more
+  than `c` or `c` is too long. Running out of memory below that is outside the
+  model, as it is for a Whisker program. `verify` asks more of a `make`, at
+  most 2^32 elements and what every target of the architecture allocates) or
+  `nil` (`[]`); a buffer is the
   `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is
   `utf8.runes s`, with `.error .index` where a slice of it is bounded past its
   length (Go, whose capacity of it the language does not say, may not stop there; the

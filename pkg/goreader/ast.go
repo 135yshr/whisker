@@ -612,7 +612,10 @@ type Make struct {
 	// Max is the longest slice of these elements Go allocates on every
 	// target of the architecture: past what it may allocate, Go panics.
 	Max uint64
-	At  Pos
+	// Most is the longest slice of these elements Go makes on the target
+	// itself, at least Max: past it, Go panics.
+	Most uint64
+	At   Pos
 }
 
 func (e *Make) Type() Type { return e.T }
