@@ -12,7 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// Every helper a written claim may bring is one verify looks through: a claim
+// Every helper a written claim may carry is one verify looks through: a claim
 // that calls one it cannot is refused by check however true it is.
 func TestVerifyLooksThroughEveryHelper(t *testing.T) {
 	t.Parallel()
