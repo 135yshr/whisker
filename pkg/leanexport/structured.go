@@ -83,6 +83,9 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		if t.dicts && (ty == nil || types.IsAny(types.Unwrap(ty))) {
 			return "", nil, unsup("a pattern %s of a value whose type is not known", shown(p.Value))
 		}
+		if types.IsHeldError(ty) {
+			return "", nil, unsup("a pattern %s of a Go error compares it with a string, which the program does with its message and the file's GoError cannot", shown(p.Value))
+		}
 		if ty != nil {
 			lt, why := t.e.leanType(ty)
 			if why == "" && neverMatches(p.Value, lt) {

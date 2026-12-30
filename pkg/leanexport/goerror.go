@@ -2,6 +2,7 @@ package leanexport
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -94,15 +95,79 @@ func (t *fnTranslator) holdsGoError(x ast.Expr, typ string) bool {
 	return why == "" && strings.Contains(lean, t.e.goError)
 }
 
-// isOk reports whether x is a value written Ok(...), which holds no error:
-// compared with it, no two errors are.
-func (t *fnTranslator) isOk(x ast.Expr) bool {
-	call, ok := x.(*ast.CallExpr)
-	if !ok {
-		return false
+// errorFree reports whether no value of x, a term of the type typ, holds a Go
+// error: compared with it, no two errors are. A constructor, a list or a tuple
+// holds what its parts do, so that None, [] and Ok(n) of an Int hold none
+// whatever their type says of the other variants; anything else holds what
+// mayHoldGoError says of it.
+func (t *fnTranslator) errorFree(x ast.Expr, typ string) bool {
+	all := func(xs []ast.Expr) bool {
+		return !slices.ContainsFunc(xs, func(x ast.Expr) bool { return !t.errorFree(x, "") })
 	}
-	id, ok := call.Fn.(*ast.Ident)
-	return ok && id.Name == prelude.Ok && t.e.info.VariantRefs[id]
+	switch x := x.(type) {
+	case *ast.Ident:
+		if t.e.info.VariantRefs[x] {
+			return true
+		}
+	case *ast.ListLit:
+		return all(x.Items)
+	case *ast.TupleLit:
+		return all(x.Elems)
+	case *ast.CallExpr:
+		if id, ok := x.Fn.(*ast.Ident); ok && !t.e.info.FuncRefs[id] && !t.e.info.TakenByBinding[id] {
+			if _, _, isCtor := t.e.ctorOf(id.Name); isCtor {
+				return all(x.Args)
+			}
+		}
+	}
+	return !t.mayHoldGoError(x, typ)
+}
+
+// mayHoldGoError reports whether x, a term of the type typ, may hold a Go
+// error: by its own type, or by the type of anything it is made of. The
+// checker's type of an `if` or a match may be of one branch alone, as
+// Result[Unit, String] is of `if c { Err("s") } else { lib.f() }`, whose other
+// branch holds a Go error. What gives a number or a Bool holds none.
+func (t *fnTranslator) mayHoldGoError(x ast.Expr, typ string) bool {
+	// Nothing read here is a type the file uses.
+	using := t.e.using
+	t.e.using = nil
+	defer func() { t.e.using = using }()
+	if t.holdsGoError(x, typ) {
+		return true
+	}
+	scalar := map[ast.Node]bool{}
+	for n := range ast.Preorder(x) {
+		y, ok := n.(ast.Expr)
+		if !ok || scalar[n] {
+			continue
+		}
+		switch types.Unwrap(t.e.info.ExprTypes[y]).(type) {
+		case types.IntType, types.UIntType, types.BoolType, types.FloatType, types.RuneType:
+			for under := range ast.Preorder(n) {
+				scalar[under] = true
+			}
+			continue
+		}
+		var vt string
+		if id, ok := y.(*ast.Ident); ok {
+			vt = t.vars[id.Name]
+		}
+		if t.holdsGoError(y, vt) {
+			return true
+		}
+	}
+	return false
+}
+
+// errorsCompared says why a comparison of x with y, the terms of the types xt
+// and yt, is not written: each may hold a Go error. It is nil where one of
+// them holds none.
+func (t *fnTranslator) errorsCompared(of ast.Expr, x ast.Expr, xt string, y ast.Expr, yt string) *unsupported {
+	if t.errorFree(x, xt) || t.errorFree(y, yt) {
+		return nil
+	}
+	return unsup("%s compares two values that may each hold a Go error: the program compares their messages, where the file's GoError tells the errors apart", shown(of))
 }
 
 // errorIs writes x == pkg.errX or x != pkg.errX of a Go error held from a Go

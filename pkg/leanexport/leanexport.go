@@ -1590,9 +1590,10 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if (e.Op == token.EQ || e.Op == token.NEQ) && (t.comparesDict(e.Left, lt) || t.comparesDict(e.Right, rt)) {
 			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", shown(e))
 		}
-		if (e.Op == token.EQ || e.Op == token.NEQ) && t.holdsGoError(e.Left, lt) && t.holdsGoError(e.Right, rt) &&
-			!t.isOk(e.Left) && !t.isOk(e.Right) {
-			return "", "", unsup("%s compares two values that may each hold a Go error: the program compares their messages, where the file's GoError tells the errors apart", shown(e))
+		if e.Op == token.EQ || e.Op == token.NEQ {
+			if err := t.errorsCompared(e, e.Left, lt, e.Right, rt); err != nil {
+				return "", "", err
+			}
 		}
 		if unknown {
 			of, err := t.settle(e, lt, rt)
@@ -1954,6 +1955,13 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		// before it failed: what in it can stop is done there and nowhere else.
 		var cond string
 		var err *unsupported
+		// A name or an expression as a pattern is compared with the subject
+		// as == compares them.
+		if p, ok := a.Pattern.(*ast.LiteralPattern); ok {
+			if err := t.errorsCompared(p.Value, e.Subject, st, p.Value, ""); err != nil {
+				return "", "", err
+			}
+		}
 		arms.tests = append(arms.tests, t.st.aside(func() { cond, err = t.patternTest(a.Pattern, binder) }))
 		if err != nil {
 			return "", "", err
