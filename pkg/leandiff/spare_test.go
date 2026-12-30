@@ -94,3 +94,42 @@ func TestASliceIntoGosSpareRoomIsLeftOut(t *testing.T) {
 		t.Errorf("a difference at an index passed: %s", rep.Summary())
 	}
 }
+
+// Only what []rune(s) made is left out: a slice of int32 that may be any other
+// keeps the model's .error a difference.
+func TestASliceOfAnotherInt32SliceIsNotLeftOut(t *testing.T) {
+	t.Parallel()
+	eval := needLean(t)
+	res := exportedLib(t, `package lib
+
+func Cut(n int) int {
+	a := []int32{1, 2}
+	b := a[:1]
+	return len(b[:2])
+}
+`, "fn cut(n Int) Int { lib.cut(n) }\n")
+	f, err := leanprove.Read(res.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe *leanprove.File
+	if res.Probe != "" {
+		if probe, err = leanprove.Read(res.Probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(_ *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
+		out := make([]Outcome, len(cases))
+		for i := range out {
+			out[i] = runtimeOutcome(func() rt.Value { return rt.NewInt(2) })
+		}
+		return out, nil
+	}
+	rep, err := Compare(context.Background(), Config{File: f, Defs: res.Defs, Probe: probe, Seed: 3, Count: 10, Run: run, Eval: eval})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Failed() {
+		t.Errorf("the difference passed: %s", rep.Summary())
+	}
+}

@@ -496,11 +496,16 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 	default:
 		return v, ty, nil
 	}
-	// Only a slice of int32 may be one []rune(s) made, with room past its
-	// length (see Result.Probe).
-	spare := false
-	if el := x.X.Type().Elem; past != "" && x.X.Type().Kind == goreader.SliceKind && el != nil && isGoSigned(*el) && goBits(*el) == 32 {
-		spare, t.e.spare = true, true
+	// A slice may have room past its length, where Go does not stop. A string
+	// or an array has none.
+	if past != "" && x.X.Type().Kind == goreader.SliceKind {
+		t.b.stricter = true
+	}
+	// Where the slice is one []rune(s) made, the comparison with Go tells
+	// this place apart from any other (see Result.Probe).
+	spare := past != "" && x.X.Type().Kind == goreader.SliceKind && madeOfString(x.X, t.g.f)
+	if spare {
+		t.e.spare = true
 	}
 	if !spare || !t.e.opts.probe {
 		add(past)
@@ -515,6 +520,51 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 		out = "(" + out + ")"
 	}
 	return out, ty, nil
+}
+
+// madeOfString reports whether x, in the function f, is for certain what
+// []rune(s) made: the conversion itself, or a variable of f that nothing
+// gives any other value. A parameter, and a variable that is written into or
+// sliced over, is not for certain.
+func madeOfString(x goreader.Expr, f *goreader.Func) bool {
+	if _, ok := x.(*goreader.Runes); ok {
+		return true
+	}
+	v, ok := x.(*goreader.Var)
+	if !ok || slices.ContainsFunc(f.Params, func(p goreader.Param) bool { return p.Name == v.Name }) {
+		return false
+	}
+	made, other := false, false
+	var read func([]goreader.Stmt)
+	read = func(list []goreader.Stmt) {
+		for _, s := range list {
+			switch s := s.(type) {
+			case *goreader.Assign:
+				for i, n := range s.Targets {
+					if n != v.Name {
+						continue
+					}
+					if len(s.Targets) == len(s.Values) {
+						if _, ok := s.Values[i].(*goreader.Runes); ok {
+							made = true
+							continue
+						}
+					}
+					other = true
+				}
+			case *goreader.If:
+				read(s.Then)
+				read(s.Else)
+			case *goreader.For:
+				other = other || s.Var == v.Name
+				read(s.Body)
+			case *goreader.While:
+				read(s.Body)
+			}
+		}
+	}
+	read(f.Body)
+	return made && !other
 }
 
 // returns reports whether the statements hold a return, in a branch or a loop

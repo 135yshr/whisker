@@ -2472,13 +2472,19 @@ Three tools use contracts:
   `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
   `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is
   `utf8.runes s`, with `.error .index` where a slice of it is bounded past its
-  length (Go, whose capacity of it the language does not say, may not stop there), and
+  length (Go, whose capacity of it the language does not say, may not stop there; the
+  comparison with Go that `prove` makes leaves such an input out, and counts it, where the
+  slice is what `[]rune(s)` made and nothing else), and
   `string(rs)` of a `[]rune` is `utf8.encodeRunes rs`; a range over the runes of a
   string, `for i, r := range s`, is a range over `[]rune(s)` that, where it names
   `i`, carries the byte offset, adding `(utf8.decode (s.drop i.toInt.toNat)).2`,
   the bytes of the rune there; `xs[i] = v` binds `xs` to `xs.set
   i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
-  = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
+  = append(xs, a, b)` to `xs ++ [a, b]`. Where the model
+  stops at a slice of a slice, or at a `make` of a length, and Go may not, no theorem is
+  written of a function whose `requires` reach it, directly or through a function they
+  call: a hypothesis there would leave out inputs the program accepts. An array is a
+  `List` of its length:
   an index is checked against the length of its type and a constant one not at
   all, `len` is that length, and assigning one copies it, as a Lean value is.
   An array that `len` reads, or that a range that reads no element ranges over,

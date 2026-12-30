@@ -104,7 +104,7 @@ type Result struct {
 	// Theorems are the theorems written, when Options.Theorems, in the order
 	// of the file.
 	Theorems []Theorem
-	// Probe, set when a definition slices a []rune or a []int32 to a bound of
+	// Probe, set when a definition slices what []rune(s) made to a bound of
 	// its own, is Source with that bound giving .error .shift past the length
 	// where Source gives .error .index, and nothing else changed. The []rune
 	// that []rune(s) makes may have room past its length, where Go's slice
@@ -868,6 +868,35 @@ type body struct {
 	// tables holds the names of the Go tables the body uses (see
 	// gotable.go).
 	tables map[string]bool
+	// stricter is set where the body has a place the model stops at and Go
+	// may not. That is on the safe side of what a theorem states, and not of
+	// what it assumes (see stricterReached).
+	stricter bool
+}
+
+// reasonStricter is said of a theorem left out as a hypothesis of it would
+// leave out inputs the program accepts.
+const reasonStricter = "its requires reach a slice of a slice, past whose length Go may have room, or a make of a length Go may allocate, where the model stops and Go may not"
+
+// stricterReached reports whether a run of what calls names can reach a place
+// where only the model stops.
+func stricterReached(calls map[string]bool, bodies map[string]*body) bool {
+	seen := map[string]bool{}
+	queue := slices.Collect(maps.Keys(calls))
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		b, ok := bodies[n]
+		if !ok || seen[n] {
+			continue
+		}
+		seen[n] = true
+		if b.stricter {
+			return true
+		}
+		queue = slices.AppendSeq(queue, maps.Keys(b.calls))
+	}
+	return false
 }
 
 type param struct {
@@ -2574,6 +2603,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			return nil, false, calls, why
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), unmarked.Replace(s))
+	}
+	// calls holds what the requires clauses name, and nothing else yet.
+	if stricterReached(calls, bodies) {
+		return nil, false, calls, reasonStricter
 	}
 	var out []theorem
 	for i, en := range fn.Ensures {

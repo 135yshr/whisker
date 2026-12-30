@@ -283,12 +283,14 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 			conds = append(conds, fmt.Sprintf("%s > %s", num, room))
 		}
 		if !within(x.Cap) {
+			t.b.stricter = true
 			conds = append(conds, fmt.Sprintf("%s > %d", room, most))
 		}
 		if len(conds) > 0 {
 			t.st.check(strings.Join(conds, " || "), "index")
 		}
 	case !within(x.N):
+		t.b.stricter = true
 		cond := fmt.Sprintf("%s > %d", num, most)
 		if neg != "" {
 			cond = neg + " || " + cond
