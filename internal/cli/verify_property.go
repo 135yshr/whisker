@@ -623,8 +623,8 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 
 // newlyUnknown says that o is one skipNewlyUnknown reports as skipped.
 func (o *outcome) newlyUnknown() bool {
-	undecided := o.rep.Status == verify.Unknown || o.rep.Status == verify.Undecided
-	return o.newly && !o.held && o.err == nil && o.skipped == "" && undecided && !o.rep.NoInput && len(o.differs) == 0
+	// One z3 was interrupted at is not this: it is undecided, as anything is.
+	return o.newly && !o.held && o.err == nil && o.skipped == "" && o.rep.Status == verify.Unknown && !o.rep.NoInput && len(o.differs) == 0
 }
 
 // skipNewlyUnknown reports as skipped what translates something that was left
