@@ -117,3 +117,63 @@ func TestAFileProvedWithOtherGoThanItsProgramIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// A file of which nothing is proved, tried or named says nothing that another
+// build could make false, so the Go it has alone does not refuse the program
+// that imports it. A file with only a requires does say something.
+func TestOnlyAFileThatPromisesIsHeldToTheProgramsGo(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	needZ3(t)
+	mod := func(path, rest string) string { return "module " + path + "\n\ngo 1.21\n" + rest }
+	lim := func(n string) map[string]string {
+		return map[string]string{
+			"go.mod": mod("example.com/lim", ""),
+			"lim.go": "package lim\n\nfunc Max() int { return " + n + " }\n",
+		}
+	}
+	user := func(name, requires string) map[string]string {
+		return map[string]string{
+			"go.mod": mod("example.com/"+name, "\nrequire example.com/lim "+requires+"\n"),
+			"u.go":   "package " + name + "\n\nimport \"example.com/lim\"\n\nfunc Top() int { return lim.Max() }\n",
+		}
+	}
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/lim@v1.0.0":   lim("10"),
+		"example.com/lim@v1.2.0":   lim("30"),
+		"example.com/up@v1.0.0":    user("up", "v1.0.0"),
+		"example.com/newer@v1.0.0": user("newer", "v1.2.0"),
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	const main = "import \"lib\"\nimport go \"example.com/newer\"\n\nfn one() Int\n  ensures result == 1\n{\n  1\n}\n\nprint(newer.top())\nlib.say()\n"
+	for name, tc := range map[string]struct {
+		lib     string
+		refused bool
+	}{
+		"nothing promised": {"import go \"example.com/up\"\n\neffect fn say() {\n  print(up.top())\n}\n", false},
+		"a requires":       {"import go \"example.com/up\"\n\nfn pos(n Int) Int\n  requires n > 0\n{\n  n\n}\n\neffect fn say() {\n  print(up.top() + pos(1))\n}\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{"lib.wsk": tc.lib, "main.wsk": main})
+			file := filepath.Join(dir, "main.wsk")
+			for command, run := range map[string]func() (string, string, int){
+				"check":  func() (string, string, int) { return checkIn(t, file) },
+				"verify": func() (string, string, int) { return verifyIn(t, file) },
+				"export": func() (string, string, int) {
+					var o, e strings.Builder
+					code := runExport([]string{"lean", file}, &o, &e)
+					return o.String(), e.String(), code
+				},
+			} {
+				out, errs, code := run()
+				if refused := strings.Contains(errs, "proved with other Go"); refused != tc.refused || (code != 0) != tc.refused {
+					t.Errorf("%s: code %d, want refused %v\n%s%s", command, code, tc.refused, out, errs)
+				}
+				if said := "not proved for " + file + ": " + filepath.Join(dir, "lib.wsk") + " (other Go)"; command != "export" && strings.Contains(out, said) != tc.refused {
+					t.Errorf("%s: want %v of %q on stdout:\n%s", command, tc.refused, said, out)
+				}
+			}
+		})
+	}
+}

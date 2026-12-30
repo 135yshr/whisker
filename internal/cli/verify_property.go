@@ -521,6 +521,10 @@ type built struct {
 	tested  string
 	imports []verifyUnit
 	deps    map[string]string
+	// reports says that something of the file was proved, tried or named in
+	// the report: a file of which nothing is says nothing that could be
+	// false of another build.
+	reports bool
 }
 
 // builtWith records what p was built with (see compiler.GoDeps).
@@ -554,11 +558,13 @@ func (v *verification) sameGo() {
 		}
 		for _, at := range parts {
 			part, ok := alone[at]
-			if !ok {
-				continue // it could not be read, which has failed the run
+			if !ok || !part.reports {
+				continue // unread, which has failed the run, or nothing said of it
 			}
 			if why := differentGo(part.shown, part.deps, whole.shown, whole.deps); why != nil {
 				v.fail(why)
+				// The report says proved, so it says this too.
+				fmt.Fprintf(v.stdout, "not proved for %s: %s (other Go)\n", whole.shown, part.shown)
 			}
 		}
 	}
@@ -604,6 +610,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	}
 	v.modules.say(v.stderr, compiler.GoModulesRead(gp))
 	v.builtWith(p, compiler.GoDeps(gp))
+	build, verified := len(v.builds)-1, v.verified
 	// The packages are kept until the proofs are done: the Go functions
 	// they read are built where they were read, to be compared.
 	info, terrs := checker.New(opts...).Check(p.prog)
@@ -692,6 +699,10 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 		}
 	}
 	v.reportUnproved(p)
+	v.builds[build].reports = v.verified > verified || slices.ContainsFunc(p.prog.Stmts, func(s ast.Stmt) bool {
+		ks, isStruct := s.(*ast.StructStmt)
+		return isStruct && len(ks.Requires) > 0 && p.own(s)
+	})
 	return true, nil
 }
 

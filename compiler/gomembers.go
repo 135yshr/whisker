@@ -238,11 +238,14 @@ func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) (*userModule,
 	site.file = mod.goMod
 	if site.file == nil && len(paths) > 0 {
 		// Only to say where a version differs from what it requires, so one
-		// that cannot be read is passed over.
+		// that cannot be read is passed over, and nothing is said of it.
 		if found := findUserModuleDir(site.srcPath); found != "" {
+			quiet := c.goStderr
+			c.goStderr = &bytes.Buffer{}
 			if um, unread := c.readGoMod(site.dir, found); unread == nil {
 				site.file = um
 			}
+			c.goStderr = quiet
 		}
 	}
 	if mod.module != nil {

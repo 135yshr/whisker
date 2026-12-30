@@ -5113,6 +5113,12 @@ Each is said once, and again only if a later file of the same run reads it
 otherwise. `guard` also says what it read of the revision it compares with
 (`at HEAD: Go module ...`). `run` and `build` say nothing.
 
+A revision that had no `go.mod` above the file is read with none, so a version
+that a `go.mod` written since changes is reported. The exception is a copy of a
+library: where the program imports a package of the module the `go.mod` names
+now, the revision is read with that module line and the replaces by a directory,
+and nothing it requires.
+
 ##### One version of each package
 
 A file that another imports, and one that a test file tests, is verified on its
@@ -5122,9 +5128,11 @@ later version of a module: an `@` in one file, or a dependency of another's
 import. What is proved must be what is built, so `verify` and `check` compare,
 for every package outside the standard library that the file is built from, the
 module, version and `replace` it is read from with those of the whole program,
-and fail when one differs, naming both. `export lean` and `prove` refuse such a
-program too. Require that version in `go.mod`, or name it with the same
-`@version` in each file.
+and fail when one differs, naming both, with a line `not proved for main.wsk:
+lib.wsk (other Go)` in the report. A file of which nothing is proved, tried or
+named is not compared. `export lean` and `prove` refuse such a program too.
+Require that version in `go.mod`, or name it with the same `@version` in each
+file.
 
 ##### Errors held from Go
 
