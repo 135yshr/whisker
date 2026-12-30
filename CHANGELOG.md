@@ -1,3 +1,8 @@
+# [v0.157.0](https://github.com/135yshr/whisker/compare/v0.156.1...v0.157.0) (2026-12-30)
+
+## ✨ New Features
+- [`ff2c172`](https://github.com/135yshr/whisker/commit/ff2c172)  feat: write Go loops in Lean, so they can be proved (#364) (Issues: [`#364`](https://github.com/135yshr/whisker/issues/364))
+
 # [v0.156.1](https://github.com/135yshr/whisker/compare/v0.156.0...v0.156.1) (2026-12-30)
 
 ## 🐛 Bug Fixes
