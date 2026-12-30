@@ -181,7 +181,7 @@ verify testdata/whisker/contract_extra.wsk
   breaks: error: recursion too deep: the calls have filled the stack
 verify testdata/whisker/contract_ids.wsk
   exit 0
-  skipped: clamp (it calls toString, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, append, map, parMap, filter and fold are supported))
+  proved: clamp
 verify testdata/whisker/contract_types.wsk
   exit 1
   proved: lineCount
