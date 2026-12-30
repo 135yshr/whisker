@@ -510,6 +510,10 @@ func fromGoWalk(rv reflect.Value, w *walk) Value {
 	return v
 }
 
+// bytesType is []byte itself, not a type declared as one, which is a Go value
+// and may be asked whether it is ().
+var bytesType = reflect.TypeFor[[]byte]()
+
 // worthKeeping reports whether the Go value a Whisker one was read out of is worth
 // keeping alongside what was read.
 //
@@ -628,6 +632,10 @@ func readGo(rv reflect.Value, w *walk) Value {
 		return NewString(rv.String())
 	case reflect.Slice, reflect.Array:
 		if rv.Kind() == reflect.Slice && rv.IsNil() {
+			// A []byte is a String to the checker, which is never ().
+			if rv.Type() == bytesType {
+				return NewString("")
+			}
 			return NewUnit()
 		}
 		// A run of bytes comes back as the text it spells, not as a list of
