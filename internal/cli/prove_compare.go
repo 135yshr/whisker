@@ -110,10 +110,17 @@ func compareModel(m model, stderr io.Writer) bool {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return false
 	}
+	var probe *leanprove.File
+	if m.res.Probe != "" {
+		if probe, err = leanprove.Read(plant(m.res.Probe)); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return false
+		}
+	}
 	run := &modelRun{m: m}
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
-		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
+		File: f, Defs: m.res.Defs, Probe: probe, Seed: seed, Count: count,
 		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: perInput, Start: leanTimeout,
 	})
 	if err != nil {
@@ -273,7 +280,7 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 		if dir == "" {
 			return nil, errors.New("the Go packages were not read in a build directory")
 		}
-		run, err := newGoRun(verify.GoBuild{Dir: dir, Go: goCmd}, funcs)
+		run, err := newGoRun(verify.GoBuild{Dir: dir, Go: goCmd, Harmless: bd.StartsPlainly}, funcs)
 		if err != nil {
 			return nil, err
 		}
@@ -302,8 +309,10 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 			out[i] = leandiff.Outcome{Skip: leandiff.SkipStack}
 		case o.Ended:
 			out[i] = leandiff.Outcome{Stopped: true, Message: o.Message}
-		case o.Panic == "" && len(o.Results) == 1:
+		case o.Panic == "" && len(o.Results) == 1 && len(f.Results) == 1:
 			out[i] = leandiff.Outcome{Value: o.Results[0]}
+		case o.Panic == "" && len(o.Results) > 1 && len(o.Results) == len(f.Results):
+			out[i] = leandiff.Outcome{Value: "(" + strings.Join(o.Results, ",") + ")"}
 		case o.Panic == "":
 			out[i] = leandiff.Outcome{Fail: fmt.Sprintf("it returned %d results", len(o.Results))}
 		default:

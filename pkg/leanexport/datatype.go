@@ -174,8 +174,6 @@ func (e *exporter) fieldWhy(shown string, f types.StructFieldType, params []type
 			return field("has a type that is not known")
 		case types.FloatType:
 			return field("holds a Float, whose == Lean cannot decide")
-		case types.RuneType:
-			return field("holds a Rune: %s", reasonRune)
 		case types.MapType:
 			if _, why := e.dictLean(tt.Val); why != "" && (!e.library || tt.Val == nil || types.IsAny(types.Unwrap(tt.Val)) || types.IsHeldError(tt.Val)) {
 				return field("holds a dict (%s): %s", types.Spell(tt), why)

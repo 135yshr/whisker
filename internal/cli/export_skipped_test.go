@@ -18,7 +18,7 @@ func TestExportReportsAFunctionThatIsNotPure(t *testing.T) {
 func TestExportReportsSkipsInFileOrder(t *testing.T) {
 	t.Parallel()
 	src := "effect fn first(x Int) Int {\n  x\n}\n" +
-		"fn loopy(n Int) Int {\n  t := toString(n)\n  n\n}\n" +
+		"fn loopy(n Int) Int {\n  t := sort([n])\n  n\n}\n" +
 		absWhisker
 	_, errOut, code := exportFile(t, src)
 	got := strings.Split(strings.TrimSpace(errOut), "\n")

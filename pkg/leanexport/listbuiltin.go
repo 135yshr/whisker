@@ -15,6 +15,9 @@ import (
 // with the same meaning, and the length of a string:
 //
 //   - len(xs) of a list or a string is its length, (xs.length : Int);
+//   - a Rune is an Int32: toRunes is utf8.runes, the string's runes as Go
+//     reads them, runesToString utf8.encodeRunes, runeToInt Int32.toInt, and
+//     intToRune rt.IntToRune, an Option (see runeBuiltins);
 //   - toBytes(s) is List.map of each byte's value over the string's bytes, a
 //     List Int of values from 0 to 255, as the checker types it;
 //   - map(xs, f) and parMap(xs, f) are List.map, filter(xs, p) List.filter,
@@ -59,7 +62,8 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 		term, typ, bad = t.strBuiltin(e, sb, parent)
 		return term, typ, bad, true
 	}
-	arity := map[string]int{"len": 1, "toBytes": 1, "map": 2, "parMap": 2, "filter": 2, "fold": 3}
+	arity := map[string]int{"len": 1, "toBytes": 1, "map": 2, "parMap": 2, "filter": 2, "fold": 3, "toRunes": 1, "runesToString": 1, "runeToInt": 1, "intToRune": 1,
+		"toString": 1, "parseInt": 1, "toUInt": 1, "toInt": 1}
 	n, written := arity[id.Name]
 	if !written {
 		return "", "", unsup("it calls the builtin %s, which is not written yet", id.Name), true
@@ -78,6 +82,12 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 		term, typ, bad = t.filterList(e, parent)
 	case "fold":
 		term, typ, bad = t.foldList(e, parent)
+	case "toString":
+		term, typ, bad = t.toString(e, parent)
+	case "parseInt", "toUInt", "toInt":
+		term, typ, bad = t.convBuiltin(e, id.Name, parent)
+	case "toRunes", "runesToString", "runeToInt", "intToRune":
+		term, typ, bad = t.runeBuiltin(e, id.Name, parent)
 	}
 	return term, typ, bad, true
 }
@@ -194,6 +204,38 @@ func (t *fnTranslator) foldList(e *ast.CallExpr, parent int) (term, typ string, 
 	return wrapAt(fmt.Sprintf("List.foldl %s %s %s", f, init, xs), parent), typ, nil
 }
 
+// runeBuiltins are the builtins that cross between a Rune, an Int32, and
+// the rest: the function of Lean each is written as, the type it gives, and
+// whether that function is a model of Whisker's Lean library.
+var runeBuiltins = map[string]struct {
+	fn, typ string
+	model   bool
+}{
+	"toRunes":       {"utf8.runes", "List Int32", true},
+	"runesToString": {"utf8.encodeRunes", "", true},
+	"runeToInt":     {"Int32.toInt", "Int", false},
+	"intToRune":     {"rt.IntToRune", "Option Int32", true},
+}
+
+// runeBuiltin writes a call of toRunes, runesToString, runeToInt or
+// intToRune, none of which can stop.
+func (t *fnTranslator) runeBuiltin(e *ast.CallExpr, builtin string, parent int) (term, typ string, bad *unsupported) {
+	b := runeBuiltins[builtin]
+	if b.model {
+		if why := t.useModel(b.fn); why != "" {
+			return "", "", unsup("%s", why)
+		}
+	}
+	a, _, err := t.expr(e.Args[0], precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if typ = b.typ; typ == "" {
+		typ = t.e.bytes
+	}
+	return wrapAt(b.fn+" "+atom(a), parent), typ, nil
+}
+
 // wrapAt parenthesizes an application where its context binds tighter.
 func wrapAt(term string, parent int) string {
 	if parent > precApp {
@@ -229,6 +271,10 @@ func (t *fnTranslator) fnArg(arg ast.Expr, builtin string) (term string, stops b
 				term, bad = t.guardedValue(callee)
 				return term, true, bad
 			}
+			if t.st.inRun && t.e.stops[a.Name] && !t.e.run[a.Name] {
+				term, bad = t.liftedValue(callee)
+				return term, true, bad
+			}
 			return name(a.Name), t.e.stops[a.Name], nil
 		}
 	}
@@ -252,7 +298,7 @@ func (t *fnTranslator) lambda(l *ast.LambdaExpr) (term string, stops bool, bad *
 		if why != "" {
 			return "", false, unsup("parameter %s of the lambda: %s", p.Name, why)
 		}
-		binders[i] = fmt.Sprintf("(%s : %s)", name(p.Name), lt)
+		binders[i] = fmt.Sprintf("(%s : %s)", varName(p.Name), lt)
 		vars[i] = boundVar{p.Name, lt}
 	}
 	if _, why := t.e.leanType(ft.Return); why != "" {
@@ -365,5 +411,5 @@ func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupport
 	}
 	typ = t.typeOf(e)
 	m := fmt.Sprintf("match %s[%s]? with | some %s => %s %s | none => .error .index", atom(xs), at, v, t.st.pureName(), v)
-	return t.st.place(m, typ), typ, nil
+	return t.st.place(t.st.lift(m, false), typ), typ, nil
 }

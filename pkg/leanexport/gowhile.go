@@ -11,8 +11,8 @@ import (
 // A Go loop with only a condition (goreader.While: `for cond { ... }`, or
 // `for { ... }`, whose condition is true) runs its body while cond holds,
 // each iteration from what the one before left in the variables declared
-// outside it that the body assigns (While.Accs). It is read outside any loop,
-// and holds none. It is written as a definition of its own, named and
+// outside it that the body assigns (While.Accs). It is written as a
+// definition of its own, named and
 // numbered as a loop of goloop.go is (lib.Halve.loop1), which takes the
 // variables of the function its body reads, then those it carries, and calls
 // itself with what an iteration leaves in them:
@@ -33,6 +33,9 @@ import (
 // only where it returns: it gives what the function returns, and is the
 // function's last statement.
 //
+// Inside a loop, or holding one, it is written into Whisker.Run (see run.go),
+// as are the loops with only a condition of a function that is.
+//
 // Nothing bounds the number of its iterations, so Lean must be shown that the
 // definition terminates. Verify looks for a measure of the loop on the inputs
 // a program gives, but a Lean definition terminates on every input, without
@@ -43,40 +46,48 @@ import (
 
 // whileLoop writes a loop with only a condition and the statements after it.
 func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (string, *unsupported) {
-	what := "a loop with only a condition"
-	if s.NoCond {
-		what = "a loop without a condition"
-	}
-	if t.loop != nil {
-		return "", unsup("%s: %s inside a loop is not supported", s.At, what)
-	}
-	if holdsLoop(s.Body) {
-		return "", unsup("%s: a loop inside %s is not written yet", s.At, what)
-	}
 	d, err := t.whileDef(s)
 	if err != nil {
 		return "", err
 	}
+	if t.loop != nil {
+		t.rootOf().needsRun = true
+	}
 	parts := []string{d.name}
 	for _, p := range d.fixed {
-		parts = append(parts, p.name)
+		parts = append(parts, varRef(p.name))
 	}
 	names := make([]string, len(d.accs))
 	for i, a := range d.accs {
 		names[i] = a.name
 	}
-	parts = append(parts, names...)
+	for _, n := range names {
+		parts = append(parts, varRef(n))
+	}
 	call := strings.Join(parts, " ")
 	t.b.calls[d.name] = true
 	stops := t.e.stops[d.name]
-	if endsByReturn(s) {
-		// What follows it is never reached.
-		if stops {
-			return call, nil
-		}
-		return t.pure(nil, call), nil
+	if stops {
+		call = t.st.lift(call, t.e.run[d.name])
 	}
 	pre := ""
+	if endsByReturn(s) {
+		// What follows it is never reached.
+		switch {
+		case t.loop == nil && stops:
+			return call, nil
+		case t.loop == nil:
+			return t.pure(nil, call), nil
+		case !t.givesBack():
+			// It returns nowhere, and so does not end.
+			return t.forEffect(call, d, stops, pre, rest)
+		}
+		subject := call
+		if stops {
+			subject = t.st.bind(call, d.b.ret)
+		}
+		return t.pure(t.st.take(), t.back(subject)), nil
+	}
 	lhs := ""
 	if len(names) == 1 {
 		lhs = names[0]
@@ -97,6 +108,9 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 		}
 		return fmt.Sprintf("let %s %s %s\n%s", lhs, op, call, afterLet(after)), nil
 	}
+	if len(names) == 0 && !t.givesBack() {
+		return t.forEffect(call, d, stops, pre, rest)
+	}
 	subject := call
 	if stops {
 		subject = t.st.bind(call, d.b.ret)
@@ -109,7 +123,7 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 		if bad != nil {
 			return "", bad
 		}
-		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, d.result), indent(after)), nil
+		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, t.back(d.result)), indent(after)), nil
 	}
 	// It carries and returns: Sum.inl of what it returns, which is the
 	// function's, and Sum.inr of what it leaves, which goes on.
@@ -119,7 +133,7 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%smatch %s with\n| Sum.inl %s => %s\n| Sum.inr %s =>\n%s", pre, subject, d.result, t.pure(nil, d.result), lhs, indent(after)), nil
+	return fmt.Sprintf("%smatch %s with\n| Sum.inl %s => %s\n| Sum.inr %s =>\n%s", pre, subject, d.result, t.pure(nil, t.back(d.result)), lhs, indent(after)), nil
 }
 
 // whileDef writes the definition of a loop with only a condition, once: a
@@ -127,14 +141,15 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 	root := t.rootOf()
 	if d, ok := root.whiles[s]; ok {
+		t.readAll(d)
 		return d, nil
 	}
 	root.numbered++
 	name := fmt.Sprintf("%s.loop%d", t.g.name, root.numbered)
-	l := &goLoop{w: s, name: name, direct: endsByReturn(s)}
+	l := &goLoop{w: s, name: name, direct: endsByReturn(s), inWhile: true}
 	l.sum = !l.direct && len(s.Accs) > 0 && returns(s.Body)
 	for _, a := range s.Accs {
-		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goIdent(a) })
+		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goVar(a) })
 		if i < 0 {
 			return nil, unsup("%s: the loop assigns %s, which is not supported as what a loop carries from one iteration to the next", s.At, a)
 		}
@@ -144,7 +159,9 @@ func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 	sub.scope = slices.Clone(t.scope)
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
-	sub.st = &steps{taken: sub.taken, once: true}
+	sub.b.run = t.e.run[name]
+	sub.b.while = true
+	sub.st = &steps{taken: sub.taken, once: true, inRun: sub.b.run}
 	var text string
 	if s.NoCond {
 		body, err := sub.stmts(s.Body)
@@ -177,9 +194,14 @@ func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 			d.fixed = append(d.fixed, p)
 		}
 	}
+	bound := map[string]bool{}
+	goNames(s.Body, bound)
+	if why := sub.hiddenBy(d, bound); why != "" {
+		return nil, unsup("%s: %s", s.At, why)
+	}
 	args := ""
 	for _, p := range d.fixed {
-		args += " " + p.name
+		args += " " + varRef(p.name)
 	}
 	text = strings.ReplaceAll(text, " "+loopArgs, args)
 
@@ -209,6 +231,7 @@ func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 	}
 	root.whiles[s] = d
 	root.order = append(root.order, d)
+	t.readAll(d)
 	return d, nil
 }
 
@@ -226,21 +249,6 @@ func breaks(stmts []goreader.Stmt) bool {
 			return true
 		case *goreader.If:
 			if breaks(s.Then) || breaks(s.Else) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// holdsLoop reports whether the statements hold a loop, in a branch too.
-func holdsLoop(stmts []goreader.Stmt) bool {
-	for _, s := range stmts {
-		switch s := s.(type) {
-		case *goreader.For, *goreader.While:
-			return true
-		case *goreader.If:
-			if holdsLoop(s.Then) || holdsLoop(s.Else) {
 				return true
 			}
 		}

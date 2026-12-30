@@ -102,7 +102,7 @@ func TestAGoPackageWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 // gives a name the library does not declare keeps the import.
 func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"check_eq_false_iff", "whisker_tactic"} {
+	for _, id := range []string{"check_eq_false_iff", "whisker_tactic", "slice_ok"} {
 		r := export(t, "fn f(x Bool) Bool\n  ensures \""+id+"\": result == x\n{\n  x\n}\n", withTheorems)
 		if strings.Contains(r.Source, "import Whisker") || len(r.Theorems) != 1 || r.Theorems[0].Name != id {
 			t.Errorf("%s: theorems %v, skipped %v, got:\n%s", id, r.Theorems, r.Skipped, r.Source)
@@ -117,8 +117,8 @@ func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 
 // leanlib.Names, which export holds a program's names to, are the names the
 // library declares inside the namespace Whisker, the first part of each, but
-// the macros' own, which start with _; with leanlib.StdNames, those
-// leanlib.StdModule declares.
+// the macros' own, which start with _; with leanlib.StdNames and
+// leanlib.RunNames, those leanlib.StdModule and leanlib.RunModule declare.
 func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	t.Parallel()
 	lean, err := leantest.LookLean()
@@ -127,7 +127,8 @@ func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	}
 	for module, want := range map[string][]string{
 		leanlib.Module:    leanlib.Names,
-		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.StdNames),
+		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.IndexNames, leanlib.StdNames),
+		leanlib.RunModule: slices.Concat([]string{"Defect", "instDecidableEqDefect", "instReprDefect"}, leanlib.RunNames),
 	} {
 		namesOf(t, lean, module, slices.Clone(want))
 	}

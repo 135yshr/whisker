@@ -8,6 +8,7 @@ them, would leave every proof that uses it refused.
 
 import Whisker
 import Whisker.Std
+import Whisker.Run
 import Lean
 
 open Lean in

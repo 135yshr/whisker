@@ -24,19 +24,20 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 		"fn loop(n Int) Int {\n  if n <= 0 { 0 } else { loop(n - 1) }\n}\n\n" +
 		"fn shout(s String, n List[(Int, Bool)]) (String, Int) {\n  (s + \"!\", len(n))\n}\n\n" +
 		"fn moved(d Dict[Int]) Dict[Int] {\n  put(remove(d, \"a\"), \"b\", d[\"a\"])\n}\n\n" +
-		"fn code(c Rune) Int {\n  0\n}\n\n" +
+		"fn code(c Rune) Rune {\n  c\n}\n\n" +
+		"fn apply(f fn(Int) Int) Int {\n  f(0)\n}\n\n" +
 		"print(\"the top level ran\")\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "moved", "code"})
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "moved", "code", "apply"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	if !strings.Contains(calls.NotServed["code"], "rune") || calls.NotServed["half"] != "" || calls.NotServed["moved"] != "" {
+	if !strings.Contains(calls.NotServed["apply"], "parameter f ") || calls.NotServed["code"] != "" || calls.NotServed["half"] != "" || calls.NotServed["moved"] != "" {
 		t.Errorf("not served: %v", calls.NotServed)
 	}
 
@@ -86,8 +87,17 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	if len(got) != 2 || got[0].Value != `%{"b":1,"c":3}` || got[1].Status != rttesting.CallDefect || got[1].Kind != "index" {
 		t.Errorf("moved: %+v", got)
 	}
-	if _, err := calls.Run("code", [][]string{{"97"}}); err == nil {
-		t.Error("code was called")
+	// A Rune is handed over and answered as its int32, which need not be a
+	// code point.
+	got, err = calls.Run("code", [][]string{{"97"}, {"-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Value != "97" || got[1].Value != "-1" {
+		t.Errorf("code: %+v", got)
+	}
+	if _, err := calls.Run("apply", [][]string{{"0"}}); err == nil {
+		t.Error("apply was called")
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the program left files beside the source: %v", entries)

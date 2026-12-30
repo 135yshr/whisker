@@ -34,7 +34,8 @@ func TestNilIsRetired(t *testing.T) {
 			t.Errorf("%q: got %q", src, got)
 		}
 	}
-	for _, src := range []string{"nil := 1\nprint(nil)\n", "fn f(nil Int) Int { nil }\n"} {
+	for _, src := range []string{"nil := 1\nprint(nil)\n", "fn f(nil Int) Int { nil }\n",
+		"fn f(x Option[Int]) Int {\n  match x {\n    Some(nil) => nil\n    None => 0\n  }\n}\n"} {
 		if got := parseErrors(src); got != "" {
 			t.Errorf("%q: unexpected errors %q", src, got)
 		}

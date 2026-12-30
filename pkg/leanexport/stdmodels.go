@@ -117,7 +117,7 @@ func stdPkgName(path string) string {
 
 // modelPkgPaths are the import paths of what the models are named under.
 var modelPkgPaths = map[string]string{
-	"strings": "strings", "unicode": "unicode", "utf8": "unicode/utf8", "rt": "github.com/135yshr/whisker/runtime/rt",
+	"strings": "strings", "strconv": "strconv", "unicode": "unicode", "utf8": "unicode/utf8", "rt": "github.com/135yshr/whisker/runtime/rt",
 }
 
 // leanWord is a name, qualified or not, in Lean's text.

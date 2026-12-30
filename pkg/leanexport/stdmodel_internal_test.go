@@ -61,6 +61,12 @@ func leanShow(v any) string {
 			parts[i] = leanShow(s)
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
+	case runeList:
+		parts := make([]string, len(v))
+		for i, r := range v {
+			parts[i] = leanShow(r)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
 	case byte:
 		return strconv.Itoa(int(v))
 	case goPanic:
@@ -68,6 +74,9 @@ func leanShow(v any) string {
 	}
 	return fmt.Sprint(v)
 }
+
+// runeList is a list of runes, which Lean shows in brackets.
+type runeList []any
 
 // goPanic is what a function that panics gives.
 type goPanic struct{}
@@ -116,6 +125,14 @@ func stdChecks() []stdCheck {
 	add("Fields", "strings.Fields", func(s string) any { return strings.Fields(s) })
 	add("Clone", "strings.Clone", func(s string) any { return strings.Clone(s) })
 	add("ValidString", "utf8.ValidString", func(s string) any { return utf8.ValidString(s) })
+	add("runes", "utf8.runes", func(s string) any {
+		rs := []rune(s)
+		out := []any{}
+		for _, r := range rs { //nolint:staticcheck // []rune(s) itself is what the model is compared with
+			out = append(out, r)
+		}
+		return runeList(out)
+	})
 	add("RuneCountInString", "utf8.RuneCountInString", func(s string) any { return utf8.RuneCountInString(s) })
 	add("FullRuneInString", "utf8.FullRuneInString", func(s string) any { return utf8.FullRuneInString(s) })
 	add("DecodeRuneInString", "utf8.DecodeRuneInString", func(s string) any {
@@ -164,6 +181,21 @@ func stdChecks() []stdCheck {
 	// A length past what an int holds panics; one short of it is not
 	// made here, by Go or by Lean.
 	addOn([]string{"", "ab", "abc", "日本語"}, "Repeat big", fmt.Sprintf(repeatLean, 1<<62), repeat(1<<62))
+	{
+		c := stdCheck{name: "encode", lean: "utf8.encode", inputs: leanList("Int32", stdRunes)}
+		d := stdCheck{name: "encodeRunes", lean: "fun r => utf8.encodeRunes [r, r]", inputs: leanList("Int32", stdRunes)}
+		e := stdCheck{name: "IntToRune", lean: "fun (r : Int32) => rt.IntToRune r.toInt", inputs: leanList("Int32", stdRunes)}
+		for _, r := range stdRunes {
+			c.want = append(c.want, leanShow(string(r)))
+			d.want = append(d.want, leanShow(string([]rune{r, r})))
+			made := "none"
+			if utf8.ValidRune(r) {
+				made = fmt.Sprintf("some %d", r)
+			}
+			e.want = append(e.want, made)
+		}
+		cs = append(cs, c, d, e)
+	}
 	for _, r := range stdRunes {
 		add(fmt.Sprintf("IndexRune %d", r), fmt.Sprintf("fun s => strings.IndexRune s (%d)", r), func(s string) any { return strings.IndexRune(s, r) })
 		add(fmt.Sprintf("ContainsRune %d", r), fmt.Sprintf("fun s => strings.ContainsRune s (%d)", r), func(s string) any { return strings.ContainsRune(s, r) })
@@ -323,6 +355,7 @@ func TestTheModelsAreGos(t *testing.T) {
 	checks := stdChecks()
 	ofStrings := len(checks)
 	checks = append(checks, runeChecks(t)...)
+	checks = append(checks, convChecks()...)
 	// Every function of strings, unicode and unicode/utf8 that verify
 	// models, and that takes no slice of bytes, is compared.
 	compared := map[string]bool{}

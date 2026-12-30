@@ -270,6 +270,9 @@ func EncodeValue(v rt.Value) string {
 		return strconv.FormatInt(v.Val, 10)
 	case *rt.UInt:
 		return strconv.FormatUint(v.Val, 10)
+	case *rt.Rune:
+		// The int32 it is, which need not be a code point.
+		return strconv.FormatInt(int64(v.Val), 10)
 	case *rt.Bool:
 		return strconv.FormatBool(v.Val)
 	case *rt.Float:
@@ -338,7 +341,7 @@ func Decodable(typeName string) bool {
 
 func decodable(n *typeNode) bool {
 	switch n.kind {
-	case "int", "uint", "float", "bool", "string", "named":
+	case "int", "uint", "rune", "anyrune", "float", "bool", "string", "named":
 		return true
 	case "list", "tuple", "dict":
 		for _, e := range n.elems {
@@ -358,6 +361,10 @@ func decode(n *typeNode, s string) (rt.Value, string, error) {
 		tok, rest := number(s)
 		v, err := strconv.ParseInt(tok, 10, 64)
 		return rt.NewInt(v), rest, err
+	case "rune", "anyrune":
+		tok, rest := number(s)
+		v, err := strconv.ParseInt(tok, 10, 32)
+		return rt.NewRune(rune(v)), rest, err
 	case "uint":
 		tok, rest := number(s)
 		v, err := strconv.ParseUint(tok, 10, 64)

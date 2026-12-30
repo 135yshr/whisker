@@ -164,25 +164,41 @@ func TestProveComparesEachShapeOfAGoType(t *testing.T) {
 	}
 }
 
-// A function of a type the comparison still does not draw or read is left out
-// by name, with its types, and the rest are compared.
-func TestProveNamesWhatItDoesNotCompare(t *testing.T) {
+// A Go function of several results is compared part by part, and an error by
+// which sentinel it is: two of one message are told apart.
+func TestProveComparesSeveralResultsAndErrors(t *testing.T) {
 	short.Skip(t)
 	t.Parallel()
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn use(x Int) Int\n  ensures true\n{\n  lib.use(x)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
-		"package lib\n\nimport \"errors\"\n\nvar ErrLow = errors.New(\"low\")\n\nfunc Check(n int) error {\n\tif n < 0 {\n\t\treturn ErrLow\n\t}\n\treturn nil\n}\n\n"+
+		"package lib\n\nimport (\n\t\"errors\"\n\t\"io\"\n)\n\nvar (\n\tErrLow = errors.New(\"low\")\n\terrToo = errors.New(\"low\")\n)\n\n"+
+			"func Check(n int) error {\n\tif n < -5 {\n\t\treturn errToo\n\t}\n\tif n < 0 {\n\t\treturn ErrLow\n\t}\n\tif n == 0 {\n\t\treturn io.EOF\n\t}\n\treturn nil\n}\n\n"+
 			"func Both(n int) (int, error) {\n\treturn n, Check(n)\n}\n\nfunc Use(x int) int {\n\tv, err := Both(x)\n\tif err != nil {\n\t\treturn 0\n\t}\n\treturn v\n}\n")
-	setenv(t, "WHISKER_PROP_COUNT", "10")
-	ai, calls := countingAI("")
-	withAI(t, ai)
-	var errOut bytes.Buffer
-	runProve(envOf(t), []string{path, "-seed", "1", "-tries", "1", "-no-try"}, io.Discard, &errOut)
-	said := errOut.String()
-	if *calls != 1 ||
-		!strings.Contains(said, "not compared with Go: lib.Check (lib/lib.go:7), as its result is of the type error, which the comparison does not read yet\n") ||
-		!strings.Contains(said, "not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (int, error), which the comparison does not read yet\n") {
-		t.Errorf("%d calls:\n%s", *calls, said)
+	setenv(t, "WHISKER_PROP_COUNT", "60")
+	run := func(t *testing.T) (string, int) {
+		t.Helper()
+		ai, calls := countingAI("")
+		withAI(t, ai)
+		var errOut bytes.Buffer
+		runProve(envOf(t), []string{path, "-seed", "1", "-tries", "1", "-no-try"}, io.Discard, &errOut)
+		return errOut.String(), *calls
+	}
+	said, calls := run(t)
+	if calls != 1 || strings.Contains(said, "not compared") || !strings.Contains(said, " lib.Check on ") || !strings.Contains(said, " lib.Both on ") {
+		t.Fatalf("%d calls:\n%s", calls, said)
+	}
+	for _, c := range []struct{ name, old, new, want string }{
+		{"another sentinel of the same message", "Whisker.GoError.lib.errToo\n  else", "Whisker.GoError.lib.ErrLow\n  else", "differs from Go: lib.Check ("},
+		{"nil for an error", "Whisker.GoError.io.EOF\n", "Whisker.GoError.nil\n", "differs from Go: lib.Check ("},
+		{"a part of a tuple", "(n, lib.Check n)", "(n + 1, lib.Check n)", "differs from Go: lib.Both ("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withPlant(t, replaced(t, c.old, c.new))
+			said, calls := run(t)
+			if calls != 0 || !strings.Contains(said, c.want) {
+				t.Errorf("%d calls:\n%s", calls, said)
+			}
+		})
 	}
 }

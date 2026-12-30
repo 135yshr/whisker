@@ -1,6 +1,8 @@
 package leanexport
 
 import (
+	"strings"
+
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/prelude"
@@ -28,6 +30,10 @@ type Def struct {
 	ResultType types.Type
 	// Except says that it gives `Except Defect T`.
 	Except bool
+	// Run says that it gives `Run T`, which is none where it does not end
+	// and else what Except gives: Except is set too. It is not Recursive, and
+	// its loops are not OpenLoops: no termination proof is asked for.
+	Run bool
 	// Recursive says that it calls itself, or is one of definitions that call
 	// each other: Lean must be shown that it terminates.
 	Recursive bool
@@ -75,6 +81,9 @@ const (
 	ShapeFloat
 	// ShapeBytes is the file's Bytes, a List UInt8: a string.
 	ShapeBytes
+	// ShapeError is the file's GoError, named Name, whose constructors but nil
+	// are Errors.
+	ShapeError
 	// ShapeList is a List of Elems[0], and ShapeTuple a product of Elems.
 	ShapeList
 	ShapeTuple
@@ -91,6 +100,9 @@ const (
 	ShapeMap
 	// ShapeDict is a Whisker.Dict of values of Elems[0].
 	ShapeDict
+	// ShapeRune is Lean's Int32 of a Whisker Rune, any int32 (a Go rune's
+	// shape is ShapeSigned of 32 bits).
+	ShapeRune
 )
 
 // Shape is a Lean type a definition takes or gives, taken apart.
@@ -106,6 +118,8 @@ type Shape struct {
 	// type carry at run time, "" for a struct of Go.
 	Type     string
 	Variants []ShapeVariant
+	// Errors are the constructors of a ShapeError but nil.
+	Errors []ErrorCtor
 	// Lean is the type as the file writes it, inside its namespace.
 	Lean string
 }
@@ -118,6 +132,15 @@ type ShapeField struct {
 	Shape  Shape
 }
 
+// ErrorCtor is a constructor of GoError: its name inside GoError, and the key
+// of the sentinel error it is, its import path and name. One with no key is of
+// an error a function makes, whose message is its argument after Before
+// others.
+type ErrorCtor struct {
+	Name, Key string
+	Before    int
+}
+
 // ShapeVariant is a variant of a sum type: the name its values carry at run
 // time, the name a program writes it by, its constructor in Lean (inside the
 // file's namespace, but for Lean's own Option), and its fields in order.
@@ -128,7 +151,7 @@ type ShapeVariant struct {
 
 // defOf describes the definition n the file holds, which b is the body of.
 func (e *exporter) defOf(n string, b *body, recursive bool) Def {
-	d := Def{Name: n, Except: b.monadic, Recursive: recursive, Loops: e.goLoops[n]}
+	d := Def{Name: n, Except: b.monadic, Run: b.run, Recursive: recursive, Loops: e.goLoops[n]}
 	for _, l := range d.Loops {
 		if e.openLoops[l] {
 			d.OpenLoops = append(d.OpenLoops, l)
@@ -158,11 +181,59 @@ func (e *exporter) defOf(n string, b *body, recursive bool) Def {
 		for _, p := range d.Go.Params {
 			d.Params = append(d.Params, DefParam{Name: p.Name, GoType: p.Type, Shape: e.goShapeOf(p.Type)})
 		}
-		if len(d.Go.Results) == 1 {
+		switch len(d.Go.Results) {
+		case 0:
+		case 1:
 			d.Result = e.goShapeOf(d.Go.Results[0].Type)
+		default:
+			d.Result = e.goResultShape(d.Go.Results)
 		}
 	}
 	return d
+}
+
+// goResultShape is the shape of what a Go function of several results gives,
+// their tuple, unknown where that of one is.
+func (e *exporter) goResultShape(results []goreader.Param) Shape {
+	s := Shape{Kind: ShapeTuple}
+	parts := make([]string, len(results))
+	for i, r := range results {
+		el := e.goShapeOf(r.Type)
+		if el.Kind == ShapeUnknown {
+			return Shape{}
+		}
+		s.Elems, parts[i] = append(s.Elems, el), el.Lean
+	}
+	s.Lean = strings.Join(parts, " × ")
+	return s
+}
+
+// errorShapes gives each shape of a Go error in s the constructors of the
+// file's GoError, which are all known only once every definition is written.
+func (e *exporter) errorShapes(s *Shape, ctors []ErrorCtor) {
+	if s.Kind == ShapeError {
+		s.Errors = ctors
+	}
+	for i := range s.Elems {
+		e.errorShapes(&s.Elems[i], ctors)
+	}
+}
+
+// errorCtors are the constructors of GoError but nil: those of the errors a
+// function makes, where made and parsed say the file has them, and of the
+// sentinels.
+func (e *exporter) errorCtors(made, parsed bool) []ErrorCtor {
+	var out []ErrorCtor
+	if made {
+		out = append(out, ErrorCtor{Name: madeCtor, Before: 0})
+	}
+	if parsed {
+		out = append(out, ErrorCtor{Name: parseCtor, Before: 1})
+	}
+	for _, s := range e.sentinels {
+		out = append(out, ErrorCtor{Name: s.name, Key: s.key})
+	}
+	return out
 }
 
 // maxShapeParts is the most types a shape is taken apart into: a type that
@@ -201,6 +272,8 @@ func (e *exporter) takeShape(t types.Type, left *int) (Shape, bool) {
 		s.Kind = ShapeNat
 	case types.BoolType:
 		s.Kind = ShapeBool
+	case types.RuneType:
+		s.Kind = ShapeRune
 	case types.FloatType:
 		s.Kind = ShapeFloat
 	case types.StringType:
@@ -282,6 +355,8 @@ func (e *exporter) takeGoShape(t goreader.Type, left *int) (Shape, bool) {
 		s.Kind = ShapeBool
 	case goreader.String:
 		s.Kind = ShapeBytes
+	case goreader.Error:
+		s.Kind, s.Name = ShapeError, e.goErrorName
 	case goreader.Struct:
 		st := e.goStructOf(t)
 		s.Kind, s.Name = ShapeStruct, st.name

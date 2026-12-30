@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // The string builtins are written as the models of the functions the runtime
@@ -44,7 +45,7 @@ func (t *fnTranslator) strBuiltin(e *ast.CallExpr, sb strBuiltin, parent int) (t
 	if len(e.Args) != sb.arity {
 		return "", "", unsup("the call %s is not fully applied", shown(e))
 	}
-	if why := t.e.useModels(sb.model); why != "" {
+	if why := t.useModel(sb.model); why != "" {
 		return "", "", unsup("%s", why)
 	}
 	parts := []string{sb.model}
@@ -61,4 +62,57 @@ func (t *fnTranslator) strBuiltin(e *ast.CallExpr, sb strBuiltin, parent int) (t
 		t.st.check(check, "panic")
 	}
 	return wrapAt(strings.Join(parts, " "), parent), t.typeOf(e), nil
+}
+
+// The builtins that convert a value are written as the runtime runs them (see
+// runtime/rt): toString of an Int, a UInt, a Bool, a String or a Rune is its
+// text, parseInt is strconv.ParseInt of the text without the spaces around it,
+// in base 10 and 64 bits, toUInt is None of a negative Int and toInt of a UInt
+// past the greatest Int. Each is a model of Whisker's Lean library.
+
+// convModels are the models of the builtins that convert a number.
+var convModels = map[string]string{"parseInt": "rt.ParseInt", "toUInt": "rt.ToUInt", "toInt": "rt.UIntToInt"}
+
+// convBuiltin writes a call of parseInt, toUInt or toInt.
+func (t *fnTranslator) convBuiltin(e *ast.CallExpr, builtin string, parent int) (term, typ string, bad *unsupported) {
+	model := convModels[builtin]
+	if why := t.useModel(model); why != "" {
+		return "", "", unsup("%s", why)
+	}
+	s, _, err := t.expr(e.Args[0], precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	return wrapAt(model+" "+s, parent), t.typeOf(e), nil
+}
+
+// toString writes a call of toString, by the type of what it is given.
+func (t *fnTranslator) toString(e *ast.CallExpr, parent int) (term, typ string, bad *unsupported) {
+	var model string
+	switch types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(type) {
+	case types.StringType:
+	case types.IntType:
+		model = "strconv.itoa"
+	case types.UIntType:
+		model = "strconv.utoa"
+	case types.BoolType:
+		model = "strconv.FormatBool"
+	case types.RuneType:
+		model = "utf8.encode"
+	default:
+		return "", "", unsup("toString of %s, which is not an Int, a UInt, a Bool, a String or a Rune, is not written", shown(e.Args[0]))
+	}
+	if model != "" {
+		if why := t.useModel(model); why != "" {
+			return "", "", unsup("%s", why)
+		}
+	}
+	s, _, err := t.expr(e.Args[0], precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	if model == "" {
+		return wrapAt(s, parent), t.e.bytes, nil
+	}
+	return wrapAt(model+" "+s, parent), t.e.bytes, nil
 }

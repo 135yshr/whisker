@@ -461,7 +461,7 @@ refused opaque
 refused open
 taken panic!
 refused partial
-taken partial_fixpoint
+refused partial_fixpoint
 taken pattern
 refused postfix
 refused prefix

@@ -209,8 +209,10 @@ func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
 	files := map[string]string{
 		"lib/lib.go":   diffLib,
 		"lib/names.go": "package lib\n\ntype any int\n\ntype string int\n\nvar WhiskerGoDiffFuncs any = 1\n\nconst WhiskerGoDiffFuncs1 = 2\n",
+		// The table of the errors is named after it.
+		"lib/errs.go": "package lib\n\nimport \"errors\"\n\nvar ErrNone = errors.New(\"none\")\n\nconst WhiskerGoDiffFuncs2Errors = 3\n\nfunc NotZero(n int) error {\n\tif n == 0 {\n\t\treturn ErrNone\n\t}\n\treturn nil\n}\n",
 	}
-	z3, funcs, run := goDiffModule(t, files, "lib.Max")
+	z3, funcs, run := goDiffModule(t, files, "lib.Max", "lib.NotZero")
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()

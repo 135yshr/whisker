@@ -31,6 +31,14 @@ between Whisker and Go, the models of the standard library, and any model of a
 Go interface that a program writes. [What a proof rests
 on](spec.md#what-a-proof-rests-on) says how far a z3 proof checks each.
 
+A theorem of Lean about a definition that may not end (`Whisker.Run`, see
+[`export lean`](spec.md#prove)) states that the run returns, so one that does
+not end on an input has no true theorem. It rests on Lean's `partial_fixpoint`,
+which adds no axiom beyond Lean's own, and on `whisker` alone writing it: an
+AI's answer that uses it, or `mutual`, is turned away. How much stack or time a
+program takes is not part of the statement: a recursion that returns in Lean
+may run out of stack compiled.
+
 The person who approves a contract is trusted too: a proof says the body meets
 it, not that it is what was wanted.
 
@@ -83,7 +91,11 @@ it, not that it is what was wanted.
   program with `import go` fetch and compile Go (as does `guard`, where such a
   program's Go or a clause of it changed), and `verify`, `check` and
   `prove` build and run its functions, those of the libraries it imports and the
-  initialization code of their packages included. The runs those three make get an empty
+  initialization code of their packages included, where it is shown to do
+  nothing but set variables of the packages of the modules, its own or an
+  exported one of another (a package with other initialization code is not
+  run). That such code ends is not shown: a run it keeps going is stopped at
+  the 5 minute limit. The runs those three make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,

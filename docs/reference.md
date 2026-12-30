@@ -733,13 +733,14 @@ is, and each list shorter than 2^63 elements, as a Go slice is (2^31 where a Go 
 `List.foldl` (`List.mapM`, `List.filterM` and `List.foldlM` where the function handed to them can stop),
 a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,
 and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (`i` is an `Int`: the
-checker refuses a `UInt` one); any other builtin is not
+checker refuses a `UInt` one); `toRunes`, `runesToString`, `runeToInt` and `intToRune` are the library's
+`utf8.runes`, `utf8.encodeRunes`, `Int32.toInt` and `rt.IntToRune`; any other builtin is not
 written yet, and a function that calls one is skipped, with the builtin named. A struct
 of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
 a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
 of the file's with `Ok` and `Err`; each derives `DecidableEq` (one that holds a `Dict` does not), so `==` compares field by field, and a theorem
 assumes each `Int` and `String` in their fields is in its range. A type that contains itself, or holds a
-`Float`, a `Rune` or a function, is not written yet. A `Dict[V]` is `Whisker.Dict V` of Whisker's Lean
+`Float` or a function, is not written yet. A `Rune` is Lean's `Int32`, any `int32`. A `Dict[V]` is `Whisker.Dict V` of Whisker's Lean
 library, with `get`, `put`, `remove`, `d[k]` (`.error .index` where the key is not there) and literals
 written; a comparison of dicts, `len` and `keys` of one, a `Dict` that goes to Go or comes from it, and an
 expression whose type the checker does not know where Lean needs it (`d[k]` handed to a builtin) skip
@@ -760,7 +761,7 @@ function's theorems are. A Go loop that `verify` reads is a definition of its ow
 none): a search gives what its body returns, a fold the
 variables it assigns, and a loop inside a loop is a definition of its own too
 (`lib.F.loop2`); a `continue` is the call for the next index, and a `break` the
-loop's end (`none` of a search, the variables of a fold). A range over the runes of a string is not written yet: the function is skipped with the reason. A loop with only a condition, or none, is a definition that takes what its body reads and the variables it carries, and calls itself with what an iteration leaves in them (`lib.Halve.loop1 n c`); it is written with no termination proof, which `prove` asks for (`### termination lib.Halve.loop1`), as Lean must be shown that it ends on every input. Go's `s[i]` of a string is its byte, a `UInt8`, and
+loop's end (`none` of a search, the variables of a fold). A range over the runes of a string is a range over `utf8.runes`, and `WriteRune` appends `utf8.encode`. A loop with only a condition, or none, is a definition that takes what its body reads and the variables it carries, and calls itself with what an iteration leaves in them (`lib.Halve.loop1 n c`); it is written with no termination proof, which `prove` asks for (`### termination lib.Halve.loop1`), as Lean must be shown that it ends on every input. A loop with only a condition that holds a loop or is inside one, and a call in a loop of the function the loop is in, directly or through others, give definitions of `Whisker.Run`, which may not end (`none`) and need no termination proof (`partial_fixpoint`); what calls one is a `Run` too, and its theorem states `Run.Ends`, that it returns (see [the specification](spec.md#prove)). Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
 `xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
 maps with the same entries are equal; writing to a nil map gives `.error .nil`. A Go function of several

@@ -220,12 +220,12 @@ func leanRefutes(t *testing.T, src, thm string, tactics ...string) {
 func TestAnotherBuiltinIsNamed(t *testing.T) {
 	t.Parallel()
 	r := export(t, "fn flat(xs List[Int]) List[Int] { flatMap(xs, fn(x) { [x, x] }) }\n\n"+
-		"fn shown(x Int) String { toString(x) }\n\n"+
+		"fn shown(xs List[Int]) Option[Int] { find(xs, fn(x) { x > 0 }) }\n\n"+
 		"fn names(xs List[Int]) List[String] { map(xs, toString) }\n\n"+
 		"fn sorted(xs List[Int]) List[Int] { sort(xs) }\n", leanexport.Options{})
 	for fn, want := range map[string]string{
 		"flat":   "it calls the builtin flatMap, which is not written yet",
-		"shown":  "it calls the builtin toString, which is not written yet",
+		"shown":  "it calls the builtin find, which is not written yet",
 		"names":  "it hands the builtin toString to map, which is not written yet",
 		"sorted": "it calls the builtin sort, which is not written yet",
 	} {

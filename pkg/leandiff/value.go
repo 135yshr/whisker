@@ -48,6 +48,10 @@ const (
 	vEntry
 	// vDict is a dict: its entries, one for each key, in the keys' order.
 	vDict
+	// vSentinel is a Go error that is a sentinel, by its key, and vError one
+	// that is another, by its message. nil is vNil.
+	vSentinel
+	vError
 )
 
 // parseValue reads a whole token.
@@ -81,6 +85,21 @@ func parseAt(s string) (value, string, error) {
 			out.bytes = append(out.bytes, byte(n))
 		}
 		return out, rest, nil
+	case strings.HasPrefix(s, "sentinel("), strings.HasPrefix(s, "error("):
+		head, body, _ := strings.Cut(s, "(")
+		v, rest, err := parseAt(body)
+		if err != nil {
+			return value{}, rest, err
+		}
+		after, closed := strings.CutPrefix(rest, ")")
+		if v.kind != vBytes || !closed {
+			return value{}, s, fmt.Errorf("%q is not an error", s)
+		}
+		v.kind = vError
+		if head == "sentinel" {
+			v.kind = vSentinel
+		}
+		return v, after, nil
 	case s[0] == '"':
 		q, err := strconv.QuotedPrefix(s)
 		if err != nil {
@@ -216,6 +235,10 @@ func (v value) show() string {
 		return strconv.Quote(string(v.bytes))
 	case vNil:
 		return "nil"
+	case vSentinel:
+		return "the sentinel " + string(v.bytes)
+	case vError:
+		return "error(" + strconv.Quote(string(v.bytes)) + ")"
 	case vPointer:
 		return "&" + v.elems[0].show()
 	case vEntry:

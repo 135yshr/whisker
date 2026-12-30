@@ -255,7 +255,7 @@ func (t *fnTranslator) ifBranch(stmts []ast.Stmt, what string) (b ifBranch, bad 
 					return b, bad
 				}
 				restores = append(restores, t.bind([]boundVar{{s.Name, vt}}))
-				l.binder = name(s.Name)
+				l.binder = varName(s.Name)
 				if vt != "" {
 					l.binder += " : " + vt
 				}

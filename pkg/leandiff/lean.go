@@ -111,6 +111,12 @@ func leanTerm(ns string, e evaluation) (string, error) {
 	if !e.def.Except {
 		return encoder(ns, e.def.Result, "("+call+")", &n), nil
 	}
+	if e.def.Run {
+		// A Run is an Except under an Option. Compiled, one that does not end
+		// runs on, as the program does, and gives none never.
+		return fmt.Sprintf(`(match ExceptT.run (%s) with | some (.ok v0) => "ok " ++ %s | some (.error e) => "error " ++ reprStr e | none => "none")`,
+			call, encoder(ns, e.def.Result, "v0", &n)), nil
+	}
 	return fmt.Sprintf(`(match %s with | .ok v0 => "ok " ++ %s | .error e => "error " ++ reprStr e)`,
 		call, encoder(ns, e.def.Result, "v0", &n)), nil
 }
@@ -129,6 +135,8 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 		return fmt.Sprintf("UInt%d", s.Bits)
 	case leanexport.ShapeBool:
 		return "Bool"
+	case leanexport.ShapeRune:
+		return "Int32"
 	case leanexport.ShapeFloat:
 		return "Float"
 	case leanexport.ShapeBytes:
@@ -143,6 +151,8 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 			parts[i] = leanTypeOf(ns, e)
 		}
 		return "(" + strings.Join(parts, " × ") + ")"
+	case leanexport.ShapeError:
+		return ns + "." + s.Name
 	case leanexport.ShapeStruct, leanexport.ShapeSum:
 		name := ns + "." + s.Name
 		if s.Type == prelude.Option {
@@ -175,6 +185,10 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 		return n
 	}
 	switch s.Kind {
+	case leanexport.ShapeRune:
+		if c, ok := v.(*rt.Rune); ok {
+			return neg(strconv.FormatInt(int64(c.Val), 10)), nil
+		}
 	case leanexport.ShapeInt, leanexport.ShapeSigned, leanexport.ShapeNat, leanexport.ShapeUnsigned:
 		switch n := v.(type) {
 		case *rt.Int:
@@ -332,7 +346,7 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 	switch s.Kind {
 	case leanexport.ShapeInt, leanexport.ShapeNat, leanexport.ShapeBool:
 		return "(toString " + x + ")"
-	case leanexport.ShapeSigned:
+	case leanexport.ShapeSigned, leanexport.ShapeRune:
 		return "(toString " + x + ".toInt)"
 	case leanexport.ShapeUnsigned:
 		return "(toString " + x + ".toNat)"
@@ -344,6 +358,19 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 		v := fresh()
 		return fmt.Sprintf(`("[" ++ String.intercalate "," (List.map (fun (%s : %s) => %s) %s) ++ "]")`,
 			v, leanTypeOf(ns, s.Elems[0]), encoder(ns, s.Elems[0], v, n), x)
+	case leanexport.ShapeError:
+		at := ns + "." + s.Name
+		arms := []string{fmt.Sprintf(`| %s.nil => "nil"`, at)}
+		for _, c := range s.Errors {
+			if c.Key == "" {
+				v := fresh()
+				msg := encoder(ns, leanexport.Shape{Kind: leanexport.ShapeBytes}, v, n)
+				arms = append(arms, fmt.Sprintf(`| %s.%s%s %s => "error(" ++ %s ++ ")"`, at, c.Name, strings.Repeat(" _", c.Before), v, msg))
+				continue
+			}
+			arms = append(arms, fmt.Sprintf("| %s.%s => %q", at, c.Name, "sentinel("+strconv.Quote(c.Key)+")"))
+		}
+		return fmt.Sprintf("(match (%s : %s) with %s)", x, at, strings.Join(arms, " "))
 	case leanexport.ShapeOption:
 		v := fresh()
 		return fmt.Sprintf(`(match %s with | none => "nil" | some %s => "&" ++ %s)`, x, v, encoder(ns, s.Elems[0], v, n))

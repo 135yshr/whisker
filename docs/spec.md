@@ -1171,8 +1171,8 @@ matches a value built by that constructor — a variant of a [sum
 type](#sum-types), a struct, or a new type — and matches each field, in
 declaration order, against the pattern in its position. Inside the parentheses
 a lower-case name *binds* the field: taking the value apart is what the
-parentheses are for. `_` ignores a field, a literal compares it, and
-constructor patterns nest.
+parentheses are for. `_` ignores a field, a literal compares it (`true` and
+`false` are literals here, as everywhere), and constructor patterns nest.
 
 A tuple is covered once every combination of its elements is, and the error names the missing one: leave the `(Err(_), Err(_))` arm out of the `match` above and it does not compile (`match does not cover (Err(_), Err(_)); add an arm for it or a _ arm`). An arm of a tuple pattern that earlier arms already cover is `unreachable-arm` too.
 
@@ -2338,7 +2338,21 @@ Three tools use contracts:
   sep) == s` holds of every string and separator, and has a proof by the lemma
   the file writes beside the models, `strings.Join_Split` (`simp [roundTrip,
   strings.Join_Split]` of `fn roundTrip(s String, sep String) String ensures
-  result == s { join(split(s, sep), sep) }`). Any other builtin (`flatMap`,
+  result == s { join(split(s, sep), sep) }`).
+
+  A `Rune` is Lean's `Int32`, any `int32`, not its `Char`, which is a code
+  point: a theorem is of every `int32`, as a `Rune` from Go may be negative, a
+  surrogate or above `0x10FFFF`, so a contract that holds only of code points
+  needs a `requires` that says so, and a property that takes a `Rune`, which a
+  test tries on code points, states a theorem of every `int32`. A rune literal
+  is its code point (`(97 : Int32)`), `==`, `<` and the like and a `match` on
+  literals and ranges are the `Int32`s', `toRunes(s)` is `utf8.runes s`, the
+  runes of `s` as Go reads them, `runesToString(cs)` `utf8.encodeRunes cs`, a
+  rune that is no code point the three bytes of U+FFFD, `runeToInt(c)`
+  `Int32.toInt c` and `intToRune(n)` `rt.IntToRune n`, an `Option`. The library
+  proves of them that a string has no more runes than bytes
+  (`utf8.length_runes`) and that a rune takes 1 to 4 bytes
+  (`utf8.length_encode`, `utf8.decode_width`). Any other builtin (`flatMap`,
   `keys`, `toString`, ...) is not written yet, called or handed to `map`: the
   function is skipped, with the builtin named (`skipped: flat (it calls the
   builtin flatMap, which is not written yet)`).
@@ -2406,8 +2420,8 @@ Three tools use contracts:
   variant with no fields, is the Lean pattern (`| Action.Write area =>`,
   `| Option.some (Option.some 0) =>`), inside a tuple or a list pattern too. A
   type that contains itself, directly or through other types (a tree), is not
-  written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide),
-  a `Rune` or a function at any depth, or a `Dict` of values of no known type, nor one with the name of a type
+  written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide)
+  or a function at any depth, or a `Dict` of values of no known type, nor one with the name of a type
   of Lean's that the file uses (`Nat`, `Option`) or a field Lean gives a
   structure itself (`mk`, `rec`): a function that uses one is skipped, with the
   type and the field named (`skipped: total (parameter m: the type Money is not
@@ -2416,7 +2430,7 @@ Three tools use contracts:
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
   those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
-  `int32` is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
+  `int32` (and a `rune`) is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
   `UInt64`, a `bool` a `Bool`, a `string` its bytes, `Whisker.Bytes` (above), a
   struct of the module a `structure` written ahead of the definitions, and a
   pointer an `Option`, with nil as `none`. A Whisker value handed to it is
@@ -2459,9 +2473,21 @@ Three tools use contracts:
   with `.error .index` where `n` is negative or longer than `verify` lets
   `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
   `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
-  `Whisker.Bytes` written to it (`WriteRune` is not written); `xs[i] = v` binds `xs` to `xs.set
+  `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is
+  `utf8.runes s`, with `.error .index` where a slice of it is bounded past its
+  length (Go, whose capacity of it the language does not say, may not stop there; the
+  comparison with Go that `prove` makes leaves such an input out, and counts it, where the
+  slice is what `[]rune(s)` made and nothing else), and
+  `string(rs)` of a `[]rune` is `utf8.encodeRunes rs`; a range over the runes of a
+  string, `for i, r := range s`, is a range over `[]rune(s)` that, where it names
+  `i`, carries the byte offset, adding `(utf8.decode (s.drop i.toInt.toNat)).2`,
+  the bytes of the rune there; `xs[i] = v` binds `xs` to `xs.set
   i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
-  = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
+  = append(xs, a, b)` to `xs ++ [a, b]`. Where the model
+  stops at a slice of a slice, or at a `make` of a length, and Go may not, no theorem is
+  written of a function whose `requires` reach it, directly or through a function they
+  call: a hypothesis there would leave out inputs the program accepts. An array is a
+  `List` of its length:
   an index is checked against the length of its type and a constant one not at
   all, `len` is that length, and assigning one copies it, as a Lean value is.
   An array that `len` reads, or that a range that reads no element ranges over,
@@ -2536,12 +2562,10 @@ Three tools use contracts:
   `continue` is the call for the next index, with the variables as they are
   there, and a `break` the loop's end: a fold gives the variables as they
   are, and a search `none`. A
-  fold whose body also returns, a search inside a fold among them, which
-  `verify` does not read either, and a range over the runes of a string are
-  not written yet; nor is a call, in a loop, of a function that calls the one
-  the loop is in, or of that one itself (`a call, in a loop, of lib.Walk,
-  which calls lib.Walk in turn, is not written yet`), since the termination
-  proof under the loop's definition is of the loop alone. A loop `verify` does
+  fold whose body also returns, a search inside a fold among them, gives
+  `Sum.inl` of what the body returns and `Sum.inr` of what it carries where it
+  ends, which the function matches on. `verify` does not read one, and `export
+  lean` writes it all the same; it keeps its termination proof. A loop `verify` does
   not read at all (a range over a map) leaves the Go function not read,
   with the reason `verify` gives, and a function that calls it is skipped.
 
@@ -2572,9 +2596,7 @@ Three tools use contracts:
   where it ends, which the function matches on (`match __v1 with | Sum.inl r
   => pure r | Sum.inr i => ...`). A loop without a condition, `for { ...
   }`, is one whose condition is `true`; where it does not `break`, it ends
-  only where it returns, and gives what the function returns. A loop inside
-  either is not written yet (`a loop inside a loop with only a condition is
-  not written yet`). Nothing bounds how many times such a loop runs, so it is
+  only where it returns, and gives what the function returns. Nothing bounds how many times such a loop runs, so it is
   written with no termination proof under it, as a recursive function is:
   the measure `verify` finds holds on the inputs a program gives, and with
   its invariant, but a Lean definition ends on every input, and `export lean`
@@ -2586,6 +2608,51 @@ Three tools use contracts:
   termination_by n.toInt.toNat
   decreasing_by all_goals whisker [Int64.toInt_div]
   ```
+
+  Two forms of Go give definitions that may not end, of the type
+  `Whisker.Run T`, `ExceptT Whisker.Defect Option T`, from the module
+  `Whisker.Run` of the library: `none` is a run that does not end, `some
+  (.error d)` one that stops with a defect and `some (.ok v)` one that returns
+  `v`. They are a loop with only a condition, or none, that holds a loop or is
+  inside one, to any depth, and a call, in a loop, of the function the loop is
+  in, directly or through others, whose loop and function definitions are then
+  in one `mutual` ... `end`. What calls such a definition, from Go or from
+  Whisker, is a `Run` too, and so is every loop with only a condition of a
+  function that is. Nothing else is written so, and what `export lean` wrote
+  before as a plain definition or an `Except` it writes as before.
+
+  ```lean
+  def lib.Drain.loop1 (n : Int64) : Whisker.Run Int64 := do
+    if n > 0 then
+      let m : Int64 := n
+      let m ← lib.Drain.loop2 m
+      let n : Int64 := n + (m - 1)
+      lib.Drain.loop1 n
+    else
+      pure n
+  partial_fixpoint
+  ```
+
+  A definition of a `Run` that calls itself, on its own or through others,
+  ends in `partial_fixpoint`: Lean takes it with no proof that it ends, `prove`
+  asks for none, and a termination section for a definition of a `Run` is
+  turned away. A counted loop in one that does not call back keeps its
+  termination proof. An `Except` is lifted into a `Run` (`Run.lift`), and a
+  check is `Run.check cond .index >>= ...`. The theorem of a contract on a
+  `Run` states that the run returns, and what the `ensures` holds of:
+  `Run.Ends (drain n) (fun result => result == 0)`, which is `∃ v, (drain
+  n).run = some (.ok v) ∧ ...`. So a function that does not end on an input its
+  `requires` clauses allow has no true theorem, and one whose `requires`
+  exclude such inputs can have. A clause, or a `requires` checked at a call,
+  that calls a `Run` or can stop in one is said the same way (`Run.Ends (...)
+  (· = true)`). A file that declares a name `Run` itself cannot import the
+  module, and a function that needs it is skipped with that reason, as is one
+  that binds the name.
+
+  A variable or a parameter named as a model that its definition calls
+  (`utf8`, `strings`, `unicode`, `rt`), which Lean would read in the model's
+  place, leaves the function out (`it binds the name strings, which would hide
+  Whisker's strings in Lean: rename it`).
 
   A Go function of several results gives their product (`Int64 × Int64`), and
   a `return` the tuple of its values (`(q, r)`): named results start at their
@@ -2600,7 +2667,10 @@ Three tools use contracts:
   password.ErrInvalidLength -- errors.New("password length is out of
   range")`); `err == ErrX` and `err != ErrX` compare the constructors, as
   `errors.Is` does of errors none of which wraps another (`GoError_` where the
-  program declares a type called `GoError`). A method of a struct of the
+  program declares a type called `GoError`). A `==` or `!=` of two values that may each hold a Go error,
+  as two `Result`s of Go calls, is skipped: the program compares the errors'
+  messages there, and the constructors tell apart two of one message. Against
+  a value written `Ok(...)` it is written. A method of a struct of the
   module, of a value receiver or a pointer receiver, is a definition that
   takes the receiver as its first parameter, named as Go names it
   (`password.Password.String`), a pointer receiver an `Option` as a pointer
@@ -2668,10 +2738,33 @@ Three tools use contracts:
   with Go on strings that are not valid UTF-8, empty strings and separators,
   and matches that overlap, and the builtins of strings with the runtime.
 
-  The runes of a string are not written: the Go function is skipped with the
-  reason, and so is a function that calls it. A recursive Go function needs
+  The functions of `strconv` that `verify` reads (see [Sentinel errors and
+  what else is read](#sentinel-errors-and-what-else-is-read)) are models in
+  `Whisker.Std` too (`strconv.Atoi`, `strconv.ParseInt`, `strconv.Itoa`),
+  each exact for every string, the text of its error included: `verify` knows
+  `strconv.Quote` of printable ASCII alone, and the model quotes every string.
+  A function that can give a `*NumError` is handed the two constructors it
+  answers with, `Whisker.GoError.nil` and `Whisker.GoError.parseError`, the
+  latter of whether the parse was out of range and of the message. The
+  program's `e == strconv.errRange` (and `errSyntax`) is true of such an error,
+  as `errorIs` follows its wrapping, and Go's own `err == strconv.ErrRange`,
+  in the Go written, is not. `errors.New` called in a function, and
+  `fmt.Errorf`, are `Whisker.GoError.made` of the message, which is no
+  sentinel error. `fmt.Sprintf` in Go is its parts put together. A
+  `fmt.Sprintf` or `fmt.Errorf` with an `error` operand is not written: the
+  function is skipped. The builtins `parseInt`, `toString` (of an `Int`, a
+  `UInt`, a `Bool`, a `String` or a `Rune`), `toUInt` and `toInt` are written
+  as the runtime runs them (`rt.ParseInt`, `strconv.itoa`). The library proves
+  that a printed `Int` is read back (`rt.ParseInt_itoa`, `strconv.Atoi_Itoa`)
+  and what a successful parse says of the text (`strconv.Atoi_ok`). Each model
+  is compared with Go, or the runtime, by a test. A field of a named string
+  type of Go (`type Tag string`) is read as its string. `strings.fields`
+  called from Whisker stays skipped, as its `[]string` may be `nil`.
+
+  A recursive Go function needs
   its termination shown in Lean, as a Whisker one does; `prove` names it as
-  the file does, `### termination lib.Depth`.
+  the file does, `### termination lib.Depth`. One that calls itself in a loop
+  is a `Run` (above), and needs none.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`, and `whisker prove -check` checks the proofs it wrote
   again with no AI, as `whisker check` does for the proof file `foo.lean`
@@ -2690,7 +2783,8 @@ the `PATH`). When Lean takes a proof of every theorem, the file is written with
 the proofs in place, to standard output or to `-o`, and the exit status is 0.
 When Lean turns an answer away, what it said, with the file's line numbers,
 goes back to the AI, which answers again, up to `-tries` times (5 by default).
-When the tries run out, the exit status is 1.
+When the tries run out, the exit status is 1. For a file with a loop, the AI is
+also told how to prove one (see [Proving loops](proving-loops.md)).
 
 Each theorem is reported on a line of its own on standard error, as `verify`
 reports each function: `proved:` when Lean took its proof, with `(kept from
@@ -2756,7 +2850,9 @@ function's inputs are drawn as a `propXxx` function's are, and a Go function's
 as `verify` draws them (see [Verify](#verify)): 100 for each definition
 (`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
 drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; it is 1 when neither is
-given, so every run compares the same inputs). Where Go returns, Lean must give the same value, `.ok` of it
+given, so every run compares the same inputs). A `Rune`, and a Go `rune` or
+`[]rune`, is drawn from every `int32`, the ends of the surrogates, of each
+length of UTF-8 and of `int32` often among them. Where Go returns, Lean must give the same value, `.ok` of it
 for a definition that gives an Except. Where Go stops on a defect, Lean must
 give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
 negative shift count, `.nil`, `.index` for an index or a slice out of range,
@@ -2799,13 +2895,15 @@ file. The inputs of a Whisker function are `Int`, `UInt`, `Bool`, `Float` and
 `String` values, lists and tuples, the structs, new types and sum types of the
 program, `Option` and `Result`, however they hold one another; those of a Go
 function are integers, `bool`, `string`, structs, pointers, slices, arrays and
-maps. What is left out, and the rest compared, is exactly:
+maps. A Go function of several results is compared part by part, and an
+`error` it gives by which sentinel error it is, told by the value and not by
+its message, so two of one message differ (`nil` only with `nil`). What is left
+out, and the rest compared, is exactly:
 
 - a Whisker function that takes or gives a value of a Go type (a struct of the
   module, or an `error` held from Go) or the empty value in the `Result` of a
   Go function that gives only an `error`, or a value that holds one;
-- a Go function that takes or gives an `error`, or a value that holds one (a
-  struct with an `error` field), or that gives no result or several;
+- a Go function that gives no result;
 - a definition with a parameter or a result of a type made of more than 1000
   types (one that holds another twice, which holds another twice, and so on).
 
@@ -2813,12 +2911,13 @@ A line under the count names each one left out, and why:
 
 ```text
 not compared with Go: firstOf (main.wsk:3), as its parameter p is of the type lib.Point, which the comparison does not draw yet
-not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (int, error), which the comparison does not read yet
 ```
 
 A recursive definition is evaluated with its termination
 left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
 reads: the AI is still asked for the proofs of the file `export lean` writes.
+A definition of a `Run` is evaluated as it is; an input on which it does not
+end is reported as one Lean did not evaluate in time.
 A `Dict` is drawn, handed to both and compared like any other value, by what
 each key holds, in the order of the keys: the order of the entries of the Lean
 `Whisker.Dict` is not a difference, and an entry an earlier one with its key
@@ -2943,6 +3042,15 @@ a tactic for proofs about the files:
   `Int32` arithmetic of a clamp written in Go is `whisker [clamp, lib.Clamp]`.
   A recursive definition, a Go loop among them, still needs an induction of
   the proof's own.
+- `Whisker.Run`, in the module `Whisker.Run`, which a file with a definition of
+  one imports, is a run that may not end (above). `Whisker.Run.Ends x P` says
+  that `x` returns a value of which `P` holds, and `Run.Ends.pure`, `.bind`,
+  `.mono`, `.check`, `.ite` and `.lift` are its rules. A proof about a
+  `partial_fixpoint` definition unfolds a step of it (`rw [f.eq_def]`) and
+  goes by induction on a measure of its own that says the run ends.
+- For loops over a string: Go's `int` index arithmetic (`i64_add`, `slice_ok`),
+  how runes are decoded from either end (in `Whisker.Std`), and
+  `Run.Ends.loop`. [Proving loops](proving-loops.md) says how they are used.
 - `Whisker.check_eq_false_iff` and `Whisker.nat_check_eq_false_iff` read a
   range check of the file that is false as the bounds it states;
   `Whisker.int8_toInt_ofInt` to `Whisker.int64_toInt_ofInt`,
@@ -3018,7 +3126,10 @@ recursive definition, and `### lemmas` for theorems of its own, put ahead of
 the theorems to prove. The definition of a Go loop over an index carries its
 own termination proof, so the AI is not asked for one, and a section that
 gives one is turned away; that of a loop with only a condition, or none,
-carries none, and the AI is asked for one as for a recursive function. The definitions and the statements are written by
+carries none, and the AI is asked for one as for a recursive function. A
+definition of a `Run` needs none, and a section that gives one is turned away.
+`partial_fixpoint` and `mutual` are written by `whisker` alone: an answer that
+uses either is turned away. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
 uses `sorry`, `admit`, `stop`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means
@@ -3468,10 +3579,8 @@ against Go's on edge cases and on random bytes, invalid UTF-8 among them.
 Known limits: the bytes of a string decoded in a function given to `map`,
 `filter` or `fold` are not tied to its characters, so a claim about its runes
 there is `unknown` rather than a counterexample. The comparison with Go works
-the model out on each input on its own, every byte of each string known. A
-function with a `Rune` anywhere in it, in its signature or in a value its body
-makes, is not exported to Lean, whose `Char` is a code point and so is narrower
-than a `Rune`.
+the model out on each input on its own, every byte of each string known. In
+Lean, a `Rune` is an `Int32` too (see [Contracts](#contracts)).
 
 The builtins of strings are translated as the runtime runs them, on the models
 of the functions of Go's `strings` it calls (see
@@ -4104,7 +4213,11 @@ first is then `unknown`, where a run would have found it.
 
 Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module
-or of a module the module requires, has initialization code: a `func init`, or
+or of a module the module requires, has initialization code that is not shown
+to do nothing but set variables of the packages of the modules, its own or an
+exported one of another (the judgement the trials of
+a contract over [Go that is only run](#go-that-is-only-run) are made under).
+Initialization code is a `func init`, or
 a package-level variable whose value is anything but literals, constants,
 operators, conversions to a basic type, a few calls of the standard library
 known to touch nothing but the value they make, and composite or function
@@ -4121,9 +4234,16 @@ file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
 does not run`. Only the standard library, and the runtime of Whisker that the
 compiler chose, its own source tree or the release it requires, are left to Go;
-a runtime the module's go.mod replaces is looked in like any other module. A trial of a function
-that calls Go that is [only run](#go-that-is-only-run) is made with a package whose
-initialization code is shown to do nothing but set the variables of its package.
+a runtime the module's go.mod replaces is looked in like any other module.
+A package whose initialization code that judgement accepts is run, in the
+comparison of `verify` and of `prove` as in a trial and a counterexample's run.
+Accepted code is not thereby confined to its own package: it may set an
+exported variable of another package of a module. Nor is it shown to end: a run
+whose initialization does not end is stopped at the 5 minute limit. What a proof
+takes a package variable to hold does not rest on this judgement: a variable
+that its own module writes, in an `init` too, is not read. A write from another
+module is not looked for (see "A Go package variable written from where Whisker
+does not look" in the [threat model](threat-model.md)).
 Both
 programs run in an empty temporary directory, with nothing of the environment
 but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.
@@ -4459,7 +4579,7 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
   and `ensures` written out around the call, and each is checked as a run
   checks it.
 - A property is left out, as `skipped: propName (reason)`, when the model would
-  not do what the run does: it uses or reaches a `Float` or a `Rune`; it
+  not do what the run does: it uses or reaches a `Float`; it
   reaches a function with a contract through another function, or hands one over
   as a value (a definition in Lean does not check the `ensures` of what it
   calls); it binds a name that such a contract calls a function by; `assertEq`
@@ -6026,8 +6146,9 @@ where it, or one of those:
   `fmt.Sprintf` are), or prints an address;
 - takes an interface or a function from the caller, whose code is not known.
 
-So is one of a package whose initialization does more than set its variables. What
-is not known is refused, never assumed.
+So is one of a package whose initialization does more than set variables of the
+packages of the modules, its own or an exported one of another; that it ends is
+not checked. What is not known is refused, never assumed.
 
 Such a function is code like any other when the program runs. `verify` cannot
 prove a thing of it: the contract of a function that calls it is
