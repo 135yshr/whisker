@@ -203,3 +203,23 @@ func TestTheReportAndTheFile(t *testing.T) {
 		t.Errorf("the file is not formatted:\n%s", file)
 	}
 }
+
+// A change that breaks a few inputs of all text is shown once, not again for
+// each part of the text it was also tried on.
+func TestAPartOfADomainIsNotShownAgain(t *testing.T) {
+	t.Parallel()
+	f := suggest.Func{Name: "Clean", Params: []suggest.Type{text}, Result: &text}
+	cs := suggest.Candidates(module, f)
+	trials := make([]suggest.Trial, len(cs))
+	for i, c := range cs {
+		trials[i] = suggest.Trial{Cases: 1000, Broken: 900}
+		if strings.HasPrefix(c.Name, "cleanIgnoresCase") {
+			trials[i] = suggest.Trial{Cases: 1000, Broken: 1}
+		}
+	}
+	var out bytes.Buffer
+	suggest.Result{Path: module.Path, Tried: []suggest.Tried{{Func: f, Candidates: cs, Trials: trials}}}.Write(&out)
+	if got := out.String(); !strings.Contains(got, "fn cleanIgnoresCase(") || strings.Contains(got, "fn cleanIgnoresCaseOf") {
+		t.Errorf("output:\n%s", got)
+	}
+}

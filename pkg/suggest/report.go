@@ -103,6 +103,15 @@ func held(fs []found) []found {
 // look are the claims a few inputs broke, those fewest broke first.
 func look(fs []found) []found {
 	out := of(fs, Look)
+	// A change that all of a domain breaks on a few inputs is not said again
+	// for each part of it.
+	names := map[string]bool{}
+	for _, f := range out {
+		names[f.c.Name] = true
+	}
+	out = slices.DeleteFunc(out, func(f found) bool {
+		return f.c.Type == Invariant && slices.ContainsFunc(f.c.Wider, func(w string) bool { return names[w] })
+	})
 	rate := func(f found) float64 {
 		cases, broken := Counts(f.c, f.t)
 		return float64(broken) / float64(cases)

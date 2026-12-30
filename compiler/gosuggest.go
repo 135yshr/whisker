@@ -83,6 +83,9 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	}
 	for _, fn := range funcs {
 		f := describeGoFunc(pkg, fn, makers)
+		if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+			f.LeftOut = suggest.TakesNothing
+		}
 		effects(&f)
 		out.Funcs = append(out.Funcs, f)
 	}
@@ -97,6 +100,9 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 			f.Recv = tn.Name()
 			if _, made := makers[f.Recv]; !made && f.LeftOut == "" {
 				f.LeftOut = suggest.NoMaker
+			}
+			if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+				f.LeftOut = suggest.TakesNothing
 			}
 			effects(&f)
 			out.Funcs = append(out.Funcs, f)
@@ -113,7 +119,7 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 // that panics rather than fails, as a Must function does, is not taken.
 func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.Func)) (maker *gotypes.Func, made suggest.Func) {
 	better := func(a, b suggest.Func) int {
-		return cmp.Or(cmp.Compare(makerRank(a.Name, tn.Name()), makerRank(b.Name, tn.Name())),
+		return cmp.Or(cmp.Compare(min(len(b.Params), 1), min(len(a.Params), 1)), cmp.Compare(makerRank(a.Name, tn.Name()), makerRank(b.Name, tn.Name())),
 			cmp.Compare(len(a.Params), len(b.Params)), strings.Compare(a.Name, b.Name))
 	}
 	for _, fn := range funcs {
@@ -128,6 +134,11 @@ func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.
 		// A maker takes no value of a type of the package: it is where one
 		// comes from.
 		f := describeGoFunc(tn.Pkg(), fn, nil)
+		// One that takes nothing makes a value too, for methods that take
+		// something.
+		if f.LeftOut == suggest.TakesNothing {
+			f.LeftOut = ""
+		}
 		effects(&f)
 		if f.LeftOut == "" && (maker == nil || better(f, made) < 0) {
 			maker, made = fn, f
@@ -159,6 +170,18 @@ func typeOf(t gotypes.Type) *gotypes.TypeName {
 		return n.Obj()
 	}
 	return nil
+}
+
+// takesSomething reports whether a call of f is given any generated value: by
+// its own parameters, or by those of what makes the values it takes.
+func takesSomething(f suggest.Func, makers map[string]suggest.Func) bool {
+	takes := f.Params
+	if f.Recv != "" {
+		takes = append([]suggest.Type{{Kind: suggest.Object, Object: f.Recv}}, takes...)
+	}
+	return slices.ContainsFunc(takes, func(t suggest.Type) bool {
+		return t.Kind != suggest.Object || len(makers[t.Object].Params) > 0
+	})
 }
 
 // maxLiterals is how many of the texts a package's source names are kept.

@@ -333,7 +333,8 @@ hides no other:
 - the result is the same with a character of no width before or after the text,
   with `-` and `_` changed for one another, and in upper or lower case. Where
   that does not hold of all text, it is tried on ASCII, on letters with
-  combining marks and on letters;
+  combining marks and on letters, and only the widest to be looked at or held
+  is shown;
 - two functions that are named as each other's reverse, as `Encode` and
   `Decode` or `Parse` and `String` are, give back what the other was given;
 - a function named as another is with `String`, `InString` or `Bytes` after it
