@@ -3805,16 +3805,28 @@ Nor do the steps count the memory z3 takes, which a few of them can make
 gigabytes: a text the model builds by adding to itself is one way. Each z3 is
 given 2,048 MB (its `memory_max_size`), several times what the proofs of the
 tests take. A question it needs more for is not decided, as one it runs out of
-steps on is not, and is never proved; the others are asked as ever. z3 says the
-same where the machine has less than that to give it, so this line can also
-come of the machine's memory, and another machine may then decide the question:
+steps on is not, and is never proved; the others are asked as ever:
 
 ```text
 unknown: f (z3 needed more memory than it is given (exit status 101), so it was not decided)
 ```
 
-`-steps` does not give more. Up to four z3 are asked at once for one question,
-and a model is compared with Go on one per processor.
+`-steps` does not give more.
+
+Several z3 are asked at once for one question, and as many at once as that would
+take more memory than a small machine has. So no more run at once than leave a
+quarter of the memory to everything else at 2,048 MB each (one at least), by the
+memory of the machine or, on Linux, of the control group `verify` is in, where
+that is less. One over that waits, and its `-timeout` is counted from when it
+starts, so this changes how long `verify` takes and not what it answers. The
+bound is that of one `whisker`: others, and other programs, take memory too. A
+z3 the system ends by a signal all the same, or that fails for memory while
+another runs beside it, is run once more with no other beside it, and only what
+that run says counts. A machine that cannot give one z3 its 2,048 MB can still
+end it, or make it say `out of memory`, and may then not decide a question
+another decides; it never proves or refutes one for that.
+
+A model is compared with Go on one process per processor.
 
 z3 does not count every step it makes, so there is a limit on time too, for one
 that would not end: `-timeout`, by default `30m` for each question. A z3 that

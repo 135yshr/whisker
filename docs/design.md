@@ -30,7 +30,8 @@ What a change to Whisker is held to. The language itself is in the
 - **The machine is not part of the answer.** What z3 is given is steps, which it
   counts itself, not time, and so is what a run of the program is given; the
   inputs a run is tried on are the same each time, and where several solvers are
-  asked at once, the answer does not depend on which ends first. A limit on time is only a backstop, and
+  asked at once, the answer does not depend on which ends first. How many z3 run at once is held to what
+  the memory has room for, which changes only how long it takes. A limit on time is only a backstop, and
   running into it is said on its own (`undecided`), never as a proof or as one
   that failed.
 - **A promise is more than its words.** What a clause uses is part of what it
