@@ -4993,6 +4993,14 @@ the version is the toolchain's choice, the latest release. A `go.mod` that
 would have to be read for this and cannot be is an error, which naming a version
 with `@` avoids. The whisker source tree's own `go.mod` is not used. What was
 read is [said](#go-modules-read).
+
+**A copy of a library.** With no `go.mod` above a `.wsk` file, an import with no
+`@` is read from the published module. When the directory of the file, or one
+above it, holds a Go package of the imported one's name (there, or where the
+import path puts it below), the published code is likely not what was meant: a
+copy of a library with no `go.mod`, say. The import is refused, by `run` and
+`build` as by `check`, with the two ways to say which is meant: `go mod init
+<path>` there, which reads the files, or a version named with `@`.
 A package imported and never called is still imported, for what its `init`
 does, as Go's `import _` is: `import go "image/png"` registers the format.
 

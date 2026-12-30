@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -131,4 +135,93 @@ func (c *Compiler) pinnedIn(module string) string {
 		return ""
 	}
 	return c.goPins[slices.Min(pinned)]
+}
+
+// refuseCopyBeside refuses an import that would be read from a published
+// module when the Go files around the .wsk at srcPath look like that very
+// package, and no go.mod says whether they are: a copy of a library with no
+// go.mod, say. Read without a word, the answer would be about other code than
+// the files beside the program. An import of a module whose version an @ names
+// is what the program asked for.
+func (c *Compiler) refuseCopyBeside(srcPath string, listed []listedPackage) error {
+	abs, err := filepath.Abs(srcPath)
+	if err != nil || hasGoModAbove(filepath.Dir(abs)) {
+		return nil
+	}
+	for _, p := range listed {
+		m := p.Module
+		if m == nil || m.Path == whiskerModulePath || c.pinnedIn(m.Path) != "" || p.Name == "main" {
+			continue
+		}
+		rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p.ImportPath, m.Path), "/"))
+		dir := packageBeside(filepath.Dir(abs), rel, p.Name)
+		if dir == "" {
+			continue
+		}
+		// The module's root, where the files lie as the import path says,
+		// and otherwise the files' own directory, as a module of that path.
+		root, module := dir, p.ImportPath
+		switch {
+		case rel == "":
+		case strings.HasSuffix(dir, string(filepath.Separator)+rel):
+			root, module = strings.TrimSuffix(dir, string(filepath.Separator)+rel), m.Path
+		}
+		return fmt.Errorf("error: the Go package %q would be read from the published module %s %s, and not from %s, which holds a package %s too: no go.mod above %s says which is meant\n"+
+			"error: to read the files there, run `go mod init %s` in %s; to read the published package, name its version: %q",
+			p.ImportPath, m.Path, m.Version, dir, p.Name, filepath.Base(srcPath), module, root, p.ImportPath+"@"+m.Version)
+	}
+	return nil
+}
+
+// hasGoModAbove reports whether dir or a directory above it holds a go.mod.
+func hasGoModAbove(dir string) bool {
+	for {
+		if info, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !info.IsDir() {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
+// packageBeside answers the first directory, from dir upward, that holds the Go
+// package name: the directory itself, or rel below it, where a copy of a module
+// has the package. It is "" when none does.
+func packageBeside(dir, rel, name string) string {
+	for {
+		if rel != "" && holdsPackage(filepath.Join(dir, rel), name) {
+			return filepath.Join(dir, rel)
+		}
+		if holdsPackage(dir, name) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// holdsPackage reports whether a Go file of dir, a test aside, is of the
+// package name.
+func holdsPackage(dir, name string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		file := e.Name()
+		if e.IsDir() || isHidden(file) || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file), nil, parser.PackageClauseOnly)
+		if err == nil && f.Name.Name == name {
+			return true
+		}
+	}
+	return false
 }

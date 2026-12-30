@@ -523,6 +523,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 	gp, release, gerr := compiler.New(nil).GoPackages(p.prog, p.path)
 	if gerr != nil {
 		v.fail(gerr)
+		v.unread = true
 		return false, nil
 	}
 	if gp != nil {

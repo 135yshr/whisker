@@ -183,6 +183,9 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.refuseCopyBeside(site.srcPath, listed); err != nil {
+		return err
+	}
 	site.modules = c.modulesRead(listed, um, site.goMod)
 	if c.onModules != nil {
 		c.onModules(site.modules)

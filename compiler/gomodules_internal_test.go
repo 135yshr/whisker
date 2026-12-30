@@ -230,3 +230,59 @@ func TestGoSnapshotImportedByAReplacedDirectory(t *testing.T) {
 		}
 	}
 }
+
+// A .wsk in a copy of a library with no go.mod is not checked against the
+// published library without a word: it is refused, with what to do about it.
+// Go files that are not that package change nothing.
+func TestAGoImportBesideACopyOfThePackageIsRefused(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, versionedProxy(t, "versioned", "v1.0.0"))
+	const (
+		source = "import go \"example.com/versioned\"\n\nprint(versioned.version())\n"
+		copied = "package versioned\n\nfunc Version() string { return \"beside\" }\n"
+		other  = "package helpers\n\nfunc Help() {}\n"
+	)
+	for _, tc := range []struct {
+		name, at string
+		files    map[string]string
+		refused  bool
+	}{
+		{"in the copy", "p.wsk", map[string]string{"v.go": copied}, true},
+		{"below the copy", "checks/p.wsk", map[string]string{"v.go": copied}, true},
+		{"beside unrelated Go", "p.wsk", map[string]string{"h.go": other}, false},
+		{"beside a main package", "p.wsk", map[string]string{"main.go": "package main\n\nfunc main() {}\n"}, false},
+		{"only a test is of the package", "p.wsk", map[string]string{"v_test.go": copied}, false},
+		{"with a go.mod", "p.wsk", map[string]string{"v.go": copied, "go.mod": "module example.com/fork\n\ngo 1.27\n"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tc.files["checks/.keep"] = ""
+			for file, text := range tc.files {
+				path := filepath.Join(dir, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			at := filepath.Join(dir, filepath.FromSlash(tc.at))
+			_, err := modulesSaid(t, env, at, source)
+			if !tc.refused {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			for _, want := range []string{"go mod init example.com/versioned` in " + dir, `"example.com/versioned@v1.0.0"`} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %v, want %q", err, want)
+				}
+			}
+			if _, err := modulesSaid(t, env, at, strings.Replace(source, "versioned\"", "versioned@v1.0.0\"", 1)); err != nil {
+				t.Errorf("with a version named: %v", err)
+			}
+		})
+	}
+}
