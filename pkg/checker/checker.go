@@ -434,6 +434,17 @@ func (c *Checker) declaredInOuterScope(name string) bool {
 	return false
 }
 
+// shadowed reports whether name is bound inside a body here, so that it no
+// longer means what is declared at the top level.
+func (c *Checker) shadowed(name string) bool {
+	for i := len(c.scopes) - 1; i >= 1; i-- {
+		if _, ok := c.scopes[i][name]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // noteLocalRef records an identifier whose name is bound inside a body where
 // it is written.
 func (c *Checker) noteLocalRef(e *ast.Ident) {

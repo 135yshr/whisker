@@ -1378,3 +1378,24 @@ func TestTypeErrorUsesPositionPrefix(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+// A parameter named as a property is named is not the property: what is said
+// of calling it is what is said of any function with effects.
+func TestAShadowingNameIsNotSaidToBeKeptForTheRunner(t *testing.T) {
+	const src = "fn propHolds(n Int) Bool { n == n }\n" +
+		"fn use(propHolds effect fn(Int) Bool, n Int) Bool {\n  propHolds(n)\n}\n" +
+		"fn each(propHolds effect fn(Int) Bool) List[Bool] {\n  map([1], propHolds)\n}\n"
+	prog, perrs := whisker.Parse(src, "p.wsk")
+	if len(perrs) > 0 {
+		t.Fatal(perrs)
+	}
+	_, errs := checker.New().Check(prog)
+	if len(errs) != 2 {
+		t.Fatalf("errors %v, want 2", errs)
+	}
+	for _, e := range errs {
+		if contains(e.Message, "kept for what the test runner calls") {
+			t.Error(e.Message)
+		}
+	}
+}

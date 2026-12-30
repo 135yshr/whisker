@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -378,4 +379,47 @@ func TestGoVersionsThatCannotBeHad(t *testing.T) {
 			t.Errorf("error %v names %s", err, dir)
 		}
 	})
+}
+
+// A version the module excludes is not the one selected: the next one is, as
+// for the module itself.
+func TestGoModulesReadKeepsTheExcludes(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, pinning(t))
+	dir := t.TempDir()
+	const mod = "module example.com/app\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nexclude example.com/dep v1.2.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// up requires v1.2.0, which is excluded: no later one is there to take
+	// its place, so dep stays at what is left.
+	said, err := modulesSaid(t, env, filepath.Join(dir, "p.wsk"), "import go \"example.com/up\"\nimport go \"example.com/dep\"\n\nprint(up.v() + dep.version())\n")
+	if slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "example.com/dep v1.2.0") }) {
+		t.Errorf("the excluded version is read: %q, %v", said, err)
+	}
+}
+
+// A go.mod that is there and cannot be read says which version to read of an
+// import with no @version, so the latest is not read in its place.
+func TestAGoModThatCannotBeReadStopsAnUnpinnedImport(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the file no one can read is one of Linux's /proc")
+	}
+	short.Skip(t)
+	t.Parallel()
+	env := fetchingFrom(t, versionedProxy(t, "versioned", "v1.0.0"))
+	dir := t.TempDir()
+	// A regular file whose reading fails, for root too.
+	if err := os.Symlink("/proc/self/mem", filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(dir, "p.wsk")
+	_, err := modulesSaid(t, env, at, "import go \"example.com/versioned\"\n\nprint(versioned.version())\n")
+	if err == nil || !strings.Contains(err.Error(), "name a version with @") {
+		t.Errorf("error %v", err)
+	}
+	if _, err := modulesSaid(t, env, at, "import go \"example.com/versioned@v1.0.0\"\n\nprint(versioned.version())\n"); err != nil {
+		t.Errorf("with a version named: %v", err)
+	}
 }

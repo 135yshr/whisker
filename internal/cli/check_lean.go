@@ -172,13 +172,12 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 	if read, rerr := (&reader{}).program(files...); rerr == nil {
 		imports = guardGoImports(read.prog)
 	}
-	undo, err := gs.lendGoMod(rel, path, imports)
-	defer undo()
+	lent, err := gs.lendGoMod(rel, path, imports)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return false
 	}
-	was, _ := exportedDefs(old, true)
+	was, _ := exportedDefs(filepath.Join(lent, filepath.FromSlash(rel)), true)
 	f, err := leanprove.Read(now.res.Source)
 	if err != nil {
 		return true
