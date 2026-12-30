@@ -23,6 +23,8 @@ Where `split` runs out of steps, as it can in a large definition, take the `if` 
 | `-- whisker: termination <definition>` | its `termination_by` and `decreasing_by` | under the body of that definition |
 | `-- whisker: proof <theorem>` | the tactics of that theorem | after its `:= by` |
 
+The lemmas section holds theorems only: a `def` among them, as any other declaration, is refused.
+
 Each part ends with `-- whisker: end`. `prove -o` also writes `sha256:` and a hash of the statement after the theorem's name, so that `-check` can name a theorem whose statement has changed since; you may leave it out, and Lean still checks the proof against the statement of today.
 
 For this program,
