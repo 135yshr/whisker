@@ -598,14 +598,28 @@ func (h Holds) String() string { return h.in.String() }
 type Twice struct{ n int }
 func (Twice) String() string { return "t" }
 func f() { type Twice struct{ in Loud }; _ = Twice{} }
+type Ups struct{ n int }
+func (u *Ups) String() string { u.n++; return "u" }
+type Far struct{ in *Ups }
+func (f *Far) String() string { f.in.n++; return "f" }
+type Keeps struct{ v *big.Int; s []int }
+func (k *Keeps) String() string { n := new(big.Int).Add(k.v, ten); return n.String() + fmt.Sprint(k.s[0]) }
+type Sorts struct{ s []int }
+func (s *Sorts) String() string { s.s[0] = 1; return "s" }
+type Gone struct{ n int }
+func (g *Gone) String() string { h := *g; h.n++; return fmt.Sprint(h.n) }
+type Bag struct{ m map[string]int }
+func (s Bag) String() string { return fmt.Sprint(s.m["a"]) }
+type SetP struct{ in *Bag }
+func (s *SetP) String() string { return fmt.Sprint(s.in.m["a"]) }
 type None struct{ n int }`
 	a := analyzer(t, map[string]string{"p": src})
-	for _, name := range []string{"Dec", "Scaled", "Plain"} {
+	for _, name := range []string{"Dec", "Scaled", "Plain", "Keeps", "Gone"} {
 		if effect := a.Text("m/p", name); effect != nil {
 			t.Errorf("%s: %v", name, effect)
 		}
 	}
-	for _, name := range []string{"Loud", "Counts", "Turns", "Tens", "Rest", "Calls", "Looks", "Asks", "Holds", "Twice", "None", "Missing"} {
+	for _, name := range []string{"Loud", "Counts", "Turns", "Tens", "Rest", "Calls", "Looks", "Asks", "Holds", "Twice", "Ups", "Far", "Sorts", "Bag", "SetP", "None", "Missing"} {
 		if a.Text("m/p", name) == nil {
 			t.Errorf("%s: judged free of effects", name)
 		}
@@ -692,7 +706,10 @@ func add[T ~int](p *T) { *p++ }
 		{"v box", "b := v; b.n++; return strconv.Itoa(b.n + v.get() + v.in.k[1])", true},
 		{"v = &box{}", "return strconv.Itoa(v.n)", true},
 		{"s = []string{\"a\", \"b\"}", "o := s[0][:1]; for i, t := range s { o += t + s[i] }; return o + strconv.Itoa(len(s))", true},
-		{"m = map[int]string{1: \"a\"}", "if s, ok := m[x.n]; ok { return s }; return \"\"", true},
+		{"m = map[int]string{1: \"a\"}", "if s, ok := m[x.n]; ok { return s }; return \"\"", false},
+		{"m = map[int]string{1: \"a\"}", "return m[x.n]", false},
+		{"m = map[int]string{1: \"a\"}", "return strconv.Itoa(len(m))", false},
+		{"m = struct{ m map[int]int; n int }{}", "return strconv.Itoa(m.n)", false},
 		{"g = big.NewInt(1)", "return new(big.Int).Add(big.NewInt(1), g).String() + g.String() + strconv.Itoa(g.Sign())", true},
 	} {
 		name, _, _ := strings.Cut(c.decl, " ")

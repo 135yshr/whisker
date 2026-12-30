@@ -13,7 +13,7 @@ import (
 // has none, in a pure function too (runtime/rt, ShownByString).
 //
 // It is judged as a function is, but in one respect: it may read a package
-// variable of plain memory (numbers, texts, a big.Int) that a function of its
+// variable of plain memory (numbers, texts, a big.Int, no map) that a function of its
 // package may change, where the use is a plain read of it (plainRead). So it cannot
 // itself change one, and neither can a pure function, and while only those run what it says stays the same; what an effect
 // of the program changed is then seen in the text, as it is in what a pointer
@@ -39,6 +39,13 @@ func (a *Analyzer) Text(path, name string) *Effect {
 	w := newWalk(a, p)
 	w.text = true
 	w.taken(tn.Type(), "it is a method of")
+	if recv := fn.Signature().Recv(); recv != nil && isPointer(recv.Type()) {
+		// What it is called on is the value that is held, not a copy of it.
+		w.taken(types.NewPointer(tn.Type()), "it is a method of")
+	}
+	if w.effect == nil && maybeWritten(tn.Type()) {
+		w.fail("", "it is a method of a value that another goroutine may be changing as it is read")
+	}
 	if w.effect != nil {
 		w.effect.At = p.at(fn.Pos())
 		return w.effect
@@ -62,10 +69,39 @@ func (p *pkg) onlyOne(name string) bool {
 	return n == 1
 }
 
+// maybeWritten reports whether a value of type t holds a map, a lock, an atomic
+// or a channel. Reading a map as another goroutine changes it ends the program,
+// and to show a value is no call that the program wrote, so the String of such a
+// one is not run for it.
+func maybeWritten(t types.Type) bool {
+	return holds(t, func(t types.Type) bool {
+		if n, ok := types.Unalias(t).(*types.Named); ok && (pkgPath(n) == "sync" || pkgPath(n) == "sync/atomic") {
+			return true
+		}
+		return isMap(t) || isChan(t)
+	})
+}
+
+func isMap(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Map)
+	return ok
+}
+
+func isChan(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Chan)
+	return ok
+}
+
 // plain reports whether nothing that is put in memory of type t later can be
-// run: it holds no function, channel or interface.
+// run, and reading it as it is put there cannot end the program: it holds no
+// function, channel or interface, and no map. A slice may be read as another
+// goroutine changes it: the text may then be wrong, as that of a number may, but
+// Go does not end the program for it.
 func plain(t types.Type) bool {
 	return !holds(t, func(t types.Type) bool {
+		if isMap(t) {
+			return true
+		}
 		_, isParam := types.Unalias(t).(*types.TypeParam)
 		return isParam || types.IsInterface(t) || isFuncOrChan(t)
 	})
@@ -128,9 +164,6 @@ part:
 		if up.X != e {
 			return false
 		}
-		if m, ok := t.Underlying().(*types.Map); ok {
-			return isFlat(m.Key()) && isFlat(m.Elem())
-		}
 		el := elem(t)
 		return flat || el != nil && isFlat(el)
 	case *ast.SelectorExpr:
@@ -171,13 +204,6 @@ part:
 // them.
 func isFlat(t types.Type) bool {
 	switch u := t.Underlying().(type) {
-	case *types.Tuple: // v, ok := m[k]
-		for v := range u.Variables() {
-			if !isFlat(v.Type()) {
-				return false
-			}
-		}
-		return true
 	case *types.Basic:
 		return u.Kind() != types.UnsafePointer && u.Kind() != types.Invalid
 	case *types.Array:

@@ -110,17 +110,29 @@ func (h *Handle) Next() *Handle { return h }
 
 func Open(n int) *Handle { return &Handle{n} }
 
+type Tally struct{ n int }
+
+func (t *Tally) String() string { return fmt.Sprintf("tally %d", t.n) }
+
+func Tell(n int) *Tally { return &Tally{n} }
+
+type Turns struct{ n int }
+
+func (t *Turns) String() string { t.n++; return "turned" }
+
+func Turn(n int) *Turns { return &Turns{n} }
+
 type thing struct{ n int }
 
 func (t thing) String() string { return fmt.Sprintf("thing %d", t.n) }
 
 func Any(n int) fmt.Stringer { return thing{n} }
 `)
-	for name, said := range map[string]string{"pay": "lib.Money 3.00", "shout": "lib.Loud #", "open": "*lib.Handle #", "any": "lib.thing thing 3"} {
+	for name, said := range map[string]string{"pay": "lib.Money 3.00", "shout": "lib.Loud #", "open": "*lib.Handle #", "tell": "*lib.Tally tally 3", "turn": "*lib.Turns #", "any": "lib.thing thing 3"} {
 		writeGuardFile(t, dir, name+".wsk", "import go \"example.com/app/lib\"\n\nfn same(a Int, b Int) Bool\n  requires a >= 0 && a < 100 && b >= 0 && b < 100\n  ensures result\n{\n"+
 			"  toString(lib."+name+"(a)) == toString(lib."+name+"(b))\n}\n\nfn again(a Int) Bool\n  requires a >= 0 && a < 100\n  ensures result\n{\n"+
-			"  toString(lib."+name+"(a)) == toString(lib."+name+"(a))\n}\n\nfn says() Bool\n  ensures result\n{\n"+
-			"  contains(toString(lib."+name+"(3)), \"<"+said+"\")\n}\n")
+			"  toString(lib."+name+"(a)) == toString(lib."+name+"(a))\n}\n\nfn says(a Int) Bool\n  requires a >= 0 && a < 100\n  ensures result\n{\n"+
+			"  contains(toString(lib."+name+"(3 + a - a)), \"<"+said+"\")\n}\n")
 		out, errs, code := checkIn(t, "-no-lean", filepath.Join(dir, name+".wsk"))
 		if code == 0 || !strings.Contains(out, "counterexample: same (") || strings.Count(out, "counterexample: ") != 1 {
 			t.Errorf("%s: exit %d:\n%s%s", name, code, out, errs)

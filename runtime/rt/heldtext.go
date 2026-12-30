@@ -8,7 +8,6 @@ import (
 	"io"
 	"math/big"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 )
@@ -81,9 +80,9 @@ func digested(v any) string {
 	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
 		return name
 	}
-	r := heldReader{Hash: sha256.New(), left: new(maxHeldRead), shared: new(false), path: map[container]int{}, guards: map[reflect.Type]bool{}}
+	r := heldReader{Hash: sha256.New(), left: maxHeldRead, path: map[container]int{}, guards: map[reflect.Type]bool{}}
 	r.read(reflect.ValueOf(v))
-	if *r.shared {
+	if r.shared {
 		return name
 	}
 	return fmt.Sprintf("%s #%x", name, r.Sum(nil)[:8])
@@ -118,32 +117,28 @@ func saysItself(v any, t reflect.Type) (said string, ok bool) {
 type heldReader struct {
 	hash.Hash
 	depth int
-	// pointed says that a pointer or an interface led to what is read.
-	pointed bool
-	// left is how many bytes may still be read, shared with the readers of the
-	// entries of a map. Once it is below zero nothing more is read.
-	left *int
-	// shared says that the value has no digest: it holds what another goroutine
-	// may be changing, or a map with more in it than is read (see entries).
-	// Reading a map that is being changed ends the program, and no recover
-	// stops that, so nothing more is read.
-	shared *bool
-	// path is the pointers, maps and slices being read, and how deep each is:
+	// left is how many bytes may still be read. Once it is below zero nothing
+	// more is.
+	left int
+	// shared says that the value has no digest, since it holds what another
+	// goroutine may be changing (see guarded).
+	shared bool
+	// path is the pointers and slices being read, and how deep each is:
 	// one met again within itself is written as how far up it is.
 	path map[container]int
 	// guards are the types looked through for a lock.
 	guards map[reflect.Type]bool
 }
 
-func (r *heldReader) done() bool { return *r.left < 0 || *r.shared }
+func (r *heldReader) done() bool { return r.left < 0 || r.shared }
 
 // put writes s, after what it is and how long.
 func (r *heldReader) put(what, s string) {
-	if len(s) > *r.left {
-		s = s[:max(*r.left, 0)]
-		*r.left = -1
+	if len(s) > r.left {
+		s = s[:max(r.left, 0)]
+		r.left = -1
 	} else {
-		*r.left -= len(what) + 8 + len(s)
+		r.left -= len(what) + 8 + len(s)
 	}
 	_, _ = io.WriteString(r, what)
 	r.number(uint64(len(s)))
@@ -188,7 +183,7 @@ func (r *heldReader) read(rv reflect.Value) {
 	case reflect.Slice, reflect.Array:
 		r.elements(rv)
 	case reflect.Map:
-		r.entries(rv)
+		r.shared = true
 	case reflect.Struct:
 		r.fields(rv)
 	case reflect.Uintptr, reflect.UnsafePointer:
@@ -242,10 +237,7 @@ func (r *heldReader) pointer(rv reflect.Value) {
 		}
 		defer leave()
 	}
-	was := r.pointed
-	r.pointed = true
 	r.read(rv.Elem())
-	r.pointed = was
 }
 
 func (r *heldReader) elements(rv reflect.Value) {
@@ -271,49 +263,10 @@ func (r *heldReader) elements(rv reflect.Value) {
 	}
 }
 
-// entries reads a map, with its entries in the order of their digests, which is
-// the same on every run. Go gives them in any order, so where not all of them
-// can be read the value has no digest: which were read, and whether one of them
-// is shared, would turn on the order.
-func (r *heldReader) entries(rv reflect.Value) {
-	if r.pointed || r.guarded(rv.Type()) {
-		// What a pointer leads to may be known to another goroutine, which
-		// keeps to a lock that is not seen from here.
-		*r.shared = true
-		return
-	}
-	r.put("map", "")
-	r.number(uint64(rv.Len()))
-	if rv.Len() == 0 {
-		return
-	}
-	leave, ok := r.enter(rv)
-	if !ok {
-		return
-	}
-	defer leave()
-	entries := make([]string, 0, min(rv.Len(), 1024))
-	for it := rv.MapRange(); it.Next() && !r.done(); {
-		one := *r
-		one.Hash = sha256.New()
-		one.read(it.Key())
-		one.read(it.Value())
-		entries = append(entries, string(one.Sum(nil)))
-	}
-	if r.done() {
-		*r.shared = true
-		return
-	}
-	slices.Sort(entries)
-	for _, e := range entries {
-		_, _ = io.WriteString(r, e)
-	}
-}
-
 func (r *heldReader) fields(rv reflect.Value) {
 	t := rv.Type()
 	if r.guarded(t) {
-		*r.shared = true
+		r.shared = true
 		return
 	}
 	r.put("struct", "")
@@ -340,7 +293,10 @@ func ofTypes(t reflect.Type) bool { return t.PkgPath() == "internal/abi" || t.Pk
 
 // guarded reports whether a value of type t has a lock, an atomic or a channel,
 // in it or where a pointer in it leads: another goroutine may then be changing the
-// rest. What an interface holds is looked at when it is read.
+// rest. So may one be changing a map, and a copy of a value has the same map as
+// the value: the lock it keeps to may be anywhere, and reading a map as it is
+// changed ends the program, which no recover stops. What an interface holds is
+// looked at when it is read.
 func (r *heldReader) guarded(t reflect.Type) bool {
 	if known, ok := r.guards[t]; ok {
 		return known // or being looked at
@@ -358,12 +314,10 @@ func (r *heldReader) hasGuard(t reflect.Type) bool {
 		return false
 	}
 	switch t.Kind() {
-	case reflect.Chan:
+	case reflect.Chan, reflect.Map:
 		return true
 	case reflect.Pointer, reflect.Slice, reflect.Array:
 		return r.guarded(t.Elem())
-	case reflect.Map:
-		return r.guarded(t.Key()) || r.guarded(t.Elem())
 	case reflect.Struct:
 		for f := range t.Fields() {
 			if r.guarded(f.Type) {

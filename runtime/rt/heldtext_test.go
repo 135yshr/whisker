@@ -48,7 +48,7 @@ func (p part) Format(fmt.State, rune) {
 
 type deep struct {
 	any   any
-	parts map[part]*part
+	parts []*part
 	fn    func()
 	ch    *part
 	f     float64
@@ -74,9 +74,13 @@ type nested struct{ in secret[string] }
 
 func (nested) Do() {}
 
-type set struct{ m map[string]int }
+type set struct{ m map[int]int }
 
 func (s set) Do() {}
+
+type boxed struct{ first, any any }
+
+func (boxed) Do() {}
 
 type fraction struct{ f *big.Float }
 
@@ -103,9 +107,8 @@ func TestTheTextOfAHeldValueTellsItFromAnother(t *testing.T) {
 		{"a number behind a pointer", func() any { return amount{big.NewInt(-15), -1} }, amount{big.NewInt(-16), -1}, "rt_test.amount"},
 		{"a nil pointer", func() any { return amount{nil, 2} }, amount{new(big.Int), 2}, "rt_test.amount"},
 		{"many kinds", func() any {
-			return deep{any: part{name: "secret"}, parts: map[part]*part{{name: "b"}: {name: "c"}, {name: "a"}: nil}, fn: func() {}, f: math.NaN(), ch: nil, b: []byte("x"), none: nil, at: 7, loc: time.Local, list: []part{{name: "z"}}}
-		}, deep{any: part{name: "other"}, parts: map[part]*part{{name: "b"}: {name: "c"}, {name: "a"}: nil}, fn: func() {}, f: math.NaN(), b: []byte("x"), at: 7, loc: time.Local, list: []part{{name: "z"}}}, "rt_test.deep"},
-		{"a key of a map", func() any { return set{map[string]int{"a": 1, "secret": 2}} }, set{map[string]int{"a": 1, "b": 2}}, "rt_test.set"},
+			return deep{any: part{name: "secret"}, parts: []*part{{name: "b"}, nil}, fn: func() {}, f: math.NaN(), ch: nil, b: []byte("x"), none: nil, at: 7, loc: time.Local, list: []part{{name: "z"}}}
+		}, deep{any: part{name: "other"}, parts: []*part{{name: "b"}, nil}, fn: func() {}, f: math.NaN(), b: []byte("x"), at: 7, loc: time.Local, list: []part{{name: "z"}}}, "rt_test.deep"},
 		{"a complex number", func() any { return complex(1, 2) }, complex(1, 3), "complex128"},
 		{"a pointer to a text", func() any { return word("secret") }, word("other"), "*string"},
 		{"a handle", func() any { return &client{"secret"} }, &client{"other"}, "*rt_test.client"},
@@ -198,8 +201,8 @@ type locker struct {
 func (locker) Do() {}
 
 // What another goroutine may be changing is not read, since reading a map as it
-// changes ends the program: a value with a lock anywhere in it, and a map behind a
-// pointer, the lock of which may be anywhere.
+// changes ends the program: a value with a lock anywhere in it, and one with a map,
+// the lock of which may be anywhere.
 func TestAHeldValueThatMayBeSharedIsShownByItsType(t *testing.T) {
 	t.Parallel()
 	m := map[int]int{}
@@ -226,6 +229,8 @@ func TestAHeldValueThatMayBeSharedIsShownByItsType(t *testing.T) {
 		"<*rt_test.hidden>": &hidden{list: nil, any: &embeds{m: m}},
 		"<*rt_test.sends>":  &sends{m: m, to: nil, ch: receives{c: nil}},
 		"<*rt_test.bare>":   &bare{m},
+		"<rt_test.set>":     set{m},
+		"<rt_test.boxed>":   boxed{1, m},
 		"<rt_test.locker>":  locker{m: m, mu: &mu},
 	} {
 		for range 200 {
@@ -274,35 +279,16 @@ func TestTheTextOfALargeHeldValueEnds(t *testing.T) {
 	for range 60 {
 		wide = both{wide, wide}
 	}
-	table := map[part]*part{}
+	var table []*part
 	for i := range 200000 {
-		table[part{name: fmt.Sprint(i)}] = &part{name: "v"}
+		table = append(table, &part{name: fmt.Sprint(i)})
 	}
-	for name, v := range map[string]deep{"wide": {any: wide}, "a map of wide ones": {any: map[int]any{1: wide, 2: 1, 3: wide}}, "a large map": {parts: table}} {
+	for name, v := range map[string]deep{"wide": {any: wide}, "a large list": {parts: table}} {
 		a := text(v)
 		for range 3 {
 			if b := text(v); a != b {
 				t.Errorf("%s: %s and then %s", name, a, b)
 			}
-		}
-	}
-}
-
-type table struct{ m map[int]any }
-
-func (table) Do() {}
-
-// Where more is in a map than is read, what is read of it turns on the order Go
-// gives its entries in, and the text does not.
-func TestTheTextOfALargeMapDoesNotTurnOnItsOrder(t *testing.T) {
-	t.Parallel()
-	m := map[int]any{0: &bare{map[int]int{1: 1}}}
-	for i := range 4 {
-		m[i+1] = strings.Repeat("x", 400_000)
-	}
-	for range 100 {
-		if got := text(table{m}); got != "<rt_test.table>" {
-			t.Fatalf("shown as %s", got)
 		}
 	}
 }

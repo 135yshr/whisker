@@ -5005,9 +5005,11 @@ made each time it is asked for, of what the value is then:
 
 - A struct whose `String` method is [shown to have no side
   effects](#go-that-is-only-run) is shown as what that says,
-  `<decimal.Decimal 1.5>`. Here the method may also read a package variable of
-  numbers or texts that a function of its package changes: a pure function cannot
-  change one, but once an effect of the program has, the text may differ. The
+  `<decimal.Decimal 1.5>`, be it a method of the type or of a pointer to it, where
+  the pointer is held. Here the method may also read a package variable of
+  numbers or texts, a map apart, that a function of its package changes: a pure
+  function cannot change one, but once an effect of the program has, the text may
+  differ. A value with a map, a lock, an atomic or a channel is not shown so. The
   type has to be one that the Go the program names gives, in its result or in
   what the methods and fields of that give.
 - Any other value is shown with a digest of what it holds, `<lib.Loud #` and 16
@@ -5015,9 +5017,8 @@ made each time it is asked for, of what the value is then:
   methods is run, and what the fields hold is not shown, since it may be a
   password. Two that hold the same are shown alike, on every run and system.
 - A value that another part of the program may be changing is shown as its type
-  alone, `<*http.Client>`, so two of them read the same: one with a lock, an atomic
-  or a channel anywhere in it, and one with a map behind a pointer. So is a
-  function, and a value with a map in which the first megabyte ends (below).
+  alone, `<*http.Client>`, so two of them read the same though they differ: one
+  with a map, a lock, an atomic or a channel anywhere in it. So is a function.
 
 The digest leaves out what a function or an address is, what a pointer of package
 `unsafe` leads to (a text in a `slog.Value` is known by its length and first byte),

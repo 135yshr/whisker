@@ -86,7 +86,7 @@ func heldIn(t gotypes.Type, from *gotypes.Package, seen map[gotypes.Type]bool, f
 		}
 		for _, name := range from.Scope().Names() {
 			if tn, ok := from.Scope().Lookup(name).(*gotypes.TypeName); ok {
-				if n, isNamed := tn.Type().(*gotypes.Named); isNamed && saysItself(n) && gotypes.Implements(n, u) {
+				if n, isNamed := tn.Type().(*gotypes.Named); isNamed && saysItself(n) && gotypes.Implements(gotypes.NewPointer(n), u) {
 					*found = append(*found, n)
 				}
 			}
@@ -118,7 +118,8 @@ func heldIn(t gotypes.Type, from *gotypes.Package, seen map[gotypes.Type]bool, f
 }
 
 // saysItself reports whether a value of the struct n is held whole, no field of
-// it being exported, and has a String method.
+// it being exported, and has a String method, be it of a pointer to it: which of
+// the two is held is seen when the program runs.
 func saysItself(n *gotypes.Named) bool {
 	st, ok := n.Underlying().(*gotypes.Struct)
 	if !ok || n.TypeParams().Len() > 0 || n.TypeArgs().Len() > 0 {
@@ -129,7 +130,7 @@ func saysItself(n *gotypes.Named) bool {
 			return false
 		}
 	}
-	m, _, _ := gotypes.LookupFieldOrMethod(n, false, n.Obj().Pkg(), "String")
+	m, _, _ := gotypes.LookupFieldOrMethod(gotypes.NewPointer(n), false, n.Obj().Pkg(), "String")
 	fn, ok := m.(*gotypes.Func)
 	if !ok {
 		return false
