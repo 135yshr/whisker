@@ -5579,7 +5579,12 @@ What is read:
   A buffer is the bytes written to it: `WriteString`, `WriteByte`, `WriteRune`
   (an invalid rune writes U+FFFD), `Write` of a `[]byte` the function reads,
   `Reset`, `Len`, `String`, `Grow(n)` (which changes nothing; `n < 0` panics
-  and a count past what `make` may make is not proved past) and `a.WriteTo(b)`
+  and a count past what `make` may make is not proved past. In the Lean model,
+  a buffer that is as it was made, with nothing between its declaration and
+  `Grow` that names it, stops where `n` is past what `make([]byte, n)` takes,
+  and any other where `2*len + 3*n` is, since Go then makes under that many
+  bytes, where it makes any: `len` is what the buffer holds, and the room it
+  already has is not read, so the model may stop where Go does not) and `a.WriteTo(b)`
   of one `bytes.Buffer` into another, which leaves `a` empty, and
   [`fmt.Fprintf`](#formats) into it. A write gives the
   length written and a `nil` error. The variable may only be the receiver of one

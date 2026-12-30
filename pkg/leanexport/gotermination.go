@@ -325,7 +325,7 @@ func eachExpr(x goreader.Expr, f func(goreader.Expr)) {
 	case *goreader.Append:
 		inner = append([]goreader.Expr{x.X}, x.Elems...)
 	case *goreader.Make:
-		inner = []goreader.Expr{x.N, x.Cap}
+		inner = []goreader.Expr{x.N, x.Cap, x.Held}
 	case *goreader.Update:
 		inner = []goreader.Expr{x.X, x.I, x.V}
 	case *goreader.Lookup:

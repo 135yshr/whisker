@@ -117,6 +117,96 @@ func (t *fn) findBuffers(decl *ast.FuncDecl) {
 		t.bufferBytes(decl, v)
 		t.bufMakes[v] = true
 	}
+	t.freshGrow(decl)
+}
+
+// freshGrow finds the calls of b.Grow that are reached with b as it was made:
+// with no capacity, having held and grown nothing. The reader can tell where
+// the call stands among the statements b is declared among, b is made empty
+// and with no room of its own, and nothing between the two names it.
+func (t *fn) freshGrow(decl *ast.FuncDecl) {
+	t.freshGrows = map[*ast.CallExpr]bool{}
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		var list []ast.Stmt
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			list = n.List
+		case *ast.CaseClause:
+			list = n.Body
+		}
+		fresh := map[*types.Var]bool{}
+		for _, s := range list {
+			if e, ok := s.(*ast.ExprStmt); ok {
+				if call, ok := ast.Unparen(e.X).(*ast.CallExpr); ok {
+					if v, method, ok := t.bufferCall(call); ok && method == "Grow" && fresh[v] {
+						t.freshGrows[call] = true
+					}
+				}
+			}
+			ast.Inspect(s, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					if v, ok := t.p.info.Uses[id].(*types.Var); ok {
+						delete(fresh, v)
+					}
+				}
+				return true
+			})
+			if v := t.madeFresh(s); v != nil {
+				fresh[v] = true
+			}
+		}
+		return true
+	})
+}
+
+// madeFresh is the buffer s declares with no capacity: var b T, b := T{},
+// &T{}, new(T) or bytes.NewBuffer(nil), and nil for any other statement.
+func (t *fn) madeFresh(s ast.Stmt) *types.Var {
+	var id *ast.Ident
+	var from ast.Expr
+	switch s := s.(type) {
+	case *ast.AssignStmt:
+		if s.Tok != token.DEFINE || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+			return nil
+		}
+		id, _ = s.Lhs[0].(*ast.Ident)
+		from = s.Rhs[0]
+	case *ast.DeclStmt:
+		d, ok := s.Decl.(*ast.GenDecl)
+		if !ok || len(d.Specs) != 1 {
+			return nil
+		}
+		vs, ok := d.Specs[0].(*ast.ValueSpec)
+		if !ok || len(vs.Names) != 1 || len(vs.Values) > 1 {
+			return nil
+		}
+		id = vs.Names[0]
+		if len(vs.Values) == 1 {
+			from = vs.Values[0]
+		}
+	}
+	if id == nil {
+		return nil
+	}
+	v, _ := t.p.info.Defs[id].(*types.Var)
+	b, isBuffer := t.buffers[v]
+	if !isBuffer || from == nil && b.pointer {
+		return nil
+	}
+	if from == nil {
+		return v
+	}
+	if call, ok := ast.Unparen(from).(*ast.CallExpr); ok {
+		switch t.stdName(call.Fun) {
+		case "bytes.NewBufferString":
+			return nil
+		case "bytes.NewBuffer":
+			if !isNil(t.p.info, call.Args[0]) {
+				return nil
+			}
+		}
+	}
+	return v
 }
 
 // refuseLoopBuffer refuses a buffer that is a value declared by the init
@@ -476,6 +566,9 @@ func (t *fn) bufferEffect(call *ast.CallExpr, v *types.Var, method string, taken
 		room := &Make{
 			N: zeroLit(n.Type(), at), Cap: n, Zero: zeroOf(byteT, at), Grow: true,
 			T: Type{Kind: SliceKind, Go: "[]byte", Elem: &byteT}, Max: t.r.maxMake(types.Typ[types.Uint8]), Most: t.r.mostMake(types.Typ[types.Uint8]), At: at,
+		}
+		if !t.freshGrows[call] {
+			room.Held = t.bufferRead(v, at)
 		}
 		pkg := "strings.Builder"
 		if t.buffers[v].bytes {

@@ -236,8 +236,9 @@ func (t *goTranslator) listLit(x *goreader.Composite) (term, typ string, bad *un
 
 // makeList writes make([]T, n): n zero values, after .error .index where n is
 // negative, which Go panics on, or past the longest slice Go makes on the
-// target (goreader.Make.Most). That memory runs out before then is not in the
-// model.
+// target (goreader.Make.Most), and of a Grow of a buffer that holds bytes
+// where Go may be asked for more than that. That memory runs out before then is
+// not in the model.
 func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupported) {
 	ty, err := t.e.goType(x.T)
 	if err != nil {
@@ -259,6 +260,22 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 		return ok && lit.Int != nil && lit.Int.IsUint64() && lit.Int.Uint64() <= most
 	}
 	switch {
+	case x.Held != nil:
+		// Grow(n) of a buffer that may hold something: Go makes a new
+		// array only where the room left is less than n, of 2*cap+n bytes
+		// in a Builder and of the larger of len+n and 2*cap in a Buffer, so
+		// in each case of under 2*len+3*n. n is not negative here (see
+		// goreader.Make.Grow).
+		_, n, _, err := t.index(x.Cap)
+		if err != nil {
+			return "", "", err
+		}
+		held, _, err := t.expr(x.Held, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		t.b.stricter = true
+		t.st.check(fmt.Sprintf("2 * %s.length + 3 * %s > %d", atom(held), n, most), "index")
 	case x.Cap != nil:
 		// Go panics on a negative length or capacity, and on a capacity
 		// below the length.
