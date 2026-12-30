@@ -647,6 +647,8 @@ they are, with no open, set_option or attribute:
   Whisker.Dict.get_remove_self, Whisker.Dict.get_remove, and get_put_of_ne and get_remove_of_ne of another key;
   Whisker.Dict.mem_of_get: a value get answers is in the dict
   (v ∈ d), which a theorem bounds; mem_put and mem_of_mem_remove.
+- A variable of the file called stop, mstop or impossible, which bare are tactics that are refused, is
+  written «stop» in a proof: the same name to Lean.
 
 `
 

@@ -3192,8 +3192,12 @@ one left open would hide the statement after it; a string is written `"..."`
 only, with no `s!"..."` or `r"..."`; and a number, a character or a string has a
 space between it and a word. A `/--` comment, a `@[simp]` and a word such as
 `protected` stand ahead of a theorem of the lemmas. A name in `«»` made of letters, digits and `_`
-only, such as `«axiom»` for a function called `axiom`, is a name and may be used;
-a `«»` with anything else in it is turned away.
+only, such as `«axiom»` for a function called `axiom`, is a name and may be used,
+as is one of those and `#` with a number, `«switch#1»`, which `export lean` names a
+second `switch` of Go by; a `«»` with anything else in it is turned away. A
+variable called `stop`, `mstop` or `impossible`, which written bare in a proof
+are tactics that leave a `sorry`, is written `«stop»` in a proof, the same name
+to Lean as the `stop` of the statement.
 The same rules hold for the proof files `prove -check` and
 `check` read. Lean itself is given its own variables, `PATH`, `HOME` and the
 like of your environment, and not the rest. Lean is also given each statement a second time, ahead of the lemmas and of every proof

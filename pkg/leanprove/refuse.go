@@ -90,8 +90,10 @@ var (
 	hashCmd = regexp.MustCompile(`#[A-Za-z]`)
 	// quoted is a name in «»: an identifier whatever its letters spell, so
 	// «axiom», the name of a function called axiom, is no axiom command.
-	// Only letters, digits, _ and ' may stand between the marks.
-	quoted = regexp.MustCompile(`«[\p{L}\p{N}_']+»`)
+	// Only letters, digits, _ and ' may stand between the marks, and # with
+	// the number after it that ends a name of the export's, «switch#1»: a #
+	// command starts with a letter.
+	quoted = regexp.MustCompile(`«[\p{L}\p{N}_']+(?:#\d+)?»`)
 	// simpAttribute is the one attribute a proof may give.
 	simpAttribute = regexp.MustCompile(`^@\[\s*simp\s*\]`)
 
@@ -208,7 +210,7 @@ func refuseName(name string, theorems bool) error {
 		}
 	}
 	if forbiddenCode[name] {
-		return fmt.Errorf("uses %q, which a proof here may not use", name)
+		return fmt.Errorf("uses %q, which a proof here may not use; a variable or a hypothesis of that name is written «%[1]s»", name)
 	}
 	// Names that take something on trust, or reach Lean itself or the world
 	// outside. They mean the same in «».

@@ -1044,6 +1044,8 @@ func (e *exporter) bytesLit(s string) string {
 	return "([" + strings.Join(parts, ", ") + "] : " + e.bytes + ")"
 }
 
+// leanReserved are the words a name is written in «guillemets» for: those
+// Lean reserves (TestEveryWordOfLeanIsWrittenAsAName asks Lean).
 var leanReserved = map[string]bool{}
 
 func init() {
@@ -1051,7 +1053,22 @@ func init() {
 		open import instance structure inductive class example at from have show by return for while break continue
 		variable universe section abbrev axiom partial unsafe private protected noncomputable macro syntax deriving
 		attribute local set_option suffices calc this Type Prop Sort fun λ forall exists termination_by decreasing_by
-		extends sorry opaque elab notation infix infixl infixr prefix postfix rec nomatch nofun using`) {
+		extends sorry opaque elab notation infix infixl infixr prefix postfix rec nomatch nofun using
+		StateRefT add_decl_doc assert_not_exists assert_not_imported bif binder_predicate builtin_cbv_simproc
+		builtin_cbv_simproc_decl builtin_dsimproc builtin_dsimproc_decl builtin_grind_propagator builtin_initialize
+		builtin_simproc builtin_simproc_decl by_elab catch cbv_eval cbv_simproc cbv_simproc_decl coinductive
+		coinductive_fixpoint dbg_trace declare_bitwise_int_theorems declare_bitwise_uint_theorems
+		declare_decidable_int_quantifiers declare_decidable_uint_quantifiers declare_int_theorems
+		declare_simp_like_tactic declare_syntax_cat declare_uint_theorems deprecated_module deprecated_syntax
+		docs_to_verso dsimproc dsimproc_decl elab_rules eval_prec eval_prio export finally generalizing
+		grind_annotated grind_pattern grind_propagator haveI hiding idbg include include_str inductive_fixpoint
+		inferInstanceAs init_grind_norm init_quot initialize leading_parser letI let_delayed let_expr let_fun let_tmp
+		logNamedError logNamedErrorAt logNamedWarning logNamedWarningAt macro_rules match_expr matches max_prec meta
+		mod_cast monotonicity_by mut nat_lit no_index nonrec norm_cast_add_elim omit partial_fixpoint public recall
+		recommended_spelling register_error_explanation register_sym_dsimp register_sym_simp register_tactic_tag
+		renaming repeat run_cmd run_elab run_meta scoped seal set_library_suggestions show_term show_term_elab simproc
+		simproc_decl tactic_alt tactic_extension tactic_name tactic_tag throwNamedError throwNamedErrorAt
+		trailing_parser try unif_hint unless unlock_limits unseal until with_weak_namespace without_expected_type`) {
 		leanReserved[w] = true
 	}
 }
