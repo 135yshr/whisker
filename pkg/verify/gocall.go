@@ -1231,6 +1231,23 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		}
 		t.goObligation("allocation", fmt.Sprintf("%s at %s is at most %d, which every target allocates (in %s)", length, e.At, e.Max, fr.f.Qualified),
 			fmt.Sprintf("(bvsgt %s (_ bv%d 65))", room, min(e.Max, maxMake)))
+		if e.Held != nil && e.Most < 1<<32 {
+			// A Grow of a buffer that holds bytes makes under 2*len+3*n of
+			// them, where it makes any, as the Lean model asks: in 128 bits,
+			// which neither product leaves. A 64-bit target is not asked: there,
+			// with a count of at most maxMake, Go panics only on a buffer that
+			// holds near 2^47 bytes (2^39 on iOS), which is outside the model.
+			held, err := t.goExpr(fr, e.Held, env)
+			if err != nil {
+				return val{}, err
+			}
+			if !held.sort.isStr {
+				return val{}, unsup("%s: a Grow of a buffer that is not its bytes in %s", e.At, fr.f.Qualified)
+			}
+			t.goObligation("allocation", fmt.Sprintf("2*len+3*n of the Grow(n) at %s is at most %d, which Go allocates (in %s)", e.At, e.Most, fr.f.Qualified),
+				fmt.Sprintf("(bvsgt (bvadd (bvmul (_ bv2 128) ((_ zero_extend 64) %s)) (bvmul (_ bv3 128) ((_ sign_extend 63) %s))) (_ bv%d 128))",
+					t.stringLength(held).term, room, e.Most))
+		}
 		n64 := extend(w, sort{bits: 65, signed: true}, 64)
 		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
 		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)

@@ -127,25 +127,25 @@ theorem loop1_some (s : Whisker.Bytes) (j : Nat) (hj : j < s.length)
 -- The line above each theorem says it in English, read off the same clauses.
 
 -- requirement ID: PASSWORD-1: For every s such that not allUsable(s): password1(s) returns without stopping, and its result is true.
-protected theorem PASSWORD_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : !allUsable s) : match password1 s with | .ok result => result | .error _ => False := by
-  -- whisker: proof PASSWORD_1 sha256:94a9fc1a076905ed
+protected theorem PASSWORD_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 47) (h1 : !allUsable s) : match password1 s with | .ok result => result | .error _ => False := by
+  -- whisker: proof PASSWORD_1 sha256:70ce6d89df248a14
   whisker_norm [allUsable]
   obtain ⟨b, hb, hbad⟩ := h1
   obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hb
-  have := loop1_some s j hj (by omega) s_lt _ 0 rfl (by omega) (by omega)
-  whisker [password1, password.NewPassword, Whisker.int64_toInt_ofNat s_lt, this]
+  have := loop1_some s j hj (by omega) (by omega) _ 0 rfl (by omega) (by omega)
+  whisker [password1, password.NewPassword, Whisker.int64_toInt_ofNat (n := s.length) (by omega), this]
   -- whisker: end
 
 -- requirement ID: PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true.
-protected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) < 12 || (s.length : Int) > 64) : match password2 s with | .ok result => result | .error _ => False := by
-  -- whisker: proof PASSWORD_2 sha256:04f976359f708836
-  whisker [password2, password.NewPassword, Whisker.int64_toInt_ofNat s_lt, loop1_none0 s h1 s_lt]
+protected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 47) (h1 : allUsable s) (h2 : (s.length : Int) < 12 || (s.length : Int) > 64) : match password2 s with | .ok result => result | .error _ => False := by
+  -- whisker: proof PASSWORD_2 sha256:4883393620a6f97e
+  whisker [password2, password.NewPassword, Whisker.int64_toInt_ofNat (n := s.length) (by omega), loop1_none0 s h1 (by omega)]
   -- whisker: end
 
 -- requirement ID: PASSWORD-3: For every s such that allUsable(s), and len(s) is at least 12 and at most 64: password3(s) returns without stopping, and its result is true.
-protected theorem PASSWORD_3 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) >= 12 && (s.length : Int) <= 64) : match password3 s with | .ok result => result | .error _ => False := by
-  -- whisker: proof PASSWORD_3 sha256:e5c25525fa182c54
-  whisker [password3, password.NewPassword, password.Password.String, Whisker.int64_toInt_ofNat s_lt, loop1_none0 s h1 s_lt]
+protected theorem PASSWORD_3 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 47) (h1 : allUsable s) (h2 : (s.length : Int) >= 12 && (s.length : Int) <= 64) : match password3 s with | .ok result => result | .error _ => False := by
+  -- whisker: proof PASSWORD_3 sha256:5aabfa29ff6a647e
+  whisker [password3, password.NewPassword, password.Password.String, Whisker.int64_toInt_ofNat (n := s.length) (by omega), loop1_none0 s h1 (by omega)]
   -- whisker: end
 
 end Whisker

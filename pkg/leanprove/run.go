@@ -76,7 +76,9 @@ func RunLean(bin, dir, lib string) Lean {
 		if err != nil || unread.whole {
 			return unread.Run, err
 		}
-		run, err := lean(filepath.Base(file))
+		// A definition of the export's may bind a variable it does not read,
+		// which no proof can change: warned of each, the errors are hidden.
+		run, err := lean("-Dlinter.unusedVariables=false", filepath.Base(file))
 		if err != nil {
 			return Run{}, err
 		}

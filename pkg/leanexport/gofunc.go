@@ -72,6 +72,7 @@ func (e *exporter) goPackages(prog *ast.Program) {
 	e.goPkgClash = map[string]string{}
 	e.goStructs = map[string]*goStruct{}
 	e.modelsUsed = map[string]bool{}
+	e.stricterModels = map[string]bool{}
 	src, _ := e.info.GoPackages.(goSource)
 	for _, s := range prog.Stmts {
 		fn, ok := s.(*ast.FuncStmt)
@@ -1254,7 +1255,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 	}
 	f := g.f
 	params := f.Params
-	parts := []string{g.name}
+	parts := []string{g.written()}
 	var recv string
 	if method {
 		// The receiver is the method's first parameter: a struct, handed

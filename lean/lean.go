@@ -44,6 +44,7 @@ var Names = slices.Concat([]string{
 var IndexNames = []string{
 	"i64_len", "i64_ofNat", "i64_add", "i64_sub", "slice_ok", "index_ok",
 	"getElem!_take_of_lt", "getElem!_drop'", "getElem!_zero_cons", "eq_cons_getElem!",
+	"i64_succ", "i64_len_eq",
 }
 
 // StdModule is the module of the library with the models of Go's strings,

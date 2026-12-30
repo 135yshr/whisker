@@ -27,6 +27,7 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 	return goreader.New(goreader.Config{
 		Module:       module,
 		GOARCH:       target.arch,
+		GOOS:         target.os,
 		GoVersion:    target.version,
 		GOEXPERIMENT: target.experiment,
 		Locate: func(importPath string) (goreader.Files, error) {
@@ -101,7 +102,9 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 // targets, "" when it cannot be told, which leaves the width of int unknown;
 // and whether GOFLAGS gives it an overlay.
 type goTarget struct {
-	arch    string
+	arch string
+	// os is the operating system it targets.
+	os      string
 	overlay bool
 	// version is the Go toolchain's, as go env GOVERSION says it.
 	version string
@@ -114,15 +117,15 @@ type goTarget struct {
 // environment, with GOFLAGS as go env settles it. The values are read as JSON:
 // GOFLAGS may hold a newline, which the go command takes as a separator.
 func (c *Compiler) goTargetOf(dir string) goTarget {
-	cmd := c.goCommand(dir, "env", "-json", "GOARCH", "GOFLAGS", "GOVERSION", "GOEXPERIMENT")
+	cmd := c.goCommand(dir, "env", "-json", "GOARCH", "GOOS", "GOFLAGS", "GOVERSION", "GOEXPERIMENT")
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	var env struct{ GOARCH, GOFLAGS, GOVERSION, GOEXPERIMENT string }
+	var env struct{ GOARCH, GOOS, GOFLAGS, GOVERSION, GOEXPERIMENT string }
 	if err := cmd.Run(); err != nil || json.Unmarshal(out.Bytes(), &env) != nil {
 		// The width of int is unknown, so nothing is read.
 		return goTarget{}
 	}
-	return goTarget{arch: env.GOARCH, overlay: hasOverlay(env.GOFLAGS), version: env.GOVERSION, experiment: env.GOEXPERIMENT}
+	return goTarget{arch: env.GOARCH, os: env.GOOS, overlay: hasOverlay(env.GOFLAGS), version: env.GOVERSION, experiment: env.GOEXPERIMENT}
 }
 
 // hasOverlay reports whether a GOFLAGS value sets -overlay, with one dash or

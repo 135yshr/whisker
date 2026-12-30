@@ -104,6 +104,8 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 	if why != "" {
 		return thm, why
 	}
+	// A property is written of a program that imports no Go.
+	hyps = strings.ReplaceAll(hyps, lengthMark, e.fullBound())
 	tn := fn.Name + propertySuffix
 	for taken[tn] || e.idNames[tn] {
 		tn += "_"
@@ -486,6 +488,35 @@ func (t *fnTranslator) contractedCall(callee *ast.FuncStmt, args []string, rt st
 	return got, rt, nil
 }
 
+// lengthMark stands for the bound of the lengths in the hypotheses bounds
+// writes.
+const lengthMark = "\x06"
+
+// longestHeld is the bound of the length of a string, and of a list whose
+// elements take memory, in a theorem that reaches Go code with a loop or a
+// make: 2^47 bytes are 128 TiB, which no process has. Twice such a length and
+// a little more still fits in an int, so an index stepped by two, or a make of
+// twice the length, is as Go runs it.
+const longestHeld = "2 ^ 47"
+
+// fullBound is one more than the longest a Go len can say: 2^63, or 2^31
+// where a Go int of the module is 32 bits.
+func (e *exporter) fullBound() string {
+	if e.wordBits > 0 {
+		return fmt.Sprintf("2 ^ %d", e.wordBits-1)
+	}
+	return maxInt
+}
+
+// lengthBound is the bound the lengths of a theorem are held to, long saying
+// that it reaches Go code with a loop or a make.
+func (e *exporter) lengthBound(long bool) string {
+	if long && e.wordBits == 0 {
+		return longestHeld
+	}
+	return e.fullBound()
+}
+
 // propertyNote heads the theorems of the properties.
 const propertyNote = "-- Each theorem states a property, propXxx_holds: for every input, no assertion fails and nothing\n" +
 	"-- stops the run, which the term says as `.ok ()`: an assertion that does not hold gives `.error .panic`.\n" +
@@ -503,17 +534,17 @@ const propertyNote = "-- Each theorem states a property, propXxx_holds: for ever
 // 2^63 elements, named x_lt when no int is bounded beside them. Where a Go int
 // of the module is narrower, as on GOARCH=386, a string and a list are shorter
 // than the largest of those: 2^31.
+//
+// The length of a string, and of a list whose elements take memory, is written
+// as lengthMark, for the caller to say which bound the theorem has (see
+// lengthBound).
 func (e *exporter) bounds(params []param, local, taken map[string]bool) (hyps, reason string) {
-	maxStr := maxInt
-	if e.wordBits > 0 {
-		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
-	}
 	var b strings.Builder
 	for _, p := range params {
 		if e.boundParts(p.src) > boundBudget {
 			return "", fmt.Sprintf("its parameter %s, of the type %s, holds more than %d integers and strings, which a theorem would bound each on its own", p.name, types.Spell(p.src), boundBudget)
 		}
-		bound, signed := e.rangeBound(p.src, varName(p.name), maxStr, func() string {
+		bound, signed := e.rangeBound(p.src, varName(p.name), lengthMark, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"

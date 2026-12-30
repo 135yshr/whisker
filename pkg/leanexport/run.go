@@ -38,8 +38,9 @@ const noteRun = "-- A definition that gives a Run may not end: none is a run tha
 // loops of each Go function.
 func needRun(bodies map[string]*body, loops map[string][]string) map[string]bool {
 	run := map[string]bool{}
+	stops := canStop(bodies)
 	for n, b := range bodies {
-		if b.needsRun {
+		if b.needsRun || slices.ContainsFunc(b.runIfStops, func(c string) bool { return stops[c] }) {
 			run[n] = true
 		}
 	}

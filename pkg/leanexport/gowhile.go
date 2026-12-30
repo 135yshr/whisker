@@ -33,8 +33,9 @@ import (
 // only where it returns: it gives what the function returns, and is the
 // function's last statement.
 //
-// Inside a loop, or holding one, it is written into Whisker.Run (see run.go),
-// as are the loops with only a condition of a function that is.
+// Inside a loop, or holding one, or where no proof that it ends could exist
+// (see gotermination.go), it is written into Whisker.Run (see run.go), as are
+// the loops with only a condition of a function that is.
 //
 // Nothing bounds the number of its iterations, so Lean must be shown that the
 // definition terminates. Verify looks for a measure of the loop on the inputs
@@ -42,7 +43,8 @@ import (
 // the loop's invariant, and export does not run Lean to see that a clause it
 // would write is taken: so the definition is written with no termination
 // proof, as a recursive function of the program is, and `prove` asks for one
-// (`### termination lib.Halve.loop1`).
+// (`### termination lib.Halve.loop1`). Where no proof of it could exist, the
+// loop is written into Whisker.Run instead (see gotermination.go).
 
 // whileLoop writes a loop with only a condition and the statements after it.
 func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (string, *unsupported) {
@@ -52,6 +54,10 @@ func (t *goTranslator) whileLoop(s *goreader.While, rest []goreader.Stmt) (strin
 	}
 	if t.loop != nil {
 		t.rootOf().needsRun = true
+	} else if unseen, calls := t.endsUnseen(s); unseen {
+		t.needsRun = true
+	} else {
+		t.b.runIfStops = append(t.b.runIfStops, calls...)
 	}
 	parts := []string{d.name}
 	for _, p := range d.fixed {

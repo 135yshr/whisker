@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,6 +229,47 @@ func leanAxioms(t *testing.T, src, name string) {
 	for ax := range strings.SplitSeq(string(m[1]), ",") {
 		if ax = strings.TrimSpace(ax); ax != "propext" && ax != "Classical.choice" && ax != "Quot.sound" {
 			t.Errorf("%s rests on %s", name, ax)
+		}
+	}
+}
+
+// Go panics on a Repeat longer than maxAlloc of the target, which takes no
+// memory to ask for, so the model stops there too.
+func TestARepeatStopsWhereGoMayNotAllocateIt(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Long(n int) int { return len(strings.Repeat(\"ab\", n)) }\n"
+	const src = "fn long(n Int) Int { lib.long(n) }\n\nfn direct(s String, n Int) String { strings.repeat(s, n) }\n"
+	const stops = "Except.error (Whisker.Defect.panic)"
+	r := exportGo(t, lib, "import go \"strings\"\n\n"+src)
+	wants(t, r, "def long ", "def direct ")
+	leanEvals(t, r.Source,
+		[2]string{"long 2", "Except.ok 4"},
+		[2]string{"long 140737488355329", stops},
+		[2]string{"long 562949953421312", stops},
+		[2]string{"direct [97] 281474976710657", stops},
+		[2]string{"direct [] 281474976710657", "Except.ok []"},
+	)
+	r = exportGoIn(t, append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1"), lib, "import go \"strings\"\n\n"+src)
+	wants(t, r, "strings.RepeatWithin 1099511627776 ")
+	leanEvals(t, r.Source,
+		[2]string{"long 2", "Except.ok 4"},
+		[2]string{"long 549755813889", stops},
+		[2]string{"direct [97] 1099511627777", stops},
+	)
+}
+
+// On WebAssembly the model stops a Repeat at 2^31 - 1 bytes, where Go goes on
+// to 2^32, so a requires that reaches one is not written, as of a make.
+func TestARequiresThatReachesARepeatOnWasmIsNotWritten(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Long(n int) int { return len(strings.Repeat(\"a\", n)) }\n"
+	const src = "import go \"strings\"\n\nfn viaGo(n Int) Int\n  requires lib.long(n) > 0\n  ensures true\n{ n }\n\n" +
+		"fn direct(n Int) Int\n  requires strings.repeat(\"a\", n) == \"a\"\n  ensures true\n{ n }\n"
+	for target, skipped := range map[[2]string]bool{{"js", "wasm"}: true, {"ios", "arm64"}: false, {"linux", "amd64"}: false} {
+		r := exportGoIn(t, append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=1"), lib, src)
+		why := fmt.Sprint(r.Skipped)
+		if skipped && strings.Count(why, "its requires reach") != 2 || !skipped && len(r.Skipped) > 0 {
+			t.Errorf("%s/%s: %s", target[0], target[1], why)
 		}
 	}
 }

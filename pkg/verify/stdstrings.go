@@ -306,8 +306,10 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		product := fmt.Sprintf("(bvmul ((_ zero_extend 64) %s) ((_ zero_extend 64) %s))", n, k)
 		t.goObligation("panic", fmt.Sprintf("the length strings.Repeat makes at %s fits in an int (in %s)", e.At, fr.f.Qualified),
 			fmt.Sprintf("(bvugt %s ((_ zero_extend 64) #x7fffffffffffffff))", product))
-		t.goObligation("allocation", fmt.Sprintf("the length strings.Repeat makes at %s is at most %d (in %s)", e.At, maxLen, fr.f.Qualified),
-			fmt.Sprintf("(bvugt %s (_ bv%d 128))", product, maxLen))
+		// Go panics on a result longer than it can allocate, which takes no
+		// memory to ask for: the limit is that of make.
+		t.goObligation("allocation", fmt.Sprintf("the length strings.Repeat makes at %s is at most %d (in %s)", e.At, maxMake, fr.f.Qualified),
+			fmt.Sprintf("(bvugt %s (_ bv%d 128))", product, maxMake))
 		return []string{fmt.Sprintf("(s_repeat %s (bv2nat %s))", str(0), k)}, nil
 	case "Replace", "ReplaceAll":
 		n := "(- 1)"

@@ -41,6 +41,9 @@ func (e *exporter) goRegisterModel(f *goreader.Func, std *goreader.Std) *goFunc 
 	pkg := stdPkgName(std.Pkg)
 	g := &goFunc{f: f, name: pkg + "." + std.Name, key: pkg + "." + f.Name}
 	m := &stdModelFunc{std: std}
+	if std.Stricter {
+		e.stricterModels[g.key] = true
+	}
 	g.model = m
 	model, ok := stdModels[g.name]
 	m.model = model
@@ -139,6 +142,11 @@ func (e *exporter) useModels(n string) string {
 		}
 	}
 	e.modelsUsed[n] = true
+	if n == "strings.Repeat" {
+		// How a call of it is written for a target with a limit of its own
+		// (see written).
+		e.modelsUsed["strings.RepeatWithin"] = true
+	}
 	return ""
 }
 
@@ -186,6 +194,19 @@ func (e *exporter) modelOK(key string) bool {
 	return ok && why == ""
 }
 
+// repeatMost is the longest string the model strings.Repeat makes: maxAlloc
+// of a 64-bit target, but for iOS and WebAssembly.
+const repeatMost = 1 << 48
+
+// written is the model g is as a call of it is written: its name, but where
+// the target's limit on what strings.Repeat makes is not the model's own.
+func (g *goFunc) written() string {
+	if g.model != nil && g.name == "strings.Repeat" && g.model.std.Most != repeatMost {
+		return fmt.Sprintf("strings.RepeatWithin %d", g.model.std.Most)
+	}
+	return g.name
+}
+
 // modelName answers the name of the model a call of which has the key key,
 // or key where it is none.
 func (e *exporter) modelName(key string) string {
@@ -208,7 +229,7 @@ func (t *goTranslator) modelCall(g *goFunc, x *goreader.Call) (term string, stop
 		term, bad = t.textCall(g, x)
 		return term, false, bad
 	}
-	parts := []string{g.name}
+	parts := []string{g.written()}
 	// The functions and tables of the unicode package handed to it are
 	// models too.
 	if why := t.shadows(g.name); why != "" {

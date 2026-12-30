@@ -535,3 +535,80 @@ func TestAStdModelOfIntIsNotTranslatedOnA32BitTarget(t *testing.T) {
 	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Has(s string) bool { return strings.Contains(s, \"b\") }\n"}
 	wantProved(t, goRunFiles(t, files, "386", "fn has(s String) Bool\n  requires s == \"ab\"\n  ensures result\n{\n  lib.has(s)\n}\n", "has"))
 }
+
+// Go panics on a Repeat longer than it can allocate, which takes no memory to
+// ask for, so a count that large is not proved past, as of make.
+func TestARepeatPastWhatMakeMayMakeIsNotProved(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Long(n int) int {\n\t_ = strings.Repeat(\"a\", n)\n\treturn n\n}\n"
+	for limit, want := range map[string]bool{"4294967296": true, "4294967297": false, "1125899906842624": false} {
+		rep := goRun(t, lib, "fn long(n Int) Int\n  requires n >= 0 && n <= "+limit+"\n  ensures true\n{\n  lib.long(n)\n}\n", "long")
+		if want {
+			wantProved(t, rep)
+		} else if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "passes a limit of the model") {
+			t.Errorf("n <= %s: got %s (%s)", limit, rep.Status, rep.Detail)
+		}
+	}
+}
+
+// Grow of a buffer that holds bytes makes under 2*len+3*n of them, so the
+// count alone does not say whether Go panics. And where an int is 32 bits, a
+// Grow within a page of the largest one panics too, as its size is rounded up
+// to a whole page.
+func TestAGrowPastWhatGoAllocatesIsNotProved(t *testing.T) {
+	t.Parallel()
+	const lib = "package lib\n\nimport (\n\t\"bytes\"\n\t\"strings\"\n)\n\n" +
+		"func Held(n int) int {\n\tvar b bytes.Buffer\n\tb.WriteString(\"0123456789\")\n\tb.Grow(n)\n\treturn b.Len()\n}\n\n" +
+		"func Fresh(n int) int {\n\tvar b strings.Builder\n\tb.Grow(n)\n\treturn b.Len()\n}\n"
+	for _, c := range []struct {
+		arch, fn, limit, result string
+		proved                  bool
+	}{
+		{"386", "held", "1000", "10", true},
+		// (2^31 - 8192 - 20) / 3 is 715825145.3.
+		{"386", "held", "715825145", "10", true},
+		{"386", "held", "715825146", "10", false},
+		{"386", "held", "2147483647", "10", false},
+		{"386", "fresh", "2147475456", "0", true},
+		{"386", "fresh", "2147475457", "0", false},
+		{"amd64", "held", "4294967296", "10", true},
+		{"amd64", "fresh", "4294967296", "0", true},
+	} {
+		rep := goRunFiles(t, map[string]string{"lib/lib.go": lib}, c.arch,
+			"fn "+c.fn+"(n Int) Int\n  requires n >= 0 && n <= "+c.limit+"\n  ensures result == "+c.result+"\n{\n  lib."+c.fn+"(n)\n}\n", c.fn)
+		switch {
+		case c.proved && rep.Status != verify.Proved:
+			t.Errorf("%s %s n <= %s: got %s (%s)", c.arch, c.fn, c.limit, rep.Status, rep.Detail)
+		case !c.proved && (rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "passes a limit of the model")):
+			t.Errorf("%s %s n <= %s: got %s (%s)", c.arch, c.fn, c.limit, rep.Status, rep.Detail)
+		}
+	}
+}
+
+// A 64-bit target asks no more of a Grow than its count: a buffer would have to
+// hold close to 2^47 bytes for Go to panic there, which is outside the model.
+func TestAGrowOfABufferHoldingAStringOfAnyLength(t *testing.T) {
+	t.Parallel()
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	const lib = "package lib\n\nimport \"bytes\"\n\n" +
+		"func Add(s string, n int) int {\n\tvar b bytes.Buffer\n\tb.WriteString(s)\n\tb.Grow(n)\n\treturn 0\n}\n"
+	for arch, proved := range map[string]bool{"amd64": true, "386": false} {
+		v, err := goTranslate(t, map[string]string{"lib/lib.go": lib}, arch,
+			"fn add(s String, n Int) Int\n  requires n >= 0 && n <= 100\n  ensures result == 0\n{\n  lib.add(s, n)\n}\n", "add")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// z3 does not find a string of a gigabyte, so on 386 it gives up, and
+		// is not given long to.
+		rep, err := verify.Run(v, z3, verify.Limit{Steps: 500_000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (rep.Status == verify.Proved) != proved {
+			t.Errorf("%s: got %s (%s)", arch, rep.Status, rep.Detail)
+		}
+	}
+}

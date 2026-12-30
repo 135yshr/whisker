@@ -30,3 +30,40 @@ func TestAGoBufferIsItsBytes(t *testing.T) {
 		[2]string{"lib.Room (-1) 1", "Except.error (Whisker.Defect.index)"},
 	)
 }
+
+// Grow(n) makes a new array, of 2*cap+n bytes in a Builder and of at most
+// len+n or 2*cap in a Buffer, only where cap-len < n, so under 2*len+3*n: the
+// model of a buffer that may have held something stops where that passes what
+// Go allocates, and of one that has not, where n does.
+func TestAGoGrowStopsWhereGoMayNotAllocate(t *testing.T) {
+	t.Parallel()
+	r := exportGo(t, "import (\n\t\"bytes\"\n\t\"strings\"\n)\n\n"+
+		"func Fresh(n int) int {\n\tvar w strings.Builder\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func Empty(n int) int {\n\tw := new(bytes.Buffer)\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func Held(n int) int {\n\tvar w strings.Builder\n\tw.WriteString(\"0123456789\")\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func BytesHeld(n int) int {\n\tw := bytes.NewBufferString(\"0123456789\")\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func Roomy(n int) int {\n\tw := bytes.NewBuffer(make([]byte, 0, 64))\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func Twice(n int) int {\n\tvar w strings.Builder\n\tw.Grow(64)\n\tw.Grow(n)\n\treturn w.Len()\n}\n\n"+
+		"func Looped(n int) int {\n\tvar w strings.Builder\n\tfor i := 0; i < 2; i++ {\n\t\tw.Grow(n)\n\t\tw.WriteByte('a')\n\t}\n\treturn w.Len()\n}\n",
+		"fn fresh(n Int) Int { lib.fresh(n) }\n\nfn empty(n Int) Int { lib.empty(n) }\n\nfn held(n Int) Int { lib.held(n) }\n\n"+
+			"fn bytesHeld(n Int) Int { lib.bytesHeld(n) }\n\nfn roomy(n Int) Int { lib.roomy(n) }\n\nfn twice(n Int) Int { lib.twice(n) }\n\n"+
+			"fn looped(n Int) Int { lib.looped(n) }\n")
+	wants(t, r, "def lib.Fresh ", "def lib.Held ", "def lib.Looped ")
+	leanTakesWhole(t, r.Source)
+	const stops = "Except.error (Whisker.Defect.index)"
+	// (2^48 - 2*10) / 3 is 93824992236878.67.
+	leanEvals(t, r.Source,
+		[2]string{"lib.Fresh 281474976710656", "Except.ok 0"},
+		[2]string{"lib.Fresh 281474976710657", stops},
+		[2]string{"lib.Empty 281474976710656", "Except.ok 0"},
+		[2]string{"lib.Held 93824992236878", "Except.ok 10"},
+		[2]string{"lib.Held 93824992236879", stops},
+		[2]string{"lib.Held 281474976710650", stops},
+		[2]string{"lib.BytesHeld 93824992236878", "Except.ok 10"},
+		[2]string{"lib.BytesHeld 93824992236879", stops},
+		[2]string{"lib.Roomy 93824992236886", stops},
+		[2]string{"lib.Twice 93824992236886", stops},
+		[2]string{"lib.Looped 93824992236886", stops},
+		[2]string{"lib.Looped 3", "Except.ok 2"},
+	)
+}

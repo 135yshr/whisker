@@ -94,6 +94,9 @@ type fn struct {
 	// (see buffer.go).
 	buffers  map[*types.Var]bufferType
 	bufMakes map[*types.Var]bool
+	// freshGrows are the calls of Grow that are reached with their buffer as
+	// it was made, having held and grown nothing (see freshGrow).
+	freshGrows map[*ast.CallExpr]bool
 }
 
 // writesRecv ends the name given Reader.read of a method to be read as

@@ -269,3 +269,19 @@ func TestAKeptProofThatUsesATheoremNotProvedSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// A definition of the export's may bind a variable it does not read. What
+// Lean warns of that is nothing a proof can mend, and there can be so much of
+// it that it hides the errors, so it is not said.
+func TestLeanSaysNothingOfAVariableNothingReads(t *testing.T) {
+	t.Parallel()
+	bin, lib := libraryLean(t)
+	const src = "def f (x : Nat) : Nat := let y := x; 0\n\ntheorem a : f 0 = 1 := by simp [f]\n"
+	run, err := RunLean(bin, t.TempDir(), lib.Path)(context.Background(), src, strings.Replace(src, "by simp [f]", "by sorry", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(run.Output, "error") || strings.Contains(run.Output, "not explicitly referenced") {
+		t.Errorf("Lean said:\n%s", run.Output)
+	}
+}
