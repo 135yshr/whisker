@@ -63,7 +63,7 @@ var (
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
 	importsLine   = regexp.MustCompile(`^import (\S+)$`)
-	runHead       = regexp.MustCompile(`^def \S+ (?:.*[)\] }] )?: Whisker\.Run .* := do$`)
+	runHead       = regexp.MustCompile(`^def \S+ (?:.*[)\] }] )?: (?:_root_\.)?Whisker\.Run .* := do$`)
 )
 
 // Read finds the theorems and definitions of an exported file.

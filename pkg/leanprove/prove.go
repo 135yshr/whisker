@@ -668,7 +668,8 @@ so write no termination section for it. Unfold one step of it with its equation 
 only [f.eq_def]), and prove what it gives by induction on a measure of your own that says it ends.
 Whisker.Run.Ends x P says that x ends, gives a value and P holds of it. Its rules: Whisker.Run.Ends.pure,
 Whisker.Run.Ends.bind (Ends x P, and Ends (f a) Q of each a with P a, give Ends (x >>= f) Q),
-Whisker.Run.Ends.mono, Whisker.Run.Ends.check (Ends (Whisker.Run.check c d) of c = true),
+Whisker.Run.Ends.mono, Whisker.Run.Ends.check (c = false, as a check
+stops the run when c is true, and Ends (k ()) Q give Ends (Whisker.Run.check c d >>= k) Q),
 Whisker.Run.Ends.ite, and Whisker.Run.Ends.lift (of an Except that gives a value).
 
 `

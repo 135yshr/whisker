@@ -4225,7 +4225,10 @@ comparison of `verify` and of `prove` as in a trial and a counterexample's run.
 Accepted code is not thereby confined to its own package: it may set an
 exported variable of another package of a module. Nor is it shown to end: a run
 whose initialization does not end is stopped at the 5 minute limit. What a proof
-takes a package variable to hold does not rest on this judgement, since a variable anything writes, an `init` too, is not read.
+takes a package variable to hold does not rest on this judgement: a variable
+that its own module writes, in an `init` too, is not read. A write from another
+module is not looked for (see "A Go package variable written from where Whisker
+does not look" in the [threat model](threat-model.md)).
 Both
 programs run in an empty temporary directory, with nothing of the environment
 but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.

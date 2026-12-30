@@ -521,7 +521,8 @@ func freeElem(dir, under string, modules []string) string {
 
 // tableName is a name for the table of p's functions that p does not declare
 // at its top level, nor take for an import in one of its files: goDiffVar, or
-// goDiffVar with a number after it. An import with no name of its own takes
+// goDiffVar with a number after it. The same holds of the name with Errors after
+// it, which the table of p's errors has. An import with no name of its own takes
 // the name its package declares, in names by import path, which need not be
 // the last element of the path; both are kept from.
 func tableName(p goDiffPkg, names map[string]string) (string, error) {
@@ -567,7 +568,7 @@ func tableName(p goDiffPkg, names map[string]string) (string, error) {
 		if i > 0 {
 			name += strconv.Itoa(i)
 		}
-		if !taken[name] {
+		if !taken[name] && !taken[name+"Errors"] {
 			return name, nil
 		}
 	}

@@ -73,3 +73,23 @@ func TestALoopsDefinitionIsNotAskedForItsTermination(t *testing.T) {
 		t.Errorf("Lean did not take it: %v\n%s", v.Problems, v.Output)
 	}
 }
+
+// A definition whose type is written _root_.Whisker.Run, as the export does
+// where a variable is called Whisker, is a run like any other: no termination
+// section is asked for or taken.
+func TestARunWrittenFromTheRootIsARun(t *testing.T) {
+	t.Parallel()
+	for _, typ := range []string{"Whisker.Run", "_root_.Whisker.Run"} {
+		f, err := Read("import Whisker\nimport Whisker.Run\n\nnamespace Whisker\n\ndef lib.Down.loop1 (Whisker : Int64) : " + typ + " Int64 := do\n" +
+			"  if Whisker > 0 then\n    lib.Down.loop1 (Whisker - 1)\n  else\n    pure Whisker\npartial_fixpoint\n\nend Whisker\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(f.Run, []string{"lib.Down.loop1"}) {
+			t.Errorf("%s: runs %v", typ, f.Run)
+		}
+		if _, err := f.ParseReply("### termination lib.Down.loop1\ntermination_by 0\n"); err == nil {
+			t.Errorf("%s: a termination section is taken", typ)
+		}
+	}
+}
