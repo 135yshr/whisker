@@ -17,6 +17,40 @@ import (
 // each variable is marked where it is written as a term (varRef), and only a
 // word no variable starts names something of the file.
 
+// A word the file writes of Lean's on its own, with no namespace ahead, is not
+// to be a variable's: a constant, a constructor, a function, a type or a
+// tactic. Those of coreNames are written from the root where a variable has
+// the name. That is not enough for leanRenamed, as a variable named true or
+// some is read in a pattern as the constructor, and a variable of one is
+// written with a ' after it, which no name of a program has. A test finds what
+// the export writes and fails on a word that is sorted nowhere (see
+// TestEveryWordWrittenIsSorted). A keyword is in leanReserved, and written in
+// «guillemets».
+var leanRenamed = map[string]bool{}
+
+func init() {
+	for w := range strings.FieldsSeq(`true false some none True False decide Result Float Char String omega all_goals
+		partial_fixpoint`) {
+		leanRenamed[w] = true
+	}
+}
+
+// varName writes the name of a variable.
+func varName(n string) string {
+	if leanRenamed[n] {
+		return n + "'"
+	}
+	return name(n)
+}
+
+// goVar writes the name of a variable of Go.
+func goVar(n string) string {
+	if leanRenamed[n] {
+		return n + "'"
+	}
+	return goIdent(n)
+}
+
 // varMark follows a variable where it is written as a term, until the term is
 // put in the file.
 const varMark = "\x04"
@@ -41,7 +75,7 @@ var (
 func bindings(term string, params []param) map[string]bool {
 	bound := map[string]bool{}
 	for _, p := range params {
-		bound[name(p.name)] = true
+		bound[varName(p.name)] = true
 	}
 	for _, re := range []*regexp.Regexp{letBinder, funBinder} {
 		for _, m := range re.FindAllStringSubmatch(term, -1) {
@@ -72,7 +106,8 @@ func patternNames(term string) [][]int {
 			w, before := term[from:to], term[:from]
 			// `some x` and `| none` are Option's, where (some, none) binds two
 			// variables of those names.
-			ctor := w == "some" && strings.HasPrefix(term[to:], " ") || w == "none" && strings.HasSuffix(before, "| ")
+			// true and false are no variable's (see leanRenamed).
+			ctor := w == "true" || w == "false" || w == "some" && strings.HasPrefix(term[to:], " ") || w == "none" && strings.HasSuffix(before, "| ")
 			if ctor || strings.Contains(w, ".") || strings.HasSuffix(before, ".") || strings.HasSuffix(before, " : ") {
 				continue
 			}
@@ -142,7 +177,8 @@ func (e *exporter) fromNamespace(term string, params []param, n string, calls ma
 // does, as it is.
 
 // coreNames are those names, each with how it is written from the root.
-var coreNames = map[string]string{"some": "_root_.Option.some", "none": "_root_.Option.none", "pure": "_root_.Pure.pure"}
+var coreNames = map[string]string{"some": "_root_.Option.some", "none": "_root_.Option.none", "pure": "_root_.Pure.pure",
+	"true": "_root_.Bool.true", "false": "_root_.Bool.false"}
 
 func init() {
 	for n := range strings.FieldsSeq(`Sum Option Except List Bool Int Nat Unit Prod Pure Int8 Int16 Int32 Int64

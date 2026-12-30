@@ -73,7 +73,7 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 		params = append(params, param{p.Name, lt, ft.Params[i]})
 		t.vars[p.Name] = lt
 		local[p.Name] = true
-		fmt.Fprintf(&binders, " (%s : %s)", name(p.Name), lt)
+		fmt.Fprintf(&binders, " (%s : %s)", varName(p.Name), lt)
 	}
 	term, err := t.propBlock(fn.Body)
 	if err != nil {
@@ -247,7 +247,7 @@ func (t *fnTranslator) propBlock(stmts []ast.Stmt) (string, *unsupported) {
 		if err != nil {
 			return "", err
 		}
-		decl := name(s.Name)
+		decl := varName(s.Name)
 		if vt != "" {
 			decl += " : " + vt
 		}
@@ -429,7 +429,7 @@ func (t *fnTranslator) contractedCall(callee *ast.FuncStmt, args []string, rt st
 			return "", "", unsup("parameter %s of %s: %s", p.Name, callee.Name, why)
 		}
 		vars[p.Name] = lt
-		binders = append(binders, fmt.Sprintf("(%s : %s)", name(p.Name), lt))
+		binders = append(binders, fmt.Sprintf("(%s : %s)", varName(p.Name), lt))
 	}
 	bound := map[string]bool{}
 	for _, c := range callee.Ensures {
@@ -513,7 +513,7 @@ func (e *exporter) bounds(params []param, local, taken map[string]bool) (hyps, r
 		if e.boundParts(p.src) > boundBudget {
 			return "", fmt.Sprintf("its parameter %s, of the type %s, holds more than %d integers and strings, which a theorem would bound each on its own", p.name, types.Spell(p.src), boundBudget)
 		}
-		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
+		bound, signed := e.rangeBound(p.src, varName(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"

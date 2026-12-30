@@ -454,7 +454,7 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 	t.b.monadic = t.monadic
 	t.b.run = e.run[g.name]
 	for _, p := range g.f.Params {
-		t.names[goIdent(p.Name)] = true
+		t.names[goVar(p.Name)] = true
 	}
 	goNames(g.f.Body, t.names)
 	if t.b.run {
@@ -468,7 +468,7 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 		if err != nil {
 			return nil, nil, unsup("parameter %s: %s", p.Name, err.reason)
 		}
-		t.b.params = append(t.b.params, param{name: goIdent(p.Name), typ: lt})
+		t.b.params = append(t.b.params, param{name: goVar(p.Name), typ: lt})
 	}
 	t.scope = slices.Clone(t.b.params)
 	// GoError holds every sentinel error the function can return: those it
@@ -508,13 +508,13 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 		switch s := s.(type) {
 		case *goreader.Assign:
 			for _, n := range s.Targets {
-				into[goIdent(n)] = true
+				into[goVar(n)] = true
 			}
 		case *goreader.If:
 			goNames(s.Then, into)
 			goNames(s.Else, into)
 		case *goreader.For:
-			into[goIdent(s.Var)] = true
+			into[goVar(s.Var)] = true
 			goNames(s.Body, into)
 		case *goreader.While:
 			goNames(s.Body, into)
@@ -631,7 +631,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 					// Go function returns when it returns.
 					continue
 				}
-				names = append(names, goIdent(target))
+				names = append(names, goVar(target))
 				typs = append(typs, ty)
 				vals = append(vals, v)
 			}
@@ -793,9 +793,9 @@ func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err 
 			return "", "", unsup("%s: %s", x.At, terr.reason)
 		}
 		if t.reads != nil {
-			t.reads[goIdent(x.Name)] = true
+			t.reads[goVar(x.Name)] = true
 		}
-		return varRef(goIdent(x.Name)), ty, nil
+		return varRef(goVar(x.Name)), ty, nil
 	case *goreader.Unary:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)

@@ -149,7 +149,7 @@ func (t *goTranslator) whileDef(s *goreader.While) (*goLoopDef, *unsupported) {
 	l := &goLoop{w: s, name: name, direct: endsByReturn(s), inWhile: true}
 	l.sum = !l.direct && len(s.Accs) > 0 && returns(s.Body)
 	for _, a := range s.Accs {
-		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goIdent(a) })
+		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goVar(a) })
 		if i < 0 {
 			return nil, unsup("%s: the loop assigns %s, which is not supported as what a loop carries from one iteration to the next", s.At, a)
 		}

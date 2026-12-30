@@ -298,7 +298,7 @@ func (t *fnTranslator) lambda(l *ast.LambdaExpr) (term string, stops bool, bad *
 		if why != "" {
 			return "", false, unsup("parameter %s of the lambda: %s", p.Name, why)
 		}
-		binders[i] = fmt.Sprintf("(%s : %s)", name(p.Name), lt)
+		binders[i] = fmt.Sprintf("(%s : %s)", varName(p.Name), lt)
 		vars[i] = boundVar{p.Name, lt}
 	}
 	if _, why := t.e.leanType(ft.Return); why != "" {

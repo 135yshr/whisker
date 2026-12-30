@@ -511,7 +511,7 @@ func (t *goTranslator) takeApart(s *goreader.Assign, after []goreader.Stmt) (str
 			t.scope = t.scope[:inScope]
 			return "", unsup("%s: %s", s.At, terr.reason)
 		}
-		pats[i] = goIdent(target)
+		pats[i] = goVar(target)
 		names = append(names, pats[i])
 		t.scope = append(t.scope, param{name: pats[i], typ: lt})
 	}

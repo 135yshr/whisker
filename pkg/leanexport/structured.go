@@ -67,7 +67,11 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		if ty != nil {
 			lt, _ = t.e.leanType(ty)
 		}
-		return name(p.Name), []boundVar{{p.Name, lt}}, nil
+		written := varName(p.Name)
+		if p.Name == "true" || p.Name == "false" {
+			written = p.Name // the Bool, not a variable
+		}
+		return written, []boundVar{{p.Name, lt}}, nil
 	case *ast.ConstructorPattern:
 		return t.constructorPattern(p, ty)
 	case *ast.LiteralPattern:

@@ -1248,9 +1248,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if err != nil {
 				return "", err
 			}
-			decl := fmt.Sprintf("let %s := %s", name(s.Name), v)
+			decl := fmt.Sprintf("let %s := %s", varName(s.Name), v)
 			if vt != "" {
-				decl = fmt.Sprintf("let %s : %s := %s", name(s.Name), vt, v)
+				decl = fmt.Sprintf("let %s : %s := %s", varName(s.Name), vt, v)
 			}
 			return pre + decl + "\n" + afterLet(after), nil
 		case *ast.IfStmt:
@@ -1566,7 +1566,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if types.IsHeldError(t.e.info.ExprTypes[e]) && !t.heldError {
 				return "", "", heldErrorUse(e.Name)
 			}
-			return varRef(name(e.Name)), vt, nil
+			return varRef(varName(e.Name)), vt, nil
 		}
 		return "", "", unsup("the name %s is not a parameter or a local", e.Name)
 	case *ast.UnaryExpr:
@@ -2441,8 +2441,8 @@ func (e *exporter) def(n string, b *body) string {
 	// A parameter hides Lean's name from the types after it.
 	hidden := e.hiddenIn(n)
 	for _, p := range b.params {
-		fmt.Fprintf(&head, " (%s : %s)", name(p.name), e.rooted(p.typ, hidden))
-		if v := name(p.name); e.fromRoot(v) != "" {
+		fmt.Fprintf(&head, " (%s : %s)", varName(p.name), e.rooted(p.typ, hidden))
+		if v := varName(p.name); e.fromRoot(v) != "" {
 			hidden[v] = true
 		}
 	}
@@ -2503,8 +2503,8 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	vars := map[string]string{}
 	local := map[string]bool{}
 	for _, p := range b.params {
-		fmt.Fprintf(&binders, " (%s : %s)", name(p.name), p.typ)
-		args = append(args, varRef(name(p.name)))
+		fmt.Fprintf(&binders, " (%s : %s)", varName(p.name), p.typ)
+		args = append(args, varRef(varName(p.name)))
 		vars[p.name] = p.typ
 		local[p.name] = true
 	}

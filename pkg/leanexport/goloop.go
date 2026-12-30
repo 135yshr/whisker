@@ -277,7 +277,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	l := &goLoop{s: s, name: name, counter: t.fresh("k"), hi: t.fresh("hi"), inWhile: t.loop != nil && t.loop.inWhile}
 	l.sum = len(s.Accs) > 0 && returns(s.Body)
 	for _, a := range s.Accs {
-		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goIdent(a) })
+		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goVar(a) })
 		if i < 0 {
 			return nil, unsup("%s: the loop assigns %s, which is not supported as what a loop carries from one iteration to the next", s.At, a)
 		}
@@ -288,7 +288,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}, results: t.results, root: root}
 	sub.scope = slices.Clone(t.scope)
 	if s.Var != "_" {
-		sub.scope = append(sub.scope, param{name: goIdent(s.Var), typ: lean})
+		sub.scope = append(sub.scope, param{name: goVar(s.Var), typ: lean})
 	}
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
@@ -300,7 +300,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	}
 	head := ""
 	if s.Var != "_" {
-		head = fmt.Sprintf("let %s : %s := %s.%s %s\n", goIdent(s.Var), lean, lean, of, l.counter)
+		head = fmt.Sprintf("let %s : %s := %s.%s %s\n", goVar(s.Var), lean, lean, of, l.counter)
 	}
 	text, err := sub.stmts(s.Body)
 	if err != nil {
@@ -317,7 +317,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 			d.fixed = append(d.fixed, p)
 		}
 	}
-	bound := map[string]bool{goIdent(s.Var): true}
+	bound := map[string]bool{goVar(s.Var): true}
 	goNames(s.Body, bound)
 	if why := sub.hiddenBy(d, bound); why != "" {
 		return nil, unsup("%s: %s", s.At, why)
