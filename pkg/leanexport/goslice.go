@@ -244,6 +244,7 @@ func (t *goTranslator) makeList(x *goreader.Make) (term, typ string, bad *unsupp
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
 	most := x.Most
+	t.b.makes = true
 	nat, num, neg, err := t.index(x.N)
 	if err != nil {
 		return "", "", err

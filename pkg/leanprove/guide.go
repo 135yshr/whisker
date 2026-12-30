@@ -119,7 +119,7 @@ decreasing_by exact falls
 
 ### proof walk_ensures_1
 unfold walk
-apply Run.Ends.bind (walk_loop1 s s_lt 0 (by decide) (by simp))
+apply Run.Ends.bind (walk_loop1 s (by omega) 0 (by decide) (by simp))
 intro i hi
 exact Run.Ends.pure hi
 `
@@ -131,8 +131,8 @@ const loopTraps = `Traps:
   read: use rw [List.length_drop]; omega, and say have : n.toNatClampNeg = n.toInt.toNat := rfl.
 - omega knows nothing of Int64: go to .toInt first and give it the range. A rune is Int32
   (Int32.lt_iff_toInt_lt), a byte UInt8 (UInt8.lt_iff_toNat_lt). Do not decide anything over 2^63.
-- Use the hypotheses the statement has (the requires clauses, each string shorter than 2^63), and pass them
-  to the loop's theorem.
+- Use the hypotheses the statement has (the requires clauses, each string shorter than 2^63, or 2^47 where
+  it reaches a loop or a make of Go), and pass them to the loop's theorem, by (by omega) where it asks less.
 - A loop that does not end on some input, or stops there, cannot be proved: the contract or the code is
   wrong on it.
 `

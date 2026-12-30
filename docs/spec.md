@@ -2253,7 +2253,16 @@ Three tools use contracts:
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
   `_range`, and one of only `UInt`s, `String`s and `List`s `_lt`. A length of
   2^63 - 1 is allowed, so these do not show that `len(xs) + 1` cannot
-  overflow. A parameter that holds
+  overflow. A theorem that reaches Go code with a loop or a `make`, through
+  its function, its `requires` or the clause it states, assumes instead that
+  each `String`, and each list, slice and map, is shorter than 2^47, `(s_lt :
+  s.length < 2 ^ 47)`, but for a slice of elements that take no memory: no
+  process has the 128 TiB such a length is, and twice it still fits in an
+  `int`, so an index stepped by two and a `make([]byte, 0, 2*len(s)+2)` are as
+  Go runs them (2^31 stays where an `int` is 32 bits). A proof file written for
+  such a theorem by a version of `whisker` that assumed 2^63 has no proof of
+  the statement as it is now: `prove -check` says that the statement changed,
+  and `whisker prove -o` writes the proof again. A parameter that holds
   more than 1000 of them, as a type that holds another twice, which holds
   another twice, and so on, can, leaves the function's contract out, with a
   reason that names the parameter's type. Lean's `omega` reasons
@@ -2279,7 +2288,7 @@ Three tools use contracts:
   in the program, and Go's `len(s)` is `Int64.ofNat s.length`, of the width of
   Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
   length, while a string's length is a Go `int`, below 2^63: a theorem assumes
-  each `String` parameter is (above), and each string field of a Go struct
+  each `String` parameter is, or shorter (above), and each string field of a Go struct
   parameter, nested structs and pointers too, and each string in a slice, an
   array or a map of one, so Go's `len` does not wrap, and
   `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
@@ -2527,7 +2536,7 @@ Three tools use contracts:
   left for after the value but its calls. So `m[key()] = value()` stops in
   `key`, `ys[zs[i]+0] = 10 / n` at the index of `zs`, and `ys[zs[i]] = 10 / n`
   and `m[xs[i]] = 10 / n` at the division. A theorem assumes of a Go struct parameter that each slice and each
-  map in it is shorter than 2^63 (as a string), each array of its length, and
+  map in it is shorter than 2^63, or 2^47, as a string is (above), each array of its length, and
   the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
   A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
   `xs.map Int64.ofInt`, a list of the same Lean type as it is, and an array
@@ -6224,6 +6233,8 @@ them and without them at once, since with them it proves more and without
 them it finds counterexamples more readily. The facts are said as well of
 each slice the function makes, which the solver takes at once: of a slice the
 program has, which is far shorter than 2^62 elements, as every one is.
+`export lean` assumes a length below 2^47 where a theorem reaches a loop or a
+`make` of Go ([above](#prove)).
 `make([]T, n)` asks whether `0 <= n` and `n` is at most the longest slice Go
 allocates on every target of the architecture: Go panics on a length whose
 bytes pass what it may allocate, which is 2^40 bytes or more on a 64-bit target

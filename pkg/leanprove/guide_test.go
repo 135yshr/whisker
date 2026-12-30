@@ -12,7 +12,7 @@ const guideFile = "import Whisker\nimport Whisker.Std\nimport Whisker.Run\n\nnam
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each ` + "`sorry`" + ` with a proof.
 
-theorem walk_ensures_1 (s : Bytes) (s_lt : s.length < 2 ^ 63) : Run.Ends (walk s) (fun result => result = (s.length : Int)) := by sorry
+theorem walk_ensures_1 (s : Bytes) (s_lt : s.length < 2 ^ 47) : Run.Ends (walk s) (fun result => result = (s.length : Int)) := by sorry
 
 end Whisker
 `

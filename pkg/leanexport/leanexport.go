@@ -872,6 +872,8 @@ type body struct {
 	// may not. That is on the safe side of what a theorem states, and not of
 	// what it assumes (see stricterReached).
 	stricter bool
+	// makes is set where the body makes a slice.
+	makes bool
 }
 
 // reasonStricter is said of a theorem left out as a hypothesis of it would
@@ -881,6 +883,12 @@ const reasonStricter = "its requires reach a slice of a slice, past whose length
 // stricterReached reports whether a run of what calls names can reach a place
 // where only the model stops.
 func stricterReached(calls map[string]bool, bodies map[string]*body) bool {
+	return reaches(calls, bodies, func(_ string, b *body) bool { return b.stricter })
+}
+
+// reaches reports whether a definition that a run of what calls names can
+// reach, those included, is one is takes.
+func reaches(calls map[string]bool, bodies map[string]*body, is func(string, *body) bool) bool {
 	seen := map[string]bool{}
 	queue := slices.Collect(maps.Keys(calls))
 	for len(queue) > 0 {
@@ -891,7 +899,7 @@ func stricterReached(calls map[string]bool, bodies map[string]*body) bool {
 			continue
 		}
 		seen[n] = true
-		if b.stricter {
+		if is(n, b) {
 			return true
 		}
 		queue = slices.AppendSeq(queue, maps.Keys(b.calls))
@@ -2287,6 +2295,7 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 	case types.ListType:
 		// A list of the program is a Go slice, so shorter than the largest
 		// Go int too.
+		// Each element of a Whisker list takes memory.
 		length := v + ".length < " + maxStr
 		x := fresh() + strings.Repeat("'", depth)
 		if b, s := e.rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
@@ -2345,6 +2354,10 @@ func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() strin
 		}
 	case goreader.SliceKind, goreader.ArrayKind:
 		parts := []string{v + ".length < " + maxStr}
+		if t.Kind == goreader.SliceKind && noSize(*t.Elem) {
+			// A slice of elements of no size may be as long as a len says.
+			parts[0] = v + ".length < " + e.fullBound()
+		}
 		if t.Kind == goreader.ArrayKind {
 			parts[0] = fmt.Sprintf("%s.length = %d", v, t.Len)
 		}
@@ -2363,6 +2376,18 @@ func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() strin
 		return fmt.Sprintf("∀ %s ∈ %s, %s ∧ %s ∧ ∀ %s ∈ %s, %s", l, v, parts[0], parts[1], x, l, strings.Join(parts[2:], " ∧ "))
 	}
 	return ""
+}
+
+// noSize reports whether a value of the Go type t takes no memory: a struct
+// of no fields but such ones, or an array of none or of such elements.
+func noSize(t goreader.Type) bool {
+	switch t.Kind {
+	case goreader.Struct:
+		return !slices.ContainsFunc(t.Fields, func(f goreader.Field) bool { return !noSize(f.Type) })
+	case goreader.ArrayKind:
+		return t.Len == 0 || noSize(*t.Elem)
+	}
+	return false
 }
 
 // isLeanLiteral reports whether a pattern's value is a literal Lean can match.
@@ -2530,8 +2555,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		resultName += "_"
 	}
 
-	// clauseStops says that the last clause written can stop.
+	// clauseStops says that the last clause written can stop, and clauseCalls
+	// holds what it calls.
 	clauseStops := false
+	var clauseCalls map[string]bool
 	clause := func(x ast.Expr, result string) (string, string) {
 		clauseStops = false
 		var t *fnTranslator
@@ -2562,6 +2589,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		if err != nil {
 			return "", "its contract: " + err.reason
 		}
+		clauseCalls = t.b.calls
 		for _, c := range slices.Sorted(maps.Keys(t.b.calls)) {
 			calls[c] = true
 			if _, ok := bodies[c]; !ok && !e.modelOK(c) {
@@ -2611,8 +2639,16 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	if stricterReached(calls, bodies) {
 		return nil, false, calls, reasonStricter
 	}
+	// A theorem that reaches Go code with a loop or a make assumes shorter
+	// lengths (see lengthBound): through the function, its requires, or the
+	// clause it states.
+	long := func(n string, b *body) bool { return b.makes || e.isGoLoop(n) }
+	roots := maps.Clone(calls)
+	roots[fn.Name] = true
+	allLong := reaches(roots, bodies, long)
 	var out []theorem
 	for i, en := range fn.Ensures {
+		clauseCalls = nil
 		var s, why string
 		switch {
 		case e.run[fn.Name]:
@@ -2671,8 +2707,9 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			}
 		}
 		taken[tn] = true
+		bound := e.lengthBound(allLong || reaches(clauseCalls, bodies, long))
 		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i, Stops: clauseStops},
-			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), strings.ReplaceAll(s, varMark, ""))})
+			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), strings.ReplaceAll(hyps.String(), lengthMark, bound), strings.ReplaceAll(s, varMark, ""))})
 	}
 	maps.Copy(used, mine)
 	return out, stops, calls, ""
