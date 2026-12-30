@@ -1,8 +1,10 @@
 package formatter
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
@@ -321,7 +323,12 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 		case token.CHAR:
 			// A rune is spelled one way: itself if printable, else an escape.
 			if r, err := token.UnquoteRune(tok.Literal); err == nil {
-				buf.WriteString(token.QuoteRune(r))
+				if unicode.IsMark(r) {
+					// Written alone, a mark cannot be seen.
+					fmt.Fprintf(&buf, "'\\u{%x}'", r)
+				} else {
+					buf.WriteString(token.QuoteRune(r))
+				}
 			} else {
 				buf.WriteString("'" + tok.Literal + "'")
 			}
@@ -740,6 +747,17 @@ func typeClauseLayout(toks []token.Token, clauses map[int]bool) {
 	}
 }
 
+// previousType is the type of the token before k that is no line break or
+// comment.
+func previousType(toks []token.Token, k int) token.TokenType {
+	for k--; k >= 0; k-- {
+		if t := toks[k].Type; t != token.NEWLINE && t != token.COMMENT {
+			return t
+		}
+	}
+	return token.EOF
+}
+
 // contractLayout finds, in each function signature that has contract
 // clauses, the clause keywords and the brace that opens the body. The header
 // runs from `fn`/`fn` and the name to the first brace outside parentheses.
@@ -764,7 +782,9 @@ func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
 		}
 		// Clauses can start only once the parameters are closed: before that a
 		// word like requires is the function's name or a parameter's.
-		depth, closed := 0, 0
+		// nest is how deep k is in the braces of a match or an if of a clause,
+		// and owed how many of those are yet to open: neither is the body's.
+		depth, closed, nest, owed := 0, 0, 0, 0
 		var found []int
 		brace := -1
 		for k := j; k < len(toks) && brace < 0; k++ {
@@ -777,11 +797,31 @@ func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {
 					closed++
 				}
 			case token.LBRACE:
-				if depth == 0 {
+				switch {
+				case depth > 0:
+				case nest > 0:
+					nest++
+				case owed > 0:
+					nest, owed = 1, owed-1
+				case len(found) > 0 && previousType(toks, k) == token.ELSE:
+					nest = 1
+				default:
 					brace = k
 				}
-			case token.RBRACE, token.EOF:
-				k = len(toks) // no body: not a header after all
+			case token.RBRACE:
+				switch {
+				case depth > 0:
+				case nest > 0:
+					nest--
+				default:
+					k = len(toks) // no body: not a header after all
+				}
+			case token.MATCH, token.IF:
+				if depth == 0 && nest == 0 && len(found) > 0 {
+					owed++
+				}
+			case token.EOF:
+				k = len(toks)
 			default:
 				if depth == 0 && closed >= 1 && isClauseWord(toks[k]) && startsAClause(toks, k) {
 					found = append(found, k)
