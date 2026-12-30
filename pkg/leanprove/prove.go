@@ -539,6 +539,9 @@ Write the proofs. The definitions and the theorem statements are fixed: you cann
 	if slices.Contains(f.Imports, leanlib.RunModule) {
 		b.WriteString(runPrompt)
 	}
+	if f.loops() {
+		b.WriteString(f.loopGuide())
+	}
 	b.WriteString("The file:\n\n```lean\n")
 	b.WriteString(base)
 	b.WriteString("```\n\n")

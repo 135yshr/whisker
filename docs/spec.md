@@ -2774,7 +2774,8 @@ the `PATH`). When Lean takes a proof of every theorem, the file is written with
 the proofs in place, to standard output or to `-o`, and the exit status is 0.
 When Lean turns an answer away, what it said, with the file's line numbers,
 goes back to the AI, which answers again, up to `-tries` times (5 by default).
-When the tries run out, the exit status is 1.
+When the tries run out, the exit status is 1. For a file with a loop, the AI is
+also told how to prove one (see [Proving loops](proving-loops.md)).
 
 Each theorem is reported on a line of its own on standard error, as `verify`
 reports each function: `proved:` when Lean took its proof, with `(kept from
@@ -3038,6 +3039,9 @@ a tactic for proofs about the files:
   `.mono`, `.check`, `.ite` and `.lift` are its rules. A proof about a
   `partial_fixpoint` definition unfolds a step of it (`rw [f.eq_def]`) and
   goes by induction on a measure of its own that says the run ends.
+- For loops over a string: Go's `int` index arithmetic (`i64_add`, `slice_ok`),
+  how runes are decoded from either end (in `Whisker.Std`), and
+  `Run.Ends.loop`. [Proving loops](proving-loops.md) says how they are used.
 - `Whisker.check_eq_false_iff` and `Whisker.nat_check_eq_false_iff` read a
   range check of the file that is false as the bounds it states;
   `Whisker.int8_toInt_ofInt` to `Whisker.int64_toInt_ofInt`,

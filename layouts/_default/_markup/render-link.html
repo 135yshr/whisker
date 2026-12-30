@@ -9,7 +9,7 @@
 {{- if and (not $u.Scheme) (strings.HasSuffix $u.Path ".md") -}}
   {{- $name := path.BaseName $u.Path -}}
   {{- $frag := cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "" -}}
-  {{- if in (slice "spec" "stdlib" "reference" "guardrails") $name -}}
+  {{- if in (slice "spec" "stdlib" "reference" "guardrails" "proving-loops") $name -}}
     {{- $dest = printf "%s%s" (printf "doc/%s/" $name | relURL) $frag -}}
   {{- else -}}
     {{- $dest = printf "%s/blob/%s/docs/%s.md%s" site.Params.githubRepo $ref $name $frag -}}

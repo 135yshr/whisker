@@ -31,5 +31,6 @@ page spec 1 "The Whisker language specification: lexical elements, types, declar
 page reference 2 "A quick reference of Whisker's reserved words, operators, types, syntax and command line."
 page stdlib 3 "Every Whisker builtin function and standard library package."
 page guardrails 4 "Using contracts, whisker verify and whisker check as a guardrail for AI-written code and for what an AI agent does."
+page proving-loops 5 "How to prove with Lean that a loop ends and meets its contract."
 
-echo "synced spec, reference, stdlib and guardrails from $src"
+echo "synced spec, reference, stdlib, guardrails and proving-loops from $src"
