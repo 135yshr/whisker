@@ -551,6 +551,60 @@ func TestARepeatPastWhatMakeMayMakeIsNotProved(t *testing.T) {
 	}
 }
 
+// Where nothing is known of the string, whether its Repeat is short enough is
+// asked in few steps: z3 took over a minute to look for one of millions of
+// characters. Whatever may bound it has all the steps, which some proofs need.
+func TestARepeatOfAnyStringIsAskedAboutBriefly(t *testing.T) {
+	t.Parallel()
+	const lib = "package lib\n\nimport \"strings\"\n\n" +
+		"func Rep(s string, n uint8) int {\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n\n" +
+		"func Path(s string, n uint8) int {\n\tk := len(s)\n\tif k > 100 {\n\t\treturn 1\n\t}\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n\n" +
+		"func Count(s string, n uint8) int {\n\tk := 1\n\tif len(s) > 100 {\n\t\tk = 0\n\t}\n\t_ = strings.Repeat(s, k)\n\treturn 1\n}\n\n" +
+		"func Read(s string, n uint8) int {\n\tif n > 0 && s[0] == 'a' {\n\t\t_ = strings.Repeat(\"b\", int(n))\n\t}\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n\n" +
+		"func Trim(s string, n uint8) int {\n\t_ = strings.Repeat(strings.TrimSpace(s), int(n))\n\treturn 1\n}\n\n" +
+		"func While(s string, n uint8) int {\n\tk := 0\n\tfor k < 10 && k < len(s) {\n\t\tk++\n\t}\n\tif k == 10 {\n\t\treturn 1\n\t}\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n\n" +
+		"func For(s string, n uint8) int {\n\tc := 0\n\tfor i := 0; i < 20; i++ {\n\t\tif c < len(s) {\n\t\t\tc++\n\t\t}\n\t}\n\tif c == 20 {\n\t\treturn 1\n\t}\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n\n" +
+		"func Twice(s string, n uint8) int {\n\t_ = strings.Repeat(s, int(n))\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n"
+	for _, c := range []struct {
+		fn, requires string
+		brief        int
+	}{
+		{"rep", "true", 1},
+		{"rep", "len(s) < 1000", 0},
+		{"rep", "s == \"ab\"", 0},
+		{"path", "true", 0},
+		{"count", "true", 0},
+		{"read", "true", 0},
+		{"trim", "true", 0},
+		{"while", "true", 0},
+		{"for", "true", 0},
+		// The first says the string is short enough for the second.
+		{"twice", "true", 1},
+	} {
+		src := "fn f(s String, n Int) Int\n  requires n >= 0 && n < 256\n  requires " + c.requires + "\n  ensures result == 1\n{\n  lib." + c.fn + "(s, n)\n}\n"
+		v, err := goTranslate(t, map[string]string{"lib/lib.go": lib}, "amd64", src, "f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		brief := 0
+		for _, o := range v.Obligations {
+			if verify.Brief(o) {
+				brief++
+			}
+		}
+		if brief != c.brief {
+			t.Errorf("%s, requires %s: %d questions are asked briefly, want %d", c.fn, c.requires, brief, c.brief)
+		}
+	}
+}
+
+// The proof needs more than UnboundedSteps.
+func TestARepeatOfABoundedStringIsProved(t *testing.T) {
+	t.Parallel()
+	const lib = "import \"strings\"\n\nfunc Rep(s string, n uint8) int {\n\t_ = strings.Repeat(s, int(n))\n\treturn 1\n}\n"
+	wantProved(t, goRun(t, lib, "fn f(s String, n Int) Int\n  requires n >= 0 && n < 256 && len(s) < 16000000\n  ensures result == 1\n{\n  lib.rep(s, n)\n}\n", "f"))
+}
+
 // Grow of a buffer that holds bytes makes under 2*len+3*n of them, so the
 // count alone does not say whether Go panics. And where an int is 32 bits, a
 // Grow within a page of the largest one panics too, as its size is rounded up

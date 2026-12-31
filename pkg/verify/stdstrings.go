@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -306,10 +307,14 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		product := fmt.Sprintf("(bvmul ((_ zero_extend 64) %s) ((_ zero_extend 64) %s))", n, k)
 		t.goObligation("panic", fmt.Sprintf("the length strings.Repeat makes at %s fits in an int (in %s)", e.At, fr.f.Qualified),
 			fmt.Sprintf("(bvugt %s ((_ zero_extend 64) #x7fffffffffffffff))", product))
+		asked := len(t.pendings)
 		// Go panics on a result longer than it can allocate, which takes no
 		// memory to ask for: the limit is that of make.
 		t.goObligation("allocation", fmt.Sprintf("the length strings.Repeat makes at %s is at most %d (in %s)", e.At, maxMake, fr.f.Qualified),
 			fmt.Sprintf("(bvugt %s (_ bv%d 128))", product, maxMake))
+		if len(t.pendings) > asked {
+			t.pendings[asked].repeat = &repeated{of: args[0].term, count: k, path: t.pc, fits: t.reached[len(t.reached)-2]}
+		}
 		return []string{fmt.Sprintf("(s_repeat %s (bv2nat %s))", str(0), k)}, nil
 	case "Replace", "ReplaceAll":
 		n := "(- 1)"
@@ -452,4 +457,50 @@ func (t *translator) stdFuncArg(fr *goFrame, e *goreader.Std, sf goreader.StdFun
 	}
 	t.stdFuncs[key] = name
 	return name, nil
+}
+
+// repeated is what a call to strings.Repeat is given, for the question whether
+// what it makes is short enough: the string and the count, the condition of the
+// path to it, and the fact that the length fits in an int, asked just before.
+type repeated struct{ of, count, path, fits string }
+
+// unbounded reports whether the string is a parameter of the contract, one of
+// params, that the script up to the goal, head, says nothing of but what holds
+// of every string (bounds, and the bytes tied to its characters) and that its
+// length times the count fits in an int. A name defined from the string stands
+// for it, so anything else said of either, or a count or a path that reads one,
+// is taken to bound it. So is any definition, one of defs, that takes arguments:
+// a loop is one, and reads strings that the lines about it do not name.
+func (r *repeated) unbounded(head string, defs []string, bounds map[string]bool, params []Param) bool {
+	if !slices.ContainsFunc(params, func(p Param) bool { return p.Sym == r.of && p.Path == nil }) {
+		return false
+	}
+	names := map[string]bool{r.of: true}
+	reads := func(term string) bool {
+		return slices.ContainsFunc(strings.FieldsFunc(term, func(c rune) bool { return strings.ContainsRune("() \n", c) }),
+			func(w string) bool { return names[w] })
+	}
+	for _, d := range defs {
+		name, value, ok := strings.Cut(d, " () ")
+		name, plain := strings.CutPrefix(name, "(define-fun ")
+		if !ok || !plain || strings.Contains(name, " ") {
+			return false
+		}
+		if reads(value) {
+			names[name] = true
+		}
+	}
+	for line := range strings.Lines(head) {
+		line = strings.TrimSuffix(line, "\n")
+		said, ok := strings.CutPrefix(line, "(assert ")
+		if !ok || strings.HasSuffix(line, boundMark) {
+			continue
+		}
+		said = strings.TrimSuffix(said, ")")
+		tie := strings.HasPrefix(said, "(=> (> (str.len "+r.of+") ") && strings.Contains(said, ") (= (byte_at "+r.of+" ")
+		if !tie && !bounds[said] && said != r.fits && reads(said) {
+			return false
+		}
+	}
+	return !reads(r.count) && !reads(r.path)
 }
