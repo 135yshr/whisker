@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	gotypes "go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -594,6 +595,26 @@ func (p *planner) callable(fname string) string {
 	return ""
 }
 
+// varies reports whether the function key may read the clock or a random number
+// in one of the versions.
+func (p *planner) varies(key string) bool {
+	return key != "" && (p.older.Function(key).Varies != "" || p.newer.Function(key).Varies != "")
+}
+
+// writable reports whether a value of n is written out by code of another package.
+func writable(n *gotypes.Named) bool {
+	st, ok := n.Underlying().(*gotypes.Struct)
+	if !ok {
+		return n.Obj().Exported()
+	}
+	for f := range st.Fields() {
+		if !f.Exported() {
+			return false
+		}
+	}
+	return n.Obj().Exported()
+}
+
 // makers are the functions of the package that make a value of n, the ones a
 // value most likely comes from first.
 func (p *planner) makers(n *gotypes.Named, depth int) []compare.Maker {
@@ -668,6 +689,14 @@ func (p *planner) makers(n *gotypes.Named, depth int) []compare.Maker {
 		if usable {
 			all = append(all, found{maker, Used{Name: name, Expr: expr, Key: fname}, uses})
 		}
+	}
+	// What a function that may give something else each time makes is made only
+	// where a value has no other way: nothing it is given to could be compared.
+	varies := func(f found) bool {
+		return p.varies(f.used.Key) || slices.ContainsFunc(slices.Collect(maps.Values(f.uses)), func(u Used) bool { return p.varies(u.Key) })
+	}
+	if writable(n) || slices.ContainsFunc(all, func(f found) bool { return !varies(f) }) {
+		all = slices.DeleteFunc(all, varies)
 	}
 	typ := n.Obj().Name()
 	slices.SortStableFunc(all, func(a, b found) int {

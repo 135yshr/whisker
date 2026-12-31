@@ -63,6 +63,22 @@ func Later(n int8) int { if time.Now().IsZero() { return 0 }; return int(n) }
 // Toss gives one of two values, seldom.
 func Toss(s string) int { if len(s) > 8 { return rand.Intn(2) }; return 0 }
 
+// ID is made by chance too, and otherwise by what it is given.
+type ID [2]byte
+
+func NewID() ID { return ID{byte(rand.Intn(256)), byte(rand.Intn(256))} }
+
+func ParseID(s string) ID { var id ID; copy(id[:], s); return id }
+
+func (id ID) Low() int { return int(id[0]) + 0 }
+
+// Mark is made by chance alone.
+type Mark struct{ n int }
+
+func NewMark() Mark { return Mark{rand.Int()} }
+
+func (m Mark) Low() int { return m.n + 0 }
+
 // Shut closes what the answers are written to.
 func Shut(n int8) int8 { os.Stdout.Close(); return n }
 
@@ -79,6 +95,8 @@ func TestCompareRunsWhatReachesTheEdge(t *testing.T) {
 		"Warn(n int8) int8 { return n }", `Warn(n int8) int8 { fmt.Fprintln(errs, "warned"); return n }`,
 		"log.Print(len(s))", "l := len(s); log.Print(l)",
 		"return int(n) }", "return int(n) + 1 }",
+		"id[0]) + 0", "id[0]) + 1",
+		"m.n + 0", "m.n + 1",
 		"println(&n, n)", "var many [100]int8; println(&many, n)",
 		"lib starts", "lib starts, newer",
 		"return rand.Intn(2)", "return rand.Intn(2) * 1",
@@ -140,9 +158,11 @@ func TestCompareRunsWhatReachesTheEdge(t *testing.T) {
 		"Now: not compared: it does not give the same each time, and may depend on the clock or on a random number: example.com/edge/lib.go:45: Now uses time.Now\n",
 		"Later: differs on 200 of 200 inputs\n",
 		"note: it may read the clock or a random number, so a difference is shown only where each version gave the same 20 times over: example.com/edge/lib.go:48: Later uses time.Now\n",
+		"ID.Low: differs on ",
+		"Mark.Low: not compared: it does not give the same each time",
 		"Shut: same on 20 inputs\n",
-		"Name: not compared: it may reach outside the program, so it is not run: example.com/edge/lib.go:57: Name uses os.Hostname, ",
-		"Functions: 4 differ, ",
+		"Name: not compared: it may reach outside the program, so it is not run: example.com/edge/lib.go:73: Name uses os.Hostname, ",
+		"Functions: 5 differ, ",
 	)
 	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
 		check("example.com/edge/asm", "Add: differs on ", "Functions: 1 differ, 0 the same")
