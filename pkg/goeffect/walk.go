@@ -109,16 +109,18 @@ type dynamic struct {
 	names []string
 }
 
-// site is a use of the method of an interface that dynamics has at the place d.
+// site is a use of fn, the method of an interface that dynamics has at the place d.
 type site struct {
 	d  int
+	fn *types.Func
 	it *item
 	at string
 	// call is the call of it, and nil where the method is used as a value.
 	call *ast.CallExpr
 }
 
-// siteOf is a method of the standard library at a place in walk.sites.
+// siteOf is a method of the standard library at a place in walk.sites, or nil for
+// one that is not known.
 type siteOf struct {
 	fn   *types.Func
 	site int
@@ -731,7 +733,7 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 			w.fail(at, "it calls %s of a type that is not known", fn.Name())
 			return
 		}
-		w.sites = append(w.sites, site{w.mayCall(iface, []string{fn.Name()}), it, at, it.calls[x.Sel]})
+		w.sites = append(w.sites, site{w.mayCall(iface, []string{fn.Name()}), fn, it, at, it.calls[x.Sel]})
 		w.unwraps = w.unwraps || fn.Name() == "Unwrap" && holds(fn.Type().(*types.Signature).Results(), isError)
 		if !slices.Contains(stillMethods, fn.Name()) {
 			if w.opaque == nil {
