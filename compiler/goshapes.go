@@ -88,12 +88,14 @@ type planner struct {
 	making map[string]bool
 	// used are the functions a recipe names, by the names it gives them.
 	used map[string]Used
+	// refused says, by a type, why a function that makes it is not called.
+	refused map[string]string
 }
 
 // Plan is how the function key, which both have, is called, or why it cannot
 // be: the reason names the argument no value can be made for.
 func Plan(older, newer *GoVersion, key string) (call GoCall, why string) {
-	p := &planner{older: older, newer: newer, making: map[string]bool{}, used: map[string]Used{}}
+	p := &planner{older: older, newer: newer, making: map[string]bool{}, used: map[string]Used{}, refused: map[string]string{}}
 	out := GoCall{Observed: Observed{Key: key}}
 	fn := older.object(key)
 	if fn == nil {
@@ -422,10 +424,29 @@ func (p *planner) ofNamed(n *gotypes.Named, depth int) (made *compare.Shape, why
 	switch {
 	case why != "":
 		return nil, why
+	case p.refused[name] != "":
+		return nil, name + " has fields it keeps to itself, and " + p.refused[name]
 	case n.Obj().Pkg() != p.older.types:
 		return nil, name + " is of another package and keeps its state to itself"
 	}
 	return nil, name + " has fields it keeps to itself, and no function of the package that can be called here makes one"
+}
+
+// callable is why the function fname of both versions is not called to make a
+// value, or "".
+func (p *planner) callable(fname string) string {
+	if p.newer.object(fname) == nil {
+		return "the newer version has none of that name"
+	}
+	if p.older.Function(fname).Signature != p.newer.Function(fname).Signature {
+		return "its type changed"
+	}
+	for _, v := range []*GoVersion{p.older, p.newer} {
+		if effect := v.Effect(fname); effect != "" {
+			return "it may have side effects: " + effect
+		}
+	}
+	return ""
 }
 
 // makers are the functions of the package that make a value of n, the ones a
@@ -474,8 +495,10 @@ func (p *planner) makers(n *gotypes.Named, depth int) []compare.Maker {
 			continue
 		}
 		// Both versions have it, of the same type, with no side effects.
-		if now := p.newer.object(fname); now == nil || p.older.Function(fname).Signature != p.newer.Function(fname).Signature ||
-			p.older.Effect(fname) != "" || p.newer.Effect(fname) != "" {
+		if why := p.callable(fname); why != "" {
+			if id := p.shown(n); p.refused[id] == "" {
+				p.refused[id] = fname + " makes one, but " + why
+			}
 			continue
 		}
 		used := p.used
