@@ -245,7 +245,8 @@ func TestAFunctionTheClockStopsIsRunNoMore(t *testing.T) {
 		calls++
 		return observe.Obs{Kind: observe.Stopped}
 	}), opt)
-	if calls != maxStopped || got.Status != NotCompared || !strings.Contains(strings.Join(got.Notes, "\n"), "calls were stopped") {
+	// One more tells whether the clock ends the first again.
+	if calls != maxStopped+1 || got.Status != NotCompared || !strings.Contains(strings.Join(got.Notes, "\n"), "calls were stopped") {
 		t.Errorf("%d calls: %+v", calls, got)
 	}
 }

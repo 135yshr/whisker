@@ -49,20 +49,21 @@ const maxAlone = 20
 
 // alone makes the call of args times over, in programs of their own, and
 // reports whether the two sides differ each time as key says, and give the same
-// as the time before.
+// as the first time.
 func (c comparison) alone(key kindKey, args []rt.Value, times int) (a, b observe.Obs, ok bool) {
-	tokens, first := encode(args), ""
+	tokens := encode(args)
+	var older, newer observe.Obs
 	for i := range times {
 		c.restart()
 		a, b, _ = c.both(tokens)
 		if verdict, _ := c.judge(a, b); verdict != differs || a.Kind != key.older || b.Kind != key.newer {
 			return a, b, false
 		}
-		gave := outcome(a) + outcome(b)
-		if i > 0 && gave != first {
+		if i == 0 {
+			older, newer = a, b
+		} else if !c.steady(older, a) || !c.steady(newer, b) {
 			return a, b, false
 		}
-		first = gave
 	}
 	return a, b, true
 }
@@ -81,7 +82,7 @@ func (c comparison) replays(at *found) bool {
 			c.both(tokens)
 		}
 		a, b, _ := c.both(encode(at.args))
-		if verdict, _ := c.judge(a, b); verdict != differs || !again(at.older, a) || !again(at.newer, b) {
+		if verdict, _ := c.judge(a, b); verdict != differs || !c.steady(at.older, a) || !c.steady(at.newer, b) {
 			return false
 		}
 	}

@@ -80,21 +80,36 @@ func (r Report) write(w io.Writer, x Result) {
 	if x.Undecided > 0 {
 		undecided = fmt.Sprintf("; %s ran into a limit or could not be compared", inputs(x.Undecided))
 	}
+	// on is how many inputs there are of something, where that is the same on
+	// every machine.
+	on := func(n int) string { return inputs(n) }
+	if x.Clocked {
+		on = func(int) string { return "some inputs" }
+		undecided = "; how many were run is not told, since the clock ended some calls"
+	}
 	switch x.Status {
 	case SameCode:
 		fmt.Fprintf(w, "%s: the same code on both sides, so it is not run\n", x.Key)
 	case NotCompared:
 		fmt.Fprintf(w, "%s: not compared: %s\n", x.Key, x.Why)
 	case Same:
-		fmt.Fprintf(w, "%s: same on %s%s\n", x.Key, inputs(x.Compared), undecided)
+		fmt.Fprintf(w, "%s: same on %s%s\n", x.Key, on(x.Compared), undecided)
 	case Differs:
 		if x.Why != "" {
 			fmt.Fprintf(w, "%s: differs: %s\n", x.Key, x.Why)
 			break
 		}
-		fmt.Fprintf(w, "%s: differs on %d of %s%s\n", x.Key, x.Differing, inputs(x.Compared), undecided)
+		if x.Clocked {
+			fmt.Fprintf(w, "%s: differs on some inputs%s\n", x.Key, undecided)
+		} else {
+			fmt.Fprintf(w, "%s: differs on %d of %s%s\n", x.Key, x.Differing, inputs(x.Compared), undecided)
+		}
 		for _, k := range x.Kinds {
-			fmt.Fprintf(w, "  %s, on %d:\n", r.way(k), k.Count)
+			if x.Clocked {
+				fmt.Fprintf(w, "  %s:\n", r.way(k))
+			} else {
+				fmt.Fprintf(w, "  %s, on %d:\n", r.way(k), k.Count)
+			}
 			for _, e := range append([]Example{{k.Call, k.OldGave, k.NewGave, k.From}}, k.More...) {
 				fmt.Fprintf(w, "    %s%s\n      %s: %s\n      %s: %s\n", e.Call, origin(e.From), r.Old, e.OldGave, r.New, e.NewGave)
 			}
@@ -105,7 +120,11 @@ func (r Report) write(w io.Writer, x Result) {
 	}
 	if x.Carried != nil {
 		k := x.Carried.Example
-		if x.Status == AfterOthers {
+		if x.Clocked && x.Status == AfterOthers {
+			fmt.Fprintf(w, "%s: differs only after earlier calls, on some inputs%s: no call differs alone\n", x.Key, undecided)
+		} else if x.Clocked {
+			fmt.Fprintf(w, "  only after earlier calls, on some more:\n")
+		} else if x.Status == AfterOthers {
 			fmt.Fprintf(w, "%s: differs only after earlier calls, on %d of %s%s: no call differs alone\n", x.Key, x.Carried.Count, inputs(x.Compared), undecided)
 		} else {
 			fmt.Fprintf(w, "  only after earlier calls, on %d more:\n", x.Carried.Count)
@@ -122,12 +141,12 @@ func (r Report) write(w io.Writer, x Result) {
 		}
 		how := "did not end within the time a call has"
 		if h.Kind == observe.TooMuch {
-			how = "held more memory than a call may"
+			how = "asked for more memory than a call may"
 		}
-		fmt.Fprintf(w, "  %s alone %s on %s, so nothing is said of them, as %s\n", side, how, inputs(h.Count), h.Call)
+		fmt.Fprintf(w, "  %s alone %s on %s, so nothing is said of them, as %s\n", side, how, on(h.Count), h.Call)
 	}
 	if x.TextOnly > 0 {
-		fmt.Fprintf(w, "  on %s the two errors say different things, which is not counted as a difference\n", inputs(x.TextOnly))
+		fmt.Fprintf(w, "  on %s the two errors say different things, which is not counted as a difference\n", on(x.TextOnly))
 	}
 	for _, n := range x.Notes {
 		fmt.Fprintf(w, "  note: %s\n", n)

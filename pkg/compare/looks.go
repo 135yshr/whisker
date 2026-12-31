@@ -2,6 +2,7 @@ package compare
 
 import (
 	"slices"
+	"time"
 
 	"github.com/135yshr/whisker/runtime/observe"
 )
@@ -73,6 +74,89 @@ func again(x, y observe.Obs) bool {
 		return outcome(o)
 	}
 	return strip(x, y) == strip(y, x)
+}
+
+// steady is again of what differs, for which what methods show counts too: where one
+// was asked both times, it gave the same.
+func (c comparison) steady(x, y observe.Obs) bool {
+	return again(x, y) && len(unsteadyAsked(x, y)) == 0
+}
+
+// unsteadyAsked are the methods, as observe.Drop names them, that gave something
+// else in y than in x, where these are the same call made twice.
+func unsteadyAsked(x, y observe.Obs) (methods []string) {
+	add := func(of, name string) {
+		if of != "" && !slices.Contains(methods, of+"."+name) {
+			methods = append(methods, of+"."+name)
+		}
+	}
+	other := func(a, b observe.Node) bool {
+		n := &nodes{}
+		n.compare(a, b)
+		return n.differ
+	}
+	var walk func(a, b []observe.Node)
+	walk = func(a, b []observe.Node) {
+		for i := range min(len(a), len(b)) {
+			l, r := a[i], b[i]
+			if l.Kind != observe.Held || r.Kind != observe.Held {
+				walk(l.Parts, r.Parts)
+				continue
+			}
+			if l.Said != nil && r.Said != nil && *l.Said != *r.Said {
+				add(l.Asked, "String")
+			}
+			for _, at := range shownBy(l, r) {
+				add(l.Asked, l.Seen[at].Of)
+			}
+		}
+	}
+	walk(x.Values, y.Values)
+	walk(unread(x.After), unread(y.After))
+	a, b := reads(x.After), reads(y.After)
+	a, b = common(a, b), common(b, a)
+	var of, name string
+	for i := range min(len(a), len(b)) {
+		if a[i].Of != "" {
+			of, name = a[i].Asked, a[i].Of
+		}
+		if other(a[i], b[i]) {
+			add(of, name)
+		}
+	}
+	return methods
+}
+
+// asked reports whether a and b hold what methods asked after the call gave.
+func asked(a, b observe.Obs) bool {
+	var in func(nodes []observe.Node) bool
+	in = func(nodes []observe.Node) bool {
+		return slices.ContainsFunc(nodes, func(n observe.Node) bool { return n.Asked != "" || in(n.Parts) })
+	}
+	return in(a.Values) || in(a.After) || in(b.Values) || in(b.After)
+}
+
+// maxVetted is how many inputs that differ are called twice more, each time by a
+// program that made no call, to find the methods that do not show the same of the
+// same value.
+const maxVetted = 5
+
+// vet makes the call of tokens so, and has the methods that show something else the
+// second time asked no more, since a value that holds when it was made, or where
+// it is, tells nothing of the version by it. It reports whether there were any.
+func (c comparison) vet(tokens []string) bool {
+	c.restart()
+	a, b, _ := c.both(tokens)
+	if c.chancy() {
+		time.Sleep(timeStep)
+	}
+	c.restart()
+	x, y, _ := c.both(tokens)
+	bad := slices.Concat(unsteadyAsked(a, x), unsteadyAsked(b, y))
+	slices.Sort(bad)
+	c.dropped.add(slices.Compact(bad))
+	c.restart()
+	return len(bad) > 0
 }
 
 func unasked(nodes []observe.Node) []observe.Node {

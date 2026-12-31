@@ -33,7 +33,11 @@ type encoder struct {
 	// unplaced leaves the addresses of variables and functions out of texts,
 	// and placed says that there were some.
 	unplaced, placed bool
-	depth, nodes     int
+	// asking says that it is what a method asked after the call gives that is
+	// read: that names no address in the memory of the program, which is another
+	// each time it runs.
+	asking       bool
+	depth, nodes int
 	// path are the pointers, maps and slices being read.
 	path map[uintptr]bool
 	// own is the path of the module compared, looks the methods by their type
@@ -69,7 +73,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return Node{Value: strconv.FormatInt(v.Int(), 10)}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		if v.Kind() == reflect.Uintptr && e.unplaced && inImage(v.Uint()) {
+		if v.Kind() == reflect.Uintptr && (e.unplaced && inImage(v.Uint()) || e.asking && inMemory(v.Uint())) {
 			e.placed = true
 			return Node{Value: "0x…"}
 		}
@@ -155,7 +159,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 		}
 		var entries []entry
 		for it := v.MapRange(); it.Next(); {
-			k := (&encoder{said: e.said, say: e.say, unplaced: e.unplaced, path: map[uintptr]bool{}, own: e.own}).encode(it.Key())
+			k := (&encoder{said: e.said, say: e.say, unplaced: e.unplaced, asking: e.asking, path: map[uintptr]bool{}, own: e.own}).encode(it.Key())
 			text, _ := json.Marshal(k)
 			entries = append(entries, entry{string(text), it.Key(), it.Value()})
 		}
@@ -235,6 +239,9 @@ func stdText(v reflect.Value) (text string, ok bool) {
 
 // text is s as it is told of.
 func (e *encoder) text(s string) string {
+	if e.asking {
+		s = withoutAddresses(s, inMemory)
+	}
 	if e.unplaced {
 		var found bool
 		s, found = unplaced(s)

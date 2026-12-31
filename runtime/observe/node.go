@@ -20,7 +20,7 @@ const (
 	// Crashed is a call that ended the program, as a stack that overflows
 	// does. The one who runs the program says so, as it says the next two.
 	Crashed = "crash"
-	// TooMuch is a call that held more memory than a run may.
+	// TooMuch is a call that asked for more memory than a run may.
 	TooMuch = "memory"
 	// Stopped is a call that did not end within the time a run has.
 	Stopped = "clock"
@@ -140,6 +140,9 @@ type Node struct {
 	// Seen are, in the answer to a Say call, what the methods of an Own value
 	// give, one Node for each, Of naming it.
 	Seen []Node `json:"z,omitempty"`
+	// Asked is, of a Held value that was asked and of what a read gave, the type it
+	// was asked of, as Drop names it before a dot and the method.
+	Asked string `json:"q,omitempty"`
 	// look is one more than the place of a Held value among those still to be
 	// asked about.
 	look int

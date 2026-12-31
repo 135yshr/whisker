@@ -451,7 +451,7 @@ difference was found, 1 when some function differs, be it only after earlier
 calls, and 2 when nothing could be
 compared, as when the functions you name are in one version alone. Where one
 version alone does not end some call within its time (as a deadlock does) or
-holds more memory than it may, nothing is said of that input, the report says
+asks for more memory than it may, nothing is said of that input, the report says
 which version and how, and if no difference was found the exit status is 2, not
 0. A difference is not a bug by itself: an upgrade is meant to change
 some things, and you decide which of these you expected.
@@ -492,8 +492,9 @@ difference.
 Each function starts in a program that has called nothing. What it gives for its
 first 100 inputs is asked again of another program, and one that gives something
 else then, as where it depends on the order of a map or of goroutines, is not
-compared. What the methods of a value show is left out of this: it has its own
-test, below. Each difference shown was seen 5 times (3 where a call does not end, and
+compared. What the methods of a value show, and what a value of the library keeps
+to itself, as when it was made, are left out of this: the first has its own test,
+below, and the second is not compared. Each difference shown was seen 5 times (3 where a call does not end, and
 20 where the clock or a random number may be read),
 each time as the only call of a new program of each version.
 
@@ -534,7 +535,10 @@ The results of a call are read before any method is asked about them. A method
 asked afterwards, `String` among them, is believed only where asking it again
 gives the same: one that follows the order of a map, panics on one side alone,
 does not end within a second or leaves a goroutine running is left out, and
-decides nothing. After one that does not end or leaves something running, both
+decides nothing. So is one that shows something else when the whole call is made
+again in a new program, as one that tells when the value was made: this is asked
+where a function first differs. An address that such a method gives is left out
+of what it says. After one that does not end or leaves something running, both
 programs are started again and no more is asked for that function. A method that
 starts a goroutine or sends or receives on a channel is not asked at all, nor
 called before or after the function compared.
@@ -616,9 +620,14 @@ them, or of stack, in one version alone is made again with 20 times as many
 steps and 8 times the stack: a slower function is not one that does not end.
 One that neither version ends is made again with 20 times the steps too, up to 3
 that still do not end, and counts where both end then.
-Only the Go of the library counts steps: what goes on elsewhere for 10 seconds,
-or holds more than 2 GiB, is left aside, and near those limits the answer can
-differ from one machine to another. A function is run no more once 3 calls took
+Only the Go of the library counts steps: what goes on elsewhere for 10 seconds is
+left aside, and so is a call that asks for more than 2 GiB of memory in all, be it
+that it lets go of most of it at once: that is the same on every machine, as how much
+it holds at a time is not. The 10 seconds are not, so where they ended a call the
+report gives no counts (`differs on some inputs`), shows no input that differed
+only after it unless there is none before, and says that one version alone did not
+end in time only where it does not when called again. Near that limit the answer can
+still differ from one machine to another. A function is run no more once 3 calls took
 those 10 seconds, and once a minute went by so in all, a call has 1 second. An interrupt removes what the command made.
 
 Each version is read on its own, at the versions of other modules that it asks

@@ -89,9 +89,11 @@ type Own struct {
 func Serve(said []string, own Own, targets map[string]Target) {
 	debug.SetMaxStack(rttesting.CallStack)
 	rt.LeaveStackToGo()
-	rttesting.WatchMemory()
 	// A time in the zone of the machine would differ from one to another.
 	time.Local = time.UTC
+	// The time zones are looked for where ZONEINFO says when one is first asked
+	// for: asking now has nothing a call sets there matter.
+	_, _ = time.LoadLocation("no/such/zone")
 	if !serve(os.Stdin, os.Stdout, os.Stderr, said, own, targets) {
 		os.Exit(1)
 	}
@@ -103,7 +105,7 @@ func serve(in io.Reader, out, errs io.Writer, said []string, own Own, targets ma
 	for _, name := range said {
 		shown[name] = true
 	}
-	asked := &asking{bad: map[string]bool{}}
+	asked := &asking{bad: map[string]bool{}, meter: newMeter()}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
 	if !sc.Scan() {
@@ -164,7 +166,9 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	steps.Give(given)
 	before := runtime.NumGoroutine()
 	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks, errs: own}
+	a.meter.start()
 	o, recv := call(t, parts[1:], e)
+	a.meter.end()
 	o.Running = !settled(before)
 	if steps.Spent() {
 		o = Obs{Kind: Slow, Running: o.Running}
@@ -188,7 +192,9 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 }
 
 // settling is how long the goroutines a call started have to end after it.
-const settling = 100 * time.Millisecond
+// A call that leaves one running ends the comparison of its function, so this is
+// waited in full but once for it, and long enough for a busy machine.
+const settling = time.Second
 
 // settled waits for them, and reports whether no more run than before.
 func settled(before int) bool {

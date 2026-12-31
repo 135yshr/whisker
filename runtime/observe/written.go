@@ -32,7 +32,8 @@ func NewWritten(r io.Reader, mark string) *Written {
 
 // Next answers what was written up to the next line of Serve's own, and what
 // that says. Of a long text only the start is kept, with how long it is and a
-// digest of all of it.
+// digest of all of it. With an error it answers the start of what was written after
+// the last such line.
 func (w *Written) Next() (wrote string, says []byte, err error) {
 	var kept bytes.Buffer
 	size, sum := 0, sha256.New()
@@ -40,7 +41,7 @@ func (w *Written) Next() (wrote string, says []byte, err error) {
 		part, err := w.r.ReadSlice('\n')
 		more := errors.Is(err, bufio.ErrBufferFull)
 		if err != nil && !more {
-			return "", nil, err
+			return string(kept.Bytes()), nil, err
 		}
 		if own, ok := bytes.CutPrefix(part, w.mark); ok && atStart {
 			says = bytes.Clone(own)

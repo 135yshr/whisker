@@ -1,0 +1,94 @@
+package observe
+
+import (
+	"math"
+	"os"
+	"runtime"
+	"runtime/metrics"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// meter ends the program once a call asked for more memory than one may. What a
+// call asks for in all is counted, whether it let go of it or not: that is the same
+// each time the call is made, where how much is held at a time depends on when
+// garbage is collected, and what is seen of it on how busy the machine is.
+type meter struct {
+	// most is how many bytes a call may ask for.
+	most uint64
+	// until is what the program may have asked for since it started once the
+	// call that is being made has.
+	until atomic.Uint64
+}
+
+const (
+	// beside is how much a program may hold more than a call may ask for, which
+	// what is asked after a call and what is kept from call to call count for.
+	beside = 1 << 30
+	// littering is how much a program may hold as a call starts before what is
+	// garbage of it is collected.
+	littering = 256 << 20
+)
+
+// newMeter is the meter of a program that rttesting.EnvTrialMemory limits, and
+// one that lets everything pass where that is not set.
+func newMeter() *meter {
+	m := &meter{}
+	m.until.Store(math.MaxUint64)
+	mib, err := strconv.ParseUint(os.Getenv(rttesting.EnvTrialMemory), 10, 32)
+	if err != nil || mib == 0 {
+		return m
+	}
+	m.most = mib << 20
+	go func() {
+		// Seen while the call runs, since what it holds then is what the
+		// machine has to have.
+		for range time.Tick(5 * time.Millisecond) {
+			if asked, held := inUse(); asked > m.until.Load() || held > m.most+beside {
+				os.Exit(rttesting.MemoryStatus)
+			}
+		}
+	}()
+	return m
+}
+
+// inUse is what the program asked for since it started, or a little less, and what
+// it holds.
+func inUse() (asked, held uint64) {
+	s := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(s)
+	return s[0].Value.Uint64(), s[1].Value.Uint64()
+}
+
+// start has the count start for a call.
+func (m *meter) start() {
+	if m.most == 0 {
+		return
+	}
+	if _, held := inUse(); held > littering {
+		runtime.GC()
+	}
+	m.until.Store(asked() + m.most)
+}
+
+// end ends the program where the call that was made asked for too much and was
+// done before that was seen. What follows is not counted.
+func (m *meter) end() {
+	if m.most == 0 {
+		return
+	}
+	if asked() > m.until.Load() {
+		os.Exit(rttesting.MemoryStatus)
+	}
+	m.until.Store(math.MaxUint64)
+}
+
+// asked is what the program asked for since it started.
+func asked() uint64 {
+	var all runtime.MemStats
+	runtime.ReadMemStats(&all)
+	return all.TotalAlloc
+}

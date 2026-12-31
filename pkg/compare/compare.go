@@ -109,6 +109,9 @@ type Result struct {
 	Carried *Carried
 	// Keeps is Func.Keeps.
 	Keeps string
+	// Clocked says that the clock ended some calls, so that how many inputs were
+	// run, and all the counts, are other ones on a slower machine.
+	Clocked bool
 	// Undecided is how many inputs ran into a limit, so that nothing is said of
 	// them.
 	Undecided int
@@ -132,6 +135,7 @@ type Halt struct {
 	Count int
 	// Call is the first of them.
 	Call string
+	args []rt.Value
 }
 
 // halted adds the input args to Halts, where one side of it alone was ended for
@@ -151,7 +155,25 @@ func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value) {
 			return
 		}
 	}
-	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args)})
+	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args), args: args})
+}
+
+// settleHalts leaves out of the Halts those of the clock whose first call, made
+// again alone, ends in time, or does not on either side.
+func (c comparison) settleHalts(r *Result) {
+	r.Halts = slices.DeleteFunc(r.Halts, func(h Halt) bool {
+		if h.Kind != observe.Stopped {
+			return false
+		}
+		c.restart()
+		a, b, _ := c.both(encode(h.args))
+		c.restart()
+		here, there := a.Kind, b.Kind
+		if h.Newer {
+			here, there = there, here
+		}
+		return here != observe.Stopped || ends(there)
+	})
 }
 
 // Kind is one way the two sides differ, with the smallest input found that
@@ -297,7 +319,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	var kept []past
 	var oldSteps, newSteps int64
 	notes := map[string]bool{}
-	ended, stopped, broken := 0, 0, ""
+	ended, stopped, broken, vetted := 0, 0, "", 0
 	// calls are those made since both sides were last started.
 	var calls [][]string
 	// An input no value could be made of on either side is not one of those
@@ -333,6 +355,17 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			out.halted(f, a, b, args)
 		}
 		verdict, said := c.judge(a, b)
+		anew := false // whether the next call is the first of a program
+		if verdict == differs && vetted < maxVetted && asked(a, b) {
+			vetted++
+			if calls = nil; !c.vet(tokens) {
+				anew = true
+			} else {
+				restarted, before, calls = true, nil, [][]string{tokens}
+				a, b, _ = c.both(tokens)
+				verdict, said = c.judge(a, b)
+			}
+		}
 		for _, n := range said {
 			notes[n] = true
 		}
@@ -348,6 +381,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			out.TextOnly++
 		case differs:
 			out.Compared++
+			if stopped > 0 && len(kinds) > 0 {
+				break // which there are after that is for the clock to say
+			}
 			out.Differing++
 			key := kindKey{a.Kind, b.Kind, shapeOf(a, b)}
 			size := len(f.written(args))
@@ -374,13 +410,15 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			if len(kept) < rerun {
 				kept = append(kept, past{restarted, args, tokens, a, b})
 			}
-			restarted = false
+			restarted = anew
 		}
 		// Each side has the steps a trial has.
 		if oldSteps >= rttesting.TrialSteps || newSteps >= rttesting.TrialSteps {
 			break
 		}
 	}
+	out.Clocked = stopped > 0
+	c.settleHalts(&out)
 	if stopped >= maxStopped {
 		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d calls were stopped, having not ended within the time a call has", maxStopped))
 	} else if ended >= maxEnded {
@@ -531,12 +569,15 @@ func outcome(o observe.Obs) string {
 	return string(text)
 }
 
-// unhidden is nodes without the digests of what they keep to themselves, which
-// is not compared.
+// unhidden is nodes without the digests of what those of the module keep to
+// themselves, which is not compared: when it was made, or a seed.
 func unhidden(nodes []observe.Node) []observe.Node {
 	out := slices.Clone(nodes)
 	for i := range out {
-		out[i].Hidden, out[i].Parts = "", unhidden(out[i].Parts)
+		if out[i].Kind == observe.Held && out[i].Own {
+			out[i].Value = ""
+		}
+		out[i].Hidden, out[i].Parts, out[i].Seen = "", unhidden(out[i].Parts), unhidden(out[i].Seen)
 	}
 	return out
 }

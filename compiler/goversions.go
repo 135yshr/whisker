@@ -472,7 +472,7 @@ func (v *GoVersion) copyModule() error {
 }
 
 const (
-	// compareMemory is how many MiB a program of compare may hold.
+	// compareMemory is how many MiB a call of compare may ask for in all.
 	compareMemory = 2048
 	// callTime is how long one call may take before the program is ended:
 	// only what counts no steps, such as Go outside the package's module,
@@ -493,8 +493,11 @@ type Observer struct {
 	run       *exec.Cmd
 	drop      func()
 	in        io.WriteCloser
-	// out and errs are what it writes to standard output and to standard error.
+	// out and errs are what it writes to standard output and to standard error,
+	// and last is what it wrote to standard error after its last answer, once errs
+	// is closed.
 	out, errs chan written
+	last      *string
 	// stopped is how long the calls ended for their time took.
 	stopped time.Duration
 }
@@ -508,14 +511,16 @@ type written struct {
 
 // writtenTo is what comes of r, in which observe.Serve starts its lines with mark,
 // but for what the program wrote as it started.
-func writtenTo(r io.Reader, mark string) chan written {
-	out := make(chan written, 1)
+// last is what it wrote after the last of those lines, once the channel is closed.
+func writtenTo(r io.Reader, mark string) (out chan written, last *string) {
+	out, last = make(chan written, 1), new(string)
 	go func() {
 		defer close(out)
 		w := observe.NewWritten(r, mark)
 		for first := true; ; first = false {
 			text, says, err := w.Next()
 			if err != nil {
+				*last = text
 				return
 			}
 			if !first {
@@ -523,7 +528,7 @@ func writtenTo(r io.Reader, mark string) chan written {
 			}
 		}
 	}()
-	return out
+	return out, last
 }
 
 // compareEnv is the environment of a program of compare, which a function may
@@ -568,7 +573,9 @@ func (o *Observer) start() error {
 	mark := "whisker-compare " + rand.Text() + ":"
 	// A write that fails is a program that ended, which the read tells.
 	_, _ = io.WriteString(in, mark+"\n")
-	o.run, o.in, o.out, o.errs = run, in, writtenTo(out, mark), writtenTo(errs, mark)
+	o.run, o.in = run, in
+	o.out, _ = writtenTo(out, mark)
+	o.errs, o.last = writtenTo(errs, mark)
 	// A call that does not end would otherwise go on after an interrupt.
 	o.drop = cleanup.Add(func() { _ = run.Process.Kill() })
 	return nil
@@ -614,13 +621,18 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 	}
 }
 
+// noMemory is what Go says as it ends a program it gets no memory for.
+var noMemory = regexp.MustCompile(`(?m)^(runtime: out of memory|fatal error: .*(out of memory|cannot allocate memory|cannot map pages))`)
+
 // ended is what the call that ended the program did.
 func (o *Observer) ended() observe.Obs {
 	o.drain()
 	err := o.run.Wait()
 	o.run = nil
 	o.drop()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == rttesting.MemoryStatus {
+	// What the machine has no memory for, or ends for it, would run on another.
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok &&
+		(exit.ExitCode() == rttesting.MemoryStatus || exit.ExitCode() == -1 || noMemory.MatchString(*o.last)) {
 		return observe.Obs{Kind: observe.TooMuch}
 	}
 	return observe.Obs{Kind: observe.Crashed}

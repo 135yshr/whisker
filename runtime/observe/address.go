@@ -32,6 +32,22 @@ var image = sync.OnceValue(func() (bounds [2]uint64) {
 // inImage reports whether n may be the address of a variable or a function.
 func inImage(n uint64) bool { return n >= image()[0] && n < image()[1] }
 
+// reach is how far from one value on the heap another may be: more than a program
+// may hold.
+const reach = 8 << 30
+
+// inHeap reports whether n may be the address of a value the program made.
+func inHeap(n uint64) bool {
+	at := uint64(uintptr(unsafe.Pointer(anywhere())))
+	return n >= at-min(at, reach) && n < at+reach
+}
+
+// anywhere is a value on the heap.
+var anywhere = sync.OnceValue(func() *[64]byte { return new([64]byte) })
+
+// inMemory reports whether n may be an address in the memory of the program.
+func inMemory(n uint64) bool { return inImage(n) || inHeap(n) }
+
 // minDigits is how many digits the address of one has at least, as fmt writes
 // it.
 const minDigits = 6
@@ -47,7 +63,7 @@ const Counted = "_counted"
 func unplaced(s string) (string, bool) {
 	out := withoutStack(s)
 	out = withoutPaths(out)
-	out = withoutAddresses(out)
+	out = withoutAddresses(out, inImage)
 	return out, out != s
 }
 
@@ -102,7 +118,9 @@ func withoutPaths(s string) string {
 	}
 }
 
-func withoutAddresses(s string) string {
+// withoutAddresses is s without the numbers fmt writes an address as for which in
+// holds.
+func withoutAddresses(s string, in func(uint64) bool) string {
 	var b strings.Builder
 	for {
 		at := strings.Index(s, "0x")
@@ -116,7 +134,7 @@ func withoutAddresses(s string) string {
 		for n < len(s) && strings.IndexByte("0123456789abcdef", s[n]) >= 0 {
 			n++
 		}
-		if v, err := strconv.ParseUint(s[:n], 16, 64); err == nil && n >= minDigits && inImage(v) {
+		if v, err := strconv.ParseUint(s[:n], 16, 64); err == nil && n >= minDigits && in(v) {
 			b.WriteString("…")
 			s = s[n:]
 		}

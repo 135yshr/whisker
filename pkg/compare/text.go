@@ -283,6 +283,9 @@ func node(n observe.Node, typed bool) string {
 		if n.Said != nil {
 			return n.Type + " that says " + quoted(*n.Said)
 		}
+		if n.Own {
+			return "<" + n.Type + ">" // what it holds is not compared
+		}
 		return "<" + n.Type + " " + n.Value + ">"
 	case observe.Opaque:
 		return "<" + n.Type + ">"

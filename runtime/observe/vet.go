@@ -46,6 +46,7 @@ type asking struct {
 	// spoiled are the methods that did not end or left a goroutine running,
 	// after which the program is no longer to be called.
 	spoiled []string
+	meter   *meter
 }
 
 // tried is what ask gives of the method key of the value recv, and false where
@@ -149,14 +150,14 @@ func (e *encoder) read(a *asking, read Read, recv reflect.Value) []Node {
 	out, ok := a.tried(recv.Type().String()+"."+read.Name, recv, func() (out []Node) {
 		defer func() {
 			if recover() != nil {
-				out = []Node{{Value: aPanic, Of: read.Name}}
+				out = []Node{{Value: aPanic, Of: read.Name, Asked: recv.Type().String()}}
 			}
 		}()
-		inner := &encoder{said: e.said, unplaced: e.unplaced, path: map[uintptr]bool{}, own: e.own, depth: depth, nodes: count}
+		inner := &encoder{said: e.said, unplaced: e.unplaced, asking: true, path: map[uintptr]bool{}, own: e.own, depth: depth, nodes: count}
 		for i, v := range reflect.ValueOf(read.Fn).Call([]reflect.Value{recv}) {
 			out = append(out, inner.encode(v))
 			if i == 0 {
-				out[0].Of = read.Name
+				out[0].Of, out[0].Asked = read.Name, recv.Type().String()
 			} else {
 				out[i].More = true
 			}
@@ -175,6 +176,7 @@ const aPanic = "a panic"
 // ask fills in what the held value p says of itself and what its methods give.
 func (e *encoder) ask(a *asking, n *Node, p pending) {
 	// A method on the pointer may be the one asked.
+	n.Asked = p.key
 	at := p.v
 	if at.Kind() != reflect.Pointer {
 		at = reflect.New(p.v.Type())
@@ -189,7 +191,7 @@ func (e *encoder) ask(a *asking, n *Node, p pending) {
 			return []Node{{Value: *said}}
 		})
 		if ok && len(out) == 1 {
-			said := e.text(out[0].Value)
+			said := e.text(withoutAddresses(out[0].Value, inMemory))
 			n.Said = &said
 		}
 	}
@@ -226,7 +228,7 @@ func (e *encoder) lookAt(name string, method reflect.Value, depth, count int) (o
 		}
 	}
 	// What is inside what it gives is not looked at in turn.
-	inner := &encoder{said: e.said, unplaced: e.unplaced, path: map[uintptr]bool{}, own: e.own, depth: depth, nodes: count}
+	inner := &encoder{said: e.said, unplaced: e.unplaced, asking: true, path: map[uintptr]bool{}, own: e.own, depth: depth, nodes: count}
 	var parts []Node
 	for _, r := range method.Call(in) {
 		parts = append(parts, inner.encode(r))
