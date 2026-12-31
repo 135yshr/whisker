@@ -121,7 +121,7 @@ func tryAndPrint(fnName string, names, typeNames []string, fn func(args ...rt.Va
 		return rt.NewUnit()
 	}
 	rt.LeaveStackToGo()
-	watchMemory()
+	WatchMemory()
 	trial := ContractTrial{Func: fnName, Outcome: TrialError}
 	seed, count, err := PropConfig()
 	if err != nil {

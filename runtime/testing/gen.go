@@ -102,6 +102,9 @@ func IntGen() Gen {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewInt(v)
 			}
+			if v, ok := named.wideInt(r); ok {
+				return rt.NewInt(v)
+			}
 			if v, ok := named.int(r); ok {
 				return rt.NewInt(v)
 			}
@@ -135,6 +138,9 @@ func UIntGen() Gen {
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewUInt(v)
+			}
+			if v, ok := named.wideInt(r); ok {
+				return rt.NewUInt(uint64(max(v, -v)))
 			}
 			if v, ok := named.uint(r); ok {
 				return rt.NewUInt(v)
@@ -172,6 +178,9 @@ func RuneGen() Gen {
 		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
+				return rt.NewRune(v)
+			}
+			if v, ok := named.wideRune(r); ok {
 				return rt.NewRune(v)
 			}
 			if v, ok := named.rune(r); ok {

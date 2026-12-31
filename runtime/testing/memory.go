@@ -14,13 +14,14 @@ import (
 // sets it.
 const EnvTrialMemory = "WHISKER_TRIAL_MEMORY"
 
-// memoryStatus is what a run that held too much ends with.
-const memoryStatus = 3
+// MemoryStatus is what a run that held too much ends with.
+const MemoryStatus = 3
 
-// watchMemory ends the run, saying so, once it holds more than EnvTrialMemory
+// WatchMemory ends the run, saying so, once it holds more than EnvTrialMemory
 // says. What is asked for at once is counted at once, touched or not, so that
-// it is seen while the function still holds it.
-func watchMemory() {
+// it is seen while the function still holds it. A trial does this, and so does
+// another program that calls a function on inputs.
+func WatchMemory() {
 	most, err := strconv.ParseUint(os.Getenv(EnvTrialMemory), 10, 32)
 	if err != nil || most == 0 {
 		return
@@ -31,7 +32,7 @@ func watchMemory() {
 			metrics.Read(held)
 			if held[0].Value.Uint64() > most<<20 {
 				fmt.Fprintf(os.Stderr, "it held more than %d MiB of memory, which a run of suggest may not\n", most)
-				os.Exit(memoryStatus)
+				os.Exit(MemoryStatus)
 			}
 		}
 	}()

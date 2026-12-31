@@ -2,6 +2,7 @@ package rttesting
 
 import (
 	"encoding/json"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -23,6 +24,10 @@ type TrialValues struct {
 	// Heads are texts that strings are built on: one whole, or followed by
 	// more, as a version is by its tail. Only `whisker suggest` sets them.
 	Heads []string `json:"heads,omitempty"`
+	// Wide has numbers of every size drawn too, and runes that are no code
+	// point, which Go holds as any other. Only `whisker compare` sets it: what
+	// it calls is Go.
+	Wide bool `json:"wide,omitempty"`
 }
 
 // special are characters that code that reads text treats apart, and one or two
@@ -42,6 +47,7 @@ type namedValues struct {
 	runes  []rune
 	ints   []int64
 	heads  []string
+	wide   bool
 	// last is the string built on a head before this one, which the next
 	// may share: the arguments of a call are made one after another.
 	last string
@@ -52,7 +58,12 @@ func readNamed(text string) *namedValues {
 	if text == "" || json.Unmarshal([]byte(text), &v) != nil {
 		return nil
 	}
-	n := &namedValues{runes: slices.Clone(v.Runes), ints: slices.Clone(v.Ints), heads: slices.Clone(v.Heads)}
+	return namedFrom(v)
+}
+
+// namedFrom is what the generators make of v.
+func namedFrom(v TrialValues) *namedValues {
+	n := &namedValues{runes: slices.Clone(v.Runes), ints: slices.Clone(v.Ints), heads: slices.Clone(v.Heads), wide: v.Wide}
 	for _, s := range v.Strings {
 		if s != "" {
 			n.pieces = append(n.pieces, s)
@@ -182,6 +193,31 @@ func (n *namedValues) uint(r *rand.Rand) (uint64, bool) {
 	}
 	v := n.ints[r.IntN(len(n.ints))] + int64(r.IntN(3)-1)
 	return uint64(v), v >= 0
+}
+
+// wideInt is a number of any size, each count of bits as likely as another, so
+// that a billion is drawn as often as ten is.
+func (n *namedValues) wideInt(r *rand.Rand) (int64, bool) {
+	if n == nil || !n.wide || r.IntN(4) != 0 {
+		return 0, false
+	}
+	v := int64(r.Uint64() >> (1 + r.IntN(63)))
+	if r.IntN(4) == 0 {
+		v = -v
+	}
+	return v, true
+}
+
+// wideRune is an int32 that is no code point, or one at the edge of them.
+func (n *namedValues) wideRune(r *rand.Rand) (rune, bool) {
+	if n == nil || !n.wide || r.IntN(8) != 0 {
+		return 0, false
+	}
+	edges := []rune{math.MinInt32, -1, 0xD800, 0xDFFF, 0x110000, math.MaxInt32}
+	if r.IntN(2) == 0 {
+		return edges[r.IntN(len(edges))], true
+	}
+	return rune(r.Uint32()), true
 }
 
 // numbered makes a string of a few numbers with one separator between them, as
