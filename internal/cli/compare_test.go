@@ -330,8 +330,9 @@ func Heavy(n int) int { return len(strings.Repeat("a", 50_000_000)) + n }
 		t.Fatal(err)
 	}
 	ran := func() bool {
+		// Both sides are built by then, so that nothing is being written.
 		found, _ := filepath.Glob(filepath.Join(tmp, "whisker-compare-run-*"))
-		return len(found) > 0
+		return len(found) > 1
 	}
 	for deadline := time.Now().Add(2 * time.Minute); !ran(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
