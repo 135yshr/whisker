@@ -9,6 +9,7 @@ import (
 	gotypes "go/types"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -308,13 +309,15 @@ type Used struct {
 	// Aside is a function that is called only before or after the one that is
 	// compared, on its receiver.
 	Aside bool
+	// Import is the package of the standard library Expr names, or "".
+	Import string
 }
 
 // observer writes the program that calls fns.
 func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string, errs ErrorNames) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n%s)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v, Errors: %s}, map[string]observe.Target{\n",
-		v.Package.Path, observePackage, errs.imports(), said, v.Module, looks, errs.expr())
+		v.Package.Path, observePackage, errs.imports()+standardImports(fns), said, v.Module, looks, errs.expr())
 	for _, f := range fns {
 		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
@@ -347,6 +350,23 @@ func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]s
 		b.WriteString("},\n")
 	}
 	b.WriteString("\t})\n}\n")
+	return b.String()
+}
+
+// standardImports are the imports of the packages the makers of fns name.
+func standardImports(fns []Observed) string {
+	paths := map[string]bool{}
+	for _, f := range fns {
+		for _, u := range f.Uses {
+			if u.Import != "" {
+				paths[u.Import] = true
+			}
+		}
+	}
+	var b strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		fmt.Fprintf(&b, "\tstd_%s %q\n", strings.ReplaceAll(path, "/", "_"), path)
+	}
 	return b.String()
 }
 

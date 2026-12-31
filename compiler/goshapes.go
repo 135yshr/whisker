@@ -382,7 +382,7 @@ func (p *planner) onlyMaker(s *compare.Shape) (string, []suggest.Type, bool) {
 	if s.Kind == compare.ShapePointer {
 		s = s.Elem
 	}
-	if s.Kind != compare.ShapeBuilt || len(s.Makers) != 1 || s.HasFields || s.Raw != nil {
+	if s.Kind != compare.ShapeBuilt || len(s.Makers) != 1 || s.HasFields || s.Raw != nil || s.Zero {
 		return "", nil, false
 	}
 	maker := s.Makers[0]
@@ -553,7 +553,8 @@ func (p *planner) ofNamed(n *gotypes.Named, depth int) (made *compare.Shape, why
 	switch u := n.Underlying().(type) {
 	case *gotypes.Struct:
 		if n.Obj().Exported() {
-			p.fields(out, u, depth)
+			// A caller can write the zero value of any type it can name.
+			out.Zero = !p.fields(out, u, depth) && n.TypeArgs().Len() == 0
 		}
 	default:
 		if n.Obj().Exported() {
@@ -563,7 +564,7 @@ func (p *planner) ofNamed(n *gotypes.Named, depth int) (made *compare.Shape, why
 			}
 		}
 	}
-	if len(out.Makers) > 0 || out.HasFields || out.Raw != nil {
+	if len(out.Makers) > 0 || out.HasFields || out.Raw != nil || out.Zero && n.Obj().Pkg() == p.older.types {
 		return out, ""
 	}
 	switch {
@@ -749,12 +750,15 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 	case metBy(iface, map[string]string{"String": "func() string"}):
 		return of(compare.ShapeStringer)
 	}
-	// What the package makes that has the methods.
+	// What the standard library has of its own interface, and what the package
+	// makes that has the methods.
 	out := &compare.Shape{Kind: compare.ShapeBuilt, Name: name}
+	out.Makers = p.standard(t, iface, depth)
+	standard := len(out.Makers)
 	scope := p.older.types.Scope()
 	for _, tn := range scope.Names() {
 		obj, ok := scope.Lookup(tn).(*gotypes.TypeName)
-		if !ok || obj.IsAlias() || len(out.Makers) >= maxMakers {
+		if !ok || obj.IsAlias() || len(out.Makers)-standard >= maxMakers {
 			continue
 		}
 		n, ok := obj.Type().(*gotypes.Named)
@@ -763,7 +767,7 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 		}
 		if shape, _ := p.shape(n, depth+1); shape != nil {
 			// One that is written field by field has no function that makes it.
-			if obj.Exported() && len(shape.Makers) == 0 && shape.HasFields && len(out.Makers) < maxMakers {
+			if obj.Exported() && len(shape.Makers) == 0 && shape.HasFields && len(out.Makers)-standard < maxMakers {
 				typ, expr := tn, "func(v lib."+tn+") lib."+tn+" { return v }"
 				if !gotypes.Implements(n, iface) {
 					typ, expr = "*"+tn, "func(v lib."+tn+") *lib."+tn+" { return &v }"
@@ -773,7 +777,7 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 			}
 			for _, m := range shape.Makers {
 				// What it gives has the methods, as itself or by its pointer.
-				if len(out.Makers) < maxMakers {
+				if len(out.Makers)-standard < maxMakers {
 					out.Makers = append(out.Makers, m)
 				}
 			}
@@ -843,4 +847,75 @@ func typeArgs(args []gotypes.Type) string {
 		out[i] = gotypes.TypeString(t, nil)
 	}
 	return "[" + strings.Join(out, ", ") + "]"
+}
+
+// standard are the values of the standard library that meet the interface t of
+// it: the exported types of the package that declares t which are written out in
+// numbers and texts.
+func (p *planner) standard(t gotypes.Type, iface *gotypes.Interface, depth int) (out []compare.Maker) {
+	named, ok := gotypes.Unalias(t).(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil || !isStandard(named.Obj().Pkg().Path()) {
+		return nil
+	}
+	of := named.Obj().Pkg()
+	// Those with the most to vary come first.
+	names := of.Scope().Names()
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(fieldCount(of, b), fieldCount(of, a)) })
+	for _, tn := range names {
+		obj, ok := of.Scope().Lookup(tn).(*gotypes.TypeName)
+		if !ok || !obj.Exported() || obj.IsAlias() || len(out) >= maxStandard {
+			continue
+		}
+		n, ok := obj.Type().(*gotypes.Named)
+		if !ok || n.TypeParams().Len() > 0 || !plainlyWritten(n) || !gotypes.Implements(n, iface) {
+			continue
+		}
+		shape, _ := p.shape(n, depth+1)
+		if shape == nil {
+			continue
+		}
+		alias := "std_" + strings.ReplaceAll(of.Path(), "/", "_")
+		name := compare.AsMaker + of.Name() + "." + tn
+		out = append(out, compare.Maker{Name: name, Params: []*compare.Shape{shape}})
+		p.used[name] = Used{Name: name, Expr: "func(v " + alias + "." + tn + ") " + alias + "." + tn + " { return v }", Import: of.Path()}
+	}
+	return out
+}
+
+// maxStandard is how many types of the standard library stand for one of its
+// interfaces.
+const maxStandard = 6
+
+// fieldCount is how many fields the type name of pkg has.
+func fieldCount(pkg *gotypes.Package, name string) int {
+	if obj, ok := pkg.Scope().Lookup(name).(*gotypes.TypeName); ok {
+		if st, ok := obj.Type().Underlying().(*gotypes.Struct); ok {
+			return st.NumFields()
+		}
+	}
+	return 0
+}
+
+// isStandard reports whether path is a package of the standard library that a
+// program may import.
+func isStandard(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return !strings.Contains(first, ".") && !strings.Contains("/"+path+"/", "/internal/")
+}
+
+// plainlyWritten reports whether a value of t is written out in numbers and
+// texts alone.
+func plainlyWritten(t gotypes.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *gotypes.Basic:
+		return u.Info()&(gotypes.IsBoolean|gotypes.IsNumeric|gotypes.IsString) != 0 && u.Info()&gotypes.IsComplex == 0
+	case *gotypes.Struct:
+		for f := range u.Fields() {
+			if _, basic := f.Type().Underlying().(*gotypes.Basic); !f.Exported() || !basic {
+				return false
+			}
+		}
+		return u.NumFields() > 0
+	}
+	return false
 }

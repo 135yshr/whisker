@@ -101,6 +101,9 @@ type Shape struct {
 	// is built from where HasFields says so.
 	Fields    []Field
 	HasFields bool
+	// Zero says that the zero value of a type that keeps its state to itself
+	// can be written, and is tried.
+	Zero bool
 	// Makers are the functions of the package that make a value.
 	Makers []Maker
 	// Raw is what a type that is a slice, a map or a number is written as,
@@ -250,6 +253,9 @@ func (m *making) draw(s *Shape, r *rand.Rand, i int) rt.Value {
 		}
 		return rt.NewList(items...)
 	case ShapeBuilt:
+		if s.Zero && (i == 0 || r.IntN(8) == 0 || len(s.Makers) == 0) {
+			return tagged(recipeStruct)
+		}
 		// What the package makes is what it is given in use, so it comes more
 		// often than what is built field by field.
 		if len(s.Makers) > 0 && (!s.HasFields && s.Raw == nil || r.IntN(4) != 0) {
@@ -280,19 +286,34 @@ func (m *making) draw(s *Shape, r *rand.Rand, i int) rt.Value {
 		if i == 0 {
 			return tagged(recipeTime)
 		}
-		return tagged(recipeTime, rt.NewInt(r.Int64N(4e9)-1e9), rt.NewInt(int64(r.IntN(2))*r.Int64N(1e9)))
+		at := []rt.Value{rt.NewInt(r.Int64N(4e9) - 1e9), rt.NewInt(int64(r.IntN(2)) * r.Int64N(1e9))}
+		if r.IntN(3) == 0 {
+			// In a zone of its own: a name a zone may have, and seconds east of UTC.
+			at = append(at, rt.NewString(zoneNames[r.IntN(len(zoneNames))]), rt.NewInt(int64(r.IntN(29)-14)*1800+int64(r.IntN(2))*int64(r.IntN(3600))))
+		}
+		return tagged(recipeTime, at...)
 	case ShapeUTC:
 		return tagged(recipeUTC)
 	case ShapeURL:
-		urls := []string{"", "http://example.com", "https://user@example.com:8080/a/b?c=d#e", "/a b", "file:///x", "//host"}
-		if r.IntN(2) == 0 {
-			return tagged(recipeURL, rt.NewString(urls[r.IntN(len(urls))]))
+		if r.IntN(3) != 0 {
+			url := urls[r.IntN(len(urls))]
+			// A mark written twice, as dots and slashes are by mistake.
+			for range r.IntN(3) {
+				if at := marksIn(url); len(at) > 0 {
+					n := at[r.IntN(len(at))]
+					url = url[:n+1] + url[n:]
+				}
+			}
+			return tagged(recipeURL, rt.NewString(url))
 		}
 		return tagged(recipeURL, m.string(r))
 	case ShapeRegexp:
 		patterns := []string{"", "a", "a*", ".", "[0-9]+", "^x$", "(a|b)+"}
 		return tagged(recipeRegexp, rt.NewString(patterns[r.IntN(len(patterns))]))
 	case ShapeBigInt:
+		if r.IntN(3) == 0 {
+			return tagged(recipeBig, rt.NewString(edgeNumbers[r.IntN(len(edgeNumbers))]))
+		}
 		return tagged(recipeBig, m.int(r))
 	case ShapeReader:
 		return tagged(recipeReader, m.string(r))
@@ -577,6 +598,9 @@ func (s *Shape) written(v rt.Value) string {
 	case ShapeFunc:
 		return "func#" + text()
 	case ShapeTime:
+		if len(rest) == 4 {
+			return "time.Unix(" + rttesting.Shown(rest[0]) + ", " + rttesting.Shown(rest[1]) + ").In(time.FixedZone(" + rttesting.Shown(rest[2]) + ", " + rttesting.Shown(rest[3]) + "))"
+		}
 		if len(rest) == 2 {
 			return "time.Unix(" + rttesting.Shown(rest[0]) + ", " + rttesting.Shown(rest[1]) + ")"
 		}
@@ -588,6 +612,11 @@ func (s *Shape) written(v rt.Value) string {
 	case ShapeRegexp:
 		return "regexp.MustCompile(" + text() + ")"
 	case ShapeBigInt:
+		if len(rest) == 1 {
+			if digits, ok := rest[0].(*rt.String); ok {
+				return "bigInt(" + rttesting.Shown(digits) + ")"
+			}
+		}
 		return "big.NewInt(" + text() + ")"
 	case ShapeReader:
 		switch {
@@ -646,4 +675,37 @@ func writtenAny(v rt.Value) string {
 		return "float64(" + rttesting.Shown(rest[1]) + ")"
 	}
 	return rttesting.Shown(rest[1])
+}
+
+// edgeNumbers are whole numbers at and beside the widths numbers are read into,
+// which no number of the language reaches past 64 bits.
+var edgeNumbers = []string{
+	"2147483647", "2147483648", "-2147483649", "4294967295", "4294967296",
+	"9223372036854775807", "9223372036854775808", "-9223372036854775809",
+	"18446744073709551615", "18446744073709551616", "-18446744073709551616",
+	"340282366920938463463374607431768211456", "100000000000000000000000000000",
+}
+
+// NumberTexts are texts that a reader of numbers is likely to get wrong: past a
+// width, and small ones that round to zero.
+var NumberTexts = append([]string{"-0", "-0.0", "-0.001", "-0.0000001", "0.5", "-0.5", "1e400", "9223372036854775808.5"}, edgeNumbers...)
+
+// zoneNames are names time zones have: letters, numbers as many zones are
+// named, one letter, and none.
+var zoneNames = []string{"", "UTC", "GMT", "JST", "CET", "A", "z", "+09", "-03", "+0530", "-00", "UTC+9", "Local", "a/b c"}
+
+// urls have the parts what reads a URL treats by themselves.
+var urls = []string{
+	"", "http://example.com", "https://user@example.com:8080/a/b?c=d#e", "/a b", "file:///x", "//host",
+	"HTTP://User@Www.Example.COM.:80/A/./b/../c/?z=1&a=2&a=1#", "https://[::1]:443/%7ea%2fb?q=%20+x", "http://127.0.0.1/index.html",
+}
+
+// marksIn are where the ASCII punctuation of s is.
+func marksIn(s string) (at []int) {
+	for n := range len(s) {
+		if strings.IndexByte(".,/:?&=#@-_%+;", s[n]) >= 0 {
+			at = append(at, n)
+		}
+	}
+	return at
 }

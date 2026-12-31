@@ -144,12 +144,15 @@ func (s *Seeds) readme(text, name string) {
 func (s *Seeds) file(f *goast.File, file string) {
 	for _, d := range f.Decls {
 		scope := &seedScope{file: file, locals: map[string]goast.Expr{}}
-		// The names given once are read through.
+		// The names given once are read through, and one given again is, in
+		// a call, what it was given last before it.
+		latest := map[string]goast.Expr{}
 		given := func(names []*goast.Ident, values []goast.Expr) {
 			if len(names) != len(values) {
 				return
 			}
 			for i, n := range names {
+				latest[n.Name] = values[i]
 				if _, again := scope.locals[n.Name]; again {
 					scope.locals[n.Name] = nil
 				} else {
@@ -172,7 +175,15 @@ func (s *Seeds) file(f *goast.File, file string) {
 			case *goast.BasicLit:
 				s.literals = append(s.literals, seedExpr{n, scope})
 			case *goast.CallExpr:
-				call := seedCall{args: n.Args, scope: scope}
+				args := slices.Clone(n.Args)
+				for i, a := range args {
+					if id, ok := a.(*goast.Ident); ok {
+						if v, known := scope.locals[id.Name]; known && v == nil {
+							args[i] = latest[id.Name]
+						}
+					}
+				}
+				call := seedCall{args: args, scope: scope}
 				callee := n.Fun
 				if i, ok := callee.(*goast.IndexExpr); ok {
 					callee = i.X
@@ -183,6 +194,10 @@ func (s *Seeds) file(f *goast.File, file string) {
 					name = fun.Name
 				case *goast.SelectorExpr:
 					name, call.on = fun.Sel.Name, fun.X
+				}
+				// json.Unmarshal calls the UnmarshalJSON of what it is given.
+				if from, ok := call.on.(*goast.Ident); ok && from.Name == "json" && name == "Unmarshal" && len(n.Args) == 2 {
+					s.calls["UnmarshalJSON"] = append(s.calls["UnmarshalJSON"], seedCall{on: n.Args[1], args: args[:1], scope: scope})
 				}
 				if name != "" {
 					s.calls[name] = append(s.calls[name], call)

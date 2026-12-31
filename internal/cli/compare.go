@@ -20,7 +20,9 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
+	"github.com/135yshr/whisker/runtime/rt"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -322,10 +324,28 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	slices.Sort(literals)
 	c.f.Values = compiler.InputValues(named, slices.Compact(literals))
 	c.f.Values.Wide = true
+	changed := compiler.ChangedTexts(older.version, newer.version)
+	c.f.Values.Strings = slices.Concat(c.f.Values.Strings, compare.NumberTexts, changed)
 	c.f.Seeds = append(older.seeds.For(call, older.label), newer.seeds.For(call, newer.label)...)
+	c.f.Seeds = append(c.f.Seeds, textSeeds(c.f, changed)...)
 	c.f.Flags = compiler.Flags(older.version, newer.version, key, call)
 	c.f.Alphabet = compiler.Alphabet(named)
 	return c, nil
+}
+
+// textSeeds give each text that is written as it is each of the texts.
+func textSeeds(f compare.Func, texts []string) (out []compare.Seed) {
+	for n, p := range f.Params {
+		if p.Kind != suggest.String || n < len(f.Shapes) && f.Shapes[n] != nil {
+			continue
+		}
+		for _, text := range texts {
+			args := make([]rt.Value, len(f.Params))
+			args[n] = rt.NewString(text)
+			out = append(out, compare.Seed{Args: args, From: "a text one version alone names"})
+		}
+	}
+	return out
 }
 
 // own are the functions of runs that the call is of.

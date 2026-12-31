@@ -532,7 +532,10 @@ that decides what it gives by what it is given. A value of a type of the library
 is made by the library's own functions (up to 3 of them), and field by field
 where all its fields are exported, which gives values no function of the library
 may make: the report shows how each was made, so you can tell whether a program
-of yours could have. A type parameter is given a type such as `string` or `int`
+of yours could have. The zero value of an exported type that keeps its state to
+itself is tried too, since a caller can write it. An interface of the standard
+library that the above does not name is also given that package's own types
+which are written in numbers and texts, as `color.RGBA` is for `color.Color`. A type parameter is given a type such as `string` or `int`
 that satisfies its constraint; one whose constraint asks for methods is not
 tried. A method is not called on nil. Where a parameter cannot be made, the
 report names it and says why. The receiver, and each pointer, slice or map
@@ -559,7 +562,8 @@ functions in turn is not found.
 
 **The tests and documents of the module are read for inputs**, of both
 versions: what its `_test.go` files call the function with, the rows of their
-table tests, and the Go blocks of its README. They are parsed, and never run.
+table tests, and the Go blocks of its README. They are parsed, and never run. What a test
+gives `json.Unmarshal` is given to the `UnmarshalJSON` it calls.
 A fix usually comes with a test of the case it fixes, so this finds differences
 that no generated input reaches, and it says more of what the authors meant to
 change than of what they changed by mistake. About a third of the inputs are
@@ -571,7 +575,11 @@ in the module's README.md at v1.1.0]`; one that says nothing was generated.
 
 The inputs are built as those of [`suggest`](#candidate-contracts-for-a-go-library),
 on the texts and numbers both versions name, with numbers of every size
-and runes that are no character, which Go takes as any other. A number
+and runes that are no character, which Go takes as any other. Also tried are
+numbers at and past the widths they are read into (in texts and as `*big.Int`),
+small negative ones that round to zero, the texts that the source of one version
+names and the other does not, times in zones of their own, and texts of many
+lines of which a few are changed. A number
 parameter is also given the package's constants of its type, alone and OR'd
 together; a text is now and then made of the characters the code compares with,
 one after another; and now and then values are set by one another, as an index
