@@ -83,6 +83,17 @@ func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target
 // answer makes the call of one line.
 func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	parts := strings.Split(line, "\t")
+	given, asked := int64(rttesting.TrialInputSteps), false
+	stack := rttesting.CallStack
+	for {
+		if name, long := strings.CutPrefix(parts[0], Long); long {
+			parts[0], given, stack = name, given*LongTimes, LongStack
+		} else if name, say := strings.CutPrefix(parts[0], Say); say {
+			parts[0], asked = name, true
+		} else {
+			break
+		}
+	}
 	t, ok := targets[parts[0]]
 	if !ok {
 		return Obs{Kind: Broken, Text: "no function " + parts[0]}
@@ -90,17 +101,18 @@ func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	if len(parts)-1 != t.values() {
 		return Obs{Kind: Broken, Text: fmt.Sprintf("%s takes %d values, got %d", parts[0], t.values(), len(parts)-1)}
 	}
-	steps.Give(rttesting.TrialInputSteps)
-	o := call(t, parts[1:], said)
+	debug.SetMaxStack(stack)
+	steps.Give(given)
+	o := call(t, parts[1:], &encoder{said: said, say: asked, path: map[uintptr]bool{}})
 	if steps.Spent() {
 		o = Obs{Kind: Slow}
 	}
-	o.Steps = rttesting.TrialInputSteps - steps.Left()
+	o.Steps = given - steps.Left()
 	steps.Give(math.MaxInt64 / 2)
 	return bounded(o)
 }
 
-func call(t Target, tokens []string, said map[string]bool) (o Obs) {
+func call(t Target, tokens []string, e *encoder) (o Obs) {
 	fn := reflect.ValueOf(t.Fn)
 	ft := fn.Type()
 	var in []reflect.Value
@@ -141,20 +153,27 @@ func call(t Target, tokens []string, said map[string]bool) (o Obs) {
 		}
 	}()
 	results := fn.Call(in)
-	if n := len(results); n > 0 && ft.Out(n-1).Implements(errorType) {
-		last := results[n-1]
-		if !isNil(last) {
-			return Obs{Kind: Failed, Text: errorText(last.Interface().(error))}
+	o = Obs{Kind: OK}
+	// Only error itself is the error of a call: a value of a type that has the
+	// method is a result like any other.
+	if n := len(results); n > 0 && ft.Out(n-1) == errorType {
+		if last := results[n-1]; !isNil(last) {
+			// What is given beside it is compared too.
+			o = Obs{Kind: Failed, Text: errorText(last.Interface().(error))}
 		}
 		results = results[:n-1]
+		if o.Kind == Failed {
+			for _, r := range results {
+				o.Values = append(o.Values, e.encode(r))
+			}
+			return o
+		}
 	}
 	// A function with nothing to give is called for what it does to what it is
 	// given: that is its result.
 	if len(results) == 0 {
 		results = operands
 	}
-	e := &encoder{said: said, path: map[uintptr]bool{}}
-	o = Obs{Kind: OK}
 	for _, r := range results {
 		o.Values = append(o.Values, e.encode(r))
 	}

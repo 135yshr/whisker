@@ -28,6 +28,25 @@ const (
 	Broken = "broken"
 )
 
+// How a call is to be made: each of these is written before the name of the
+// function in the line of a call.
+const (
+	// Long gives the call LongTimes the steps and the stack, to tell a call
+	// that does not end from one that is slower.
+	Long = "+"
+	// Say has the String of a value that keeps its state to itself asked,
+	// where it is known to have no side effect. It may cost much more than
+	// the call, so it is asked only where the digests of two differ.
+	Say = "?"
+)
+
+// LongTimes is how many times the steps of an input a Long call has, and
+// LongStack the most stack it may use.
+const (
+	LongTimes = 20
+	LongStack = 512 << 20
+)
+
 // Obs is what one call did.
 type Obs struct {
 	Kind   string `json:"k"`
@@ -73,4 +92,12 @@ type Node struct {
 	Parts  []Node   `json:"c,omitempty"`
 	Layout string   `json:"l,omitempty"`
 	Said   *string  `json:"s,omitempty"`
+	// Sayable says that a Say call would ask the value's String.
+	Sayable bool `json:"a,omitempty"`
+	// Hidden is a digest of a Struct that has fields it keeps to itself.
+	Hidden string `json:"h,omitempty"`
+	// Empty says that a slice or a map with nothing in it is nil, and Negative
+	// that a zero is -0: neither is counted as a difference.
+	Empty    bool `json:"e,omitempty"`
+	Negative bool `json:"m,omitempty"`
 }

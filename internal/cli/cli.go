@@ -780,7 +780,8 @@ Flags:
   -prop-count n    Run each function on n inputs (default 10000)
 
 Exit status: 0 no difference was found, 1 some function differs, 2 nothing could
-be compared or the command line asks for no comparison.
+be compared (as when the functions named are in one version alone) or the command
+line asks for no comparison.
 
 Examples:
   whisker compare golang.org/x/mod/semver v0.20.0 v0.30.0

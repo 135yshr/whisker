@@ -1,16 +1,19 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/compare"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -76,6 +79,9 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 	if first, _, _ := strings.Cut(out.path, "/"); !strings.Contains(first, ".") {
 		return out, fmt.Errorf("error: %s is not a package of a module, so it has no versions", out.path)
 	}
+	if out.older == "" || out.newer == "" {
+		return out, errors.New("error: a version is empty: name each as a go.mod does, as v1.2.0")
+	}
 	if strings.Contains(out.path, "@") {
 		return out, fmt.Errorf("error: name the versions after the path, not in it: %s", out.path)
 	}
@@ -83,6 +89,7 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 }
 
 func runCompareCommand(args []string) {
+	cleanup.OnInterrupt()
 	os.Exit(compareStatus(os.Stdout, errOut, args))
 }
 
@@ -124,19 +131,19 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 	}
 	// Each version is read on its own, not through a go.mod of where the
 	// command runs, which holds one of them at most.
-	dir, err := os.MkdirTemp("", "whisker-compare-*")
+	dir, remove, err := cleanup.MkdirTemp("whisker-compare-*")
 	if err != nil {
 		return false, fmt.Errorf("error: Cannot create a directory to read in: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	src := filepath.Join(dir, "compare"+dialect.Whisker.Ext)
 
-	older, err := readSide(src, a.path, a.older)
+	older, err := readSide(notes, src, a.path, a.older)
 	if err != nil {
 		return false, err
 	}
 	defer older.version.Close()
-	newer, err := readSide(src, a.path, a.newer)
+	newer, err := readSide(notes, src, a.path, a.newer)
 	if err != nil {
 		return false, err
 	}
@@ -179,22 +186,24 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 		}
 	}
 	if len(run) > 0 {
-		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count})
+		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count}, progress(notes))
 		if err != nil {
 			return false, err
 		}
 		result.Results = append(result.Results, results...)
 	}
 	result.Write(out)
-	if !result.Compared() && len(result.OldOnly)+len(result.NewOnly) == 0 {
+	if !result.Compared() {
 		return false, fmt.Errorf("error: nothing of %s could be compared", a.path)
 	}
 	return result.Differs(), nil
 }
 
 // readSide reads the package path at version, as a program at src would.
-func readSide(src, path, version string) (comparedSide, error) {
-	v, err := compiler.New(nil).ReadGoVersion(src, path, version)
+func readSide(notes io.Writer, src, path, version string) (comparedSide, error) {
+	c := compiler.New(nil)
+	c.SetOutput(os.Stdout, &withoutNoise{w: notes})
+	v, err := c.ReadGoVersion(src, path, version)
 	if err != nil {
 		return comparedSide{}, fmt.Errorf("error: Cannot read %s at %s: %s", path, version, strings.TrimPrefix(err.Error(), "error: "))
 	}
@@ -306,7 +315,7 @@ func sharedMaker(older, newer comparedSide, typ string) (suggest.Func, bool) {
 }
 
 // runCompared builds both sides and runs the functions of run on them.
-func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.Options) ([]compare.Result, error) {
+func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.Options, at func(i, n int, key string)) ([]compare.Result, error) {
 	var observed []compiler.Observed
 	var keys []string
 	for _, c := range run {
@@ -328,8 +337,10 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	defer newerRun.Close()
 	out := make([]compare.Result, len(run))
 	for i, c := range run {
+		at(i, len(run), c.f.Key)
 		out[i] = compare.Run(c.f, olderRun, newerRun, opt)
 	}
+	at(len(run), len(run), "")
 	return out, nil
 }
 
@@ -343,4 +354,51 @@ func observe(v *compiler.GoVersion, fns []compiler.Observed, said []string) (*co
 		return nil, err
 	}
 	return compiler.NewObserver(bin)
+}
+
+// progress answers what says which function is being run: one line that is
+// written over, where notes is a terminal, and nothing anywhere else.
+func progress(notes io.Writer) func(i, n int, key string) {
+	f, ok := notes.(*os.File)
+	if ok {
+		info, err := f.Stat()
+		ok = err == nil && info.Mode()&os.ModeCharDevice != 0
+	}
+	return func(i, n int, key string) {
+		switch {
+		case !ok:
+		case i == n:
+			fmt.Fprint(notes, "\r\x1b[K")
+		default:
+			fmt.Fprintf(notes, "\r\x1b[Kcomparing %d of %d: %s", i+1, n, key)
+		}
+	}
+}
+
+// noise are the lines the go command writes of the modules it fetches and
+// takes, which say nothing of what compare was asked.
+var noise = regexp.MustCompile(`^go: (found|added|finding|downloading|upgraded|downgraded|removed) `)
+
+// withoutNoise writes to w the lines it is given that are not noise. A line is
+// written once it ends.
+type withoutNoise struct {
+	w    io.Writer
+	rest []byte
+}
+
+func (n *withoutNoise) Write(p []byte) (int, error) {
+	n.rest = append(n.rest, p...)
+	for {
+		i := bytes.IndexByte(n.rest, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		line := n.rest[:i+1]
+		n.rest = n.rest[i+1:]
+		if !noise.Match(line) {
+			if _, err := n.w.Write(line); err != nil {
+				return 0, err
+			}
+		}
+	}
 }

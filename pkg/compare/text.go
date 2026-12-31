@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -95,11 +96,19 @@ func did(o observe.Obs, typed bool) string {
 		}
 		return strings.Join(parts, ", ")
 	case observe.Failed:
-		return "the error " + quoted(unaddressed(o.Text))
+		said := "the error " + quoted(unaddressed(o.Text))
+		if len(o.Values) == 0 {
+			return said
+		}
+		parts := make([]string, len(o.Values))
+		for i, n := range o.Values {
+			parts[i] = node(n, typed)
+		}
+		return strings.Join(parts, ", ") + " and " + said
 	case observe.Panicked:
 		return "a panic: " + strings.ReplaceAll(unaddressed(o.Text), "\n", " ")
 	case observe.Slow:
-		return "no end within the steps a run has"
+		return fmt.Sprintf("no end within %d steps", observe.LongTimes*rttesting.TrialInputSteps)
 	case observe.Crashed:
 		return "the end of the program"
 	case observe.Unmade:

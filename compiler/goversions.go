@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -279,18 +280,20 @@ const (
 // program again after a call that ended it. Close it.
 type Observer struct {
 	bin, home string
+	remove    func()
 	run       *exec.Cmd
+	drop      func()
 	in        io.WriteCloser
 	lines     chan string
 }
 
 // NewObserver is the Observer of the program bin.
 func NewObserver(bin string) (*Observer, error) {
-	home, err := os.MkdirTemp("", "whisker-compare-run-*")
+	home, remove, err := cleanup.MkdirTemp("whisker-compare-run-*")
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create a directory to run in: %w", err)
 	}
-	return &Observer{bin: bin, home: home}, nil
+	return &Observer{bin: bin, home: home, remove: remove}, nil
 }
 
 func (o *Observer) start() error {
@@ -320,17 +323,20 @@ func (o *Observer) start() error {
 		close(lines)
 	}()
 	o.run, o.in, o.lines = run, in, lines
+	// A call that does not end would otherwise go on after an interrupt.
+	o.drop = cleanup.Add(func() { _ = run.Process.Kill() })
 	return nil
 }
 
-// Call makes the call of the function key with tokens (see observe.Serve).
-func (o *Observer) Call(key string, tokens []string) observe.Obs {
+// Call makes the call of the function key with tokens, how being
+// observe.Long, observe.Say, both or neither (see observe.Serve).
+func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 	if o.run == nil {
 		if err := o.start(); err != nil {
 			return observe.Obs{Kind: observe.Broken, Text: "the program could not start: " + err.Error()}
 		}
 	}
-	line := strings.Join(append([]string{key}, tokens...), "\t") + "\n"
+	line := strings.Join(append([]string{how + key}, tokens...), "\t") + "\n"
 	// A write that fails is a program that ended, which the read tells.
 	_, _ = io.WriteString(o.in, line)
 	clock := time.NewTimer(callTime)
@@ -355,6 +361,7 @@ func (o *Observer) Call(key string, tokens []string) observe.Obs {
 func (o *Observer) ended() observe.Obs {
 	err := o.run.Wait()
 	o.run = nil
+	o.drop()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == rttesting.MemoryStatus {
 		return observe.Obs{Kind: observe.TooMuch}
 	}
@@ -370,10 +377,11 @@ func (o *Observer) stop() {
 	}
 	_ = o.run.Wait()
 	o.run = nil
+	o.drop()
 }
 
 // Close ends the program.
 func (o *Observer) Close() {
 	o.stop()
-	_ = os.RemoveAll(o.home)
+	o.remove()
 }

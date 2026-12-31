@@ -79,9 +79,9 @@ func TestWhatACallDidIsWritten(t *testing.T) {
 		want   string
 	}{
 		"nan":    {nil, `{"k":"ok","v":[{"v":"NaN"}]}`},
-		"zero":   {nil, `{"k":"ok","v":[{"v":"0"}]}`},
+		"zero":   {nil, `{"k":"ok","v":[{"v":"0","m":true}]}`},
 		"text":   {[]string{`"a\xff"`}, `{"k":"ok","v":[{"v":"\"a\\xff\""}]}`},
-		"fail":   {[]string{`3`}, `{"k":"error","t":"no"}`},
+		"fail":   {[]string{`3`}, `{"k":"error","v":[{"v":"0"}],"t":"no"}`},
 		"panic":  {nil, `{"k":"panic","t":"boom"}`},
 		"unmade": {[]string{`""`}, `{"k":"unmade","t":"error"}`},
 		"add":    {[]string{`1`, `2`}, ""},
@@ -104,7 +104,7 @@ func TestWhatACallDidIsWritten(t *testing.T) {
 	if strings.Join(r.Names, " ") != "Name Items Err Next Do" || r.Parts[2].Kind != Error || r.Parts[4].Kind != Opaque {
 		t.Errorf("record: %+v", r)
 	}
-	said := observed(t, targets, []string{"github.com/135yshr/whisker/runtime/observe.secret"}, "secret").Values[0]
+	said := observed(t, targets, []string{"github.com/135yshr/whisker/runtime/observe.secret"}, Say+"secret").Values[0]
 	unsaid := observed(t, targets, nil, "secret").Values[0]
 	if said.Kind != Held || said.Said == nil || *said.Said != "secret 3" || unsaid.Said != nil || unsaid.Value == "" || unsaid.Value != said.Value {
 		t.Errorf("held: %+v and %+v", said, unsaid)
@@ -114,5 +114,53 @@ func TestWhatACallDidIsWritten(t *testing.T) {
 	}
 	if o := observed(t, targets, nil, "long"); o.Values[0].Kind != Big {
 		t.Errorf("long: %s", o.Kind)
+	}
+}
+
+type code int
+
+func (c code) Error() string { return "code" }
+
+type mixed struct {
+	Name string
+	hid  int
+}
+
+// Only error itself is the error of a call, what is given beside one is
+// written, and so is what is not counted as a difference.
+//
+// Not parallel: the steps of a call are counted by the process.
+func TestWhatIsNotAnErrorAndWhatIsNotCompared(t *testing.T) {
+	targets := map[string]Target{
+		"code":    {Fn: func() code { return 3 }},
+		"boxed":   {Fn: func() any { return code(3) }},
+		"partial": {Fn: func() (int, error) { return 7, errors.New("no") }},
+		"nil":     {Fn: func() []int { return nil }},
+		"empty":   {Fn: func() []int { return []int{} }},
+		"negzero": {Fn: func() float64 { return math.Copysign(0, -1) }},
+		"mixed":   {Fn: func() mixed { return mixed{"a", 1} }},
+		"secret":  {Fn: func() secret { return secret{3} }},
+	}
+	for name, want := range map[string]string{
+		"code":    `{"k":"ok","v":[{"v":"3"}]}`,
+		"boxed":   `{"k":"ok","v":[{"y":"observe.code","v":"3"}]}`,
+		"partial": `{"k":"error","v":[{"v":"7"}],"t":"no"}`,
+		"nil":     `{"k":"ok","v":[{"k":"list","e":true}]}`,
+		"empty":   `{"k":"ok","v":[{"k":"list"}]}`,
+		"negzero": `{"k":"ok","v":[{"v":"0","m":true}]}`,
+	} {
+		if got := written(t, observed(t, targets, nil, name)); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	if n := observed(t, targets, nil, "mixed").Values[0]; n.Hidden == "" || len(n.Parts) != 1 {
+		t.Errorf("mixed: %+v", n)
+	}
+	said := []string{"github.com/135yshr/whisker/runtime/observe.secret"}
+	if n := observed(t, targets, said, "secret").Values[0]; n.Said != nil || !n.Sayable {
+		t.Errorf("not asked: %+v", n)
+	}
+	if n := observed(t, targets, said, Say+"secret").Values[0]; n.Said == nil || *n.Said != "secret 3" {
+		t.Errorf("asked: %+v", n)
 	}
 }

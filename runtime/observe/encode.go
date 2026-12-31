@@ -26,6 +26,7 @@ const (
 // named in said.
 type encoder struct {
 	said         map[string]bool
+	say          bool
 	depth, nodes int
 	// path are the pointers, maps and slices being read.
 	path map[uintptr]bool
@@ -52,7 +53,8 @@ func (e *encoder) encode(v reflect.Value) Node {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return Node{Value: strconv.FormatUint(v.Uint(), 10)}
 	case reflect.Float32, reflect.Float64:
-		return Node{Value: floatText(v.Float())}
+		f := v.Float()
+		return Node{Value: floatText(f), Negative: f == 0 && math.Signbit(f)}
 	case reflect.Complex64, reflect.Complex128:
 		c := v.Complex()
 		return Node{Value: "(" + floatText(real(c)) + ", " + floatText(imag(c)) + "i)"}
@@ -62,10 +64,10 @@ func (e *encoder) encode(v reflect.Value) Node {
 		if v.IsNil() {
 			return Node{Kind: Nil}
 		}
-		el := v.Elem()
-		if el.Type().Implements(errorType) {
+		if v.Type() == errorType {
 			return Node{Kind: Error}
 		}
+		el := v.Elem()
 		n := e.encode(el)
 		n.Type = el.Type().String()
 		return n
@@ -89,7 +91,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 			for i := range b {
 				b[i] = byte(v.Index(i).Uint())
 			}
-			return Node{Value: strconv.Quote(string(b))}
+			return Node{Value: strconv.Quote(string(b)), Empty: v.Kind() == reflect.Slice && v.IsNil()}
 		}
 		if v.Kind() == reflect.Slice && v.Len() > 0 {
 			p := v.Pointer()
@@ -99,7 +101,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 			e.path[p] = true
 			defer delete(e.path, p)
 		}
-		out := Node{Kind: List}
+		out := Node{Kind: List, Empty: v.Kind() == reflect.Slice && v.IsNil()}
 		for i := 0; i < v.Len(); i++ {
 			if e.nodes > maxNodes {
 				return Node{Kind: Opaque, Type: v.Type().String()}
@@ -127,12 +129,12 @@ func (e *encoder) encode(v reflect.Value) Node {
 		}
 		var entries []entry
 		for it := v.MapRange(); it.Next(); {
-			k := (&encoder{said: e.said, path: map[uintptr]bool{}}).encode(it.Key())
+			k := (&encoder{said: e.said, say: e.say, path: map[uintptr]bool{}}).encode(it.Key())
 			text, _ := json.Marshal(k)
 			entries = append(entries, entry{string(text), it.Key(), it.Value()})
 		}
 		slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(a.written, b.written) })
-		out := Node{Kind: Map}
+		out := Node{Kind: Map, Empty: v.IsNil()}
 		for _, en := range entries {
 			out.Parts = append(out.Parts, Node{Kind: List, Parts: []Node{e.encode(en.key), e.encode(en.value)}})
 		}
@@ -143,6 +145,9 @@ func (e *encoder) encode(v reflect.Value) Node {
 			return e.held(v)
 		}
 		out := Node{Kind: Struct, Type: t.String()}
+		if !exportsAll(t) && v.CanInterface() {
+			out.Hidden, out.Layout = rt.HeldDigest(rt.NewOpaque("", v.Interface())), layout(t)
+		}
 		for i := range t.NumField() {
 			if t.Field(i).IsExported() {
 				out.Names = append(out.Names, t.Field(i).Name)
@@ -164,6 +169,16 @@ func holdsAll(t reflect.Type) bool {
 	return t.NumField() > 0
 }
 
+// exportsAll reports whether every field of t is exported.
+func exportsAll(t reflect.Type) bool {
+	for i := range t.NumField() {
+		if !t.Field(i).IsExported() {
+			return false
+		}
+	}
+	return true
+}
+
 // held is a value that keeps its state to itself, or a pointer to one.
 func (e *encoder) held(v reflect.Value) Node {
 	t := v.Type()
@@ -175,7 +190,8 @@ func (e *encoder) held(v reflect.Value) Node {
 	if t.Kind() == reflect.Pointer {
 		named = t.Elem()
 	}
-	if e.said[named.PkgPath()+"."+named.Name()] {
+	out.Sayable = e.said[named.PkgPath()+"."+named.Name()]
+	if out.Sayable && e.say {
 		// A method on the pointer may be the String.
 		at := v
 		if at.Kind() != reflect.Pointer {
@@ -192,7 +208,7 @@ func (e *encoder) held(v reflect.Value) Node {
 		out.Value = strings.TrimPrefix(digest, t.String()+" ")
 	}
 	out.Layout = layout(named)
-	if out.Value == "" && out.Said == nil {
+	if out.Value == "" && !out.Sayable {
 		return Node{Kind: Opaque, Type: t.String()}
 	}
 	return out

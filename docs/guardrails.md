@@ -442,26 +442,35 @@ Each function is one of these:
 
 Functions that one version alone has are listed. The exit status is 0 when no
 difference was found, 1 when some function differs, and 2 when nothing could be
-compared. A difference is not a bug by itself: an upgrade is meant to change
+compared, as when the functions you name are in one version alone. A difference is not a bug by itself: an upgrade is meant to change
 some things, and you decide which of these you expected.
 
 Values are compared, not their text: a number that is not a number is the same
-as itself, the exported fields of a struct are compared one by one (a field that
-one version alone has is noted and left out), and of an error only that there is
-one, so that another message is counted apart and is not a difference. A value
-that keeps its state to itself is compared by what its `String` says, where that
-is shown to have no side effect, and otherwise by its fields where both versions
-lay it out alike.
+as itself, and the exported fields of a struct are compared one by one (a field
+that one version alone has is noted and left out). Of what a function gives as
+an `error` only that there is one is compared, and what it gives beside the
+error is compared too; a type of the library that has an `Error` method is a
+value like any other. A value that keeps its state to itself is the same where
+both versions lay it out alike and it holds the same, and otherwise is compared
+by what its `String` says, where that is shown to have no side effect.
+
+What is seen and not counted as a difference is noted: another message of an
+error or a panic, nil where the other version gives an empty slice or map, 0
+where it gives -0, fields kept to themselves beside exported ones that differ,
+and two values that say the same and hold something else.
 
 The inputs are those of [`suggest`](#candidate-contracts-for-a-go-library),
 built on the texts and numbers both versions name, with numbers of every size
 and runes that are no character, which Go takes as any other. Each function is
 run on 10,000 of them (`-prop-count`), and the same command gives the same
 output (`-seed` makes other inputs). A function has the steps a trial of
-`suggest` has, so one that takes long is run on fewer. Only the Go of the
-library counts steps: what goes on elsewhere for 10 seconds, or holds more than
-2 GiB, is left aside, and near those limits the answer can differ from one
-machine to another.
+`suggest` has, so one that takes long is run on fewer. A call that runs out of
+them, or of stack, in one version alone is made again with 20 times as many
+steps and 8 times the stack: a slower function is not one that does not end.
+Only the Go of the library counts steps: what goes on elsewhere for 10 seconds,
+or holds more than 2 GiB, is left aside, and near those limits the answer can
+differ from one machine to another. A function is run no more once 3 calls took
+those 10 seconds. An interrupt removes what the command made.
 
 Each version is read on its own, at the versions of other modules that it asks
 for itself: the `go.mod` of your module is not read, so what your build would

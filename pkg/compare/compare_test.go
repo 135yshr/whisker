@@ -13,7 +13,7 @@ import (
 // side answers a call as its function says.
 type side func(tokens []string) observe.Obs
 
-func (s side) Call(_ string, tokens []string) observe.Obs { return s(tokens) }
+func (s side) Call(_, _ string, tokens []string) observe.Obs { return s(tokens) }
 
 func gives(values ...observe.Node) observe.Obs {
 	return observe.Obs{Kind: observe.OK, Values: values}
@@ -58,7 +58,7 @@ func TestWhatIsTheSameAndWhatDiffers(t *testing.T) {
 		"ended by the clock":          {gives(), observe.Obs{Kind: observe.Stopped}, NotCompared, false, ""},
 		"too much memory":             {observe.Obs{Kind: observe.TooMuch}, gives(), NotCompared, false, ""},
 		"held, saying alike":          {gives(held("#1", "a", said("x"))), gives(held("#2", "b", said("x"))), Same, false, ""},
-		"held, saying otherwise":      {gives(held("#1", "a", said("x"))), gives(held("#1", "a", said("y"))), Differs, false, ""},
+		"held, saying otherwise":      {gives(held("#1", "a", said("x"))), gives(held("#2", "a", said("y"))), Differs, false, ""},
 		"held, laid out alike":        {gives(held("#1", "a", nil)), gives(held("#2", "a", nil)), Differs, false, ""},
 		"held, laid out differently":  {gives(held("#1", "a", nil)), gives(held("#2", "b", nil)), NotCompared, false, "laid out differently"},
 		"a field more":                {gives(record([]string{"A"}, scalar("1"))), gives(record([]string{"A", "B"}, scalar("1"), scalar("2"))), Same, false, "the field B of lib.R is in the newer one alone"},
@@ -115,7 +115,7 @@ func TestAProgramThatKeepsEndingIsRunNoMore(t *testing.T) {
 		calls++
 		return observe.Obs{Kind: observe.Crashed}
 	}), opt)
-	if got.Status != Differs || got.Differing != maxEnded || calls > 2*maxEnded || len(got.Notes) != 1 {
+	if got.Status != Differs || got.Differing != maxEnded || calls > 3*maxEnded || len(got.Notes) != 1 {
 		t.Errorf("%d calls: %+v", calls, got)
 	}
 }
@@ -184,3 +184,87 @@ func TestAnAddressIsNotShown(t *testing.T) {
 		t.Errorf("%q", k.NewGave)
 	}
 }
+
+// A call that only one side does not end is made again with more, and is a
+// difference only where it still does not end.
+func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
+	t.Parallel()
+	slower := how(func(how string) observe.Obs {
+		if strings.Contains(how, observe.Long) {
+			return gives(scalar("1"))
+		}
+		return observe.Obs{Kind: observe.Slow}
+	})
+	if got := Run(textFunc(), always(gives(scalar("1"))), slower, opt); got.Status != Same || got.Compared != opt.Count {
+		t.Errorf("slower: %+v", got)
+	}
+	for _, kind := range []string{observe.Slow, observe.Crashed} {
+		got := Run(textFunc(), always(gives(scalar("1"))), always(observe.Obs{Kind: kind}), opt)
+		if got.Status != Differs {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+	var out bytes.Buffer
+	Report{Old: "v1", New: "v2", Results: []Result{Run(textFunc(), always(gives()), always(observe.Obs{Kind: observe.Slow}), opt)}}.Write(&out)
+	if want := "v2 did not end within 20000000 steps where v1 returns"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q in:\n%s", want, out.String())
+	}
+}
+
+func TestAFunctionTheClockStopsIsRunNoMore(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	got := Run(textFunc(), always(gives()), side(func([]string) observe.Obs {
+		calls++
+		return observe.Obs{Kind: observe.Stopped}
+	}), opt)
+	if calls != maxStopped || got.Status != NotCompared || !strings.Contains(strings.Join(got.Notes, "\n"), "calls were stopped") {
+		t.Errorf("%d calls: %+v", calls, got)
+	}
+}
+
+// What a value says is asked only where the digests of two do not show them
+// equal.
+func TestWhatAValueSaysIsAskedOnlyWhereDigestsDiffer(t *testing.T) {
+	t.Parallel()
+	held := func(digest, text string) how {
+		return func(h string) observe.Obs {
+			n := observe.Node{Kind: observe.Held, Type: "lib.T", Value: digest, Layout: "a", Sayable: true}
+			if strings.Contains(h, observe.Say) {
+				n.Said = &text
+			}
+			return gives(n)
+		}
+	}
+	asked := false
+	equal := how(func(h string) observe.Obs {
+		asked = asked || strings.Contains(h, observe.Say)
+		return held("#1", "x")(h)
+	})
+	if got := Run(textFunc(), equal, equal, opt); got.Status != Same || asked {
+		t.Errorf("equal: asked %v, %+v", asked, got)
+	}
+	if got := Run(textFunc(), held("#1", "x"), held("#2", "y"), opt); got.Status != Differs || got.Kinds[0].NewGave != `lib.T that says "y"` {
+		t.Errorf("saying otherwise: %+v", got)
+	}
+	got := Run(textFunc(), held("#1", "x"), held("#2", "x"), opt)
+	if got.Status != Same || !strings.Contains(strings.Join(got.Notes, "\n"), "holds something else") {
+		t.Errorf("saying alike: %+v", got)
+	}
+}
+
+func TestWhatIsGivenBesideAnErrorIsCompared(t *testing.T) {
+	t.Parallel()
+	failed := func(v string) side {
+		return always(observe.Obs{Kind: observe.Failed, Text: "no", Values: []observe.Node{scalar(v)}})
+	}
+	got := Run(textFunc(), failed("0"), failed("-1"), opt)
+	if got.Status != Differs || got.Kinds[0].NewGave != `-1 and the error "no"` {
+		t.Errorf("%+v", got)
+	}
+}
+
+// how answers a call by the way it is made.
+type how func(how string) observe.Obs
+
+func (h how) Call(way, _ string, _ []string) observe.Obs { return h(way) }

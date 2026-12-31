@@ -18,8 +18,9 @@ import (
 // Side is one of the two builds.
 type Side interface {
 	// Call makes the call of the function key with the values written in
-	// tokens (see observe.Serve).
-	Call(key string, tokens []string) observe.Obs
+	// tokens (see observe.Serve), how being observe.Long, observe.Say, both or
+	// neither.
+	Call(how, key string, tokens []string) observe.Obs
 }
 
 // Operand is what one parameter of a function is given: a value written in the
@@ -100,8 +101,9 @@ const (
 	// maxKinds is how many ways of differing are shown.
 	maxKinds = 3
 	// maxEnded is how many inputs may end a program, or run into a limit that
-	// ends it, before the function is run no more.
-	maxEnded = 20
+	// ends it, before the function is run no more, and maxStopped how many may
+	// be stopped by the clock, each of which takes seconds.
+	maxEnded, maxStopped = 20, 3
 	// rerun is how many inputs are run again, to see that each side gives the
 	// same each time, and confirm how many times a differing input is.
 	rerun, confirm = 100, 3
@@ -150,20 +152,23 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	var kept []past
 	var oldSteps, newSteps int64
 	notes := map[string]bool{}
-	ended, broken := 0, ""
+	ended, stopped, broken := 0, 0, ""
 	// An input no value could be made of on either side is not one of those
 	// asked for.
-	for run, made := 0, 0; run < count && made < count*attempts && ended < maxEnded; made++ {
+	for run, made := 0, 0; run < count && made < count*attempts && ended < maxEnded && stopped < maxStopped; made++ {
 		args := in.Next()
 		if !f.fits(args) {
 			continue
 		}
 		run++
 		tokens := encode(args)
-		a, b := older.Call(f.Key, tokens), newer.Call(f.Key, tokens)
-		oldSteps, newSteps = oldSteps+a.Steps, newSteps+b.Steps
+		a, b, steps := c.both(tokens)
+		oldSteps, newSteps = oldSteps+steps[0], newSteps+steps[1]
 		if ends(a.Kind) || ends(b.Kind) {
 			ended++
+		}
+		if a.Kind == observe.Stopped || b.Kind == observe.Stopped {
+			stopped++
 		}
 		if a.Kind == observe.Broken || b.Kind == observe.Broken {
 			broken = a.Text + b.Text
@@ -204,7 +209,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			break
 		}
 	}
-	if ended >= maxEnded {
+	if stopped >= maxStopped {
+		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d calls were stopped, having not ended within the time a call has", maxStopped))
+	} else if ended >= maxEnded {
 		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d inputs ended the program or ran into a limit", maxEnded))
 	}
 	if why := c.unsteady(kept); why != "" {
@@ -237,19 +244,52 @@ func ends(kind string) bool {
 	return kind == observe.Crashed || kind == observe.TooMuch || kind == observe.Stopped
 }
 
+// both makes one call on each side, and answers what each did and the steps
+// each made at first. Where one side alone runs out of steps or of stack, it is
+// called again with more: only a call that still does not end differs from one
+// that does. Where values that keep their state to themselves differ, both are
+// called again to ask what they say.
+func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
+	a, b = c.older.Call("", c.f.Key, tokens), c.newer.Call("", c.f.Key, tokens)
+	steps = [2]int64{a.Steps, b.Steps}
+	more := ""
+	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
+	switch {
+	case out(a) && !out(b):
+		a, more = c.older.Call(observe.Long, c.f.Key, tokens), observe.Long
+	case out(b) && !out(a):
+		b, more = c.newer.Call(observe.Long, c.f.Key, tokens), observe.Long
+	}
+	if sayWanted(a, b) {
+		a, b = c.older.Call(more+observe.Say, c.f.Key, tokens), c.newer.Call(more+observe.Say, c.f.Key, tokens)
+	}
+	return a, b, steps
+}
+
 // outcome is what a call did, to tell whether it does it again: what an error or
 // a panic says is left out, which may name an address.
 func outcome(o observe.Obs) string {
 	o.Steps, o.Text = 0, ""
+	o.Values = unhidden(o.Values)
 	text, _ := json.Marshal(o)
 	return string(text)
+}
+
+// unhidden is nodes without the digests of what they keep to themselves, which
+// is not compared.
+func unhidden(nodes []observe.Node) []observe.Node {
+	out := slices.Clone(nodes)
+	for i := range out {
+		out[i].Hidden, out[i].Parts = "", unhidden(out[i].Parts)
+	}
+	return out
 }
 
 // unsteady makes the calls kept again, and says how one side came to something
 // else, or "".
 func (c comparison) unsteady(kept []past) string {
 	for _, p := range kept {
-		a, b := c.older.Call(c.f.Key, p.tokens), c.newer.Call(c.f.Key, p.tokens)
+		a, b, _ := c.both(p.tokens)
 		for _, again := range []struct {
 			o    observe.Obs
 			said string
@@ -292,8 +332,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 			return out, len(keys) - maxKinds
 		}
 		still := func(args []rt.Value) (observe.Obs, observe.Obs, bool) {
-			tokens := encode(args)
-			a, b := c.older.Call(c.f.Key, tokens), c.newer.Call(c.f.Key, tokens)
+			a, b, _ := c.both(encode(args))
 			verdict, _ := judge(a, b)
 			return a, b, verdict == differs && a.Kind == key.older && b.Kind == key.newer
 		}

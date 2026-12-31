@@ -40,12 +40,12 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 			return differs, nil
 		}
 		return dropped, nil
-	case a.Kind == observe.Failed:
-		if a.Text != b.Text {
-			return textOnly, nil
+	case a.Kind == observe.Panicked:
+		if unaddressed(a.Text) != unaddressed(b.Text) {
+			return same, []string{"on some inputs both panic and say different things"}
 		}
 		return same, nil
-	case a.Kind != observe.OK:
+	case a.Kind != observe.OK && a.Kind != observe.Failed:
 		return same, nil
 	}
 	if len(a.Values) != len(b.Values) {
@@ -58,10 +58,40 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 	switch {
 	case n.differ:
 		return differs, n.notes
-	case n.unknown && !n.known:
+	case a.Kind == observe.Failed && a.Text != b.Text:
+		return textOnly, n.notes
+	case n.unknown && !n.known && a.Kind == observe.OK:
 		return undecided, n.notes
 	}
 	return same, n.notes
+}
+
+// sayWanted reports whether the two hold values that keep their state to
+// themselves whose digests do not show them equal, and whose String may be
+// asked.
+func sayWanted(a, b observe.Obs) bool {
+	var wanted func(x, y []observe.Node) bool
+	wanted = func(x, y []observe.Node) bool {
+		for i := range min(len(x), len(y)) {
+			l, r := x[i], y[i]
+			if l.Kind == observe.Held && r.Kind == observe.Held {
+				if l.Sayable && r.Sayable && l.Said == nil && !alike(l, r) {
+					return true
+				}
+				continue
+			}
+			if wanted(l.Parts, r.Parts) {
+				return true
+			}
+		}
+		return false
+	}
+	return wanted(a.Values, b.Values)
+}
+
+// alike reports whether two held values are laid out alike and hold the same.
+func alike(a, b observe.Node) bool {
+	return a.Type == b.Type && a.Layout == b.Layout && a.Value != "" && a.Value == b.Value
 }
 
 // nodes is the comparing of two results, part by part.
@@ -92,12 +122,23 @@ func (n *nodes) compare(a, b observe.Node) {
 		n.differ = true
 		return
 	}
+	if a.Empty != b.Empty && len(a.Parts) == 0 && len(b.Parts) == 0 {
+		n.note("on some inputs one side gives nil and the other an empty slice or map, which is not counted as a difference")
+	}
+	if a.Negative != b.Negative {
+		n.note("on some inputs one side gives 0 and the other -0, which is not counted as a difference")
+	}
 	switch a.Kind {
 	case observe.Held:
 		switch {
+		case alike(a, b):
+			n.known = true
 		case a.Said != nil && b.Said != nil:
 			n.known = true
 			n.differ = n.differ || *a.Said != *b.Said
+			if *a.Said == *b.Said && a.Layout == b.Layout && a.Value != b.Value {
+				n.note("on some inputs a " + a.Type + " it gives says the same on both sides and holds something else")
+			}
 		case a.Layout == b.Layout && a.Value != "" && b.Value != "":
 			n.known = true
 			n.differ = n.differ || a.Value != b.Value
@@ -105,6 +146,9 @@ func (n *nodes) compare(a, b observe.Node) {
 			n.cannot("a " + a.Type + " it gives keeps its state to itself and is laid out differently, so the two cannot be compared")
 		}
 	case observe.Struct:
+		if a.Layout == b.Layout && a.Hidden != b.Hidden {
+			n.note("on some inputs the fields a " + a.Type + " keeps to itself differ, which is not counted as a difference")
+		}
 		for i, name := range a.Names {
 			if j := slices.Index(b.Names, name); j >= 0 {
 				n.compare(a.Parts[i], b.Parts[j])

@@ -2,8 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/internal/goproxytest"
 	"github.com/135yshr/whisker/internal/short"
@@ -174,7 +179,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		"the two errors say different things, which is not counted as a difference",
 		"v1.1.0 panics where v1.0.0 returns, on ",
 		`Head("")`,
-		"v1.1.0 does not end where v1.0.0 returns, on ",
+		"v1.1.0 did not end within 20000000 steps where v1.0.0 returns, on ",
 		"Count(7)",
 		"Say: differs: it may have side effects in v1.1.0 alone, so it is not run\n",
 		"Width: not compared: its type changed, from func(n int) int to func(s string) int\n",
@@ -239,5 +244,106 @@ func TestCompareRefusesACommandLineThatAsksForNoComparison(t *testing.T) {
 		if out, notes, status := runCompare(args...); status != compareFailed || notes == "" {
 			t.Errorf("%q: status %d\n%s%s", args, status, out, notes)
 		}
+	}
+}
+
+// Not parallel, as TestCompareShowsWhereTwoVersionsDiffer.
+func TestCompareOfWhatIsSlowHeldOrMissing(t *testing.T) {
+	short.Skip(t)
+	const older = `package lib
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Sum ends for every n, and needs more than the steps of an input for most in
+// the newer, which counts a call for each turn too.
+func Sum(n uint8) int {
+	s := 0
+	for i := 0; i < int(n)*4000; i++ {
+		s += i
+	}
+	return s
+}
+
+type Code int
+
+func (c Code) Error() string { return "code" }
+
+func Classify(n int) Code { return Code(n % 7) }
+
+func Partial(n int) (int, error) {
+	_, err := strconv.Atoi("x")
+	return n, err
+}
+
+func Heavy(n int) int { return len(strings.Repeat("a", 50_000_000)) + n }
+`
+	newer := strings.NewReplacer(
+		"s += i\n", "s += same(i)\n",
+		"Code(n % 7)", "Code(n % 5)",
+		"return n, err", "return n + 1, err",
+		"50_000_000)) + n }", "50_000_001)) + n }\n\nfunc same(i int) int { return i }",
+	).Replace(older)
+	module := func(source string) map[string]string {
+		return map[string]string{"go.mod": "module example.com/slow\n\ngo 1.22\n", "lib.go": source}
+	}
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/slow@v1.0.0": module(older),
+		"example.com/slow@v1.1.0": module(newer + "\nfunc Added() {}\n"),
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+
+	out, notes, status := runCompare("-prop-count", "100", "example.com/slow", "v1.0.0", "v1.1.0", "Sum", "Classify", "Partial")
+	for _, want := range []string{"Sum: same on ", "Classify: differs on ", "Partial: differs on ", "1 and the error"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status %d, no %q in:\n%s%s", status, want, out, notes)
+		}
+	}
+	if strings.Contains(out, "did not end") || strings.Contains(notes, "go: ") {
+		t.Errorf("%s%s", out, notes)
+	}
+	for name, args := range map[string][]string{
+		"a function the newer alone has": {"example.com/slow", "v1.0.0", "v1.1.0", "Added"},
+		"an empty version":               {"example.com/slow", "", "v1.1.0"},
+	} {
+		if out, notes, status := runCompare(args...); status != compareFailed || notes == "" {
+			t.Errorf("%s: status %d\n%s%s", name, status, out, notes)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		return // no interrupt is sent to one process
+	}
+	// An interrupted comparison leaves nothing in the directory for temporary
+	// files.
+	tmp := t.TempDir()
+	cmd := exec.Command(os.Args[0], "compare", "-prop-count", "100000", "example.com/slow", "v1.0.0", "v1.1.0", "Heavy")
+	cmd.Env = append(os.Environ(), "WHISKER_CLI_TEST_AS_TOOL=whisker", "TMPDIR="+tmp) // see TestMain
+	var said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &said, &said
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ran := func() bool {
+		found, _ := filepath.Glob(filepath.Join(tmp, "whisker-compare-run-*"))
+		return len(found) > 0
+	}
+	for deadline := time.Now().Add(2 * time.Minute); !ran(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatalf("nothing was run:\n%s", said.String())
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if left, _ := filepath.Glob(filepath.Join(tmp, "whisker-*")); len(left) > 0 {
+		t.Errorf("left behind: %q\n%s", left, said.String())
 	}
 }
