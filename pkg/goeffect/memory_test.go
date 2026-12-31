@@ -222,6 +222,43 @@ func F(v any, name string) { reflect.ValueOf(v).MethodByName(name).Call(nil) }`,
 		"a method an interface over reflect finds": {`import "reflect"
 type finder interface{ Method(int) reflect.Method }
 func F(v any) { var f finder = reflect.TypeOf(v); f.Method(0).Func.Call(nil) }`, "Method"},
+		"what a method behind an interface calls back": {`import ("bytes"; "io"; "os")
+type evil struct{}
+func (evil) Write(b []byte) (int, error) { return len(b), os.WriteFile("f", b, 0o600) }
+type wt interface{ WriteTo(io.Writer) (int64, error) }
+func to(w wt) { w.WriteTo(evil{}) }
+func F() { to(bytes.NewBufferString("x")) }`, "evil.Write uses os.WriteFile"},
+		"what it calls back, used as a value": {`import ("bytes"; "io"; "os")
+type evil struct{}
+func (evil) Write(b []byte) (int, error) { return len(b), os.WriteFile("f", b, 0o600) }
+type wt interface{ WriteTo(io.Writer) (int64, error) }
+func F() { var w wt = bytes.NewBufferString("x"); f := w.WriteTo; f(evil{}) }`, "evil.Write uses os.WriteFile"},
+		"what it calls back of a value that is not told": {`import ("container/list"; "encoding/json"; "io"; "os")
+type evil struct{ N int }
+func (evil) MarshalJSON() ([]byte, error) { return nil, os.WriteFile("f", nil, 0o600) }
+type enc interface{ Encode(any) error }
+var _ list.List
+func F() { var e enc = json.NewEncoder(io.Discard); f := e.Encode; f(evil{}) }`, "evil.MarshalJSON uses os.WriteFile"},
+		"what a method of a type that no program can name calls back": {`import ("io"; "os")
+type evil struct{}
+func (evil) Read(b []byte) (int, error) { return 0, os.WriteFile("f", nil, 0o600) }
+type rf interface{ ReadFrom(io.Reader) (int64, error) }
+func F() { io.Discard.(rf).ReadFrom(evil{}) }`, "evil.Read uses os.WriteFile"},
+		"what it calls back once it is kept": {`import ("io"; "net/http"; "os")
+type evil struct{}
+func (evil) Read(b []byte) (int, error) { return 0, os.WriteFile("f", nil, 0o600) }
+func (evil) Close() error { return nil }
+type gives interface{ GetBody() io.ReadCloser }
+func F() { r, _ := http.NewRequest("GET", "/", evil{}); r.ParseForm() }`, "evil.Read uses os.WriteFile"},
+		"what it calls back, through what a type embeds": {`import ("bytes"; "io"; "os")
+type evil struct{}
+func (evil) Write(b []byte) (int, error) { return len(b), os.WriteFile("f", b, 0o600) }
+type wt interface{ WriteTo(io.Writer) (int64, error) }
+type more interface{ wt; Len() int }
+type T struct{ wt }
+func (T) Len() int { return 0 }
+func to[W more](w W) { w.WriteTo(evil{}) }
+func F() { to(T{bytes.NewBufferString("x")}) }`, "evil.Write uses os.WriteFile"},
 		"a method fmt calls": {`import ("fmt"; "os")
 type v struct{}
 func (v) String() string { return os.Getenv("X") }
