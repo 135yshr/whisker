@@ -529,13 +529,80 @@ func (a *Analyzer) Func(path, name string) (*Judgment, *Effect) {
 	key := path + "\x00" + name
 	r, ok := a.judged[key]
 	if !ok {
-		r.judgment, r.effect = a.judge(path, name)
+		r.judgment, r.effect = a.judge(path, name, false)
 		a.judged[key] = r
 	}
 	return r.judgment, r.effect
 }
 
-func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
+// Generic is Func for a caller that makes what the function is given itself,
+// as `whisker compare` does: a parameter whose type is a type parameter is
+// given a type with no method, where no constraint asks for one, and one of an
+// empty interface, of error, of context.Context, of an interface of the
+// standard library or of a function type a value that has no effect (see
+// madeHarmless). A call of it then runs no code of the caller's that the walk
+// does not reach.
+func (a *Analyzer) Generic(path, name string) (*Judgment, *Effect) {
+	key := path + "\x00" + name + "\x00generic"
+	r, ok := a.judged[key]
+	if !ok {
+		r.judgment, r.effect = a.judge(path, name, true)
+		a.judged[key] = r
+	}
+	return r.judgment, r.effect
+}
+
+// askForNoMethod reports whether no constraint of params asks for a method.
+func askForNoMethod(params *types.TypeParamList) bool {
+	for tp := range params.TypeParams() {
+		if iface, ok := tp.Constraint().Underlying().(*types.Interface); !ok || iface.NumMethods() > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// madeHarmless reports whether what a caller of Generic makes for a parameter
+// of the type t has no effect, whatever is done with it. It is so of the
+// slices, arrays, maps and pointers of such a value too.
+func madeHarmless(t types.Type) bool {
+	switch n := types.Unalias(t).(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		if n.Obj().Pkg() == nil {
+			return true // error
+		}
+		switch n.Obj().Pkg().Path() + "." + n.Obj().Name() {
+		case "context.Context", "io.Reader", "io.Writer", "io.ByteReader", "io.ByteWriter", "io.RuneReader",
+			"io.RuneScanner", "io.ByteScanner", "io.ReadSeeker", "io.ReaderAt", "io.StringWriter", "fmt.Stringer":
+			return true
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return u.NumMethods() == 0 && u.IsMethodSet()
+	case *types.Signature:
+		for r := range u.Results().Variables() {
+			if _, basic := r.Type().Underlying().(*types.Basic); !basic && !isError(r.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Slice:
+		return madeHarmless(u.Elem())
+	case *types.Array:
+		return madeHarmless(u.Elem())
+	case *types.Pointer:
+		return madeHarmless(u.Elem())
+	case *types.Map:
+		_, key := u.Key().Underlying().(*types.Basic)
+		return key && madeHarmless(u.Elem())
+	}
+	return false
+}
+
+func (a *Analyzer) judge(path, name string, generic bool) (*Judgment, *Effect) {
 	p := a.load(path)
 	if p.err != nil {
 		return nil, &Effect{What: p.err.Error()}
@@ -545,11 +612,16 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 		return nil, &Effect{What: err.Error()}
 	}
 	w := newWalk(a, p)
+	w.made = generic
 	sig := fn.Type().(*types.Signature)
-	if sig.TypeParams().Len() > 0 {
+	if sig.TypeParams().Len() > 0 && (!generic || !askForNoMethod(sig.TypeParams())) {
 		return nil, &Effect{At: p.at(fn.Pos()), What: "it has type parameters"}
 	}
 	for v := range sig.Params().Variables() {
+		if w.made && madeHarmless(v.Type()) {
+			w.roots.add(v.Type())
+			continue
+		}
 		w.taken(v.Type(), "it takes")
 	}
 	if recv := sig.Recv(); recv != nil {
