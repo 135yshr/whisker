@@ -477,7 +477,9 @@ func (c comparison) unsteady(kept []past) string {
 			// A limit on the memory of the program or on its time may end
 			// any call: that tells nothing of what the function gives.
 			if !again(once[1], once[0]) && !ends(once[0].Kind) {
-				return "it does not give the same each time, on " + c.f.written(p.args)
+				// Which input gave something else is a matter of chance, so
+				// none is named: the report is the same for the same seed.
+				return "it does not give the same each time: asked again of another program, an input gave something else"
 			}
 		}
 	}
