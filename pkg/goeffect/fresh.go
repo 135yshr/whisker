@@ -12,6 +12,7 @@ import (
 func (it *item) prepare() {
 	it.given, it.unknown = map[*types.Var][]ast.Expr{}, map[*types.Var]bool{}
 	it.judging, it.called, it.lent = map[*types.Var]bool{}, map[*ast.Ident]bool{}, map[ast.Expr]bool{}
+	it.calls = map[*ast.Ident]*ast.CallExpr{}
 	info := it.p.info
 	local := func(e ast.Expr) *types.Var {
 		id, ok := ast.Unparen(e).(*ast.Ident)

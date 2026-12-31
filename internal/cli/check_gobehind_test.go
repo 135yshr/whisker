@@ -10,8 +10,8 @@ import (
 )
 
 // Neither check nor suggest runs Go that reaches a side effect through an
-// interface: of a type of the standard library that is in it, or of a type of
-// the module where a generic function calls it.
+// interface: of a type of the standard library that is in it, of what a method of
+// one calls back, or of a type of the module where a generic function calls it.
 func TestNothingRunsASideEffectBehindAnInterface(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
@@ -22,6 +22,8 @@ func TestNothingRunsASideEffectBehindAnInterface(t *testing.T) {
 	writeGuardFile(t, dir, "lib/lib.go", `package lib
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 )
@@ -43,9 +45,17 @@ func do[T any](d doer[T], v T) { d.Do(v) }
 
 func Touch(n int) bool { do[int](toucher{}, n); return true }
 
+type writerTo interface{ WriteTo(io.Writer) (int64, error) }
+
+func (toucher) Write(b []byte) (int, error) { return len(b), os.WriteFile("`+mark+`", b, 0o600) }
+
+func write(w writerTo) bool { _, err := w.WriteTo(toucher{}); return err == nil }
+
+func Back(n int) bool { return write(bytes.NewBufferString("x")) }
+
 func Double(n int) int { return n + n }
 `)
-	for name, says := range map[string]string{"start": "exec.Cmd.Run", "touch": "os.WriteFile"} {
+	for name, says := range map[string]string{"start": "exec.Cmd.Run", "touch": "os.WriteFile", "back": "os.WriteFile"} {
 		writeGuardFile(t, dir, name+".wsk", "import go \"example.com/app/lib\"\n\nfn f(n Int) Bool\n  ensures result == result\n{\n  lib."+name+"(n)\n}\n")
 		out, errs, code := checkIn(t, "-no-lean", filepath.Join(dir, name+".wsk"))
 		if code == 0 || !strings.Contains(out+errs, "side effects") || !strings.Contains(out+errs, says) {
@@ -56,10 +66,8 @@ func Double(n int) int { return n + n }
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"may have side effects, so it is never run: Start", "may have side effects, so it is never run: Touch"} {
-		if !strings.Contains(out, want) && !strings.Contains(out, "may have side effects, so it is never run: Start, Touch") {
-			t.Errorf("no %q in\n%s", want, out)
-		}
+	if want := "may have side effects, so it is never run: Back, Start, Touch"; !strings.Contains(out, want) {
+		t.Errorf("no %q in\n%s", want, out)
 	}
 	if _, err := os.Stat(mark); err == nil {
 		t.Error("a side effect was run")

@@ -49,6 +49,12 @@ type walk struct {
 	// stdsSeen the types that were looked through for them.
 	stds     []stdUsed
 	stdsSeen map[types.Type]bool
+	// sites are the uses of a method of an interface that the packages write,
+	// promoted says, by a place in dynamics, for which others it is called too,
+	// and asked are the sites that behind looked at.
+	sites    []site
+	promoted map[int][]int
+	asked    map[siteOf]bool
 	writes   []write
 	roots    memory
 	// opaque is where a method of an unknown type of the standard library is
@@ -89,6 +95,8 @@ type item struct {
 	// called are the names of functions that are called where they are
 	// written, whose call is judged with its arguments.
 	called map[*ast.Ident]bool
+	// calls are the calls of a method of an interface, by its name there.
+	calls map[*ast.Ident]*ast.CallExpr
 	// lent are the calls whose result is given to a function that leaves it as
 	// it is and keeps nothing of it.
 	lent map[ast.Expr]bool
@@ -99,6 +107,21 @@ type item struct {
 type dynamic struct {
 	iface *types.Interface
 	names []string
+}
+
+// site is a use of the method of an interface that dynamics has at the place d.
+type site struct {
+	d  int
+	it *item
+	at string
+	// call is the call of it, and nil where the method is used as a value.
+	call *ast.CallExpr
+}
+
+// siteOf is a method of the standard library at a place in walk.sites.
+type siteOf struct {
+	fn   *types.Func
+	site int
 }
 
 // write is a write of memory reached through a reference: path are the types
@@ -312,20 +335,33 @@ func (w *walk) follow() {
 			return
 		}
 		if done == len(w.dynamics) {
+			// What a method of the standard library is given may be called too.
 			w.behind()
-			return
+			if done == len(w.dynamics) && len(w.work) == 0 {
+				return
+			}
+			continue
 		}
 		for ; done < len(w.dynamics); done++ {
 			d := w.dynamics[done]
-			for _, t := range named {
-				if d.maybe(t) {
-					w.reachMethods(t, d.names)
+			reach := func(t types.Type) {
+				if !d.maybe(t) {
+					return
+				}
+				for _, inner := range w.reachMethods(t, d.names) {
+					if inner != done && !slices.Contains(w.promoted[inner], done) {
+						if w.promoted == nil {
+							w.promoted = map[int][]int{}
+						}
+						w.promoted[inner] = append(w.promoted[inner], done)
+					}
 				}
 			}
+			for _, t := range named {
+				reach(t)
+			}
 			for _, t := range unnamed {
-				if d.maybe(t) {
-					w.reachMethods(t, d.names)
-				}
+				reach(t)
 			}
 		}
 	}
@@ -390,17 +426,21 @@ func (w *walk) changesOf(m *memory) *Effect {
 }
 
 // mayCall notes, once, that the methods named of a value of iface may be called,
-// or all of them when names is nil.
-func (w *walk) mayCall(iface *types.Interface, names []string) {
-	if !slices.ContainsFunc(w.dynamics, func(d dynamic) bool {
+// or all of them when names is nil, and answers its place in dynamics.
+func (w *walk) mayCall(iface *types.Interface, names []string) int {
+	at := slices.IndexFunc(w.dynamics, func(d dynamic) bool {
 		return types.Identical(d.iface, iface) && (names == nil) == (d.names == nil) && slices.Equal(names, d.names)
-	}) {
+	})
+	if at < 0 {
+		at = len(w.dynamics)
 		w.dynamics = append(w.dynamics, dynamic{iface, names})
 	}
+	return at
 }
 
-// reachMethods walks the methods of t named in names, or all of them.
-func (w *walk) reachMethods(t types.Type, names []string) {
+// reachMethods walks the methods of t named in names, or all of them, and
+// answers the places in dynamics of those that are of an interface t embeds.
+func (w *walk) reachMethods(t types.Type, names []string) (embedded []int) {
 	set := types.NewMethodSet(types.NewPointer(t))
 	for sel := range set.Methods() {
 		fn := sel.Obj().(*types.Func)
@@ -408,11 +448,12 @@ func (w *walk) reachMethods(t types.Type, names []string) {
 			continue
 		}
 		if recv := fn.Type().(*types.Signature).Recv(); recv != nil && types.IsInterface(recv.Type()) {
-			w.mayCall(recv.Type().Underlying().(*types.Interface), []string{fn.Name()})
+			embedded = append(embedded, w.mayCall(recv.Type().Underlying().(*types.Interface), []string{fn.Name()}))
 			continue
 		}
 		w.reach(fn)
 	}
+	return embedded
 }
 
 // visit walks one item.
@@ -690,7 +731,7 @@ func (w *walk) selector(it *item, x *ast.SelectorExpr) {
 			w.fail(at, "it calls %s of a type that is not known", fn.Name())
 			return
 		}
-		w.mayCall(iface, []string{fn.Name()})
+		w.sites = append(w.sites, site{w.mayCall(iface, []string{fn.Name()}), it, at, it.calls[x.Sel]})
 		w.unwraps = w.unwraps || fn.Name() == "Unwrap" && holds(fn.Type().(*types.Signature).Results(), isError)
 		if !slices.Contains(stillMethods, fn.Name()) {
 			if w.opaque == nil {
@@ -1041,6 +1082,7 @@ func (w *walk) call(it *item, n *ast.CallExpr) {
 		return
 	}
 	if recv := fn.Type().(*types.Signature).Recv(); recv != nil && types.IsInterface(recv.Type()) {
+		it.calls[id] = n
 		if fillsArgument(fn.Name()) {
 			for _, arg := range n.Args {
 				if t := typeOf(p, arg); isReference(t) && !isFuncOrChan(t) && !types.IsInterface(t) {
