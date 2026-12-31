@@ -790,11 +790,12 @@ func typeClauseLayout(toks []token.Token, clauses, blocks map[int]bool) {
 }
 
 // carriesOn reports whether the line after the break at k goes on with the
-// expression before it.
+// expression before it: as the parser reads it, only a pipe does, and an else. A
+// line that opens with another operator, as -x does, is a statement of its own.
 func carriesOn(toks []token.Token, k int) bool {
 	for ; k < len(toks); k++ {
 		if t := toks[k].Type; t != token.NEWLINE && t != token.COMMENT {
-			return isBinaryOp(t) || t == token.ELSE || t == token.DOT
+			return t == token.PIPE || t == token.ELSE
 		}
 	}
 	return false
