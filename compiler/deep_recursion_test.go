@@ -46,6 +46,10 @@ print(isEven(100000000))
 
 // So is comparing two values nested deeper than the stack holds, which the
 // runtime does by a recursion of its own.
+//
+// The values are about twice as deep as fills the stack, and no deeper: each
+// level is memory the program holds, and one that is ended for its memory says
+// nothing of the stack. The two run one after the other, for the same reason.
 func TestComparingAValueTooDeepIsADefect(t *testing.T) {
 	t.Parallel()
 	short.Skip(t)
@@ -55,11 +59,10 @@ func TestComparingAValueTooDeepIsADefect(t *testing.T) {
 	for name, c := range map[string]struct{ src, line string }{
 		"struct": {"type Chain struct { Link(next Chain), Stop }\n" +
 			"fn build(n Int, acc Chain) Chain {\n  if n == 0 { acc } else { build(n - 1, Link(acc)) }\n}\n" +
-			"print(build(10000000, Stop) == build(10000000, Stop))\n", "5:1"},
-		"tuple": {"x := fold(range(0, 10000000), (1, 2), fn(a, i) { (a, i) })\nprint(x == x)\n", "2:1"},
+			"c := build(4000000, Stop)\nprint(c == c)\n", "6:1"},
+		"tuple": {"x := fold(range(0, 6000000), (1, 2), fn(a, i) { (a, i) })\nprint(x == x)\n", "2:1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			got := runBinary(t, c.src)
 			want := defectOutcome{
 				stderr: "prog.wsk:" + c.line + ": error: recursion too deep: the calls have filled the stack",
