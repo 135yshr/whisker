@@ -93,6 +93,8 @@ type Analyzer struct {
 	err    error
 	pkgs   map[string]*pkg
 	judged map[string]result
+	// roots are what Reach found of the packages it was asked about.
+	roots map[*pkg]*within
 }
 
 type result struct {
