@@ -28,6 +28,19 @@ func (r Report) Differs() bool {
 	return slices.ContainsFunc(r.Results, func(x Result) bool { return x.Status == Differs || x.Status == AfterOthers })
 }
 
+// halted is how many functions have calls that one side alone did not finish.
+func (r Report) halted() (n int) {
+	for _, x := range r.Results {
+		if len(x.Halts) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// Unfinished reports whether one side alone did not finish some call.
+func (r Report) Unfinished() bool { return r.halted() > 0 }
+
 // Compared reports whether anything was compared: a function run, or one whose
 // code is the same.
 func (r Report) Compared() bool {
@@ -56,6 +69,9 @@ func (r Report) Write(w io.Writer) {
 	}
 	fmt.Fprintf(w, "\nFunctions: %d differ,"+after+" %d the same on the inputs tried, %d with the same code, %d not compared.\n",
 		count[Differs], count[Same], count[SameCode], count[NotCompared])
+	if n := r.halted(); n > 0 {
+		fmt.Fprintf(w, "One version alone did not finish some calls of %d %s: see above. Nothing says that these are as they were.\n", n, map[bool]string{true: "function", false: "functions"}[n == 1])
+	}
 	fmt.Fprintln(w, "Inputs that show no difference do not say that there is none.")
 }
 
@@ -98,6 +114,17 @@ func (r Report) write(w io.Writer, x Result) {
 		if x.Keeps != "" {
 			fmt.Fprintf(w, "  what lasts from one call to the next: %s\n", x.Keeps)
 		}
+	}
+	for _, h := range x.Halts {
+		side := r.Old
+		if h.Newer {
+			side = r.New
+		}
+		how := "did not end within the time a call has"
+		if h.Kind == observe.TooMuch {
+			how = "held more memory than a call may"
+		}
+		fmt.Fprintf(w, "  %s alone %s on %s, so nothing is said of them, as %s\n", side, how, inputs(h.Count), h.Call)
 	}
 	if x.TextOnly > 0 {
 		fmt.Fprintf(w, "  on %s the two errors say different things, which is not counted as a difference\n", inputs(x.TextOnly))

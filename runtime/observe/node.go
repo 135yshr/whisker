@@ -55,6 +55,9 @@ type Obs struct {
 	// among them, as they are once it has returned.
 	After []Node `json:"w,omitempty"`
 	Text  string `json:"t,omitempty"`
+	// Nothing says that the function gives nothing: Values are what it was
+	// given, as they are once it has returned.
+	Nothing bool `json:"g,omitempty"`
 	// Steps is how many steps the call made.
 	Steps int64 `json:"s,omitempty"`
 	// Running says that a goroutine the call started was still running after
@@ -110,4 +113,10 @@ type Node struct {
 	// says that the same method gave it as the one before.
 	Of   string `json:"o,omitempty"`
 	More bool   `json:"r,omitempty"`
+	// Own says that a Held value is of a type of the module compared: what it
+	// keeps to itself is not compared, only what its methods show of it.
+	Own bool `json:"x,omitempty"`
+	// Seen are, in the answer to a Say call, what the methods of an Own value
+	// give, one Node for each, Of naming it.
+	Seen []Node `json:"z,omitempty"`
 }

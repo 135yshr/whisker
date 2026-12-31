@@ -434,7 +434,9 @@ Each function is one of these:
   may reach outside the program in one version alone differs too, and is not run.
 - **differs only after earlier calls**: some inputs give something else, but none
   of those tried does as the only call of a program. What a function keeps
-  from call to call, such as a cache, does this.
+  from call to call, such as a cache, does this. It is told only where the same
+  calls made again give the same again, twice; else nothing is said of those
+  inputs.
 - **same on N inputs**: none of those inputs showed a difference. This does not
   say that there is none.
 - **the same code**: the Go a call runs, and the other modules it is built with,
@@ -447,7 +449,11 @@ Each function is one of these:
 Functions that one version alone has are listed. The exit status is 0 when no
 difference was found, 1 when some function differs, be it only after earlier
 calls, and 2 when nothing could be
-compared, as when the functions you name are in one version alone. A difference is not a bug by itself: an upgrade is meant to change
+compared, as when the functions you name are in one version alone. Where one
+version alone does not end some call within its time (as a deadlock does) or
+holds more memory than it may, nothing is said of that input, the report says
+which version and how, and if no difference was found the exit status is 2, not
+0. A difference is not a bug by itself: an upgrade is meant to change
 some things, and you decide which of these you expected.
 
 Unlike `check` and `suggest`, `compare` also runs functions that have side
@@ -472,9 +478,19 @@ as itself, and the exported fields of a struct are compared one by one (a field
 that one version alone has is noted and left out). Of what a function gives as
 an `error` only that there is one is compared, and what it gives beside the
 error is compared too; a type of the library that has an `Error` method is a
-value like any other. A value that keeps its state to itself is the same where
-both versions lay it out alike and it holds the same, and otherwise is compared
-by what its `String` says, where that is shown to have no side effect.
+value like any other. What a value keeps to itself is not
+compared for its own sake: where two values of a type of the library hold
+different things inside, the exported methods of the type that give something
+and take nothing, or plain values, are called on both (those that may be run, at
+most 8, in the order of their names), and the values differ where one of them
+shows it (`a *Eag whose Low() gives "a"`) or their `String` says other things.
+Where none does, as when one version remembers what the other works out again,
+it is noted and not counted. A value of a type of the standard library or of
+another module that keeps its state to itself is the same where both lay it out
+alike and it holds the same, and otherwise is compared by what its `String`
+says, where that is shown to have no side effect. A `*strings.Reader`, a
+`*bytes.Reader`, a `*bytes.Buffer` and a `*strings.Builder` are compared by what
+they hold that is left to read.
 
 What is seen and not counted as a difference is noted: another message of an
 error or a panic, nil where the other version gives an empty slice or map, 0
@@ -512,6 +528,13 @@ receiver that change it, the same ones in both versions, written as a chain:
 methods that take nothing and give something (`after which Len() gives 1`). A
 method whose own code is the same in both versions is not run for what only
 these calls do differently; they are compared by themselves.
+
+How much state is reached by earlier calls is limited. Each function starts in a
+program that has called nothing and is called there with its inputs one after
+another, so what a package keeps in a variable builds up over them; a receiver
+is made anew for each input, with at most 3 calls before the one compared. A
+difference that needs a longer history, a particular one, or calls of several
+functions in turn is not found.
 
 **The tests and documents of the module are read for inputs**, of both
 versions: what its `_test.go` files call the function with, the rows of their

@@ -111,6 +111,39 @@ type Result struct {
 	MoreKinds int
 	// Notes are what else is to be said of the function.
 	Notes []string
+	// Halts are how one side alone did not finish calls that the other did,
+	// of which nothing is compared.
+	Halts []Halt
+}
+
+// Halt is one way a side alone did not finish calls.
+type Halt struct {
+	// Newer says which side, and Kind how (observe.Stopped or observe.TooMuch).
+	Newer bool
+	Kind  string
+	Count int
+	// Call is the first of them.
+	Call string
+}
+
+// halted adds the input args to Halts, where one side of it alone was ended for
+// its time or its memory.
+func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value) {
+	halts := func(kind string) bool { return kind == observe.Stopped || kind == observe.TooMuch }
+	if halts(a.Kind) == halts(b.Kind) {
+		return
+	}
+	kind, newer := a.Kind, halts(b.Kind)
+	if newer {
+		kind = b.Kind
+	}
+	for i := range r.Halts {
+		if h := &r.Halts[i]; h.Newer == newer && h.Kind == kind {
+			h.Count++
+			return
+		}
+	}
+	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args)})
 }
 
 // Kind is one way the two sides differ, with the smallest input found that
@@ -192,8 +225,10 @@ type found struct {
 	count int
 	args  []rt.Value
 	size  int
-	// older and newer are what the two sides did with args.
+	// older and newer are what the two sides did with args, and before the
+	// calls the same programs had made.
 	older, newer observe.Obs
+	before       [][]string
 	// first are the inputs found first.
 	first [][]rt.Value
 	// more are other inputs of the kind, the first found.
@@ -238,6 +273,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	var oldSteps, newSteps int64
 	notes := map[string]bool{}
 	ended, stopped, broken := 0, 0, ""
+	// calls are those made since both sides were last started.
+	var calls [][]string
 	// An input no value could be made of on either side is not one of those
 	// asked for.
 	mix := &mixer{f: f, in: in, r: rttesting.NewRand(opt.Seed + 1)}
@@ -248,6 +285,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		}
 		run++
 		tokens := encode(args)
+		before := calls
+		calls = append(calls, tokens)
 		a, b, steps := c.both(tokens)
 		oldSteps, newSteps = oldSteps+steps[0], newSteps+steps[1]
 		if why := running(a, b); why != "" {
@@ -260,6 +299,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		if a.Kind == observe.Broken || b.Kind == observe.Broken {
 			broken = a.Text + b.Text
 		}
+		out.halted(f, a, b, args)
 		verdict, said := judge(a, b)
 		for _, n := range said {
 			notes[n] = true
@@ -280,7 +320,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			key := kindKey{a.Kind, b.Kind, shapeOf(a, b)}
 			size := len(f.written(args))
 			if at := kinds[key]; at == nil {
-				kinds[key] = &found{count: 1, args: args, size: size, older: a, newer: b, from: from, first: [][]rt.Value{args}, firstFrom: []string{from}}
+				kinds[key] = &found{count: 1, args: args, size: size, older: a, newer: b, before: before, from: from, first: [][]rt.Value{args}, firstFrom: []string{from}}
 			} else {
 				at.count++
 				if len(at.first) < maxAlone {
@@ -290,13 +330,13 @@ func Run(f Func, older, newer Side, opt Options) Result {
 					at.more, at.moreFrom = append(at.more, args), append(at.moreFrom, from)
 				}
 				if size < at.size {
-					at.args, at.size, at.older, at.newer, at.from = args, size, a, b, from
+					at.args, at.size, at.older, at.newer, at.from, at.before = args, size, a, b, from, before
 				}
 			}
 		}
 		if ends(a.Kind) || ends(b.Kind) {
 			ended++
-			restarted = true
+			restarted, calls = true, nil
 			c.restart() // both forget the calls before
 		} else {
 			if len(kept) < rerun {
@@ -315,14 +355,24 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d inputs ended the program or ran into a limit", maxEnded))
 	}
 	if why := c.unsteady(kept); why != "" {
-		return Result{Key: f.Key, Status: NotCompared, Why: why}
+		return Result{Key: f.Key, Status: NotCompared, Why: why, Halts: out.Halts}
 	}
-	out.Kinds, out.MoreKinds, out.Carried = c.show(kinds, in.Gens())
+	var unsure int
+	out.Kinds, out.MoreKinds, out.Carried, unsure = c.show(kinds, in.Gens())
 	if out.Carried != nil {
 		out.Differing -= out.Carried.Count
 	}
+	if unsure > 0 {
+		out.Differing -= unsure
+		out.Compared -= unsure
+		out.Undecided += unsure
+		notes["some inputs differ after the calls before them, and not when those calls are made again, so nothing is said of them"] = true
+		if out.Differing == 0 && out.Carried == nil {
+			return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: made again after the same calls, an input that differed gives something else", Halts: out.Halts}
+		}
+	}
 	if out.Differing > 0 && len(out.Kinds) == 0 {
-		return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: no difference showed again"}
+		return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: no difference showed again", Halts: out.Halts}
 	}
 	for n := range notes {
 		out.Notes = append(out.Notes, n)
@@ -415,7 +465,7 @@ func (c comparison) unsteady(kept []past) string {
 // show makes the input of each of a few kinds small, and sees that the two
 // sides differ on it each time it is the only call of a program. carried are
 // those that do not differ so on any input tried.
-func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int, carried *Carried) {
+func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int, carried *Carried, unsure int) {
 	keys := make([]kindKey, 0, len(kinds))
 	for k := range kinds {
 		keys = append(keys, k)
@@ -450,7 +500,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 	keys = slices.Concat(firsts, rest)
 	for n, key := range keys {
 		if len(out) == maxKinds {
-			return out, len(keys) - n, carried
+			return out, len(keys) - n, carried, unsure
 		}
 		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
@@ -465,6 +515,10 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 			_, _, ok = c.alone(key, start, 1)
 		}
 		if !ok {
+			if !c.replays(at) {
+				unsure += at.count
+				continue
+			}
 			if carried == nil {
 				oldGave, newGave := given(at.older, at.newer)
 				carried = &Carried{Example: Kind{Old: key.older, New: key.newer, Call: c.f.written(at.args), OldGave: oldGave, NewGave: newGave, From: at.from}}
@@ -511,7 +565,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		out = append(out, k)
 	}
-	return out, 0, carried
+	return out, 0, carried, unsure
 }
 
 // fits reports whether each value of args is one the Go parameter it is for

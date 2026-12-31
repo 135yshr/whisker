@@ -87,7 +87,7 @@ func sayWanted(a, b observe.Obs) bool {
 		for i := range min(len(x), len(y)) {
 			l, r := x[i], y[i]
 			if l.Kind == observe.Held && r.Kind == observe.Held {
-				if l.Sayable && r.Sayable && l.Said == nil && !alike(l, r) {
+				if l.Sayable && r.Sayable && l.Said == nil && l.Seen == nil && !alike(l, r) {
 					return true
 				}
 				continue
@@ -99,6 +99,23 @@ func sayWanted(a, b observe.Obs) bool {
 		return false
 	}
 	return wanted(a.Values, b.Values) || wanted(a.After, b.After)
+}
+
+// shownBy are the places in a.Seen of the methods that give something else on
+// b than on a.
+func shownBy(a, b observe.Node) (out []int) {
+	for i, x := range a.Seen {
+		j := slices.IndexFunc(b.Seen, func(y observe.Node) bool { return y.Of == x.Of })
+		if j < 0 {
+			continue
+		}
+		n := &nodes{}
+		n.compare(x, b.Seen[j])
+		if n.differ {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // alike reports whether two held values are laid out alike and hold the same.
@@ -143,6 +160,14 @@ func (n *nodes) compare(a, b observe.Node) {
 	switch a.Kind {
 	case observe.Held:
 		switch {
+		case a.Seen != nil && b.Seen != nil:
+			// What a value of the module keeps to itself is seen from outside.
+			n.known = true
+			if len(shownBy(a, b)) > 0 || a.Said != nil && b.Said != nil && *a.Said != *b.Said {
+				n.differ = true
+			} else if !alike(a, b) {
+				n.note("on some inputs a " + a.Type + " it gives holds something else inside, which none of its methods shows, and which is not counted as a difference")
+			}
 		case alike(a, b):
 			n.known = true
 		case a.Said != nil && b.Said != nil:
@@ -151,6 +176,9 @@ func (n *nodes) compare(a, b observe.Node) {
 			if *a.Said == *b.Said && a.Layout == b.Layout && a.Value != b.Value {
 				n.note("on some inputs a " + a.Type + " it gives says the same on both sides and holds something else")
 			}
+		case a.Own && b.Own && a.Layout == b.Layout:
+			n.known = true
+			n.note("on some inputs a " + a.Type + " it gives holds something else inside, which no method that may be called shows, and which is not counted as a difference")
 		case a.Layout == b.Layout && a.Value != "" && b.Value != "":
 			n.known = true
 			n.differ = n.differ || a.Value != b.Value

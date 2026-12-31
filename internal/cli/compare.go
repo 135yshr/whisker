@@ -198,6 +198,11 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 	if !result.Compared() {
 		return false, fmt.Errorf("error: nothing of %s could be compared", a.path)
 	}
+	// A version that does not finish where the other does is not found to be
+	// the same.
+	if !result.Differs() && result.Unfinished() {
+		return false, fmt.Errorf("error: no difference is found in %s, and one version alone did not finish some calls", a.path)
+	}
 	return result.Differs(), nil
 }
 
@@ -332,7 +337,7 @@ func (c compared) own() []string {
 		}
 	}
 	for _, u := range c.observed.Uses {
-		if !u.Aside {
+		if !u.Aside && u.Key != "" {
 			out = append(out, u.Key)
 		}
 	}
@@ -349,7 +354,9 @@ func (c compared) runs() []string {
 		}
 	}
 	for _, u := range slices.Concat(c.observed.Uses, c.observed.Reads) {
-		out = append(out, u.Key)
+		if u.Key != "" {
+			out = append(out, u.Key)
+		}
 	}
 	return out
 }
@@ -402,12 +409,13 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	}
 	newShown := newer.Shown(keys)
 	said := slices.DeleteFunc(older.Shown(keys), func(t string) bool { return !slices.Contains(newShown, t) })
-	olderRun, err := buildSide(older, observed, said)
+	looks := compiler.Looks(older, newer)
+	olderRun, err := buildSide(older, observed, said, looks)
 	if err != nil {
 		return nil, err
 	}
 	defer olderRun.Close()
-	newerRun, err := buildSide(newer, observed, said)
+	newerRun, err := buildSide(newer, observed, said, looks)
 	if err != nil {
 		return nil, err
 	}
@@ -422,8 +430,8 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 }
 
 // buildSide builds the program of the version v and runs it.
-func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string) (*compiler.Observer, error) {
-	bin, err := v.Build(fns, said)
+func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string, looks map[string][]string) (*compiler.Observer, error) {
+	bin, err := v.Build(fns, said, looks)
 	if code, ok := errors.AsType[*goreader.InitCode](err); ok {
 		return nil, fmt.Errorf("error: %s (%s) has initialization code that may reach outside the program, so nothing of it is run: %s", code.Pkg, code.At, cmp.Or(code.Why, "what it does is not known"))
 	}

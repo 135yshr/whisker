@@ -214,6 +214,41 @@ func (v *GoVersion) Shown(keys []string) []string {
 	})
 }
 
+// maxLooks is how many methods of a type are called to see what a value holds.
+const maxLooks = 8
+
+// Looks are, for each type of the package, the methods that both versions have
+// alike and may call, which give something and take nothing but plain values:
+// what shows from outside what a value of the type holds.
+func Looks(older, newer *GoVersion) map[string][]string {
+	out := map[string][]string{}
+	scope := older.types.Scope()
+	for _, name := range scope.Names() {
+		obj, ok := scope.Lookup(name).(*gotypes.TypeName)
+		if !ok || obj.IsAlias() || gotypes.IsInterface(obj.Type()) {
+			continue
+		}
+		for m := range gotypes.NewMethodSet(gotypes.NewPointer(obj.Type())).Methods() {
+			fn, ok := m.Obj().(*gotypes.Func)
+			if !ok || !fn.Exported() || fn.Signature().Results().Len() == 0 || len(out[older.Package.Path+"."+name]) == maxLooks {
+				continue
+			}
+			plain := true
+			for p := range fn.Signature().Params().Variables() {
+				_, basic := p.Type().Underlying().(*gotypes.Basic)
+				plain = plain && basic
+			}
+			key := name + "." + fn.Name()
+			if !plain || fn.Signature().Variadic() || newer.object(key) == nil ||
+				older.Function(key).Signature != newer.Function(key).Signature || older.Effect(key) != "" || newer.Effect(key) != "" {
+				continue
+			}
+			out[older.Package.Path+"."+name] = append(out[older.Package.Path+"."+name], fn.Name())
+		}
+	}
+	return out
+}
+
 // Observed is a function a program of Build calls: its key, and the key of the
 // function that makes each of its operands, "" for one written in the call.
 type Observed struct {
@@ -245,10 +280,10 @@ type Used struct {
 }
 
 // observer writes the program that calls fns.
-func (v *GoVersion) observer(fns []Observed, said []string) string {
+func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, map[string]observe.Target{\n",
-		v.Package.Path, observePackage, said)
+	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v}, map[string]observe.Target{\n",
+		v.Package.Path, observePackage, said, v.Module, looks)
 	for _, f := range fns {
 		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
@@ -292,9 +327,9 @@ const observePackage = whiskerModulePath + "/runtime/observe"
 // steps in it, so that a call that does not end is stopped at the same point on
 // every machine. It is a *goreader.InitCode where a package it links may reach
 // outside the memory of the program when it starts.
-func (v *GoVersion) Build(fns []Observed, said []string) (string, error) {
+func (v *GoVersion) Build(fns []Observed, said []string, looks map[string][]string) (string, error) {
 	c, site := v.c, v.site
-	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said)}); err != nil {
+	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said, looks)}); err != nil {
 		return "", err
 	}
 	if err := c.refuseInitCodeBut(site, func(path string) *goeffect.Effect { return v.g.effects.StartReach(v.Package.Path, path) }); err != nil {

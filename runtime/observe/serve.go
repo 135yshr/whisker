@@ -72,20 +72,31 @@ func (t Target) values() int {
 	return n
 }
 
+// Own says which values are of the module compared, and what may be asked of
+// them.
+type Own struct {
+	// Module is the path of the module.
+	Module string
+	// Looks are, by a type's import path, a dot and its name, the methods that
+	// may be called to see what a value of it holds: they give something, and
+	// stay in the memory of the program.
+	Looks map[string][]string
+}
+
 // Serve answers the calls of standard input, a line each, until it ends. A call
 // is the name of a target and its values, each after a tab, a value written as
 // rttesting.ServeCalls reads one. said are the types, by their import path, a
 // dot and their name, whose String has no side effect.
-func Serve(said []string, targets map[string]Target) {
+func Serve(said []string, own Own, targets map[string]Target) {
 	debug.SetMaxStack(rttesting.CallStack)
 	rt.LeaveStackToGo()
 	rttesting.WatchMemory()
 	// A time in the zone of the machine would differ from one to another.
 	time.Local = time.UTC
-	serve(os.Stdin, os.Stdout, said, targets)
+	serve(os.Stdin, os.Stdout, said, own, targets)
 }
 
-func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target) {
+func serve(in io.Reader, out io.Writer, said []string, own Own, targets map[string]Target) {
 	shown := map[string]bool{}
 	for _, name := range said {
 		shown[name] = true
@@ -93,7 +104,7 @@ func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
 	for sc.Scan() {
-		text, err := json.Marshal(answer(sc.Text(), shown, targets))
+		text, err := json.Marshal(answer(sc.Text(), shown, own, targets))
 		if err != nil {
 			text, _ = json.Marshal(Obs{Kind: Broken, Text: err.Error()})
 		}
@@ -102,7 +113,7 @@ func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target
 }
 
 // answer makes the call of one line.
-func answer(line string, said map[string]bool, targets map[string]Target) Obs {
+func answer(line string, said map[string]bool, own Own, targets map[string]Target) Obs {
 	parts := strings.Split(line, "\t")
 	given, asked := int64(rttesting.TrialInputSteps), false
 	stack := rttesting.CallStack
@@ -125,7 +136,7 @@ func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	debug.SetMaxStack(stack)
 	steps.Give(given)
 	before := runtime.NumGoroutine()
-	o := call(t, parts[1:], &encoder{said: said, say: asked, path: map[uintptr]bool{}})
+	o := call(t, parts[1:], &encoder{said: said, say: asked, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks})
 	o.Running = !settled(before)
 	if steps.Spent() {
 		o = Obs{Kind: Slow, Running: o.Running}
@@ -214,6 +225,7 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		results = fn.Call(in)
 	}
 	o = Obs{Kind: OK}
+	e.args = operands
 	// Only error itself is the error of a call: a value of a type that has the
 	// method is a result like any other.
 	if n := len(results); n > 0 && ft.Out(n-1) == errorType {
@@ -232,7 +244,7 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	// A function with nothing to give is called for what it does to what it is
 	// given: that is its result.
 	if len(results) == 0 {
-		results = operands
+		results, o.Nothing = operands, true
 		for _, read := range t.Reads {
 			o.After = append(o.After, e.read(read, operands[0])...)
 		}

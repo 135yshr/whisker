@@ -784,8 +784,9 @@ Flags:
   -show n          Show up to n inputs for each way of differing (default 1)
 
 Exit status: 0 no difference was found, 1 some function differs, 2 nothing could
-be compared (as when the functions named are in one version alone) or the command
-line asks for no comparison.
+be compared (as when the functions named are in one version alone), no difference
+was found and one version alone did not finish some call in its time or memory,
+or the command line asks for no comparison.
 
 Examples:
   whisker compare golang.org/x/mod/semver v0.20.0 v0.30.0

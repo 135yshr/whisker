@@ -3,6 +3,7 @@ package compare
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -81,6 +82,9 @@ const maxShown = 200
 // given is what each side did, as it is shown. Where both are long, each is
 // shown from a little before where they part.
 func given(a, b observe.Obs) (olderGave, newerGave string) {
+	// Of what the methods of a value show, only what differs is told.
+	a.Values, b.Values = telling(a.Values, b.Values)
+	a.After, b.After = telling(a.After, b.After)
 	x, y := did(a, false), did(b, false)
 	// What they leave of what they were given is shown where that differs, or
 	// is all that does.
@@ -118,6 +122,31 @@ func given(a, b observe.Obs) (olderGave, newerGave string) {
 		return out
 	}
 	return cut(x), cut(y)
+}
+
+// telling is a and b with what the methods of each held value show cut down to
+// the first that differs, and to nothing where none does.
+func telling(a, b []observe.Node) (x, y []observe.Node) {
+	x, y = slices.Clone(a), slices.Clone(b)
+	for i := range min(len(x), len(y)) {
+		l, r := &x[i], &y[i]
+		if l.Kind == observe.Held && r.Kind == observe.Held {
+			var keptL, keptR []observe.Node
+			if at := shownBy(*l, *r); len(at) > 0 {
+				seen := l.Seen[at[0]]
+				keptL = []observe.Node{seen}
+				keptR = []observe.Node{r.Seen[slices.IndexFunc(r.Seen, func(n observe.Node) bool { return n.Of == seen.Of })]}
+			}
+			// What the two say of themselves tells it, where that differs.
+			if l.Said != nil && r.Said != nil && *l.Said != *r.Said {
+				keptL, keptR = nil, nil
+			}
+			l.Seen, r.Seen = keptL, keptR
+			continue
+		}
+		l.Parts, r.Parts = telling(l.Parts, r.Parts)
+	}
+	return x, y
 }
 
 // leaving is what o left of what it was given that it may change.
@@ -161,6 +190,9 @@ func did(o observe.Obs, typed bool) string {
 		parts := make([]string, len(o.Values))
 		for i, n := range o.Values {
 			parts[i] = node(n, typed)
+		}
+		if o.Nothing {
+			return "nothing, leaving what it was given as " + strings.Join(parts, ", ")
 		}
 		return strings.Join(parts, ", ")
 	case observe.Failed:
@@ -218,6 +250,12 @@ func node(n observe.Node, typed bool) string {
 	case observe.Error:
 		return "an error"
 	case observe.Held:
+		if len(n.Seen) > 0 {
+			see := n.Seen[0]
+			of := see.Of
+			see.Of = ""
+			return "a " + n.Type + " whose " + of + "() gives " + node(see, typed)
+		}
 		if n.Said != nil {
 			return n.Type + " that says " + quoted(*n.Said)
 		}

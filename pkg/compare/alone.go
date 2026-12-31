@@ -55,6 +55,23 @@ func (c comparison) alone(key kindKey, args []rt.Value, times int) (a, b observe
 	return a, b, true
 }
 
+// replays reports whether the input of at, made again after the same calls in
+// programs of their own, twice, gives on each side what it gave: what differs
+// for the calls before it does, and what differs by chance seldom.
+func (c comparison) replays(at *found) bool {
+	for range 2 {
+		c.restart()
+		for _, tokens := range at.before {
+			c.both(tokens)
+		}
+		a, b, _ := c.both(encode(at.args))
+		if outcome(a) != outcome(at.older) || outcome(b) != outcome(at.newer) {
+			return false
+		}
+	}
+	return true
+}
+
 // Carried is a way the two sides differ that no input shows alone, only after
 // the calls made before it.
 type Carried struct {

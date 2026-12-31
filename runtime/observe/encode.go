@@ -1,10 +1,12 @@
 package observe
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"reflect"
 	"slices"
@@ -13,6 +15,8 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/runtime/rt"
+	"github.com/135yshr/whisker/runtime/steps"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 const (
@@ -31,6 +35,12 @@ type encoder struct {
 	depth, nodes int
 	// path are the pointers, maps and slices being read.
 	path map[uintptr]bool
+	// own is the path of the module compared, looks the methods by their type
+	// that may be called on a value of it to see what it holds, and args what
+	// the call was given.
+	own   string
+	looks map[string][]string
+	args  []reflect.Value
 }
 
 var errorType = reflect.TypeFor[error]()
@@ -64,6 +74,10 @@ func (e *encoder) encode(v reflect.Value) Node {
 		return Node{Value: "(" + floatText(real(c)) + ", " + floatText(imag(c)) + "i)"}
 	case reflect.String:
 		return Node{Value: strconv.Quote(v.String())}
+	case reflect.Func, reflect.Chan:
+		if v.IsNil() {
+			return Node{Kind: Nil}
+		}
 	case reflect.Interface:
 		if v.IsNil() {
 			return Node{Kind: Nil}
@@ -133,7 +147,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 		}
 		var entries []entry
 		for it := v.MapRange(); it.Next(); {
-			k := (&encoder{said: e.said, say: e.say, path: map[uintptr]bool{}}).encode(it.Key())
+			k := (&encoder{said: e.said, say: e.say, path: map[uintptr]bool{}, own: e.own}).encode(it.Key())
 			text, _ := json.Marshal(k)
 			entries = append(entries, entry{string(text), it.Key(), it.Value()})
 		}
@@ -169,7 +183,8 @@ func (e *encoder) encode(v reflect.Value) Node {
 func hasText(t reflect.Type) bool {
 	switch t.PkgPath() + "." + t.Name() {
 	case "time.Time", "time.Location", "math/big.Int", "math/big.Float", "math/big.Rat", "net/url.Userinfo",
-		"regexp.Regexp", "net/netip.Addr", "net/netip.AddrPort", "net/netip.Prefix":
+		"regexp.Regexp", "net/netip.Addr", "net/netip.AddrPort", "net/netip.Prefix",
+		"bytes.Buffer", "bytes.Reader", "strings.Reader", "strings.Builder":
 		return true
 	}
 	return false
@@ -186,10 +201,21 @@ func stdText(v reflect.Value) (text string, ok bool) {
 			text, ok = "", false
 		}
 	}()
-	// A method on the pointer may be the String.
+	// A method on the pointer may be the String. It is a copy that is asked, so
+	// that reading what a reader has left takes none of it.
 	at := reflect.New(t)
 	at.Elem().Set(v)
 	switch x := at.Interface().(type) {
+	case *bytes.Buffer:
+		return t.String() + " holding " + strconv.Quote(x.String()), true
+	case *bytes.Reader:
+		left, _ := io.ReadAll(x)
+		return t.String() + " with " + strconv.Quote(string(left)) + " left", true
+	case *strings.Reader:
+		left, _ := io.ReadAll(x)
+		return t.String() + " with " + strconv.Quote(string(left)) + " left", true
+	case *strings.Builder:
+		return t.String() + " holding " + strconv.Quote(x.String()), true
 	case *time.Time:
 		// Without the reading of the clock, which differs from run to run.
 		return "time " + x.Round(0).String(), true
@@ -230,8 +256,12 @@ func (e *encoder) held(v reflect.Value) Node {
 	if t.Kind() == reflect.Pointer {
 		named = t.Elem()
 	}
-	out.Sayable = e.said[named.PkgPath()+"."+named.Name()]
-	if out.Sayable && e.say {
+	typeName, _, _ := strings.Cut(named.Name(), "[")
+	key := named.PkgPath() + "." + typeName
+	out.Own = e.own != "" && (named.PkgPath() == e.own || strings.HasPrefix(named.PkgPath(), e.own+"/"))
+	stringer := e.said[named.PkgPath()+"."+named.Name()]
+	out.Sayable = stringer || len(e.looks[key]) > 0
+	if stringer && e.say {
 		// A method on the pointer may be the String.
 		at := v
 		if at.Kind() != reflect.Pointer {
@@ -248,9 +278,77 @@ func (e *encoder) held(v reflect.Value) Node {
 		out.Value = strings.TrimPrefix(digest, t.String()+" ")
 	}
 	out.Layout = layout(named)
-	if out.Value == "" && !out.Sayable {
+	// The methods may change what they are called on, so they come last.
+	if e.say && len(e.looks[key]) > 0 {
+		out.Seen = e.look(v, e.looks[key])
+	}
+	if out.Value == "" && !out.Sayable && !out.Own {
 		return Node{Kind: Opaque, Type: t.String()}
 	}
+	return out
+}
+
+// lookSteps is how many steps one method has that is called to see what a value
+// holds.
+const lookSteps = rttesting.TrialInputSteps
+
+// look is what the methods names of v give, in their order. A parameter of one
+// is given the first value of its type that the call was given, or else the
+// zero one.
+func (e *encoder) look(v reflect.Value, names []string) (out []Node) {
+	if steps.Spent() {
+		return nil
+	}
+	if v.Kind() != reflect.Pointer {
+		p := reflect.New(v.Type())
+		p.Elem().Set(v)
+		v = p
+	}
+	left := steps.Left()
+	defer func() { steps.Give(left) }()
+	for _, name := range names {
+		method := v.MethodByName(name)
+		if !method.IsValid() {
+			continue
+		}
+		steps.Give(lookSteps)
+		out = append(out, e.lookAt(name, method))
+	}
+	return out
+}
+
+func (e *encoder) lookAt(name string, method reflect.Value) (out Node) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = Node{Value: "a panic", Of: name}
+		}
+		if steps.Spent() {
+			out = Node{Value: "no end", Of: name}
+		}
+	}()
+	t := method.Type()
+	in := make([]reflect.Value, t.NumIn())
+	for i := range in {
+		in[i] = reflect.Zero(t.In(i))
+		for _, arg := range e.args {
+			if arg.Type() == t.In(i) {
+				in[i] = arg
+				break
+			}
+		}
+	}
+	// What is inside what it gives is not looked at in turn.
+	inner := &encoder{said: e.said, path: map[uintptr]bool{}, own: e.own, depth: e.depth, nodes: e.nodes}
+	var parts []Node
+	for _, r := range method.Call(in) {
+		parts = append(parts, inner.encode(r))
+	}
+	e.nodes = inner.nodes
+	out = Node{Kind: List, Parts: parts}
+	if len(parts) == 1 {
+		out = parts[0]
+	}
+	out.Of = name
 	return out
 }
 

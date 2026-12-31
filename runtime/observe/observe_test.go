@@ -27,20 +27,26 @@ type counter struct{ N int }
 
 func (c *counter) Add(n int) { c.N += n }
 
-// observed answers what a call of the target name did.
-func observed(t *testing.T, targets map[string]Target, said []string, name string, tokens ...string) Obs {
+// parsed reads the one answer in out.
+func parsed(t *testing.T, out string) Obs {
 	t.Helper()
-	var out bytes.Buffer
-	serve(strings.NewReader(strings.Join(append([]string{name}, tokens...), "\t")+"\n"), &out, said, targets)
-	text, ok := strings.CutPrefix(strings.TrimSuffix(out.String(), "\n"), Mark)
+	text, ok := strings.CutPrefix(strings.TrimSuffix(out, "\n"), Mark)
 	if !ok {
-		t.Fatalf("no answer in %q", out.String())
+		t.Fatalf("no answer in %q", out)
 	}
 	var o Obs
 	if err := json.Unmarshal([]byte(text), &o); err != nil {
 		t.Fatal(err)
 	}
 	return o
+}
+
+// observed answers what a call of the target name did.
+func observed(t *testing.T, targets map[string]Target, said []string, name string, tokens ...string) Obs {
+	t.Helper()
+	var out bytes.Buffer
+	serve(strings.NewReader(strings.Join(append([]string{name}, tokens...), "\t")+"\n"), &out, said, Own{}, targets)
+	return parsed(t, out.String())
 }
 
 func written(t *testing.T, o Obs) string {
@@ -101,7 +107,7 @@ func TestWhatACallDidIsWritten(t *testing.T) {
 	}
 
 	r := observed(t, targets, nil, "record").Values[0]
-	if strings.Join(r.Names, " ") != "Name Items Err Next Do" || r.Parts[2].Kind != Error || r.Parts[4].Kind != Opaque {
+	if strings.Join(r.Names, " ") != "Name Items Err Next Do" || r.Parts[2].Kind != Error || r.Parts[4].Kind != Nil {
 		t.Errorf("record: %+v", r)
 	}
 	said := observed(t, targets, []string{"github.com/135yshr/whisker/runtime/observe.secret"}, Say+"secret").Values[0]

@@ -45,6 +45,10 @@ const (
 	RecipeError  = recipeError
 )
 
+// AsMaker starts the name of a maker that gives the value it takes, written
+// field by field, as a value of an interface.
+const AsMaker = "as "
+
 // Recipe is a recipe headed by the word tag.
 func Recipe(tag string, rest ...rt.Value) rt.Value { return tagged(tag, rest...) }
 
@@ -516,6 +520,10 @@ func (s *Shape) written(v rt.Value) string {
 	case tag == recipeNil:
 		return "nil"
 	case s.Kind == ShapePointer:
+		// A reader or a writer is written as the pointer it is.
+		if s.Elem.Kind == ShapeReader || s.Elem.Kind == ShapeWriter {
+			return s.Elem.written(v)
+		}
 		return "&" + s.Elem.written(v)
 	}
 	switch s.Kind {
@@ -540,6 +548,13 @@ func (s *Shape) written(v rt.Value) string {
 		}
 	case ShapeBuilt:
 		if maker, ok := s.maker(rest); ok && tag == recipeMade {
+			// A value of a type that has the methods is written as itself.
+			if typ, as := strings.CutPrefix(maker.Name, AsMaker); as && len(rest) == 2 {
+				if strings.HasPrefix(typ, "*") {
+					return "&" + maker.Params[0].written(rest[1])
+				}
+				return maker.Params[0].written(rest[1])
+			}
 			return maker.Name + "(" + all(rest[1:], func(n int) *Shape { return maker.Params[n] }) + ")"
 		}
 		if s.Raw != nil {
@@ -575,6 +590,12 @@ func (s *Shape) written(v rt.Value) string {
 	case ShapeBigInt:
 		return "big.NewInt(" + text() + ")"
 	case ShapeReader:
+		switch {
+		case strings.HasSuffix(s.Name, "bytes.Buffer"):
+			return "bytes.NewBufferString(" + text() + ")"
+		case strings.HasSuffix(s.Name, "bytes.Reader"):
+			return "bytes.NewReader([]byte(" + text() + "))"
+		}
 		return "strings.NewReader(" + text() + ")"
 	case ShapeWriter:
 		return "new(bytes.Buffer)"

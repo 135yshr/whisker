@@ -750,6 +750,15 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 			continue
 		}
 		if shape, _ := p.shape(n, depth+1); shape != nil {
+			// One that is written field by field has no function that makes it.
+			if obj.Exported() && len(shape.Makers) == 0 && shape.HasFields && len(out.Makers) < maxMakers {
+				typ, expr := tn, "func(v lib."+tn+") lib."+tn+" { return v }"
+				if !gotypes.Implements(n, iface) {
+					typ, expr = "*"+tn, "func(v lib."+tn+") *lib."+tn+" { return &v }"
+				}
+				out.Makers = append(out.Makers, compare.Maker{Name: compare.AsMaker + typ, Params: []*compare.Shape{shape}})
+				p.used[compare.AsMaker+typ] = Used{Name: compare.AsMaker + typ, Expr: expr}
+			}
 			for _, m := range shape.Makers {
 				// What it gives has the methods, as itself or by its pointer.
 				if len(out.Makers) < maxMakers {
