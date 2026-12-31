@@ -54,7 +54,7 @@ func (c comparison) alone(key kindKey, args []rt.Value, times int) (a, b observe
 	for i := range times {
 		c.restart()
 		a, b, _ = c.both(tokens)
-		if verdict, _ := judge(a, b); verdict != differs || a.Kind != key.older || b.Kind != key.newer {
+		if verdict, _ := c.judge(a, b); verdict != differs || a.Kind != key.older || b.Kind != key.newer {
 			return a, b, false
 		}
 		gave := outcome(a) + outcome(b)

@@ -83,6 +83,8 @@ type Judgment struct {
 	// reached, comments left out, and of the types and the constants they
 	// name: two builds that answer one digest run the same code of modules.
 	Source string
+	// Unsafe is the first use of package unsafe, of what Reach answers for.
+	Unsafe *Effect
 }
 
 // Analyzer judges the functions of one build. It is not safe for use by more

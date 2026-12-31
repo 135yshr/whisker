@@ -456,10 +456,13 @@ is written, a cache, a lock or an atomic, a pooled buffer, `recover`, goroutines
 that end, an argument that is changed, and initialization code that fills
 tables. It does so in a program made for this alone and thrown away. What may
 reach a file, the network, a process, the environment, a standard stream, the
-clock, a random number that no written seed gives, or `unsafe`, what may end the
+clock, or a random number that no written seed gives, what may end the
 program, and what cannot be told is not run. One package that does so as the
 program starts keeps every function that would link it from being run. A time in
-the local zone is one in UTC.
+the local zone is one in UTC. A function that uses `unsafe` to read or make a
+value is run (see [what that risks](threat-model.md#what-compare-runs)), and where
+the program then ends in one version alone, that is noted and not counted as a
+difference.
 
 Each function starts in a program that has called nothing. What it gives for its
 first 100 inputs is asked again of another program, and one that gives something
@@ -480,7 +483,8 @@ What is seen and not counted as a difference is noted: another message of an
 error or a panic, nil where the other version gives an empty slice or map, 0
 where it gives -0, fields kept to themselves beside exported ones that differ,
 two values that say the same and hold something else, and, in what a function
-that uses the memory of the program gives, the address of a variable or a function.
+that uses the memory of the program gives, the address of a variable or a
+function, a stack, and the line of the code it says it is at.
 
 What a function is given is made by the type of each parameter. Numbers, texts
 and `Bool`s are generated; a slice, an array, a map or a pointer holds values

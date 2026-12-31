@@ -136,19 +136,35 @@ it, not that it is what was wanted.
   functions of two versions of a package, and the initialization code of what
   they link, whose side effects are taken to stay in the memory of the program:
   writes to variables, caches, locks, pools, `recover` and goroutines included.
-  Nothing else runs such a function, and nothing is proved of one. The
-  source is gone over for all it may lead to: each function that is named counts
-  as called, a call through an interface as one of every type of the packages
-  linked that fits it, and what the standard library may call of a value it is
-  given as called. What reaches a file, the network, a process, the environment, a
-  standard stream, the clock, a random number, `unsafe`, assembly, C or the end of
-  the program is refused, and so is what is not known: a function of the standard
-  library not on a list, a value of one of its types not on it, a method found
-  by name with `reflect`, and a finalizer. That list is trusted, and what is
-  on it reads one thing from outside: the settings of Go itself (`GODEBUG`), which
-  the program does not get. A mistake here runs code that can do what the user
-  can. A function may also use memory and time up to the limits given in the
+  Nothing else runs such a function, and nothing is proved of one. The source is
+  gone over for all it may lead to: each function that is named counts as
+  called, a call through an interface as one of every type of the packages
+  linked that fits it and of each type of the standard library a value is used
+  of, and what the standard library may call of a value it is given as called.
+  What reaches a file, the network, a process, the environment, a standard
+  stream, the clock, a random number, `go:linkname`, assembly, C or the end of
+  the program is refused, and so is what is not known: a function of the
+  standard library not on a list, a method not on it of one of its types that
+  may be called, a method found by name with `reflect`, and a finalizer. A
+  template that runs counts as calling every method. That list is trusted, and
+  what is on it reads little from outside: the settings of Go itself
+  (`GODEBUG`), which the program does not get, how many processors there are and
+  how large a page is. What only depends on how the program runs is on it: the
+  order of a map, the seed of `hash/maphash`, the stack, the line a call is made
+  from. A mistake here runs code that can do what the user can. A function may
+  also use memory and time up to the limits given in the
   [guide](guardrails.md#before-upgrading-a-dependency).
+- **`unsafe` in what `compare` runs.** Code that uses `unsafe` can do anything,
+  a call of the system included, and no reading of the source rules that out.
+  `compare` runs it all the same, as the rest of what it runs is guarded against
+  accidents and not against a library that means harm: libraries use it to read
+  a text as bytes, or a value as one of another type, and that stays in memory.
+  Refused are the ways it would reach further by design: a function read or
+  written through it, `go:linkname`, assembly, C and package `syscall`. What it
+  breaks is the memory of a program that is thrown away. Such a program may end
+  for no reason of the function that was called, so its end on one side alone is
+  noted and not counted as a difference. `check`, `verify`, `suggest` and
+  `guard` run no function that uses `unsafe`.
 - **A hole in Lean, or in the rules a proof is held to.** Lean is not a sandbox:
   it can run code while it reads a file. The rules refuse the words that do, and
   a test compares them with every keyword of the Lean versions supported. Lean

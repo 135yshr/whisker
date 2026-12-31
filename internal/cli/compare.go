@@ -298,7 +298,7 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	if same {
 		return compared{}, &compare.Result{Key: key, Status: compare.SameCode}
 	}
-	c.f.Keeps = cmp.Or(after.Keeps, before.Keeps)
+	c.f.Keeps, c.f.Unsafe = cmp.Or(after.Keeps, before.Keeps), cmp.Or(after.Unsafe, before.Unsafe)
 	slices.Sort(named.Strings)
 	slices.Sort(named.Runes)
 	slices.Sort(named.Ints)

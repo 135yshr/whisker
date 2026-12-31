@@ -47,6 +47,9 @@ type Func struct {
 	// Keeps is what it may leave in the memory of the program for a later call,
 	// and where, and "" where it is known to leave nothing.
 	Keeps string
+	// Unsafe is where it uses package unsafe, and how, and "" where neither side
+	// does.
+	Unsafe string
 }
 
 // Options are what a comparison is made with.
@@ -204,7 +207,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		if a.Kind == observe.Broken || b.Kind == observe.Broken {
 			broken = a.Text + b.Text
 		}
-		verdict, said := judge(a, b)
+		verdict, said := c.judge(a, b)
 		for _, n := range said {
 			notes[n] = true
 		}
@@ -389,7 +392,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
-			verdict, _ := judge(a, b)
+			verdict, _ := c.judge(a, b)
 			return verdict == differs && a.Kind == key.older && b.Kind == key.newer
 		}
 		at := kinds[key]

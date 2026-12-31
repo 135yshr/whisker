@@ -65,6 +65,8 @@ type GoFunction struct {
 	// Keeps is what of it changes, or depends on, memory that lasts from one
 	// call to the next, and where, and "" for one known not to.
 	Keeps string
+	// Unsafe is where it uses package unsafe, and how, and "" where it does not.
+	Unsafe string
 }
 
 // ReadGoVersion reads the package importPath at version of its module, as a
@@ -139,6 +141,9 @@ func (v *GoVersion) Function(key string) GoFunction {
 		return out
 	case effect != nil:
 		out.Keeps = effect.Error()
+	}
+	if j.Unsafe != nil {
+		out.Unsafe = j.Unsafe.Error()
 	}
 	out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
 	return out
@@ -252,7 +257,7 @@ func (v *GoVersion) Build(fns []Observed, said []string) (string, error) {
 // build directory: the go command takes no overlay of its cache, and steps are
 // counted by one.
 func (v *GoVersion) copyModule() error {
-	to := filepath.Join(v.site.dir, "_counted")
+	to := filepath.Join(v.site.dir, observe.Counted)
 	err := filepath.WalkDir(v.moduleDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -287,7 +292,7 @@ func (v *GoVersion) copyModule() error {
 			return fmt.Errorf("error: Cannot write go.mod: %w", err)
 		}
 	}
-	edit := v.c.goCommand(v.site.dir, "mod", "edit", "-replace="+v.Module+"=./_counted")
+	edit := v.c.goCommand(v.site.dir, "mod", "edit", "-replace="+v.Module+"=./"+observe.Counted)
 	if said, err := runSaying(edit); err != nil {
 		return fmt.Errorf("error: go mod edit failed: %w\n%s", err, strings.TrimSpace(said))
 	}

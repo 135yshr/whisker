@@ -245,6 +245,17 @@ func namesParam(t types.Type) bool {
 type stdUsed struct {
 	at string
 	t  *types.Named
+	// of is the variable of the standard library that holds it, where the type
+	// is not written.
+	of string
+}
+
+// name is how it is shown.
+func (s stdUsed) name() string {
+	if s.of != "" {
+		return s.of
+	}
+	return "a " + types.TypeString(s.t, (*types.Package).Name)
 }
 
 // usesStd notes the types of the standard library that e is a value of, or leads
@@ -278,7 +289,7 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 		}
 		if n, ok := types.Unalias(t).(*types.Named); ok && w.isStd(n.Obj().Pkg()) &&
 			!slices.ContainsFunc(w.stds, func(s stdUsed) bool { return types.Identical(s.t, n) }) {
-			w.stds = append(w.stds, stdUsed{p.at(e.Pos()), n})
+			w.stds = append(w.stds, stdUsed{at: p.at(e.Pos()), t: n})
 		}
 		return true
 	})

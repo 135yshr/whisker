@@ -66,6 +66,8 @@ type walk struct {
 	// swaps is where sort orders a slice it is handed in an interface, whose
 	// elements it gives other values whatever their methods leave as they are.
 	swaps *Effect
+	// unsafe is the first use of package unsafe, where it is allowed (see Reach).
+	unsafe *Effect
 	// recompiles is where an interface is called by the name of a method that
 	// changes a regexp.Regexp, which the other methods leave as it is.
 	recompiles *Effect

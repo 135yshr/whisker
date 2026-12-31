@@ -53,7 +53,7 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 	}
 	n := &nodes{}
 	if a.Placed || b.Placed {
-		n.note("on some inputs what it gives names an address of the program, which is not compared")
+		n.note("on some inputs what it gives names an address or a line of the code, which is not compared")
 	}
 	for i := range a.Values {
 		n.compare(a.Values[i], b.Values[i])
@@ -79,6 +79,20 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 		return undecided, n.notes
 	}
 	return same, n.notes
+}
+
+// judge is judge of two calls of the function. Code that uses package unsafe may
+// break memory, which then ends the program on one side, or not, for how each was
+// built: that says nothing of what the function gives.
+func (c comparison) judge(a, b observe.Obs) (said verdict, notes []string) {
+	if c.f.Unsafe == "" || (a.Kind == observe.Crashed) == (b.Kind == observe.Crashed) {
+		return judge(a, b)
+	}
+	side := "newer"
+	if a.Kind == observe.Crashed {
+		side = "older"
+	}
+	return undecided, []string{"on some inputs the program ended in the " + side + " version alone, which is not counted as a difference, since it may come of memory that unsafe broke: " + c.f.Unsafe}
 }
 
 // sayWanted reports whether the two hold values that keep their state to

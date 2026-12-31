@@ -261,3 +261,27 @@ func TestWhatIsGivenBesideAnErrorIsCompared(t *testing.T) {
 type how func(how string) observe.Obs
 
 func (h how) Call(way, _ string, _ []string) observe.Obs { return h(way) }
+
+// A program that ends on one side alone is a difference, but not where the code
+// uses package unsafe, which may end it for no reason of the function.
+func TestAnEndThatUnsafeMayMakeIsNoDifference(t *testing.T) {
+	crash := side(func(tokens []string) observe.Obs {
+		if strings.Contains(tokens[0], " ") {
+			return observe.Obs{Kind: observe.Crashed}
+		}
+		return gives(scalar("1"))
+	})
+	if got := Run(textFunc(), always(gives(scalar("1"))), crash, opt); got.Status != Differs {
+		t.Errorf("%+v", got)
+	}
+	f := textFunc()
+	f.Keeps, f.Unsafe = "it uses unsafe", "lib/f.go:3: F uses unsafe"
+	got := Run(f, always(gives(scalar("1"))), crash, opt)
+	if got.Status != Same || got.Undecided == 0 || len(got.Notes) == 0 || !strings.Contains(strings.Join(got.Notes, "\n"), "ended in the newer version alone") {
+		t.Errorf("%+v", got)
+	}
+	// What it gives still differs.
+	if got := Run(f, always(gives(scalar("2"))), crash, opt); got.Status != Differs {
+		t.Errorf("%+v", got)
+	}
+}

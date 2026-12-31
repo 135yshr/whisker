@@ -51,10 +51,8 @@ func F(n int) bool { var r runner = &T{}; return r.Run() == nil }`, "exec.Cmd.Ru
 ` + runner + `var r runner = &exec.Cmd{Path: "x"}
 func F(n int) bool { return r.Run() == nil }`, "exec.Cmd"},
 		"an error": {`import "os/exec"
-type evil struct{}
-func (evil) Error() string { return "" }
 func say(err error) string { return err.Error() }
-func F(n int) string { return say(&exec.Error{Err: evil{}}) }`, "exec.Error"},
+func F(n int) string { return say(&exec.ExitError{}) }`, "Error"},
 		"a method that is not known, of a package that is": {`import "time"
 type closer interface{ Stop() bool }
 func F(n int) bool { var c closer = &time.Timer{}; return c.Stop() }`, "time.Timer.Stop"},
