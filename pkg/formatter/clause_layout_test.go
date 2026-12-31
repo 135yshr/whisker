@@ -43,6 +43,26 @@ func TestAClauseWithBracesKeepsItsLayout(t *testing.T) {
 	}
 }
 
+// A keyword after a dot is a member's name: it opens no block of a clause, and is
+// spaced as any other name is.
+func TestAMemberNamedAsAKeywordIsLaidOutAsAName(t *testing.T) {
+	t.Parallel()
+	for _, word := range []string{"match", "if", "fn", "else", "return", "let", "type", "requires", "effect"} {
+		for _, src := range []string{
+			"fn f(s String) Bool\n  ensures path." + word + "(\"*\", s) == Ok(true)\n{\n  true\n}\n\nfn requires(n Int) Bool { n > 0 }\n\ntype P struct { x Int }\n",
+			"x := lib." + word + "((1, 2))\ny := lib." + word + " - 1\nz := lib." + word + "[0]\n",
+		} {
+			got := formatter.FormatSource(src, "p.wsk")
+			if got != src {
+				t.Errorf("%s:\n%s", word, got)
+			}
+			if _, errs := whisker.Parse(got, "p.wsk"); len(errs) > 0 {
+				t.Errorf("%s: %v", word, errs)
+			}
+		}
+	}
+}
+
 // A mark written alone cannot be seen, so a rune that is one is escaped.
 func TestARuneThatIsAMarkIsEscaped(t *testing.T) {
 	t.Parallel()
