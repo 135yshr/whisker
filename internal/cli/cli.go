@@ -763,7 +763,7 @@ func printSubcommandHelp(cmd string) {
 // no such command.
 func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
-		"compare": `Usage: whisker compare [-seed n] [-prop-count n] <package> <old> <new> [function...]
+		"compare": `Usage: whisker compare [-seed n] [-prop-count n] [-show n] <package> <old> <new> [function...]
 
 Run the exported functions of two versions of a Go package's module on the same
 inputs, and show where the results differ, with the smallest input found for
@@ -771,13 +771,15 @@ each way they do. No contract is written and z3 is not needed. Use it before
 upgrading a dependency. Nothing is proved: inputs that show no difference do not
 say that there is none.
 
-Only a function that takes values Whisker can make and that has no side effects,
-as check judges it, in both versions is run. A function whose code is the same
+Only a function whose parameters can be made, by their types, and that is judged
+to have no side effects in both versions is run; the report names what could not
+be made, or what was seen. A function whose code is the same
 in both is not run. A method is named by its type and name, as Version.LessThan.
 
 Flags:
   -seed n          Make other inputs, the same ones each time for one seed
   -prop-count n    Run each function on n inputs (default 10000)
+  -show n          Show up to n inputs for each way of differing (default 1)
 
 Exit status: 0 no difference was found, 1 some function differs, 2 nothing could
 be compared (as when the functions named are in one version alone) or the command

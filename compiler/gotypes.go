@@ -127,6 +127,16 @@ func (g *goPackages) judge(path, name string) (j *goeffect.Judgment, effect *goe
 	return j, effect, true
 }
 
+// judgeGeneric is judge of a function that may have type parameters, called
+// with type arguments that have no method (see goeffect.Analyzer.Generic).
+func (g *goPackages) judgeGeneric(path, name string) (j *goeffect.Judgment, effect *goeffect.Effect, looked bool) {
+	if g.effects == nil || g.effects.IsStd(path) {
+		return nil, nil, false
+	}
+	j, effect = g.effects.Generic(path, name)
+	return j, effect, true
+}
+
 // LoopScope implements types.GoLoops: the variables in scope where the loop
 // starts, as the reader read the function, each of the type a Whisker value of
 // it has.

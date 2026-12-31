@@ -459,8 +459,27 @@ error or a panic, nil where the other version gives an empty slice or map, 0
 where it gives -0, fields kept to themselves beside exported ones that differ,
 and two values that say the same and hold something else.
 
-The inputs are those of [`suggest`](#candidate-contracts-for-a-go-library),
-built on the texts and numbers both versions name, with numbers of every size
+What a function is given is made by the type of each parameter. Numbers, texts
+and `Bool`s are generated; a slice, an array, a map or a pointer holds values
+made the same way; an empty interface is given plain values, lists and maps of
+them; `error`, `io.Reader`, `io.Writer` and `fmt.Stringer` are given values of
+the standard library's kind, as `time.Time`, `*url.URL`, `*regexp.Regexp` and
+`*big.Int` are; a function parameter is given a function with no side effects
+that decides what it gives by what it is given. A value of a type of the library
+is made by the library's own functions (up to 3 of them), and field by field
+where all its fields are exported, which gives values no function of the library
+may make: the report shows how each was made, so you can tell whether a program
+of yours could have. A type parameter is given a type such as `string` or `int`
+that satisfies its constraint; one whose constraint asks for methods is not
+tried. A method is not called on nil. Where a parameter cannot be made, the
+report names it and says why. The receiver, and each pointer, slice or map
+given, is looked at after the call, and what is left in it is compared too.
+A method that differs only in that its receiver cannot be made in one version is
+told under the function that makes it. `-show 3` shows up to 3 inputs for each
+way of differing.
+
+The inputs are built as those of [`suggest`](#candidate-contracts-for-a-go-library),
+on the texts and numbers both versions name, with numbers of every size
 and runes that are no character, which Go takes as any other. Each function is
 run on 10,000 of them (`-prop-count`), and the same command gives the same
 output (`-seed` makes other inputs). A function has the steps a trial of

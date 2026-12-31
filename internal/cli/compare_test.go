@@ -181,7 +181,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		`Head("")`,
 		"v1.1.0 did not end within 20000000 steps where v1.0.0 returns, on ",
 		"Count(7)",
-		"Say: differs: it may have side effects in v1.1.0 alone, so it is not run\n",
+		"Say: differs: it may have side effects in v1.1.0 alone, so it is not run: ",
 		"Width: not compared: its type changed, from func(n int) int to func(s string) int\n",
 		"the field Size of lib.Item is in the newer one alone, and is not compared",
 		"MakeItem: same on 500 inputs\n",
@@ -219,12 +219,12 @@ func TestCompareSaysWhatItCannotCompare(t *testing.T) {
 		want string
 	}{
 		"a version that is not there":  {[]string{"example.com/lib", "v1.0.0", "v9.0.0"}, "Cannot read example.com/lib at v9.0.0"},
-		"a function that is not there": {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Nothing"}, "has no exported function Nothing"},
+		"a function that is not there": {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Nothing"}, "has no exported function of that name"},
 		"initialization code":          {[]string{"example.com/starts", "v1.0.0", "v1.1.0"}, "initialization code"},
 		"nothing to compare":           {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Width"}, "nothing of example.com/lib could be compared"},
 	} {
 		out, notes, status := runCompare(tt.args...)
-		if status != compareFailed || !strings.Contains(notes, tt.want) {
+		if status != compareFailed || !strings.Contains(out+notes, tt.want) {
 			t.Errorf("%s: status %d\n%s%s", name, status, out, notes)
 		}
 	}

@@ -130,7 +130,7 @@ func (v *GoVersion) Function(key string) GoFunction {
 		return out
 	}
 	out.Signature = gotypes.TypeString(fn.Type(), func(p *gotypes.Package) string { return p.Path() })
-	if j, effect, looked := v.g.judge(v.Package.Path, key); looked && effect == nil {
+	if j, effect, looked := v.g.judgeGeneric(v.Package.Path, key); looked && effect == nil {
 		out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
 	}
 	return out
@@ -155,11 +155,21 @@ func (v *GoVersion) Shown(keys []string) []string {
 // Observed is a function a program of Build calls: its key, and the key of the
 // function that makes each of its operands, "" for one written in the call.
 type Observed struct {
-	Key    string
+	Key string
+	// Expr is the Go that names it, with its type arguments.
+	Expr   string
 	Makers []string
 	// MakerValues is how many values each maker is given.
 	MakerValues []int
+	// Recipe says of each operand that it is written as a recipe.
+	Recipe []bool
+	// Uses are the functions its recipes name.
+	Uses []Used
 }
+
+// Used is a function a recipe names: the name it goes by there, the Go that
+// names it, and its key.
+type Used struct{ Name, Expr, Key string }
 
 // observer writes the program that calls fns.
 func (v *GoVersion) observer(fns []Observed, said []string) string {
@@ -167,19 +177,26 @@ func (v *GoVersion) observer(fns []Observed, said []string) string {
 	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, map[string]observe.Target{\n",
 		v.Package.Path, observePackage, said)
 	for _, f := range fns {
-		fn := "lib." + f.Key
-		if name, method, isMethod := strings.Cut(f.Key, "."); isMethod {
-			fn = "(*lib." + name + ")." + method
-		}
-		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, fn)
+		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
-			if maker == "" {
+			switch {
+			case f.Recipe[i]:
+				b.WriteString("{Recipe: true},")
+			case maker == "":
 				b.WriteString("{},")
-			} else {
+			default:
 				fmt.Fprintf(&b, "{Maker: lib.%s, N: %s},", maker, strconv.Itoa(f.MakerValues[i]))
 			}
 		}
-		b.WriteString("}},\n")
+		b.WriteString("}")
+		if len(f.Uses) > 0 {
+			b.WriteString(", Makers: map[string]any{")
+			for _, u := range f.Uses {
+				fmt.Fprintf(&b, "%q: %s,", u.Name, u.Expr)
+			}
+			b.WriteString("}")
+		}
+		b.WriteString("},\n")
 	}
 	b.WriteString("\t})\n}\n")
 	return b.String()
