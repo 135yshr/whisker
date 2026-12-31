@@ -212,9 +212,9 @@ var containedPackages = map[string]*contained{
 	// Method and what else finds a method by its number or its name could call
 	// one that nothing here sees, and what a function takes and gives names
 	// types that nothing else does.
-	"reflect": {not: []string{"Value.Method", "Value.MethodByName", "Value.Methods"}, notTypes: []string{"Method"},
-		gives: []string{"Append", "AppendSlice", "Copy", "MakeFunc", "NewAt", "TypeAssert", "Value.Call", "Value.CallSlice", "Value.Interface", "Value.Send", "Value.Set",
-			"Value.SetIterKey", "Value.SetIterValue", "Value.SetMapIndex", "Value.TrySend"}},
+	// What finds a method or a type is in reflects.go.
+	"reflect": {gives: []string{"Append", "AppendSlice", "Copy", "MakeFunc", "NewAt", "TypeAssert", "Value.Call", "Value.CallSlice", "Value.Interface", "Value.Send", "Value.Set",
+		"Value.SetIterKey", "Value.SetIterValue", "Value.SetMapIndex", "Value.TrySend"}},
 	"regexp":        {},
 	"regexp/syntax": {},
 	// What runs, and how it is laid out, is in the memory of the program. A
@@ -352,28 +352,6 @@ func askedBy(path string) []string {
 	return asked
 }
 
-// reflects are the methods of reflect.Type that lead to a method, or to a type
-// that a function takes or gives, however they are called.
-var reflects = []string{"Method", "MethodByName", "Methods", "In", "Ins", "Out", "Outs"}
-
-// findsMethod reports whether fn, a method of an interface, is one of those: an
-// interface of a module may have it as well as reflect.Type.
-func findsMethod(fn *types.Func) bool {
-	if !slices.Contains(reflects, fn.Name()) {
-		return false
-	}
-	ofReflect := func(t types.Type) bool {
-		found := false
-		walkTypes(t, func(t types.Type) bool {
-			n, ok := types.Unalias(t).(*types.Named)
-			found = found || ok && pkgPath(n) == "reflect"
-			return !found
-		})
-		return found
-	}
-	return ofReflect(fn.Signature().Results()) || ofReflect(fn.Signature().Params())
-}
-
 // containedFunc reports whether fn, a function of the standard library or a
 // method of one of its types, stays in the memory of the program.
 func containedFunc(fn *types.Func) bool {
@@ -385,7 +363,7 @@ func containedFunc(fn *types.Func) bool {
 		return c.knows(name)
 	case types.IsInterface(recv.Type()):
 		// What it is called on was made by something that is known.
-		return !findsMethod(fn)
+		return true
 	default:
 		return isMethod && (c.knowsType(typ) && !slices.Contains(c.not, name) || c != nil && slices.Contains(c.only, name))
 	}

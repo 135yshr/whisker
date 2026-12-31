@@ -120,6 +120,9 @@ type within struct {
 	// without naming it.
 	kept      []stdUsed
 	keptAsked bool
+	// passes is what passed answered.
+	passes      []stdUsed
+	passedAsked bool
 	// begun is what started answered, and every what everyCall did.
 	begun *run
 	every []*callees
@@ -465,16 +468,21 @@ func (in *within) ofFunc(fn *types.Func) *facts {
 	// A type of a module has the methods of what it embeds: those of an
 	// interface are of whatever is in it.
 	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+		f := &facts{calls: []dynamic{{recv.Type().Underlying().(*types.Interface), []string{fn.Name()}}}}
 		if findsMethod(fn) {
-			return refuse("", "a type embeds an interface with the method %s, which finds a method or a type through reflect", fn.Name())
+			in.find(f, fn)
 		}
-		return &facts{calls: []dynamic{{recv.Type().Underlying().(*types.Interface), []string{fn.Name()}}}}
+		return f
 	}
 	if in.types.isStd(fn.Pkg()) {
 		if _, shown := stdName(fn); !containedFunc(fn) {
 			return refuse("", "a type has the method %s, which is not known to stay in the memory of the program", shown)
 		}
-		return &facts{}
+		f := &facts{}
+		if findsMethod(fn) {
+			in.find(f, fn)
+		}
+		return f
 	}
 	p := in.a.pkgs[fn.Pkg().Path()]
 	d := p.decls[fn]
@@ -843,6 +851,8 @@ func (s *scan) function(n ast.Node, fn *types.Func) {
 	switch {
 	case path == "reflect" && name == "NewAt":
 		s.usesUnsafe(n)
+	case path == "reflect" && findsMethod(fn):
+		s.in.find(s.facts, fn)
 	case executes(fn):
 		s.calls = append(s.calls, dynamic{anyInterface, []string{anyMethod}})
 	}
@@ -888,8 +898,7 @@ func (s *scan) selector(x *ast.SelectorExpr) {
 		return
 	}
 	if findsMethod(fn) {
-		s.refuse(x.Sel, "finds a method or a type through reflect (%s)", fn.Name())
-		return
+		s.in.find(s.facts, fn)
 	}
 	if barred(fn) {
 		s.refuse(x.Sel, "calls %s of an interface, which may be a method of the standard library %s", fn.Name(), unknownReach)

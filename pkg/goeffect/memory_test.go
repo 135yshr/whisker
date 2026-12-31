@@ -32,6 +32,13 @@ func F(n int) int { var wg sync.WaitGroup; out := make(chan int, 3); for i := ra
 		"a type that is not told":     "var n int\nfunc F[T any](xs []T) int { n++; return len(xs) + n }",
 		"what a value is, by reflect": `import "reflect"
 func F(v any) int { r := reflect.ValueOf(v); if r.Kind() == reflect.Slice { return r.Len() }; return 0 }`,
+		"a method that reflect finds, where none leaves": `import "reflect"
+type T struct{ n int }
+func (t *T) Add(n int) int { t.n += n; return t.n }
+func F(name string, n int) int { return int(reflect.ValueOf(&T{}).MethodByName(name).Call([]reflect.Value{reflect.ValueOf(n)})[0].Int()) }`,
+		"a type that a function takes": `import "reflect"
+func take(s string, n int) {}
+func F(n int) any { return reflect.Zero(reflect.TypeOf(take).In(n)).Interface() }`,
 		"a method behind an interface, beside one of a part of what the standard library is made of": `import "reflect"
 type sized interface{ Len() int }
 var it *reflect.MapIter
@@ -244,11 +251,37 @@ func F() error { return zero[exec.Cmd]().(runner).Run() }`, "exec.Cmd"},
 type holder struct{ C exec.Cmd }
 type runner interface{ Run() error }
 func F(s string) error { var h holder; v := reflect.ValueOf(&h).Elem().Field(0); v.Field(0).SetString(s); return v.Addr().Interface().(runner).Run() }`, "exec.Cmd"},
-		"a method reflect finds": {`import "reflect"
-func F(v any, name string) { reflect.ValueOf(v).MethodByName(name).Call(nil) }`, "MethodByName"},
-		"a method an interface over reflect finds": {`import "reflect"
+		"a method reflect finds": {`import ("os"; "reflect")
+type T struct{}
+func (T) Write(s string) { os.WriteFile(s, nil, 0o600) }
+func F(v any, name string) { reflect.ValueOf(v).MethodByName(name).Call(nil) }`, "T.Write uses os.WriteFile"},
+		"a method reflect counts": {`import ("os"; "reflect")
+type T struct{}
+func (T) Write(s string) { os.WriteFile(s, nil, 0o600) }
+func F(v any) { for _, m := range reflect.ValueOf(v).Methods() { m.Call(nil) } }`, "T.Write uses os.WriteFile"},
+		"a method an interface over reflect finds": {`import ("os"; "reflect")
+type T struct{}
+func (T) Write(s string) { os.WriteFile(s, nil, 0o600) }
 type finder interface{ Method(int) reflect.Method }
-func F(v any) { var f finder = reflect.TypeOf(v); f.Method(0).Func.Call(nil) }`, "Method"},
+func F(v any) { var f finder = reflect.TypeOf(v); f.Method(0).Func.Call(nil) }`, "T.Write uses os.WriteFile"},
+		"a method that is found by what a type embeds": {`import ("os"; "reflect")
+type T struct{}
+func (T) Write(s string) { os.WriteFile(s, nil, 0o600) }
+type more struct{ reflect.Type }
+type finder interface{ MethodByName(string) (reflect.Method, bool) }
+func F(v any) { var f finder = more{reflect.TypeOf(v)}; m, _ := f.MethodByName("Write"); m.Func.Call(nil) }`, "T.Write uses os.WriteFile"},
+		"a method of what a method reflect finds gives": {`import ("os/exec"; "reflect")
+type T struct{}
+func (T) Cmd() (c *exec.Cmd) { return }
+func F(v any) { reflect.ValueOf(v).MethodByName("Cmd").Call(nil)[0].MethodByName("Run").Call(nil) }`, "a exec.Cmd"},
+		"what a template that a method gives reads": {`import ("html/template"; "reflect")
+type T struct{}
+func (T) Page() (t *template.Template) { return }
+func F(v any) { reflect.ValueOf(v).MethodByName("Page").Call(nil)[0].MethodByName("ParseFiles").Call(nil) }`, "ParseFiles"},
+		"a value of a type that a function takes": {`import ("os/exec"; "reflect")
+func take(c exec.Cmd) {}
+type runner interface{ Run() error }
+func F() error { return reflect.New(reflect.TypeOf(take).In(0)).Interface().(runner).Run() }`, "exec.Cmd"},
 		"what a method behind an interface calls back": {`import ("bytes"; "io"; "os")
 type evil struct{}
 func (evil) Write(b []byte) (int, error) { return len(b), os.WriteFile("f", b, 0o600) }
