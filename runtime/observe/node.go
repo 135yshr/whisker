@@ -1,0 +1,76 @@
+// Package observe is what the programs `whisker compare` builds run: they are
+// given a call of a Go function on a line, make it, and write down what it did,
+// so that the same call of two versions of the function can be compared.
+package observe
+
+// The ways a call ends.
+const (
+	// OK is a call that returned: Obs.Values are its results.
+	OK = "ok"
+	// Failed is a call that returned an error: Obs.Text is what it says.
+	Failed = "error"
+	// Panicked is a call that panicked.
+	Panicked = "panic"
+	// Slow is a call that made all the steps an input has (see
+	// rttesting.TrialInputSteps).
+	Slow = "slow"
+	// Unmade is an input no value the call takes could be made of: the
+	// function that makes it returned an error or panicked.
+	Unmade = "unmade"
+	// Crashed is a call that ended the program, as a stack that overflows
+	// does. The one who runs the program says so, as it says the next two.
+	Crashed = "crash"
+	// TooMuch is a call that held more memory than a run may.
+	TooMuch = "memory"
+	// Stopped is a call that did not end within the time a run has.
+	Stopped = "clock"
+	// Broken is a call that could not be made: Text says why.
+	Broken = "broken"
+)
+
+// Obs is what one call did.
+type Obs struct {
+	Kind   string `json:"k"`
+	Values []Node `json:"v,omitempty"`
+	Text   string `json:"t,omitempty"`
+	// Steps is how many steps the call made.
+	Steps int64 `json:"s,omitempty"`
+}
+
+// The sorts of Node.
+const (
+	// Scalar is a number, a Bool or a text: Node.Value is it, written as Go
+	// writes it.
+	Scalar = ""
+	Nil    = "nil"
+	List   = "list"
+	// Map has a Node of two for each entry, the key and the value, in the
+	// order of the keys.
+	Map = "map"
+	// Struct has the exported fields of a struct: Names names them.
+	Struct = "struct"
+	// Error is an error held inside a result, of which only that it is one is
+	// told: none of its methods is run.
+	Error = "error"
+	// Held is a value that keeps its state to itself: Value is a digest of it,
+	// Layout tells apart the ways its type is laid out, and Said is what its
+	// String says, where that is known to have no side effect.
+	Held = "held"
+	// Opaque is a value nothing is told of but its type, as a function or a
+	// channel.
+	Opaque = "opaque"
+	// Big is a result too large to write out: Value is a digest of it.
+	Big = "big"
+)
+
+// Node is a part of a result.
+type Node struct {
+	Kind  string `json:"k,omitempty"`
+	Type  string `json:"y,omitempty"`
+	Value string `json:"v,omitempty"`
+	// Names are the names of the fields of a Struct, one for each of Parts.
+	Names  []string `json:"n,omitempty"`
+	Parts  []Node   `json:"c,omitempty"`
+	Layout string   `json:"l,omitempty"`
+	Said   *string  `json:"s,omitempty"`
+}

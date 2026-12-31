@@ -1,0 +1,271 @@
+package observe
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+const (
+	// maxDepth is how deep a result is read, and maxNodes how much of it.
+	maxDepth = 32
+	maxNodes = 10_000
+	// maxWritten is how many bytes a result may be written as.
+	maxWritten = 64 << 10
+)
+
+// encoder reads one result. It runs no method of it but the String of the types
+// named in said.
+type encoder struct {
+	said         map[string]bool
+	depth, nodes int
+	// path are the pointers, maps and slices being read.
+	path map[uintptr]bool
+}
+
+var errorType = reflect.TypeFor[error]()
+
+// encode is what v is, as a Node.
+func (e *encoder) encode(v reflect.Value) Node {
+	if !v.IsValid() {
+		return Node{Kind: Nil}
+	}
+	e.depth++
+	e.nodes++
+	defer func() { e.depth-- }()
+	if e.depth > maxDepth || e.nodes > maxNodes {
+		return Node{Kind: Opaque, Type: v.Type().String()}
+	}
+	switch v.Kind() {
+	case reflect.Bool:
+		return Node{Value: strconv.FormatBool(v.Bool())}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return Node{Value: strconv.FormatInt(v.Int(), 10)}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return Node{Value: strconv.FormatUint(v.Uint(), 10)}
+	case reflect.Float32, reflect.Float64:
+		return Node{Value: floatText(v.Float())}
+	case reflect.Complex64, reflect.Complex128:
+		c := v.Complex()
+		return Node{Value: "(" + floatText(real(c)) + ", " + floatText(imag(c)) + "i)"}
+	case reflect.String:
+		return Node{Value: strconv.Quote(v.String())}
+	case reflect.Interface:
+		if v.IsNil() {
+			return Node{Kind: Nil}
+		}
+		el := v.Elem()
+		if el.Type().Implements(errorType) {
+			return Node{Kind: Error}
+		}
+		n := e.encode(el)
+		n.Type = el.Type().String()
+		return n
+	case reflect.Pointer:
+		if v.IsNil() {
+			return Node{Kind: Nil}
+		}
+		if t := v.Type().Elem(); t.Kind() == reflect.Struct && holdsAll(t) {
+			return e.held(v)
+		}
+		p := v.Pointer()
+		if e.path[p] {
+			return Node{Kind: Opaque, Type: v.Type().String()}
+		}
+		e.path[p] = true
+		defer delete(e.path, p)
+		return e.encode(v.Elem())
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			b := make([]byte, v.Len())
+			for i := range b {
+				b[i] = byte(v.Index(i).Uint())
+			}
+			return Node{Value: strconv.Quote(string(b))}
+		}
+		if v.Kind() == reflect.Slice && v.Len() > 0 {
+			p := v.Pointer()
+			if e.path[p] {
+				return Node{Kind: Opaque, Type: v.Type().String()}
+			}
+			e.path[p] = true
+			defer delete(e.path, p)
+		}
+		out := Node{Kind: List}
+		for i := 0; i < v.Len(); i++ {
+			if e.nodes > maxNodes {
+				return Node{Kind: Opaque, Type: v.Type().String()}
+			}
+			out.Parts = append(out.Parts, e.encode(v.Index(i)))
+		}
+		return out
+	case reflect.Map:
+		if v.Len() > maxNodes {
+			return Node{Kind: Opaque, Type: v.Type().String()}
+		}
+		if v.Len() > 0 {
+			p := v.Pointer()
+			if e.path[p] {
+				return Node{Kind: Opaque, Type: v.Type().String()}
+			}
+			e.path[p] = true
+			defer delete(e.path, p)
+		}
+		// The entries are read in the order of what their keys are written as,
+		// which is the same on every run.
+		type entry struct {
+			written    string
+			key, value reflect.Value
+		}
+		var entries []entry
+		for it := v.MapRange(); it.Next(); {
+			k := (&encoder{said: e.said, path: map[uintptr]bool{}}).encode(it.Key())
+			text, _ := json.Marshal(k)
+			entries = append(entries, entry{string(text), it.Key(), it.Value()})
+		}
+		slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(a.written, b.written) })
+		out := Node{Kind: Map}
+		for _, en := range entries {
+			out.Parts = append(out.Parts, Node{Kind: List, Parts: []Node{e.encode(en.key), e.encode(en.value)}})
+		}
+		return out
+	case reflect.Struct:
+		t := v.Type()
+		if holdsAll(t) {
+			return e.held(v)
+		}
+		out := Node{Kind: Struct, Type: t.String()}
+		for i := range t.NumField() {
+			if t.Field(i).IsExported() {
+				out.Names = append(out.Names, t.Field(i).Name)
+				out.Parts = append(out.Parts, e.encode(v.Field(i)))
+			}
+		}
+		return out
+	}
+	return Node{Kind: Opaque, Type: v.Type().String()}
+}
+
+// holdsAll reports whether a struct of type t has fields and none is exported.
+func holdsAll(t reflect.Type) bool {
+	for i := range t.NumField() {
+		if t.Field(i).IsExported() {
+			return false
+		}
+	}
+	return t.NumField() > 0
+}
+
+// held is a value that keeps its state to itself, or a pointer to one.
+func (e *encoder) held(v reflect.Value) Node {
+	t := v.Type()
+	out := Node{Kind: Held, Type: t.String()}
+	if !v.CanInterface() {
+		return Node{Kind: Opaque, Type: t.String()}
+	}
+	named := t
+	if t.Kind() == reflect.Pointer {
+		named = t.Elem()
+	}
+	if e.said[named.PkgPath()+"."+named.Name()] {
+		// A method on the pointer may be the String.
+		at := v
+		if at.Kind() != reflect.Pointer {
+			at = reflect.New(t)
+			at.Elem().Set(v)
+		}
+		if s, ok := at.Interface().(fmt.Stringer); ok {
+			out.Said = say(s)
+		}
+	}
+	// The digest of a value read through a pointer is that of the value.
+	digest := rt.HeldDigest(rt.NewOpaque("", v.Interface()))
+	if digest != t.String() {
+		out.Value = strings.TrimPrefix(digest, t.String()+" ")
+	}
+	out.Layout = layout(named)
+	if out.Value == "" && out.Said == nil {
+		return Node{Kind: Opaque, Type: t.String()}
+	}
+	return out
+}
+
+// say is what s says, and nil where asking it panics.
+func say(s fmt.Stringer) (said *string) {
+	defer func() {
+		if recover() != nil {
+			said = nil
+		}
+	}()
+	text := s.String()
+	return &text
+}
+
+// layout tells apart the ways the type t is laid out: the names and the types of
+// its fields, and of the fields of those.
+func layout(t reflect.Type) string {
+	var b strings.Builder
+	seen := map[reflect.Type]bool{}
+	var write func(t reflect.Type)
+	write = func(t reflect.Type) {
+		b.WriteString(t.String())
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array:
+			b.WriteString(" of ")
+			write(t.Elem())
+		case reflect.Map:
+			b.WriteString(" of ")
+			write(t.Key())
+			write(t.Elem())
+		case reflect.Struct:
+			b.WriteString("{")
+			for i := range t.NumField() {
+				b.WriteString(t.Field(i).Name + " ")
+				write(t.Field(i).Type)
+				b.WriteString(";")
+			}
+			b.WriteString("}")
+		default:
+			b.WriteString(" " + t.Kind().String())
+		}
+	}
+	write(t)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))[:16]
+}
+
+func floatText(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case f == 0:
+		return "0" // -0 is the same number
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// bounded is o, with results too large to write out as a digest of them.
+func bounded(o Obs) Obs {
+	text, err := json.Marshal(o.Values)
+	if err != nil {
+		return Obs{Kind: Broken, Text: err.Error(), Steps: o.Steps}
+	}
+	if len(text) > maxWritten {
+		o.Values = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(text), sha256.Sum256(text))[:40]}}
+	}
+	if len(o.Text) > maxWritten {
+		o.Text = o.Text[:maxWritten]
+	}
+	return o
+}

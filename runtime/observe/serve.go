@@ -1,0 +1,316 @@
+package observe
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"reflect"
+	"runtime/debug"
+	"strings"
+
+	"github.com/135yshr/whisker/runtime/rt"
+	"github.com/135yshr/whisker/runtime/steps"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// Mark starts each line Serve writes, so that nothing else the program writes is
+// taken for an answer.
+const Mark = "whisker-compare:"
+
+// Target is a Go function that may be called.
+type Target struct {
+	// Fn is the function, or for a method the method expression, whose first
+	// parameter is what it is called on.
+	Fn any
+	// Operands says what each of Fn's parameters is made from, a
+	// context.Context and the one that repeats of a variadic function apart.
+	Operands []Operand
+}
+
+// Operand is what one parameter is given.
+type Operand struct {
+	// Maker is the function that makes the value, and nil for a value written
+	// in the call.
+	Maker any
+	// N is how many values Maker is given.
+	N int
+}
+
+// values is how many values a call of t is written with.
+func (t Target) values() int {
+	n := 0
+	for _, o := range t.Operands {
+		if o.Maker == nil {
+			n++
+		} else {
+			n += o.N
+		}
+	}
+	return n
+}
+
+// Serve answers the calls of standard input, a line each, until it ends. A call
+// is the name of a target and its values, each after a tab, a value written as
+// rttesting.ServeCalls reads one. said are the types, by their import path, a
+// dot and their name, whose String has no side effect.
+func Serve(said []string, targets map[string]Target) {
+	debug.SetMaxStack(rttesting.CallStack)
+	rt.LeaveStackToGo()
+	rttesting.WatchMemory()
+	serve(os.Stdin, os.Stdout, said, targets)
+}
+
+func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target) {
+	shown := map[string]bool{}
+	for _, name := range said {
+		shown[name] = true
+	}
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
+	for sc.Scan() {
+		text, err := json.Marshal(answer(sc.Text(), shown, targets))
+		if err != nil {
+			text, _ = json.Marshal(Obs{Kind: Broken, Text: err.Error()})
+		}
+		fmt.Fprintf(out, "%s%s\n", Mark, text)
+	}
+}
+
+// answer makes the call of one line.
+func answer(line string, said map[string]bool, targets map[string]Target) Obs {
+	parts := strings.Split(line, "\t")
+	t, ok := targets[parts[0]]
+	if !ok {
+		return Obs{Kind: Broken, Text: "no function " + parts[0]}
+	}
+	if len(parts)-1 != t.values() {
+		return Obs{Kind: Broken, Text: fmt.Sprintf("%s takes %d values, got %d", parts[0], t.values(), len(parts)-1)}
+	}
+	steps.Give(rttesting.TrialInputSteps)
+	o := call(t, parts[1:], said)
+	if steps.Spent() {
+		o = Obs{Kind: Slow}
+	}
+	o.Steps = rttesting.TrialInputSteps - steps.Left()
+	steps.Give(math.MaxInt64 / 2)
+	return bounded(o)
+}
+
+func call(t Target, tokens []string, said map[string]bool) (o Obs) {
+	fn := reflect.ValueOf(t.Fn)
+	ft := fn.Type()
+	var in []reflect.Value
+	var operands []reflect.Value // those of the call, a context apart
+	rest := t.Operands
+	for i := range ft.NumIn() {
+		pt := ft.In(i)
+		if pt == contextType && len(operands) <= 1 {
+			in = append(in, reflect.ValueOf(context.Background()))
+			continue
+		}
+		if len(rest) == 0 {
+			break // the one that repeats
+		}
+		operand := rest[0]
+		rest = rest[1:]
+		var v reflect.Value
+		if operand.Maker == nil {
+			var err error
+			if v, err = value(tokens[0], pt); err != nil {
+				return Obs{Kind: Broken, Text: err.Error()}
+			}
+			tokens = tokens[1:]
+		} else {
+			made, why := makeOperand(operand.Maker, tokens[:operand.N], pt)
+			if why != nil {
+				return *why
+			}
+			v = made
+			tokens = tokens[operand.N:]
+		}
+		in = append(in, v)
+		operands = append(operands, v)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			o = Obs{Kind: Panicked, Text: panicText(r)}
+		}
+	}()
+	results := fn.Call(in)
+	if n := len(results); n > 0 && ft.Out(n-1).Implements(errorType) {
+		last := results[n-1]
+		if !isNil(last) {
+			return Obs{Kind: Failed, Text: errorText(last.Interface().(error))}
+		}
+		results = results[:n-1]
+	}
+	// A function with nothing to give is called for what it does to what it is
+	// given: that is its result.
+	if len(results) == 0 {
+		results = operands
+	}
+	e := &encoder{said: said, path: map[uintptr]bool{}}
+	o = Obs{Kind: OK}
+	for _, r := range results {
+		o.Values = append(o.Values, e.encode(r))
+	}
+	return o
+}
+
+var contextType = reflect.TypeFor[context.Context]()
+
+// makeOperand makes the value of type want that maker makes of tokens, or says
+// how that failed.
+func makeOperand(maker any, tokens []string, want reflect.Type) (v reflect.Value, why *Obs) {
+	fn := reflect.ValueOf(maker)
+	ft := fn.Type()
+	var in []reflect.Value
+	for i := range ft.NumIn() {
+		pt := ft.In(i)
+		if pt == contextType && i == 0 {
+			in = append(in, reflect.ValueOf(context.Background()))
+			continue
+		}
+		if len(tokens) == 0 {
+			break
+		}
+		arg, err := value(tokens[0], pt)
+		if err != nil {
+			return v, &Obs{Kind: Broken, Text: err.Error()}
+		}
+		in = append(in, arg)
+		tokens = tokens[1:]
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			why = &Obs{Kind: Unmade, Text: "panic"}
+		}
+	}()
+	out := fn.Call(in)
+	if len(out) == 2 && !isNil(out[1]) {
+		return v, &Obs{Kind: Unmade, Text: "error"}
+	}
+	v = out[0]
+	switch {
+	case v.Type().AssignableTo(want):
+	case v.Kind() == reflect.Pointer && v.Type().Elem().AssignableTo(want):
+		if v.IsNil() {
+			return v, &Obs{Kind: Unmade, Text: "nil"}
+		}
+		v = v.Elem()
+	case want.Kind() == reflect.Pointer && v.Type().AssignableTo(want.Elem()):
+		p := reflect.New(want.Elem())
+		p.Elem().Set(v)
+		v = p
+	default:
+		return v, &Obs{Kind: Broken, Text: fmt.Sprintf("a %s is not a %s", v.Type(), want)}
+	}
+	return v, nil
+}
+
+// value reads token as a value of type t.
+func value(token string, t reflect.Type) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	var name string
+	switch t.Kind() {
+	case reflect.String:
+		name = "string"
+	case reflect.Bool:
+		name = "bool"
+	case reflect.Float32, reflect.Float64:
+		name = "float"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		name = "int"
+	case reflect.Uint, reflect.Uint64:
+		name = "uint"
+	case reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		name = "int"
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			name = "string"
+			break
+		}
+		name = "list[int]"
+		switch t.Elem().Kind() {
+		case reflect.String:
+			name = "list[string]"
+		case reflect.Int32:
+			name = "list[rune]"
+		}
+	default:
+		return out, fmt.Errorf("no value of type %s is written", t)
+	}
+	v, err := rttesting.DecodeValue(name, token)
+	if err != nil {
+		return out, err
+	}
+	return out, set(out, v)
+}
+
+func set(out reflect.Value, v rt.Value) error {
+	switch v := v.(type) {
+	case *rt.String:
+		if out.Kind() == reflect.Slice {
+			out.Set(reflect.ValueOf([]byte(v.Val)).Convert(out.Type()))
+		} else {
+			out.SetString(v.Val)
+		}
+	case *rt.Bool:
+		out.SetBool(v.Val)
+	case *rt.Float:
+		out.SetFloat(v.Val)
+	case *rt.Int:
+		if out.CanUint() {
+			out.SetUint(uint64(v.Val))
+		} else {
+			out.SetInt(v.Val)
+		}
+	case *rt.Rune:
+		out.SetInt(int64(v.Val))
+	case *rt.UInt:
+		out.SetUint(v.Val)
+	case *rt.List:
+		items := reflect.MakeSlice(out.Type(), len(v.Items), len(v.Items))
+		for i, item := range v.Items {
+			if err := set(items.Index(i), item); err != nil {
+				return err
+			}
+		}
+		out.Set(items)
+	default:
+		return fmt.Errorf("no %s is read of a %s", out.Type(), v.Type())
+	}
+	return nil
+}
+
+func isNil(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	}
+	return false
+}
+
+// errorText is what err says, "" where asking it panics.
+func errorText(err error) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = ""
+		}
+	}()
+	return err.Error()
+}
+
+// panicText is what a panic was given, as fmt writes it.
+func panicText(r any) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = ""
+		}
+	}()
+	return fmt.Sprint(r)
+}

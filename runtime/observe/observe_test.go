@@ -1,0 +1,118 @@
+package observe
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+type secret struct{ n int }
+
+func (s secret) String() string { return "secret " + strconv.Itoa(s.n) }
+
+type record struct {
+	Name  string
+	Items []int
+	Err   error
+	Next  *record
+	Do    func()
+	kept  int
+}
+
+type counter struct{ N int }
+
+func (c *counter) Add(n int) { c.N += n }
+
+// observed answers what a call of the target name did.
+func observed(t *testing.T, targets map[string]Target, said []string, name string, tokens ...string) Obs {
+	t.Helper()
+	var out bytes.Buffer
+	serve(strings.NewReader(strings.Join(append([]string{name}, tokens...), "\t")+"\n"), &out, said, targets)
+	text, ok := strings.CutPrefix(strings.TrimSuffix(out.String(), "\n"), Mark)
+	if !ok {
+		t.Fatalf("no answer in %q", out.String())
+	}
+	var o Obs
+	if err := json.Unmarshal([]byte(text), &o); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func written(t *testing.T, o Obs) string {
+	t.Helper()
+	o.Steps = 0
+	text, err := json.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// Not parallel: the steps of a call are counted by the process.
+func TestWhatACallDidIsWritten(t *testing.T) {
+	newCounter := func(n int) *counter { return &counter{n} }
+	targets := map[string]Target{
+		"nan":   {Fn: math.NaN},
+		"zero":  {Fn: func() float64 { return math.Copysign(0, -1) }},
+		"text":  {Fn: func(b []byte) string { return string(b) }, Operands: []Operand{{}}},
+		"fail":  {Fn: func(int8) (int, error) { return 0, errors.New("no") }, Operands: []Operand{{}}},
+		"panic": {Fn: func() int { panic("boom") }},
+		"unmade": {Fn: func(*counter) {}, Operands: []Operand{{Maker: func(string) (*counter, error) {
+			return nil, errors.New("x")
+		}, N: 1}}},
+		"add": {Fn: (*counter).Add, Operands: []Operand{{Maker: newCounter, N: 1}, {}}},
+		"record": {Fn: func() record {
+			return record{Name: "a", Err: errors.New("hidden"), Next: &record{}, kept: 1}
+		}},
+		"map":    {Fn: func() map[string]int { return map[string]int{"b": 2, "a": 1} }},
+		"secret": {Fn: func() secret { return secret{3} }},
+		"loop":   {Fn: func() *record { r := &record{}; r.Next = r; return r }},
+		"long":   {Fn: func() string { return strings.Repeat("a", 1<<20) }},
+	}
+	for name, tt := range map[string]struct {
+		tokens []string
+		want   string
+	}{
+		"nan":    {nil, `{"k":"ok","v":[{"v":"NaN"}]}`},
+		"zero":   {nil, `{"k":"ok","v":[{"v":"0"}]}`},
+		"text":   {[]string{`"a\xff"`}, `{"k":"ok","v":[{"v":"\"a\\xff\""}]}`},
+		"fail":   {[]string{`3`}, `{"k":"error","t":"no"}`},
+		"panic":  {nil, `{"k":"panic","t":"boom"}`},
+		"unmade": {[]string{`""`}, `{"k":"unmade","t":"error"}`},
+		"add":    {[]string{`1`, `2`}, ""},
+		"map":    {nil, `{"k":"ok","v":[{"k":"map","c":[{"k":"list","c":[{"v":"\"a\""},{"v":"1"}]},{"k":"list","c":[{"v":"\"b\""},{"v":"2"}]}]}]}`},
+	} {
+		o := observed(t, targets, nil, name, tt.tokens...)
+		if tt.want == "" {
+			// A function with nothing to give is seen by what it was given.
+			if o.Kind != OK || o.Values[0].Kind != Struct || o.Values[0].Parts[0].Value != "3" {
+				t.Errorf("%s: %s", name, written(t, o))
+			}
+			continue
+		}
+		if got := written(t, o); got != tt.want {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
+		}
+	}
+
+	r := observed(t, targets, nil, "record").Values[0]
+	if strings.Join(r.Names, " ") != "Name Items Err Next Do" || r.Parts[2].Kind != Error || r.Parts[4].Kind != Opaque {
+		t.Errorf("record: %+v", r)
+	}
+	said := observed(t, targets, []string{"github.com/135yshr/whisker/runtime/observe.secret"}, "secret").Values[0]
+	unsaid := observed(t, targets, nil, "secret").Values[0]
+	if said.Kind != Held || said.Said == nil || *said.Said != "secret 3" || unsaid.Said != nil || unsaid.Value == "" || unsaid.Value != said.Value {
+		t.Errorf("held: %+v and %+v", said, unsaid)
+	}
+	if o := observed(t, targets, nil, "loop"); o.Kind != OK {
+		t.Errorf("loop: %s", written(t, o))
+	}
+	if o := observed(t, targets, nil, "long"); o.Values[0].Kind != Big {
+		t.Errorf("long: %s", o.Kind)
+	}
+}
