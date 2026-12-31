@@ -25,8 +25,8 @@ const (
 	// A method that changes nothing is asked lookAgain times, so that one that
 	// follows the order of a map is found out, and no more than lookFew times
 	// once lookLong passed.
-	lookAgain, lookFew = 64, 8
-	lookLong           = 20 * time.Millisecond
+	lookAgain, lookFew = 64, 32
+	lookLong           = 100 * time.Millisecond
 )
 
 // pending is a held value that is still to be asked about.

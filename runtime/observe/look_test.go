@@ -78,7 +78,14 @@ func TestAMethodThatCannotBeBelievedDecidesNothing(t *testing.T) {
 		path + "stuck": {"Val", "Wait"},
 	}}
 	targets := map[string]Target{
-		"shaky": {Fn: func() *shaky { return &shaky{m: map[int]bool{1: true, 2: true, 3: true}} }},
+		"shaky": {Fn: func() *shaky {
+			// Many keys, so that two readings are hardly ever in one order.
+			m := map[int]bool{}
+			for i := range 100 {
+				m[i] = true
+			}
+			return &shaky{m: m}
+		}},
 		"stuck": {Fn: func() *stuck { return &stuck{1} }},
 	}
 	ask := func(name string) Obs {
