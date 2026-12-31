@@ -735,6 +735,18 @@ func (s *Seeds) shaped(e goast.Expr, scope *seedScope, sh *compare.Shape, depth 
 			}
 			return s.shaped(e, scope, sh.Raw, depth+1)
 		}
+		// A table often writes what its test hands to the function that makes
+		// the value.
+		if c, ok := s.constantOf(e, scope, 0); ok && !isLit && !isCall {
+			for _, m := range sh.Makers {
+				if len(m.Params) != 1 || m.Params[0].Kind != compare.ShapePlain || c.Kind() != constant.String && c.Kind() != constant.Int {
+					continue
+				}
+				if v, ok := s.plain(e, scope, m.Params[0].Plain, depth+1); ok {
+					return compare.Recipe(compare.RecipeMade, rt.NewString(m.Name), v), true
+				}
+			}
+		}
 		if !isLit || !sh.HasFields {
 			return nil, false
 		}
