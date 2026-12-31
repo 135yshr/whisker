@@ -122,7 +122,9 @@ it, not that it is what was wanted.
   run). That such code ends is not shown: a run it keeps going is stopped at
   the 5 minute limit. `suggest` builds and runs, under the same rule, the
   exported functions of the package it is given that are taken to have no
-  side effects, with no contract of yours asking for them. The runs those make get an empty
+  side effects, with no contract of yours asking for them, and `compare` those
+  of two versions of it that are taken to have none in both, their Go
+  initialization code refused as for the others. The runs those make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,

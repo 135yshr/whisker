@@ -414,6 +414,59 @@ check` try without breaking them, and the others as comments. Those inputs are
 made from the seed `check` uses, whatever `-seed` says. It never writes over a
 file.
 
+## Before upgrading a dependency
+
+A new version of a library can give other results without saying so.
+`whisker compare` runs the exported functions of two versions on the same
+inputs and shows where they differ. It needs no contract and no z3, and may be
+run in any directory:
+
+```bash
+whisker compare golang.org/x/mod/semver v0.20.0 v0.30.0             # every function
+whisker compare golang.org/x/mod/semver v0.20.0 latest Canonical    # this one alone
+```
+
+Each function is one of these:
+
+- **differs**: how many of the inputs give something else, and for each way
+  they do (other values, an error, a panic or no end in one version alone, and
+  so on) the smallest input found with what each version gives. A function that
+  may have side effects in one version alone differs too, and is not run.
+- **same on N inputs**: none of those inputs showed a difference. This does not
+  say that there is none.
+- **the same code**: the Go a call runs, and the other modules it is built with,
+  are the same in both, so it is not run.
+- **not compared**, with why: it may have side effects, it takes a value that
+  cannot be made, its type changed, it does not give the same each time, or
+  nothing it gives can be told apart.
+
+Functions that one version alone has are listed. The exit status is 0 when no
+difference was found, 1 when some function differs, and 2 when nothing could be
+compared. A difference is not a bug by itself: an upgrade is meant to change
+some things, and you decide which of these you expected.
+
+Values are compared, not their text: a number that is not a number is the same
+as itself, the exported fields of a struct are compared one by one (a field that
+one version alone has is noted and left out), and of an error only that there is
+one, so that another message is counted apart and is not a difference. A value
+that keeps its state to itself is compared by what its `String` says, where that
+is shown to have no side effect, and otherwise by its fields where both versions
+lay it out alike.
+
+The inputs are those of [`suggest`](#candidate-contracts-for-a-go-library),
+built on the texts and numbers both versions name, with numbers of every size
+and runes that are no character, which Go takes as any other. Each function is
+run on 10,000 of them (`-prop-count`), and the same command gives the same
+output (`-seed` makes other inputs). A function has the steps a trial of
+`suggest` has, so one that takes long is run on fewer. Only the Go of the
+library counts steps: what goes on elsewhere for 10 seconds, or holds more than
+2 GiB, is left aside, and near those limits the answer can differ from one
+machine to another.
+
+Each version is read on its own, at the versions of other modules that it asks
+for itself: the `go.mod` of your module is not read, so what your build would
+choose for those may differ.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the
