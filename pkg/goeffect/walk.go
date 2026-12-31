@@ -32,14 +32,21 @@ type walk struct {
 	// writesOnly says that only the writes are asked for, so that no other
 	// effect ends the walk.
 	writesOnly bool
-	effect     *Effect
-	work       []*item
-	funcs      map[*types.Func]bool
-	vars       map[*types.Var]bool
-	inits      map[*pkg]bool
-	dynamics   []dynamic
-	writes     []write
-	roots      memory
+	// text says that the text of a value is judged (see Text).
+	text   bool
+	effect *Effect
+	work   []*item
+	// named and unnamed are what namedTypes and unnamedTypes answered, and
+	// keysAsked says that anyKey was asked.
+	named     []*types.Named
+	unnamed   []*types.Struct
+	keysAsked bool
+	funcs     map[*types.Func]bool
+	vars      map[*types.Var]bool
+	inits     map[*pkg]bool
+	dynamics  []dynamic
+	writes    []write
+	roots     memory
 	// opaque is where a method of an unknown type of the standard library is
 	// called that may change what it is called on.
 	opaque *Effect
@@ -290,7 +297,7 @@ func (w *walk) finish() {
 // follow walks what is left, and the methods that a value of an interface may
 // have, to a fixed point.
 func (w *walk) follow() {
-	named := w.namedTypes()
+	named, unnamed := w.namedTypes(), w.unnamedTypes()
 	for done := 0; ; {
 		for len(w.work) > 0 && w.effect == nil {
 			it := w.work[0]
@@ -310,6 +317,11 @@ func (w *walk) follow() {
 					w.reachMethods(t, d.names)
 				}
 			}
+			for _, t := range unnamed {
+				if d.maybeStruct(t) {
+					w.reachMethods(t, d.names)
+				}
+			}
 		}
 	}
 }
@@ -324,6 +336,14 @@ func (w *walk) changesOf(m *memory) *Effect {
 		}
 		for _, t := range w.namedTypes() {
 			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
+				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
+					return &Effect{What: fmt.Sprintf("it uses an error that outlives the call, which may be a %s, and what that holds is not told by its type", name(t))}
+				}
+				m.add(types.NewPointer(t))
+			}
+		}
+		for _, t := range w.unnamedTypes() {
+			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybeStruct(t) {
 				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
 					return &Effect{What: fmt.Sprintf("it uses an error that outlives the call, which may be a %s, and what that holds is not told by its type", name(t))}
 				}
@@ -358,41 +378,6 @@ func (w *walk) changesOf(m *memory) *Effect {
 	return nil
 }
 
-// namedTypes are the types declared in the package judged and in those of the
-// modules it imports, in order.
-func (w *walk) namedTypes() []*types.Named {
-	seen := map[*types.Package]bool{}
-	var out []*types.Named
-	var add func(tp *types.Package)
-	add = func(tp *types.Package) {
-		if seen[tp] {
-			return
-		}
-		seen[tp] = true
-		p := w.a.pkgs[tp.Path()]
-		if p == nil || p.types != tp {
-			return
-		}
-		var ids []*ast.Ident
-		for id, obj := range p.info.Defs {
-			if tn, ok := obj.(*types.TypeName); ok && !tn.IsAlias() {
-				ids = append(ids, id)
-			}
-		}
-		slices.SortFunc(ids, func(a, b *ast.Ident) int { return int(a.Pos() - b.Pos()) })
-		for _, id := range ids {
-			if n, ok := p.info.Defs[id].Type().(*types.Named); ok && !types.IsInterface(n) {
-				out = append(out, n)
-			}
-		}
-		for _, imp := range tp.Imports() {
-			add(imp)
-		}
-	}
-	add(w.p.types)
-	return out
-}
-
 // mayCall notes, once, that the methods named of a value of iface may be called,
 // or all of them when names is nil.
 func (w *walk) mayCall(iface *types.Interface, names []string) {
@@ -417,7 +402,7 @@ func (d dynamic) maybe(t *types.Named) bool {
 }
 
 // reachMethods walks the methods of t named in names, or all of them.
-func (w *walk) reachMethods(t *types.Named, names []string) {
+func (w *walk) reachMethods(t types.Type, names []string) {
 	set := types.NewMethodSet(types.NewPointer(t))
 	for sel := range set.Methods() {
 		fn := sel.Obj().(*types.Func)
@@ -466,6 +451,12 @@ func (w *walk) visit(it *item) {
 		switch n := n.(type) {
 		case *ast.GoStmt:
 			w.odd(p.at(n.Pos()), "it starts a goroutine")
+		case *ast.ReturnStmt:
+			w.returnHands(it, n, parents)
+		case *ast.ValueSpec:
+			if n.Type != nil {
+				w.givesAll(it, typeOf(p, n.Type), n.Values)
+			}
 		case *ast.CaseClause:
 			// switch x := v.(type) gives each case a copy.
 			if x := p.info.Implicits[n]; x != nil {
@@ -473,9 +464,15 @@ func (w *walk) visit(it *item) {
 					w.note(write{at: p.at(n.Pos()), path: []types.Type{shared}})
 				}
 			}
+		case *ast.CompositeLit:
+			w.literalHands(it, n)
+			w.literalGives(it, n)
 		case *ast.SelectStmt, *ast.SendStmt:
 			w.odd(p.at(n.Pos()), "it uses a channel")
 		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				w.addressHands(it, n)
+			}
 			if n.Op == token.ARROW {
 				w.odd(p.at(n.Pos()), "it uses a channel")
 			}
@@ -494,6 +491,7 @@ func (w *walk) visit(it *item) {
 				}
 			}
 			if n.Tok == token.ASSIGN {
+				w.rangeHands(it, n)
 				for _, e := range []ast.Expr{n.Key, n.Value} {
 					if e != nil {
 						w.write(it, e)
@@ -501,6 +499,7 @@ func (w *walk) visit(it *item) {
 				}
 			}
 		case *ast.AssignStmt:
+			w.assignHands(it, n)
 			if n.Tok != token.DEFINE {
 				for _, l := range n.Lhs {
 					w.write(it, l)
@@ -509,6 +508,8 @@ func (w *walk) visit(it *item) {
 		case *ast.IncDecStmt:
 			w.write(it, n.X)
 		case *ast.CallExpr:
+			w.converts(it, n)
+			w.callGives(it, n)
 			w.call(it, n)
 		case *ast.SelectorExpr:
 			w.selector(it, n)
@@ -762,18 +763,20 @@ func (w *walk) packageVar(it *item, id *ast.Ident, v *types.Var, parents []ast.N
 	if w.writesOnly {
 		return
 	}
+	// The String of a held value may read a variable that others change (Text).
+	mayRead := w.text && plain(v.Type()) && plainRead(it.p, id, parents)
 	if !w.starting && !it.init {
 		by := p.written[v]
 		if by == nil {
 			by = it.p.written[v]
 		}
-		if by != nil {
+		if by != nil && !mayRead {
 			w.fail(at, "it uses the package variable %s, and %s %s", v.Name(), by.At, by.What)
 			return
 		}
 	}
 	if !w.starting && !it.init {
-		if by := w.a.changedBy(p, v); by != nil {
+		if by := w.a.changedBy(p, v); by != nil && !mayRead {
 			w.fail(at, "it uses the package variable %s, and what that leads to may be changed (%s)", v.Name(), by.Error())
 			return
 		}
@@ -784,6 +787,7 @@ func (w *walk) packageVar(it *item, id *ast.Ident, v *types.Var, parents []ast.N
 	}
 	w.vars[v] = true
 	if vs := p.values[v]; vs != nil {
+		w.valueGives(p, vs)
 		for _, e := range vs.Values {
 			_, isLit := ast.Unparen(e).(*ast.FuncLit)
 			w.work = append(w.work, &item{p: p, node: e, init: !isLit})
@@ -1004,6 +1008,13 @@ func (w *walk) call(it *item, n *ast.CallExpr) {
 			w.changes(it, n.Args[0])
 		}
 		return
+	case "panic":
+		// What a panic is given is written out when the program says why it
+		// stopped.
+		if len(n.Args) == 1 {
+			w.written(typeOf(p, n.Args[0]), map[types.Type]bool{})
+		}
+		return
 	case "":
 	default:
 		return
@@ -1192,5 +1203,196 @@ func (w *walk) byReference(it *item, e ast.Expr, path []types.Type, isSlice bool
 func (w *walk) note(wr write) {
 	if !w.starting {
 		w.writes = append(w.writes, wr)
+	}
+}
+
+// The bridge (runtime/rt) runs these methods of a Go value that a call gives,
+// and no other, so these are all that are judged of it:
+//
+//   - Error of a trailing error that is not nil (resultOf and withOuts, by
+//     HeldError in result.go);
+//   - what fmt.Sprint runs of the key of a map, which names the entry (readGo,
+//     case reflect.Map);
+//   - what %v runs of a value panicked with (callAndRecover);
+//   - Is and Unwrap of an error of the standard library's types only, where one
+//     is compared (errorIs): nothing of a module's is run there.
+//
+// A value held whole is shown by its type alone, so its String is not run.
+// Where a method is added to what the bridge calls, it is to be listed here.
+
+// formattedMethods are what fmt runs of a value it writes with %v.
+var formattedMethods = []string{"Error", "String", "Format"}
+
+// anyInterface is the interface every value has, for a value whose type is not
+// told.
+var anyInterface = types.NewInterfaceType(nil, nil)
+
+// converted notes the methods the bridge may run of what fn gives.
+func (w *walk) converted(fn *types.Func) {
+	seen := map[types.Type]bool{}
+	sig := fn.Type().(*types.Signature)
+	results := sig.Results()
+	n := results.Len()
+	failing := n > 0 && types.Implements(results.At(n-1).Type(), errorType.Underlying().(*types.Interface))
+	for i := range n {
+		if failing && i == n-1 {
+			// The Error of a nil error is not run.
+			if !w.neverFails(fn) {
+				w.trailing(results.At(i).Type())
+			}
+			continue
+		}
+		w.read(results.At(i).Type(), seen)
+	}
+	// A method with no answer of its own gives back what it was called on.
+	if recv := sig.Recv(); recv != nil && (n == 0 || n == 1 && failing) {
+		w.read(recv.Type(), seen)
+	}
+}
+
+// neverFails reports whether the last result of fn is nil wherever it returns:
+// its results have no name, so that nothing sets them but a return, and each
+// return writes nil for it.
+func (w *walk) neverFails(fn *types.Func) bool {
+	if fn.Pkg() == nil {
+		return false
+	}
+	p, ok := w.a.pkgs[fn.Pkg().Path()]
+	if !ok || p.types != fn.Pkg() {
+		return false
+	}
+	d := p.decls[fn.Origin()]
+	if d == nil || d.Body == nil || d.Type.Results == nil {
+		return false
+	}
+	for _, f := range d.Type.Results.List {
+		if len(f.Names) > 0 {
+			return false
+		}
+	}
+	n := fn.Type().(*types.Signature).Results().Len()
+	never := true
+	ast.Inspect(d.Body, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.FuncLit:
+			return false // its returns are its own
+		case *ast.ReturnStmt:
+			if len(node.Results) != n || !p.info.Types[node.Results[n-1]].IsNil() {
+				never = false
+			}
+		}
+		return true
+	})
+	return never
+}
+
+// trailing notes that Error is run of a trailing error of type t.
+func (w *walk) trailing(t types.Type) {
+	t = types.Unalias(t)
+	if iface, ok := t.Underlying().(*types.Interface); ok {
+		w.mayCall(iface, []string{"Error"})
+		return
+	}
+	n, ok := types.Unalias(deref(t)).(*types.Named)
+	if ok && n.Obj().Pkg() != nil && !w.isStd(n.Obj().Pkg()) {
+		w.reachMethods(n, []string{"Error"})
+		return
+	}
+	// The Error of a type of the standard library writes what the value holds,
+	// and so does that of a struct that only embeds an error.
+	w.written(t, map[types.Type]bool{})
+}
+
+// read notes what the bridge runs of a value of type t that it reads as a
+// Whisker one: nothing but what names the keys of a map it holds (see
+// fromGoWalk).
+func (w *walk) read(t types.Type, seen map[types.Type]bool) {
+	t = types.Unalias(t)
+	if seen[t] {
+		return
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		w.boxed(u, seen)
+	case *types.Pointer:
+		w.read(u.Elem(), seen)
+	case *types.Slice:
+		w.read(u.Elem(), seen)
+	case *types.Array:
+		w.read(u.Elem(), seen)
+	case *types.Map:
+		w.written(u.Key(), map[types.Type]bool{})
+		w.read(u.Elem(), seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if f.Exported() {
+				w.read(f.Type(), seen)
+			}
+		}
+	}
+}
+
+// written notes the methods fmt may run of a value of type t that it writes,
+// and of what the value holds that fmt can ask: its exported fields and its
+// elements.
+func (w *walk) written(t types.Type, seen map[types.Type]bool) {
+	t = types.Unalias(t)
+	if seen[t] {
+		return
+	}
+	seen[t] = true
+	if tp, ok := t.(*types.TypeParam); ok {
+		if !basicOnly(tp) {
+			w.mayCall(anyInterface, formattedMethods)
+		}
+		return
+	}
+	if n, ok := t.(*types.Named); ok && n.Obj().Pkg() != nil {
+		if _, isIface := n.Underlying().(*types.Interface); !isIface {
+			if !w.isStd(n.Obj().Pkg()) {
+				w.reachMethods(n, formattedMethods)
+			} else if types.Implements(types.NewPointer(n), errorType.Underlying().(*types.Interface)) {
+				// What an error of the standard library says is what the
+				// errors it holds say.
+				w.mayCall(errorType.Underlying().(*types.Interface), []string{"Error"})
+			}
+		}
+	}
+	if st, ok := t.(*types.Struct); ok {
+		// It has the methods of what it embeds, under a name or not.
+		w.reachMethods(st, formattedMethods)
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		if types.Identical(t, errorType) {
+			w.mayCall(u, []string{"Error", "Format"})
+			return
+		}
+		w.mayCall(u, formattedMethods)
+	case *types.Pointer:
+		w.written(u.Elem(), seen)
+	case *types.Slice:
+		w.written(u.Elem(), seen)
+	case *types.Array:
+		w.written(u.Elem(), seen)
+	case *types.Map:
+		w.written(u.Key(), seen)
+		w.written(u.Elem(), seen)
+	case *types.Struct:
+		w.writtenFields(u, seen)
+	}
+}
+
+// writtenFields is written of the fields of a struct, those of one embedded
+// under a name that is not exported included, whose own methods are not run.
+func (w *walk) writtenFields(st *types.Struct, seen map[types.Type]bool) {
+	for f := range st.Fields() {
+		if f.Exported() {
+			w.written(f.Type(), seen)
+		} else if in, ok := f.Type().Underlying().(*types.Struct); ok && f.Embedded() && !seen[in] {
+			seen[in] = true
+			w.writtenFields(in, seen)
+		}
 	}
 }

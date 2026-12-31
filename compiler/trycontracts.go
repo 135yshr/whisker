@@ -30,6 +30,8 @@ type ContractTrials struct {
 	// Interrupted says, of each function whose trial was, why: nothing is
 	// known of it, and another run may tell.
 	Interrupted map[string]*verify.Interrupted
+	// Skipped are the functions TrySuggestions was told not to run.
+	Skipped map[string]bool
 }
 
 // TryContracts builds source, the program of the file at srcPath as it was
@@ -93,12 +95,21 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 // count of the others: running it is all that tells anything of what it does.
 func (c *Compiler) SetGoRunCases(n int) { c.goRunCases = n }
 
+// SetTrialMemory has each run of a trial end once it holds more than mib MiB
+// (see rttesting.EnvTrialMemory).
+func (c *Compiler) SetTrialMemory(mib int) { c.trialMemory = mib }
+
 // trialRun is what the run of one trial is given.
 type trialRun struct {
 	seed  uint64
 	count int
 	// values are what the inputs are made of, "" for none in particular.
 	values string
+	// counting, when it is not 0, has the trial count the inputs that break
+	// the contract (see rttesting.EnvTrialCount).
+	counting int
+	// memory, when it is not 0, is how many MiB the run may hold.
+	memory int
 }
 
 // maxTrialValues is how many bytes the text of the values of a trial may be:
@@ -107,7 +118,7 @@ const maxTrialValues = 16 << 10
 
 // trialRun is what the trial of a function that names what m says is given.
 func (c *Compiler) trialRun(site *buildSite, m checker.Mentions, seed uint64, count int) trialRun {
-	run := trialRun{seed: seed, count: count}
+	run := trialRun{seed: seed, count: count, memory: c.trialMemory}
 	if len(m.GoRun) == 0 {
 		return run
 	}
@@ -125,17 +136,23 @@ func (c *Compiler) trialRun(site *buildSite, m checker.Mentions, seed uint64, co
 	slices.Sort(v.Runes)
 	slices.Sort(v.Ints)
 	v.Strings, v.Runes, v.Ints = slices.Compact(v.Strings), slices.Compact(v.Runes), slices.Compact(v.Ints)
+	run.values = trialValuesText(v)
+	return run
+}
+
+// trialValuesText writes v as the environment of a trial holds it, leaving
+// values out until it fits, and "" when it cannot be written.
+func trialValuesText(v rttesting.TrialValues) string {
 	for {
 		text, err := json.Marshal(v)
 		if err != nil {
-			return run
+			return ""
 		}
 		if len(text) <= maxTrialValues {
-			run.values = string(text)
-			return run
+			return string(text)
 		}
 		// Every other one is left out, so that what is kept is from all of them.
-		v.Strings, v.Runes, v.Ints = half(v.Strings), half(v.Runes), half(v.Ints)
+		v.Strings, v.Runes, v.Ints, v.Heads = half(v.Strings), half(v.Runes), half(v.Ints), half(v.Heads)
 	}
 }
 
@@ -180,12 +197,19 @@ func runTrials(bin string, tried []string, given func(fn string) trialRun, out *
 // a run that could not be made at all, or a *verify.Interrupted.
 func runTrial(bin, fn string, given trialRun) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer
-	err = runAlone(bin, []string{
+	env := []string{
 		rttesting.EnvPropSeed + "=" + strconv.FormatUint(given.seed, 10),
 		rttesting.EnvPropCount + "=" + strconv.Itoa(given.count),
 		rttesting.EnvTrialFunc + "=" + fn,
 		rttesting.EnvTrialValues + "=" + given.values,
-	}, &stdout, &stderr)
+	}
+	if given.counting > 0 {
+		env = append(env, rttesting.EnvTrialCount+"="+strconv.Itoa(given.counting))
+	}
+	if given.memory > 0 {
+		env = append(env, rttesting.EnvTrialMemory+"="+strconv.Itoa(given.memory))
+	}
+	err = runAlone(bin, env, &stdout, &stderr)
 	if stopped, ok := errors.AsType[*verify.Interrupted](err); ok {
 		return nil, "", stopped
 	}

@@ -136,6 +136,9 @@ func UIntGen() Gen {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewUInt(v)
 			}
+			if v, ok := named.uint(r); ok {
+				return rt.NewUInt(v)
+			}
 			if r.IntN(2) == 0 {
 				return rt.NewUInt(uint64(r.IntN(201)))
 			}

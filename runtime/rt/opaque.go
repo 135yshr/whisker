@@ -1,6 +1,9 @@
 package rt
 
-import "fmt"
+import (
+	"fmt"
+	"reflect"
+)
 
 // Opaque carries a Go value that Whisker has no shape for.
 //
@@ -17,14 +20,28 @@ type Opaque struct {
 	// often says little.
 	What string
 	V    any
+	// told says that V is what the value is, not a part of one that is read,
+	// so that its text tells it from another of its type (see heldString).
+	told bool
 }
 
 // NewOpaque wraps a Go value so Whisker can hold it.
 func NewOpaque(what string, v any) *Opaque { return &Opaque{What: what, V: v} }
 
+// held is a Go value read whole from Go.
+func held(v any) *Opaque { return &Opaque{What: reflect.TypeOf(v).String(), V: v, told: true} }
+
 func (o *Opaque) Type() string { return "Opaque" }
 
 func (o *Opaque) String() string {
+	if o.told && o.V != nil {
+		return "<" + heldString(o.V) + ">"
+	}
+	return o.name()
+}
+
+// name names the value by its type, for a message: it does not read it.
+func (o *Opaque) name() string {
 	if o.What != "" {
 		return fmt.Sprintf("<%s>", o.What)
 	}

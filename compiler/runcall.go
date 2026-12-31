@@ -250,6 +250,9 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 		return "", err
 	}
 	if found != nil {
+		if effect := site.startEffect(found.Pkg); effect != nil {
+			found.Why = effect.Error()
+		}
 		return "", found
 	}
 	path := filepath.Join(site.dir, goenv.Exe(bin))

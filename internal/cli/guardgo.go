@@ -44,7 +44,7 @@ type goSince struct {
 	changed    []string // paths relative to top, slash separated
 	tree       string   // the revision's tree, extracted; "" until read
 	// written are every directory the revision was extracted to, and lent
-	// those of them that were lent a go.mod, by where it is (see lendGoMod).
+	// those of them that were lent a go.mod, by where it is and what it says (see lendGoMod).
 	written []string
 	lent    map[string]string
 	release func()
@@ -293,6 +293,29 @@ func (g *goSince) checkout() (string, error) {
 	return tree, nil
 }
 
+// copyOf reports whether root, the directory of the module, has the package
+// pkg: a directory with Go in it, which no go.mod below root makes a part of
+// another module.
+func copyOf(root, module, pkg string) bool {
+	rel, ok := strings.CutPrefix(pkg, module+"/")
+	if !ok || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return false
+	}
+	dir := filepath.Join(root, filepath.FromSlash(rel))
+	entries, err := os.ReadDir(dir)
+	if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go")
+	}) {
+		return false
+	}
+	for ; dir != filepath.Clean(root); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // lendGoMod answers the revision's tree to read the file at rel from. It is
 // another than oldTree where a go.mod is what says that a copy of a library is
 // that library: the revision had none above the file, and the module of the one
@@ -338,18 +361,65 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 	var now struct {
 		Module  struct{ Path string }
 		Go      string
+		Require []struct{ Path, Version string }
 		Replace []struct {
 			Old, New struct{ Path, Version string }
 		}
 	}
+	under := func(pkg, module string) bool { return pkg == module || strings.HasPrefix(pkg, module+"/") }
+	// elsewhere answers the module below the go.mod's own, one it requires and
+	// has no directory for, that holds the package of spec, or "". A package the
+	// revision has a copy of is read from that.
+	elsewhere := func(spec string) (module string) {
+		pkg, _, pinned := strings.Cut(spec, "@")
+		if !pinned && copyOf(filepath.Join(tree, at), now.Module.Path, pkg) {
+			return ""
+		}
+		// The longest path is the module the package is of, also where it has a
+		// directory: a shorter one that is published does not stand in for it.
+		local := false
+		take := func(path string, hasDir bool) {
+			if len(path) >= len(module) && under(path, now.Module.Path) && path != now.Module.Path && under(pkg, path) {
+				module, local = path, hasDir
+			}
+		}
+		for _, r := range now.Require {
+			take(r.Path, false)
+		}
+		for _, r := range now.Replace {
+			if r.New.Version == "" {
+				take(r.Old.Path, true)
+			}
+		}
+		if local {
+			return ""
+		}
+		return module
+	}
 	own := func(spec string) bool {
 		pkg, _, _ := strings.Cut(spec, "@")
-		return pkg == now.Module.Path || strings.HasPrefix(pkg, now.Module.Path+"/")
+		return under(pkg, now.Module.Path) && elsewhere(spec) == ""
 	}
 	if json.Unmarshal(out, &now) != nil || now.Module.Path == "" || !slices.ContainsFunc(imports, own) {
 		return tree, nil
 	}
-	if lent, ok := g.lent[at]; ok {
+	// Where a go.mod is lent, such a module is said to be one still: at the
+	// version the revision read, the one an @ names or the latest, and not the
+	// one required now.
+	var others []string
+	for _, spec := range imports {
+		if module := elsewhere(spec); module != "" {
+			_, query, pinned := strings.Cut(spec, "@")
+			if !pinned {
+				query = "latest"
+			}
+			others = append(others, module+"@"+query)
+		}
+	}
+	slices.Sort(others)
+	others = slices.Compact(others)
+	key := strings.Join(append([]string{at}, others...), "\n")
+	if lent, ok := g.lent[key]; ok {
 		return lent, nil
 	}
 	lent, err := g.checkout()
@@ -374,6 +444,18 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		}
 		edits = append(edits, "-replace="+from+"="+r.New.Path)
 	}
+	for _, other := range others {
+		cmd := exec.Command("go", "list", "-m", "-f", "{{.Path}}@{{.Version}}", other)
+		cmd.Dir = filepath.Dir(to)
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		var said bytes.Buffer
+		cmd.Stderr = &said
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("cannot tell which version of %s was read at %s: %v: %s", other, g.since, err, strings.TrimSpace(said.String()))
+		}
+		edits = append(edits, "-require="+strings.TrimSpace(string(out)))
+	}
 	if len(edits) > 0 {
 		if out, err := exec.Command("go", append(append([]string{"mod", "edit"}, edits...), to)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("cannot write the go.mod of %s at %s: %v: %s", now.Module.Path, g.since, err, strings.TrimSpace(string(out)))
@@ -385,7 +467,7 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 	if g.lent == nil {
 		g.lent = map[string]string{}
 	}
-	g.lent[at] = lent
+	g.lent[key] = lent
 	return lent, nil
 }
 

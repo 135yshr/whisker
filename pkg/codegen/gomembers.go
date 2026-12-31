@@ -15,6 +15,10 @@ type goMember struct {
 	path, member string
 }
 
+// SetShownByString names the Go types whose String is what a value of one that
+// is held whole is shown as (see rt.ShownByString).
+func (g *Generator) SetShownByString(types []string) { g.shownByString = types }
+
 // SetGoPackages gives the generator a way to read the names a Go package
 // exports, which is how a member written in the program's own spelling
 // (time.rfc3339, json.html_escape) becomes the name Go knows (RFC3339,

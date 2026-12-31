@@ -269,17 +269,19 @@ func TestADifferenceIsReportedOnTheSmallestInput(t *testing.T) {
 }
 
 // [AC4] An input Lean does not evaluate in the time it has is the last: the
-// definition is reported on it, and Lean is stopped there.
+// definition is reported on it, and Lean is stopped there. It would count for
+// days, so that the comparison ends shows that it was, and how long that takes
+// is the machine's; so in the tests below. Where Lean is not stopped, the
+// -timeout of go test ends the test.
 func TestAnInputLeanDoesNotEvaluateInTimeIsReported(t *testing.T) {
 	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	f, err := leanprove.Read(strings.Replace(f.Source, "    pure x\n",
-		"    if x == 1 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x + (a - a)) else pure x\n", 1))
+		"    if x == 1 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000000000] do\n        a := a + i\n      return x + (a - a)) else pure x\n", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
 	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 10, Run: scaleRun(false), Eval: eval, PerInput: stuckAfter})
 	if err != nil {
 		t.Fatal(err)
@@ -287,9 +289,6 @@ func TestAnInputLeanDoesNotEvaluateInTimeIsReported(t *testing.T) {
 	want := "not evaluated by Lean: scale (f.wsk:1) on x = 1 did not end within 3s, so it is not compared with Go (seed 5)"
 	if p := rep.Problems(); len(p) != 1 || p[0] != want {
 		t.Errorf("problems %q, want %q", p, want)
-	}
-	if took := time.Since(start); took > time.Minute {
-		t.Errorf("Lean was not stopped: %s", took)
 	}
 }
 
@@ -413,8 +412,7 @@ func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
 		t.Skip("the fake lean is a shell script")
 	}
 	t.Parallel()
-	bin := fakeLean(t, "exec sleep 60\n")
-	start := time.Now()
+	bin := fakeLean(t, "exec sleep 1000000\n")
 	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: 500 * time.Millisecond, PerInput: time.Minute})
 	if err != nil || !ev.NotStarted || ev.Stuck || len(ev.Lines) != 0 {
 		t.Errorf("err %v, %+v", err, ev)
@@ -424,9 +422,6 @@ func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
 		Eval: RunEval(bin, t.TempDir(), ""), Start: 500 * time.Millisecond})
 	if err == nil || err.Error() != "lean did not take the definitions within 500ms, so it evaluated none of scale (f.wsk:1)" {
 		t.Errorf("err %v", err)
-	}
-	if took := time.Since(start); took > 30*time.Second {
-		t.Errorf("Lean was not stopped: %s", took)
 	}
 }
 
@@ -481,12 +476,11 @@ func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
 	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
-	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 20 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
+	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 20 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: stuckAfter, Start: StartTimeout}
-	start := time.Now()
 	d, stuck := shrinkFrom(t, c, rt.NewInt(40))
 	if d == nil || d.Input != "x = 40" || stuck != "x = 20" {
 		t.Errorf("difference %+v, stuck %q", d, stuck)
@@ -499,9 +493,6 @@ func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
 	if p := rep.Problems(); strings.Join(p, "\n") != strings.Join(want, "\n") {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(p, "\n"), strings.Join(want, "\n"))
 	}
-	if took := time.Since(start); took > time.Minute {
-		t.Errorf("Lean was not stopped: %s", took)
-	}
 }
 
 // An input Lean does not evaluate in time after one that still differs, in
@@ -513,7 +504,7 @@ func TestAnInputLeanDoesNotEvaluateAfterOneThatDiffersIsReported(t *testing.T) {
 	f, defs := exported(t, scaleWhisker)
 	// From x = 40 the inputs tried are 0, 20, 30, ...: 20 differs, and Lean
 	// does not end on 30.
-	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 30 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
+	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 30 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
 	if err != nil {
 		t.Fatal(err)
 	}

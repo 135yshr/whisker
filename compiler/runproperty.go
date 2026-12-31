@@ -59,7 +59,7 @@ func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []stri
 	}
 	gen := codegen.NewTest()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	goCode, notTried, err := gen.GeneratePropertyTrial(prog)
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, e
 	prog.Stmts = slices.DeleteFunc(prog.Stmts, func(s ast.Stmt) bool { return s == ast.Stmt(added) })
 	gen := codegen.NewTest()
 	gen.SetTypeInfo(typeInfo)
-	gen.SetGoPackages(goSrc.src)
+	goSrc.generatorFor(gen)
 	goCode, err := gen.GenerateProperty(prog, fn, values)
 	if err != nil {
 		return "", err

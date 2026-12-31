@@ -21,6 +21,7 @@ github.com/135yshr/whisker/compiler TestARunIsStoppedByItsSteps 8.0
 github.com/135yshr/whisker/compiler TestASentinelGoesWhereGoWantsAnError 1.9
 github.com/135yshr/whisker/compiler TestAStructuredErrorBehavesTheSameCompiledAndInterpreted 2.0
 github.com/135yshr/whisker/compiler TestATailCallAfterATryStillRunsInConstantDepth 3.5
+github.com/135yshr/whisker/compiler TestATrialThatHoldsTooMuchIsEnded 2.4
 github.com/135yshr/whisker/compiler TestATupleReachesAGoSliceOrArray 2.6
 github.com/135yshr/whisker/compiler TestAWrongGoTypeConversionIsRefusedBeforeTheBuild 1.1
 github.com/135yshr/whisker/compiler TestAWronglyMadeLibraryCallIsADefect 1.2
@@ -57,6 +58,7 @@ github.com/135yshr/whisker/compiler TestTheMappingMatchesWhatTheRuntimeBuilds 1.
 github.com/135yshr/whisker/compiler TestThePanicOfAGoCallIsAGoError 1.1
 github.com/135yshr/whisker/compiler TestTryContractsKeepsOnAfterARunThatEndsTheProcess 1.3
 github.com/135yshr/whisker/compiler TestTryContractsRunsTheInputsTheSolverFound 1.4
+github.com/135yshr/whisker/compiler TestTrySuggestionsStopsAFunctionThatHangs 1.0
 github.com/135yshr/whisker/compiler TestUIntOverflowIsADefectWithStatus3 3.2
 github.com/135yshr/whisker/compiler TestWhiskerBuildRefusesAnOutParamAtAStringParameter 6.2
 github.com/135yshr/whisker/compiler TestWhiskerCapitalisedMemberIsRefusedAndTheFixBuilds 1.1
@@ -131,6 +133,8 @@ github.com/135yshr/whisker/internal/cli TestAnErrorThatMayWrapASentinelIsNotProv
 github.com/135yshr/whisker/internal/cli TestAnInputThatBreaksATypesClauseIsNoCounterexample 8.6
 github.com/135yshr/whisker/internal/cli TestCheckCountsTheContractsItOnlyTried 6.2
 github.com/135yshr/whisker/internal/cli TestCheckDoesNotProveTheTimeTheoremsWithABug 40.5
+github.com/135yshr/whisker/internal/cli TestCheckJudgesAVariableOfARequiredLibrary 6.1
+github.com/135yshr/whisker/internal/cli TestCheckJudgesWhatTheBridgeRunsOfAGoValue 11.2
 github.com/135yshr/whisker/internal/cli TestCheckPassesAProofThatRestsOnAModel 1.5
 github.com/135yshr/whisker/internal/cli TestCheckPassesAPureFnCallingAReadGoFunction 1.2
 github.com/135yshr/whisker/internal/cli TestCheckPassesAPureFnPipingIntoAReadGoFunction 1.2
@@ -185,8 +189,15 @@ github.com/135yshr/whisker/internal/cli TestProofsThatReadDifferentGoFunctionsAr
 github.com/135yshr/whisker/internal/cli TestProveRefusesNothingOnAStopInTheFunctionsOwnRequires 2.7
 github.com/135yshr/whisker/internal/cli TestProveRefusesOnlyTheClauseADefectIsIn 2.5
 github.com/135yshr/whisker/internal/cli TestRecursionInALemmasContractOrInALoopIsRefused 3.1
+github.com/135yshr/whisker/internal/cli TestSuggestFindsThePlantedMistakes 19.4
+github.com/135yshr/whisker/internal/cli TestSuggestNamesAreOnesWhiskerAccepts 4.7
+github.com/135yshr/whisker/internal/cli TestSuggestSaysInitializationCodeOnce 3.3
+github.com/135yshr/whisker/internal/cli TestSuggestSaysItDoesNotRunInitializationCode 3.2
+github.com/135yshr/whisker/internal/cli TestSuggestSaysWhatIsWrong 2.1
+github.com/135yshr/whisker/internal/cli TestSuggestWritesANewFileThatCheckPasses 11.5
 github.com/135yshr/whisker/internal/cli TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls 9.5
 github.com/135yshr/whisker/internal/cli TestTheInputOfAnUnknownWithAClauseParameterIsRun 3.9
+github.com/135yshr/whisker/internal/cli TestTheTextOfAHeldValueBreaksAFalseContract 30.0
 github.com/135yshr/whisker/internal/cli TestTwoSentinelsWithOneMessageAreToldApart 3.4
 github.com/135yshr/whisker/internal/cli TestVerifyAgreesWithTheRunOnFloats 24.5
 github.com/135yshr/whisker/internal/cli TestVerifyAsksAPropertyForItsDefects 7.4
@@ -267,6 +278,7 @@ github.com/135yshr/whisker/pkg/verify TestAStdModelOfIntIsNotTranslatedOnA32BitT
 github.com/135yshr/whisker/pkg/verify TestAStringOfBytesThatAreNotUTF8 1.3
 github.com/135yshr/whisker/pkg/verify TestATableIsReadAsWhatIsWritten 16.9
 github.com/135yshr/whisker/pkg/verify TestAWriteInALoopIsInRange 1.8
+github.com/135yshr/whisker/pkg/verify TestAnImageMadeAsItsTimeRunsOutIsAsked 7.4
 github.com/135yshr/whisker/pkg/verify TestAnImageStillBeingMadeIsNotWaitedFor 3.0
 github.com/135yshr/whisker/pkg/verify TestAnInputTheSolverDoesNotFindLeavesTheProof 1.6
 github.com/135yshr/whisker/pkg/verify TestAnInterruptedGroupIsUndecided 23.1

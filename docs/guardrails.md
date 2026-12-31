@@ -306,6 +306,114 @@ The whole of it, for a Go module that has no Whisker yet:
    run and the models by Whisker's tests; the
    [specification](spec.md#what-a-proof-rests-on) lists what each covers.
 
+## Candidate contracts for a Go library
+
+A library you use has no contracts to read. `whisker suggest` writes some from
+the types of its functions, tries each on generated inputs, and shows you what
+to judge. Run it in a module that requires the package:
+
+```bash
+whisker suggest golang.org/x/mod/semver                 # every function
+whisker suggest golang.org/x/mod/semver Canonical       # these alone
+whisker suggest -write semver.wsk golang.org/x/mod/semver Canonical
+```
+
+Each claim is a function of its own with a contract, so that one that breaks
+hides no other:
+
+- the call never stops with an error (an input it never ends on breaks no
+  claim: the output says how many did not end);
+- text with nothing to do comes back as it is: ASCII lowercase letters, digits,
+  letters of any language, lowercase letters with combining marks or with
+  characters of no width; where there is one number, only what fits in it;
+- the characters that are not ASCII space come back in order, no character
+  appears that was not given, and no `-`, `_`, space or `.` is left;
+- where a function is given one text, a text that does not start in upper case,
+  with `-`, `_` or `.`, or with a space gives none that does, and the same of how
+  it ends, but for a piece cut out of the text;
+- the result, and each of its lines, is no longer than the number given, a
+  number that comes back is not negative and is no more than twice the length of
+  the text, and a character of no width has no width;
+- where a function is given one text and gives a text or a number, the result is
+  the same with a character of no width before or after the text, with `-` and
+  `_` changed for one another, and in upper or lower case; a function that
+  measures a width also gives the same with a combining mark, a variation
+  selector or a joiner after it. Where that does not hold of all text, it is
+  tried on ASCII, on letters with combining marks and on letters, and only the
+  widest to be looked at or held is shown;
+- two functions that are named as each other's reverse, as `Encode` and
+  `Decode` or `Parse` and `String` are, give back what the other was given, and
+  a parser reads a number written as text as that number;
+- a function named as another is with `String`, `InString` or `Bytes` after it
+  answers as that one does, `RuneX` as `StringX` does of one character, and a
+  validator accepts what the functions that take the same text do;
+- a comparison, `Less`, `Before` or `Compare` among its names, is an order:
+  nothing comes before itself, not both ways round, and it carries over. Where
+  the values are made from text, the others are the first with one part added,
+  dropped or replaced, so that they are close to one another.
+
+A claim of two functions is shown when either of them is asked for.
+
+Methods are claimed of values the package makes itself: a function such as
+`Parse` or `New` that gives the type, alone or with an error, is given generated
+arguments, and the inputs it refuses are left aside. `Version.LessThan` asks
+for one method. A type no such function makes has its methods left out, and the
+output says so. So is a function whose Go name has an underscore, which
+Whisker cannot write. A claim of a function named as a test or a property is,
+`PropName` say, has `claim` before its name.
+
+The inputs hold the characters that code which reads text treats apart, numbers
+near limits, the short texts the package's source and tests name, alone and with
+a tail, and numbers joined as in a version. These are `suggest`'s own: `whisker
+check` makes its inputs as it always has, so it may not break a claim that
+`suggest` did.
+
+A claim that no input broke, on at least 100 that meet its `requires`, is shown
+as held, in a line, but where a claim that held says more. One that some broke,
+5% or fewer, is to be looked at, those fewest broke first: it is a bug, or a
+thing the library does not promise, and you decide which. A call that stops is
+shown however often it does. Of the inputs that broke a claim, the first 200 are
+made small and grouped by their shape, the sorts of characters they hold and the
+size of their numbers, and the smallest of up to three shapes is shown with its
+share. The other claims are counted. **Nothing is proved.**
+
+`-code` with the name of a function gives the code of the claims that held too,
+and `-write` puts every claim's in a file. Keep the claims you mean and run
+`whisker check`. It proves each claim, counts as tried and not proved one over
+Go it cannot prove, or refuses it: a proof of Go that is read can take long,
+find an input that the run did not, as one with bytes that are no character, or
+answer `unknown`, which `check` refuses too. Delete a claim it refuses, or keep
+it as a property in a `_test.wsk` file, where it is tried and not proved.
+
+Checking is much slower than suggesting. A claim the solver cannot decide
+takes it about a minute on a 4-core machine, and a file for ten functions can
+hold sixty claims, so `check` can run for half an hour. Keep the claims you
+mean, a few at a time, rather than the whole file.
+
+Only a function that is shown to have no side effects, as [for a pure
+`fn`](spec.md#go-that-is-only-run), is run, and the output says which were left
+out and why. Of the standard library that is what `verify` models. Functions
+that take a function, an interface, a map, or a struct no function of the
+package makes, are not tried. None is where a package it links has
+initialization code that does more than set variables: the error says what of it
+is not accepted, and where.
+
+The same code gives the same output on every run where the steps a run may make
+are what end it, since those are the same everywhere. Two things end a run that
+are not. The clock, after 5 minutes: only your module's Go counts steps, so a
+call that hangs in a library it requires ends by the clock, and so can one of
+your own that spends long in few steps, as in making large amounts of memory;
+its claims are said to be `undecided by the time limit`. And memory: a run that
+holds more than 2 GiB, garbage not yet collected included, is ended and its
+claim is said not to have been tried, so near that size the answer can differ
+from one machine to another. Nothing limits the time of the whole command: each
+function that ends by the clock takes its 5 minutes.
+
+`-write` puts in a new file the claims that held, those the inputs of `whisker
+check` try without breaking them, and the others as comments. Those inputs are
+made from the seed `check` uses, whatever `-seed` says. It never writes over a
+file.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the

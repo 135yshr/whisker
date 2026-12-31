@@ -219,8 +219,9 @@ func TestARecordWithNothingToReadIsHeldWhole(t *testing.T) {
 	if _, ok := made.(*rt.Opaque); !ok {
 		t.Fatalf("got %T %s, want it held", made, made)
 	}
-	if !strings.Contains(made.String(), "vault#3") {
-		t.Errorf("shows as %q, want what it says of itself", made.String())
+	// Its own String was not judged, so it is not run.
+	if !strings.HasPrefix(made.String(), "<rt_test.vault #") || strings.Contains(made.String(), "vault#3") {
+		t.Errorf("shows as %q, want its type and a digest", made.String())
 	}
 	if got := rt.CallMember(made, "size"); got.String() != "3" {
 		t.Errorf("size: got %q", got.String())
@@ -247,7 +248,7 @@ func TestAPointerToANumberIsReadAndKeptAndReadAgain(t *testing.T) {
 	t.Parallel()
 	name := "default"
 	made := rt.CallGo("string", func() *string { return &name })
-	if made.String() != "<*string>" {
+	if !strings.HasPrefix(made.String(), "<*string #") {
 		t.Fatalf("got %q", made.String())
 	}
 	name = "tama"

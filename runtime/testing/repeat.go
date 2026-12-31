@@ -2,6 +2,7 @@ package rttesting
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -18,6 +19,40 @@ type repeater struct {
 type pastCall struct {
 	args []rt.Value
 	gave string
+	// held is told of the Go values held in what it gave (see heldIn).
+	held string
+}
+
+// heldIn tells apart the Go values held whole in v by all of their fields, which
+// their text may leave out: a String of theirs is not asked. It is text and not
+// the values, which may change after the call.
+func heldIn(v rt.Value) string {
+	var b strings.Builder
+	var look func(v rt.Value)
+	look = func(v rt.Value) {
+		switch x := v.(type) {
+		case *rt.Opaque:
+			b.WriteString(rt.HeldDigest(x) + "\n")
+		case *rt.List:
+			for _, item := range x.Items {
+				look(item)
+			}
+		case *rt.Tuple:
+			for _, item := range x.Elems {
+				look(item)
+			}
+		case *rt.Struct:
+			for _, name := range x.FieldNames {
+				look(x.Fields[name])
+			}
+		case *rt.Map:
+			for _, item := range x.All() {
+				look(item)
+			}
+		}
+	}
+	look(v)
+	return b.String()
 }
 
 const (
@@ -38,7 +73,7 @@ func (p *repeater) call(args ...rt.Value) rt.Value {
 // again.
 func (p *repeater) keep(args []rt.Value) {
 	if p.last != nil && len(p.calls) < repeatInputs {
-		p.calls = append(p.calls, pastCall{args, formatValue(p.last)})
+		p.calls = append(p.calls, pastCall{args, formatValue(p.last), heldIn(p.last)})
 	}
 }
 
@@ -58,17 +93,20 @@ func (p *repeater) differs(names []string, counted bool) string {
 			}
 			made++
 			f, slow := b.call(p.call, c.args)
-			now := "what breaks its contract"
+			now, held := "what breaks its contract", c.held
 			switch {
 			case slow && made > len(p.calls) && b.spent():
 				return "" // cut short by the end of the steps, not of its own
 			case slow:
 				now = "no end within the steps a run has"
 			case f == nil && p.last != nil:
-				now = formatValue(p.last)
+				now, held = formatValue(p.last), heldIn(p.last)
+			}
+			if now == c.gave && held == c.held {
+				continue
 			}
 			if now == c.gave {
-				continue
+				now = "one that differs in what it keeps to itself"
 			}
 			on := ""
 			if len(c.args) > 0 {

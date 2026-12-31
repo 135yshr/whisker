@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 )
 
@@ -182,13 +183,25 @@ func (it *item) freshCall(x *ast.CallExpr) bool {
 		return false
 	}
 	fn, ok := it.p.info.Uses[sel.Sel].(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Type().(*types.Signature).Recv() != nil {
+	if !ok || fn.Pkg() == nil {
 		return false
+	}
+	if fn.Type().(*types.Signature).Recv() != nil {
+		if !isBig(fn) || !slices.Contains(bigGives, fn.Name()) {
+			return false
+		}
+		// It gives what it is called on.
+		if !isPointer(typeOf(it.p, sel.X)) {
+			return it.ownStorage(sel.X)
+		}
+		return it.fresh(sel.X)
 	}
 	path, name := fn.Pkg().Path(), fn.Name()
 	switch path {
 	case "strings":
 		return true
+	case "math/big":
+		return name == "NewInt"
 	case "slices", "maps", "bytes":
 		switch name {
 		case "Clone", "Collect", "Sorted", "SortedFunc", "SortedStableFunc", "Concat", "Repeat", "Join":

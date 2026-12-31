@@ -106,7 +106,8 @@ type Type struct {
 	// holds. It is only read: nothing that is read writes to one, appends to
 	// one, makes one or compares one with nil, so a nil slice of bytes is the
 	// empty one, as for a SliceKind. It is not read where Whisker hands one to
-	// Go or Go one to Whisker, which reads a nil one as no value.
+	// Go or Go one to Whisker, which keeps no difference between a nil one and
+	// an empty one, as Go does.
 	Bytes bool
 }
 

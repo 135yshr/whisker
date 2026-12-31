@@ -25,6 +25,9 @@ type InitCode struct {
 	// Pkg is the package's import path, and At the file, from the root of
 	// its module, and the line.
 	Pkg, At string
+	// Why is what of it is not accepted, and where, for who asks for it: "" where
+	// that is not known.
+	Why string
 }
 
 func (c *InitCode) Error() string {

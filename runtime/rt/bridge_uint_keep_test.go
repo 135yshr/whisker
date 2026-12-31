@@ -1,6 +1,7 @@
 package rt_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/runtime/rt"
@@ -10,7 +11,7 @@ func TestAPointerToAUIntIsReadAndKeptAndReadAgain(t *testing.T) {
 	t.Parallel()
 	n := uint64(5)
 	made := rt.CallGo("count", func() *uint64 { return &n })
-	if made.String() != "<*uint64>" {
+	if !strings.HasPrefix(made.String(), "<*uint64 #") {
 		t.Fatalf("got %s %q", made.Type(), made.String())
 	}
 	n = 9

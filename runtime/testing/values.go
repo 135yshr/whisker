@@ -5,6 +5,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // EnvTrialValues holds the TrialValues of a trial, as JSON.
@@ -18,6 +20,9 @@ type TrialValues struct {
 	Strings []string `json:"strings,omitempty"`
 	Runes   []rune   `json:"runes,omitempty"`
 	Ints    []int64  `json:"ints,omitempty"`
+	// Heads are texts that strings are built on: one whole, or followed by
+	// more, as a version is by its tail. Only `whisker suggest` sets them.
+	Heads []string `json:"heads,omitempty"`
 }
 
 // special are characters that code that reads text treats apart, and one or two
@@ -36,6 +41,10 @@ type namedValues struct {
 	pieces []string
 	runes  []rune
 	ints   []int64
+	heads  []string
+	// last is the string built on a head before this one, which the next
+	// may share: the arguments of a call are made one after another.
+	last string
 }
 
 func readNamed(text string) *namedValues {
@@ -43,7 +52,7 @@ func readNamed(text string) *namedValues {
 	if text == "" || json.Unmarshal([]byte(text), &v) != nil {
 		return nil
 	}
-	n := &namedValues{runes: slices.Clone(v.Runes), ints: slices.Clone(v.Ints)}
+	n := &namedValues{runes: slices.Clone(v.Runes), ints: slices.Clone(v.Ints), heads: slices.Clone(v.Heads)}
 	for _, s := range v.Strings {
 		if s != "" {
 			n.pieces = append(n.pieces, s)
@@ -68,6 +77,11 @@ func readNamed(text string) *namedValues {
 // string makes a short string of a few of the pieces, most often of very few
 // kinds, so that one is met beside itself.
 func (n *namedValues) string(r *rand.Rand) (string, bool) {
+	// Without heads nothing is drawn here, so that the inputs of a run that
+	// has none are as they were.
+	if n != nil && len(n.heads) > 0 && r.IntN(3) == 0 {
+		return n.built(r), true
+	}
 	if n == nil || r.IntN(2) == 0 {
 		return "", false
 	}
@@ -80,6 +94,66 @@ func (n *namedValues) string(r *rand.Rand) (string, bool) {
 		s += from[r.IntN(len(from))]
 	}
 	return s, true
+}
+
+// separators are what a head is often set apart from its tail by.
+var separators = []string{"-", ".", "+", "_", " ", "/", ":", ""}
+
+// built makes a string on one of the heads: the head alone, or with a tail
+// after a separator, or with another head; or one that shares with the string
+// built before it, as a pattern does with a name.
+func (n *namedValues) built(r *rand.Rand) string {
+	s := n.onHead(r)
+	if n.last != "" && r.IntN(3) == 0 {
+		switch r.IntN(4) {
+		case 0:
+			s = n.last
+		case 1:
+			s = n.last + separators[r.IntN(len(separators))] + s
+		case 2:
+			// The last without its end, and another.
+			rs := []rune(n.last)
+			s = string(rs[:r.IntN(len(rs))]) + s
+		default:
+			rs := []rune(n.last)
+			s = string(rs[:r.IntN(len(rs)+1)])
+		}
+	}
+	// A string is not let grow from one draw to the next.
+	if len(s) <= maxShared {
+		n.last = s
+	}
+	return s
+}
+
+// maxShared is how many bytes a string the next one may share can have.
+const maxShared = 48
+
+func (n *namedValues) onHead(r *rand.Rand) string {
+	if r.IntN(4) == 0 {
+		return n.numbered(r)
+	}
+	head := n.heads[r.IntN(len(n.heads))]
+	switch r.IntN(8) {
+	case 0, 1:
+		return head
+	case 2:
+		return head + separators[r.IntN(len(separators))] + n.heads[r.IntN(len(n.heads))]
+	}
+	var tail strings.Builder
+	for range 1 + r.IntN(3) {
+		switch r.IntN(4) {
+		case 0:
+			tail.WriteString(strconv.Itoa(r.IntN(20)))
+		case 1:
+			tail.WriteByte(byte('a' + r.IntN(26)))
+		case 2:
+			tail.WriteString(n.pieces[r.IntN(len(n.pieces))])
+		default:
+			tail.WriteString(separators[r.IntN(len(separators))])
+		}
+	}
+	return head + separators[r.IntN(len(separators))] + tail.String()
 }
 
 func (n *namedValues) rune(r *rand.Rand) (rune, bool) {
@@ -98,4 +172,38 @@ func (n *namedValues) int(r *rand.Rand) (int64, bool) {
 		return 0, false
 	}
 	return n.ints[r.IntN(len(n.ints))] + int64(r.IntN(3)-1), true
+}
+
+// uint is one of the numbers named, or beside it, for `whisker suggest`
+// alone, so that the inputs of a run of `check` are as they were.
+func (n *namedValues) uint(r *rand.Rand) (uint64, bool) {
+	if n == nil || len(n.heads) == 0 || len(n.ints) == 0 || r.IntN(4) != 0 {
+		return 0, false
+	}
+	v := n.ints[r.IntN(len(n.ints))] + int64(r.IntN(3)-1)
+	return uint64(v), v >= 0
+}
+
+// numbered makes a string of a few numbers with one separator between them, as
+// a version, an address or a date is written, with a tail at times.
+func (n *namedValues) numbered(r *rand.Rand) string {
+	between := separators[r.IntN(len(separators))]
+	if r.IntN(2) == 0 {
+		between = "."
+	}
+	var b strings.Builder
+	for i := range 1 + r.IntN(4) {
+		if i > 0 {
+			b.WriteString(between)
+		}
+		if k, ok := n.int(r); ok && k >= 0 {
+			b.WriteString(strconv.FormatInt(k, 10))
+		} else {
+			b.WriteString(strconv.Itoa(r.IntN(13)))
+		}
+	}
+	if r.IntN(3) == 0 {
+		b.WriteString(separators[r.IntN(len(separators))] + n.heads[r.IntN(len(n.heads))])
+	}
+	return b.String()
 }

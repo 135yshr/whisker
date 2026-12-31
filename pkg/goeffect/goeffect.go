@@ -123,6 +123,8 @@ type pkg struct {
 	// writes are those the functions of the package may make, and what they
 	// call, of memory not made there: see changedBy.
 	writes *walk
+	// typed is what wrote answered.
+	typed *typesWritten
 	// changed is what changedBy answered of each variable.
 	changed map[*types.Var]*Effect
 	err     error
@@ -211,7 +213,7 @@ func (a *Analyzer) read(p *pkg) error {
 	p.info = &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Implicits: map[ast.Node]types.Object{},
+		Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{},
 	}
 	conf := types.Config{Importer: a, Sizes: types.SizesFor("gc", a.cfg.GOARCH)}
 	tp, err := conf.Check(p.path, p.fset, p.files, p.info)
@@ -556,11 +558,37 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 		return nil, w.effect
 	}
 	w.reach(fn)
+	w.converted(fn)
 	w.finish()
 	if w.effect != nil {
 		return nil, w.effect
 	}
 	return w.judgment(), nil
+}
+
+// Converted answers why giving what the function name of the package path
+// gives to the program may have effects, or nil: the bridge runs some of its
+// methods to make a Whisker value of it (see converted). Func judges this too;
+// it is asked on its own of a function that is read completely, and of a
+// package variable that is read.
+func (a *Analyzer) Converted(path, name string) *Effect {
+	p := a.load(path)
+	if p.err != nil {
+		return &Effect{What: p.err.Error()}
+	}
+	w := newWalk(a, p)
+	if v, ok := p.types.Scope().Lookup(name).(*types.Var); ok {
+		w.read(v.Type(), map[types.Type]bool{})
+	} else {
+		fn, err := p.lookup(name)
+		if err != nil {
+			return &Effect{What: err.Error()}
+		}
+		w.converted(fn)
+	}
+	// What is written is not asked: only what the methods run do.
+	w.finish()
+	return w.effect
 }
 
 // lookup finds a function, or a method by "T.M", promoted ones included.
@@ -593,6 +621,7 @@ func (a *Analyzer) Init(path string) *Effect {
 		for _, d := range f.Decls {
 			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
 				for _, spec := range g.Specs {
+					w.valueGives(p, spec.(*ast.ValueSpec))
 					for _, v := range spec.(*ast.ValueSpec).Values {
 						w.queue(p, v)
 					}

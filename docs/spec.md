@@ -5053,6 +5053,35 @@ re := regexp.mustCompile("[0-9]+")
 print(re.findString("abc 123 def"))     // 123
 ```
 
+A value held whole is shown as its type and what tells it from another of that
+type, so that `toString(a) == toString(b)` is not true of any two. The text is
+made each time it is asked for, of what the value is then:
+
+- A struct whose `String` method is [shown to have no side
+  effects](#go-that-is-only-run) is shown as what that says,
+  `<decimal.Decimal 1.5>`, be it a method of the type or of a pointer to it, where
+  the pointer is held. Here the method may also read a package variable of
+  numbers or texts, a map apart, that a function of its package changes: a pure
+  function cannot change one, but once an effect of the program has, the text may
+  differ. A value with a map, a lock, an atomic or a channel is not shown so. The
+  type has to be one that the Go the program names gives, in its result or in
+  what the methods and fields of that give.
+- Any other value is shown with a digest of what it holds, `<lib.Loud #` and 16
+  digits: of its fields, those not exported too, and what they lead to. None of its
+  methods is run, and what the fields hold is not shown, since it may be a
+  password. Two that hold the same are shown alike, on every run and system.
+- A value that another part of the program may be changing is shown as its type
+  alone, `<*http.Client>`, so two of them read the same though they differ: one
+  with a map, a lock, an atomic or a channel anywhere in it. So is a function.
+
+The digest leaves out what a function or an address is, what a pointer of package
+`unsafe` leads to (a text in a `slog.Value` is known by its length and first byte),
+and what lies past the first megabyte. It hides a secret only as well as the secret
+is hard to guess: whoever has the text of a value that holds a short password can
+try passwords until one gives the same digest. What is after the type is for telling
+values apart, not for a program to read: a new version of the library may change
+it. Call a method where its text is wanted.
+
 What is read also remembers what it was read out of, so it can still be called
 on and handed to the next call as itself:
 
@@ -5095,10 +5124,13 @@ an error.
 
 Go has a nil and Whisker does not. What Go gives back as nothing (a function
 with no result, a nil pointer, interface, slice or map) arrives as the unit
-value `()`. A `List`, a `Dict` or a Go value may be compared with `()` for that
-(`xs == ()`), the one comparison between different types that is allowed; a value
-of any other type is never `()`, so asking is a compile error, and a `Dynamic`
-is asked `== ()` or settled first. JSON is read the same way: a `null` is `()`, and `()` is written as `null`.
+value `()`, but a nil slice of bytes (a `[]byte`, or a type declared as one),
+which is a `String` and arrives as `""`. A `[]byte` that arrived so and is
+given back to Go is an empty one, not nil. A `List`, a `Dict` or a Go value may
+be compared with `()` for that (`xs == ()`), the one comparison between
+different types that is allowed; a value of any other type is never `()`, so
+asking is a compile error, and a `Dynamic` is asked `== ()` or settled first.
+JSON is read the same way: a `null` is `()`, and `()` is written as `null`.
 
 A Go `uint`, `uint64` or `uintptr` is a `UInt`, whatever its value, so a hash from
 `hash/fnv` or `strconv.parseUint` is a number like any other
@@ -5109,12 +5141,12 @@ fit is a defect, not a wrapped number. A Go constant past the largest `Int`, suc
 `math.MaxUint64`, is a `UInt` when it fits 64 unsigned bits (`math.maxUint64 % 1024u`), and refused (`does not fit in an Int`) when it fits neither.
 
 Some things are held where they would otherwise be read wrongly: a
-record with no field to read and methods to call, which shows as what it says
-of itself; a record met again while it is being read, and anything more than 64
+record with no field to read and methods to call; a record met again while it is being read, and anything more than 64
 levels down. A pointer to a plain number or text
 (`*int`, `*string`, a named kind such as `*time.Duration`) is a value of its own,
 not the number or text it points at: it is typed `*Int`, `*UInt`, `*Float`,
-`*String` or `*Bool`, is held as the pointer, and shows as `<*Int>`. A nil one is
+`*String` or `*Bool`, is held as the pointer, and shows as its Go type and a digest
+of what it points at now, `<*int #f487350360a9832c>`. A nil one is
 `()`, so `p == ()` asks. `p.deref()` reads what it points at now, every time, as
 the type it points at (`Int`, `UInt`, `Float`, `String` or `Bool`); on a nil `p`
 it is a defect. `p + 1` and an `Int` binding given `p`
@@ -6211,7 +6243,11 @@ where it, or one of those:
   nothing else (the clock, files, the network, random numbers and locks are not;
   most of `strings`, `strconv`, `math`, `sort`, `slices`, `regexp`, `errors` and
   `fmt.Sprintf` are), or prints an address;
-- takes an interface or a function from the caller, whose code is not known.
+- takes an interface or a function from the caller, whose code is not known;
+- gives a value that Whisker cannot read without running a method that does one
+  of these: the `Error` of the error it ends with, or what `fmt` writes of the key
+  of a map, wherever in the value the map is. A package variable that a pure
+  `fn` reads, of your module or of a library, is held to this too.
 
 So is one of a package whose initialization does more than set variables of the
 packages of the modules, its own or an exported one of another; that it ends is

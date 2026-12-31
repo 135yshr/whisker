@@ -133,6 +133,8 @@ func Main(b BuildInfo) {
 		runGuardCommand(args[1:])
 	case "check":
 		runCheckCommand(args[1:])
+	case "suggest":
+		runSuggestCommand(args[1:])
 	case "export":
 		runExportCommand(args[1:])
 	case "prove":
@@ -727,6 +729,7 @@ Commands:
   verify [files...]            Prove contracts and properties with z3
   guard -since <rev> [files]   Report declarations loosened since a git revision
   check [-since <rev>] [files] Run verify -strict, guard and prove -check: the CI gate
+  suggest <package> [func...]  Try candidate contracts on a Go package
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
@@ -756,6 +759,25 @@ func printSubcommandHelp(cmd string) {
 // no such command.
 func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
+		"suggest": `Usage: whisker suggest [-write file.wsk] [-code] [-seed n] [-prop-count n] <package> [function...]
+
+Write candidate contracts for the exported functions of a Go package, from their
+types, and try each on generated inputs. A claim that no input broke is shown as
+held, one that 5% of inputs or fewer broke is shown with the input, for a person
+to judge, and the rest are counted. Nothing is proved, and z3 is not needed.
+
+Only a function that takes values Whisker can make and that has no side effects,
+as check judges it, is run. Run it in a module that requires the package.
+
+Flags:
+  -write file.wsk  Write the claims to a new file, never over one
+  -seed n          Make other inputs, the same ones each time for one seed
+  -prop-count n    Try each claim on n inputs (default 10000)
+
+Examples:
+  whisker suggest golang.org/x/mod/semver
+  whisker suggest -write semver.wsk golang.org/x/mod/semver Canonical`,
+
 		"run": `Usage: whisker run <file.wsk> [program arguments...]
 
 Run a .wsk program. The file is compiled to Go and executed immediately.

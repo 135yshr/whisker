@@ -20,7 +20,7 @@ func pointerTable() GoPackages {
 }
 
 // A nil pointer comes across as (), a pointer that is there is held as the
-// pointer and shows as its type, and .deref() reads it again each time.
+// pointer and shows a digest of what it points at, and .deref() reads it again each time.
 func TestInterpreterReadsPointersToNumbers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -29,7 +29,7 @@ func TestInterpreterReadsPointersToNumbers(t *testing.T) {
 		want string
 	}{
 		{"nil", "import go \"ptrs\"\n\nprint(ptrs.none() == ())\nprint(ptrs.some() == ())\n", "true\nfalse\n"},
-		{"shows its type", "import go \"ptrs\"\nprint(ptrs.some())\nprint(toString(ptrs.some()))\n", "<*int>\n<*int>\n"},
+		{"shows a digest", "import go \"ptrs\"\nprint(ptrs.some())\nprint(toString(ptrs.some()))\n", "<*int #f487350360a9832c>\n<*int #f487350360a9832c>\n"},
 		{"deref reads again", "import go \"ptrs\"\n\np := ptrs.some()\nprint(p.deref())\nptrs.set(9)\nprint(p.deref())\n", "3\n9\n"},
 	}
 	for _, tt := range tests {

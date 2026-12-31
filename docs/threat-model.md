@@ -66,13 +66,29 @@ it, not that it is what was wanted.
   So is a contract over Go that is read but [hard to
   prove](spec.md#contracts-over-go-that-is-only-run): one that was proved, and is
   not after a change to that Go, is counted there and does not fail.
-- **Go that is wrongly taken to have no side effects.** Go that is only run is gone
-  over in source for effects, and the standard library by a list. What the list says
-  of a function is trusted. A package variable is taken to hold what it was given
-  at the start when no function of its own package may change it or what it leads
-  to: a package that the function does not reach, and that assigns an exported one
-  or writes to what one leads to, is not seen. A mistake
-  here lets a pure `fn` have an effect. It gets no contract proved.
+- **Go that is wrongly taken to have no side effects.** Go that is only run is
+  gone over in source for effects, and the standard library by a list. What the
+  list says of a function is trusted. Making a Whisker value of a Go one runs
+  few methods, and they are gone over with the function, those of your module's
+  Go that is read completely too: `Error` of a trailing error that is not nil,
+  what `fmt` calls of the key of a map that is copied (of a variable that is
+  read too, a library's as well as your module's) and of a value panicked with,
+  and `Is` and `Unwrap` of the standard library's errors where errors are
+  compared. The text of a value carried whole runs its `String` only where that
+  was gone over too, and is a digest of its fields otherwise, or its type alone
+  where it may be changed as it is read. A digest does not show a secret, but
+  one that is short can be found by trying values. That `String` may read
+  numbers or texts that an effect of the program changes, so a pure function may
+  give another text after one did. A value put in an interface field of a
+  struct of the standard library, such as the `R` of an `io.LimitedReader` or
+  the `Err` of a `url.Error`, by a struct with no name that is given to one
+  included, is taken to be handed to the standard library,
+  which may call it. One put there by code that is not gone over, or through
+  `reflect` or `unsafe`, is not seen. A package variable is taken to hold what
+  it was given at the start when no function of its own package may change it or
+  what it leads to: a package that the function does not reach, and that assigns
+  an exported one or writes to what one leads to, is not seen. A mistake here
+  lets a pure `fn` have an effect. It gets no contract proved.
 - **A Go package variable written from where Whisker does not look.** A package
   variable that is read as the value written for it does count for `proved`. Every
   use of it in the files of the module that the build compiles is looked at, and
@@ -104,7 +120,9 @@ it, not that it is what was wanted.
   nothing but set variables of the packages of the modules, its own or an
   exported one of another (a package with other initialization code is not
   run). That such code ends is not shown: a run it keeps going is stopped at
-  the 5 minute limit. The runs those three make get an empty
+  the 5 minute limit. `suggest` builds and runs, under the same rule, the
+  exported functions of the package it is given that are taken to have no
+  side effects, with no contract of yours asking for them. The runs those make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,
