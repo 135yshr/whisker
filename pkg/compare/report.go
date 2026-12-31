@@ -23,9 +23,9 @@ type Report struct {
 	OldOnly, NewOnly []string
 }
 
-// Differs reports whether some function differs.
+// Differs reports whether some function differs, be it only after other calls.
 func (r Report) Differs() bool {
-	return slices.ContainsFunc(r.Results, func(x Result) bool { return x.Status == Differs })
+	return slices.ContainsFunc(r.Results, func(x Result) bool { return x.Status == Differs || x.Status == AfterOthers })
 }
 
 // Compared reports whether anything was compared: a function run, or one whose
@@ -50,7 +50,11 @@ func (r Report) Write(w io.Writer) {
 	if len(r.NewOnly) > 0 {
 		fmt.Fprintf(w, "\nonly in %s: %s\n", r.New, strings.Join(slices.Sorted(slices.Values(r.NewOnly)), ", "))
 	}
-	fmt.Fprintf(w, "\nFunctions: %d differ, %d the same on the inputs tried, %d with the same code, %d not compared.\n",
+	after := ""
+	if n := count[AfterOthers]; n > 0 {
+		after = fmt.Sprintf(" %d only after earlier calls,", n)
+	}
+	fmt.Fprintf(w, "\nFunctions: %d differ,"+after+" %d the same on the inputs tried, %d with the same code, %d not compared.\n",
 		count[Differs], count[Same], count[SameCode], count[NotCompared])
 	fmt.Fprintln(w, "Inputs that show no difference do not say that there is none.")
 }
@@ -78,6 +82,18 @@ func (r Report) write(w io.Writer, x Result) {
 		}
 		if x.MoreKinds > 0 {
 			fmt.Fprintf(w, "  and in %d more ways\n", x.MoreKinds)
+		}
+	}
+	if x.Carried != nil {
+		k := x.Carried.Example
+		if x.Status == AfterOthers {
+			fmt.Fprintf(w, "%s: differs only after earlier calls, on %d of %s%s: no call differs alone\n", x.Key, x.Carried.Count, inputs(x.Compared), undecided)
+		} else {
+			fmt.Fprintf(w, "  only after earlier calls, on %d more:\n", x.Carried.Count)
+		}
+		fmt.Fprintf(w, "    %s\n      %s: %s\n      %s: %s\n", k.Call, r.Old, k.OldGave, r.New, k.NewGave)
+		if x.Keeps != "" {
+			fmt.Fprintf(w, "  what lasts from one call to the next: %s\n", x.Keeps)
 		}
 	}
 	if x.TextOnly > 0 {

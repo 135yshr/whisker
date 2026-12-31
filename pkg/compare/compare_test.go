@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/suggest"
@@ -236,13 +237,15 @@ func TestWhatAValueSaysIsAskedOnlyWhereDigestsDiffer(t *testing.T) {
 			return gives(n)
 		}
 	}
-	asked := false
+	var asked atomic.Bool // both sides are called at once
 	equal := how(func(h string) observe.Obs {
-		asked = asked || strings.Contains(h, observe.Say)
+		if strings.Contains(h, observe.Say) {
+			asked.Store(true)
+		}
 		return held("#1", "x")(h)
 	})
-	if got := Run(textFunc(), equal, equal, opt); got.Status != Same || asked {
-		t.Errorf("equal: asked %v, %+v", asked, got)
+	if got := Run(textFunc(), equal, equal, opt); got.Status != Same || asked.Load() {
+		t.Errorf("equal: asked %v, %+v", asked.Load(), got)
 	}
 	if got := Run(textFunc(), held("#1", "x"), held("#2", "y"), opt); got.Status != Differs || got.Kinds[0].NewGave != `lib.T that says "y"` {
 		t.Errorf("saying otherwise: %+v", got)

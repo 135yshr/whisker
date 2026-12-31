@@ -41,6 +41,9 @@ type Func struct {
 	Params []suggest.Type
 	// Values are what inputs are built on.
 	Values rttesting.TrialValues
+	// Keeps is what it may leave in the memory of the program for a later call,
+	// and where, and "" where it is known to leave nothing.
+	Keeps string
 }
 
 // Options are what a comparison is made with.
@@ -61,6 +64,8 @@ const (
 	// run.
 	SameCode
 	NotCompared
+	// AfterOthers is a function that differs only on calls made after others.
+	AfterOthers
 )
 
 // Result is what a comparison of one function came to.
@@ -73,6 +78,11 @@ type Result struct {
 	// Differing how many of them differ, and TextOnly how many differ in
 	// nothing but what an error says.
 	Compared, Differing, TextOnly int
+	// Carried is how some calls differ that do not alone, or nil. They are not
+	// counted in Differing.
+	Carried *Carried
+	// Keeps is Func.Keeps.
+	Keeps string
 	// Undecided is how many inputs ran into a limit, so that nothing is said of
 	// them.
 	Undecided int
@@ -106,7 +116,7 @@ const (
 	maxEnded, maxStopped = 20, 3
 	// rerun is how many inputs are run again, to see that each side gives the
 	// same each time, and confirm how many times a differing input is.
-	rerun, confirm = 100, 3
+	rerun, confirm, confirmLong = 100, 5, 3
 	// attempts is how many inputs are made at most for each one that is run.
 	attempts = 10
 )
@@ -117,9 +127,15 @@ type found struct {
 	count int
 	args  []rt.Value
 	size  int
+	// older and newer are what the two sides did with args.
+	older, newer observe.Obs
+	// first are the inputs found first.
+	first [][]rt.Value
 }
 
 type past struct {
+	// restart says that the program of each side was started for the call.
+	restart          bool
 	args             []rt.Value
 	tokens           []string
 	oldSaid, newSaid string
@@ -133,7 +149,7 @@ type comparison struct {
 
 // Run compares the two sides of f.
 func Run(f Func, older, newer Side, opt Options) Result {
-	out := Result{Key: f.Key}
+	out := Result{Key: f.Key, Keeps: f.Keeps}
 	types := make([]string, len(f.Params))
 	for i, p := range f.Params {
 		types[i] = typeName(p)
@@ -148,6 +164,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		count = 1 // there is one input
 	}
 	c := comparison{f, older, newer}
+	restarted := true
+	c.restart()
 	kinds := map[kindKey]*found{}
 	var kept []past
 	var oldSteps, newSteps int64
@@ -164,8 +182,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		tokens := encode(args)
 		a, b, steps := c.both(tokens)
 		oldSteps, newSteps = oldSteps+steps[0], newSteps+steps[1]
-		if ends(a.Kind) || ends(b.Kind) {
-			ended++
+		if why := running(a, b); why != "" {
+			c.restart()
+			return Result{Key: f.Key, Status: NotCompared, Why: why}
 		}
 		if a.Kind == observe.Stopped || b.Kind == observe.Stopped {
 			stopped++
@@ -193,16 +212,26 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			key := kindKey{a.Kind, b.Kind}
 			size := len(f.written(args))
 			if at := kinds[key]; at == nil {
-				kinds[key] = &found{count: 1, args: args, size: size}
+				kinds[key] = &found{count: 1, args: args, size: size, older: a, newer: b, first: [][]rt.Value{args}}
 			} else {
 				at.count++
+				if len(at.first) < maxAlone {
+					at.first = append(at.first, args)
+				}
 				if size < at.size {
-					at.args, at.size = args, size
+					at.args, at.size, at.older, at.newer = args, size, a, b
 				}
 			}
 		}
-		if len(kept) < rerun && !ends(a.Kind) && !ends(b.Kind) {
-			kept = append(kept, past{args, tokens, outcome(a), outcome(b)})
+		if ends(a.Kind) || ends(b.Kind) {
+			ended++
+			restarted = true
+			c.restart() // both forget the calls before
+		} else {
+			if len(kept) < rerun {
+				kept = append(kept, past{restarted, args, tokens, outcome(a), outcome(b)})
+			}
+			restarted = false
 		}
 		// Each side has the steps a trial has.
 		if oldSteps >= rttesting.TrialSteps || newSteps >= rttesting.TrialSteps {
@@ -217,7 +246,10 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if why := c.unsteady(kept); why != "" {
 		return Result{Key: f.Key, Status: NotCompared, Why: why}
 	}
-	out.Kinds, out.MoreKinds = c.show(kinds, in.Gens())
+	out.Kinds, out.MoreKinds, out.Carried = c.show(kinds, in.Gens())
+	if out.Carried != nil {
+		out.Differing -= out.Carried.Count
+	}
 	if out.Differing > 0 && len(out.Kinds) == 0 {
 		return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: no difference showed again"}
 	}
@@ -228,6 +260,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	switch {
 	case out.Differing > 0:
 		out.Status = Differs
+	case out.Carried != nil:
+		out.Status = AfterOthers
 	case out.Compared > 0:
 		out.Status = Same
 	default:
@@ -250,7 +284,7 @@ func ends(kind string) bool {
 // that does. Where values that keep their state to themselves differ, both are
 // called again to ask what they say.
 func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
-	a, b = c.older.Call("", c.f.Key, tokens), c.newer.Call("", c.f.Key, tokens)
+	a, b = c.each("", tokens)
 	steps = [2]int64{a.Steps, b.Steps}
 	more := ""
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
@@ -261,7 +295,7 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		b, more = c.newer.Call(observe.Long, c.f.Key, tokens), observe.Long
 	}
 	if sayWanted(a, b) {
-		a, b = c.older.Call(more+observe.Say, c.f.Key, tokens), c.newer.Call(more+observe.Say, c.f.Key, tokens)
+		a, b = c.each(more+observe.Say, tokens)
 	}
 	return a, b, steps
 }
@@ -285,10 +319,13 @@ func unhidden(nodes []observe.Node) []observe.Node {
 	return out
 }
 
-// unsteady makes the calls kept again, and says how one side came to something
-// else, or "".
+// unsteady makes the calls kept again, in the same order from a program that
+// made none, and says how one side came to something else, or "".
 func (c comparison) unsteady(kept []past) string {
 	for _, p := range kept {
+		if p.restart {
+			c.restart()
+		}
 		a, b, _ := c.both(p.tokens)
 		for _, again := range []struct {
 			o    observe.Obs
@@ -305,8 +342,9 @@ func (c comparison) unsteady(kept []past) string {
 }
 
 // show makes the input of each of a few kinds small, and sees that the two
-// sides differ on it each time it is run.
-func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int) {
+// sides differ on it each time it is the only call of a program. carried are
+// those that do not differ so on any input tried.
+func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int, carried *Carried) {
 	keys := make([]kindKey, 0, len(kinds))
 	for k := range kinds {
 		keys = append(keys, k)
@@ -327,53 +365,59 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		return strings.Compare(x.older+" "+x.newer, y.older+" "+y.newer)
 	})
-	for _, key := range keys {
+	for n, key := range keys {
 		if len(out) == maxKinds {
-			return out, len(keys) - maxKinds
+			return out, len(keys) - n, carried
 		}
-		still := func(args []rt.Value) (observe.Obs, observe.Obs, bool) {
+		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
 			verdict, _ := judge(a, b)
-			return a, b, verdict == differs && a.Kind == key.older && b.Kind == key.newer
+			return verdict == differs && a.Kind == key.older && b.Kind == key.newer
 		}
 		at := kinds[key]
-		small := at.args
-		// One that ends the program is not made small: each step would start
-		// the program again.
-		if !ends(key.older) && !ends(key.newer) && key.older != observe.Slow && key.newer != observe.Slow {
+		start := at.args
+		_, _, ok := c.alone(key, start, 1)
+		for i := 0; !ok && i < len(at.first); i++ {
+			start = at.first[i]
+			_, _, ok = c.alone(key, start, 1)
+		}
+		if !ok {
+			if carried == nil {
+				oldGave, newGave := given(at.older, at.newer)
+				carried = &Carried{Example: Kind{Old: key.older, New: key.newer, Call: c.f.written(at.args), OldGave: oldGave, NewGave: newGave}}
+			}
+			carried.Count += at.count
+			continue
+		}
+		small := start
+		times := confirm
+		// One that does not end, or ends the program, is not made small, and is
+		// run fewer times: each takes long.
+		if ends(key.older) || ends(key.newer) || key.older == observe.Slow || key.newer == observe.Slow {
+			times = confirmLong
+		} else {
 			failure := &rttesting.Failure{Kind: rttesting.FailAssert}
 			small, _, _ = rttesting.Shrink(func(args []rt.Value) *rttesting.Failure {
 				if !c.f.fits(args) {
 					return nil
 				}
-				if _, _, ok := still(args); ok {
+				if still(args) {
 					return failure
 				}
 				return nil
-			}, gens, at.args, failure)
+			}, gens, start, failure)
 		}
-		steady := func(args []rt.Value) (a, b observe.Obs, ok bool) {
-			var first string
-			for i := range confirm {
-				a, b, ok = still(args)
-				if !ok || i > 0 && outcome(a)+outcome(b) != first {
-					return a, b, false
-				}
-				first = outcome(a) + outcome(b)
-			}
-			return a, b, true
-		}
-		a, b, ok := steady(small)
+		a, b, ok := c.alone(key, small, times)
 		if !ok {
-			small = at.args
-			if a, b, ok = steady(small); !ok {
+			small = start
+			if a, b, ok = c.alone(key, small, times); !ok {
 				continue
 			}
 		}
 		oldGave, newGave := given(a, b)
 		out = append(out, Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave})
 	}
-	return out, 0
+	return out, 0, carried
 }
 
 // fits reports whether each value of args is one the Go parameter it is for
