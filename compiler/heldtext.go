@@ -43,6 +43,12 @@ func (g *goPackages) shownByString() []string {
 			heldIn(obj.Type(), obj.Pkg(), map[gotypes.Type]bool{}, &found)
 		}
 	}
+	return g.shownOf(found)
+}
+
+// shownOf are the types of found whose String is judged to have no side effect,
+// in the order of their names.
+func (g *goPackages) shownOf(found []*gotypes.Named) []string {
 	judged := map[string]bool{}
 	for _, n := range found {
 		path, name := n.Obj().Pkg().Path(), n.Obj().Name()

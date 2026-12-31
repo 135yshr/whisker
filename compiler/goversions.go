@@ -1,0 +1,379 @@
+package compiler
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	gotypes "go/types"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/135yshr/whisker/internal/goenv"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/suggest"
+	"github.com/135yshr/whisker/runtime/observe"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// GoVersion is a Go package at one version of its module, read for `whisker
+// compare`: its functions, what they run, and a directory to build a program
+// that calls them in.
+type GoVersion struct {
+	// Package is as GoFunctions reads it, with the functions that take
+	// nothing to generate not left out.
+	Package suggest.Package
+	// Module is the path of the module the package is of, and Version the one
+	// read.
+	Module, Version string
+	// Others are the other modules the package is built from, a line each, in
+	// order.
+	Others []string
+	// Language is the version of Go the package is written in.
+	Language string
+
+	c         *Compiler
+	site      *buildSite
+	release   func()
+	types     *gotypes.Package
+	g         *goPackages
+	moduleDir string
+}
+
+// GoFunction is what compare knows of a function or method of a GoVersion.
+type GoFunction struct {
+	// Signature is the types of what it takes and gives.
+	Signature string
+	// Source is a digest of the code a call of it runs (see
+	// goeffect.Judgment.Source), and "" where it is not known.
+	Source string
+	// Strings, Runes and Ints are the literals of that code.
+	Strings []string
+	Runes   []rune
+	Ints    []int64
+}
+
+// ReadGoVersion reads the package importPath at version of its module, as a
+// program that names it with @ reads it. Close the answer.
+func (c *Compiler) ReadGoVersion(srcPath, importPath, version string) (*GoVersion, error) {
+	prog := &ast.Program{Stmts: []ast.Stmt{&ast.FetchStmt{Path: importPath, Go: true, Version: version}}}
+	env, site, release, err := c.readGoSite(prog, srcPath)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	v := &GoVersion{c: c, site: site, release: release}
+	if v.Package, v.types, err = goFunctionsOf(env, importPath, true); err != nil {
+		release()
+		return nil, err
+	}
+	v.g = env.pkgs.(*goPackages)
+	listed, err := c.listDeps(site.dir, []string{importPath})
+	if err != nil {
+		release()
+		return nil, err
+	}
+	for _, p := range listed {
+		if p.ImportPath == importPath && p.Module != nil {
+			v.Module, v.Version, v.moduleDir = p.Module.Path, p.Module.Version, p.Module.Dir
+		}
+	}
+	if v.Module == "" {
+		release()
+		return nil, fmt.Errorf("error: %s is of no module, so it has no versions", importPath)
+	}
+	for path, from := range depsOf(listed) {
+		if from != v.Module && !strings.HasPrefix(from, v.Module+" ") {
+			v.Others = append(v.Others, path+": "+from)
+		}
+	}
+	slices.Sort(v.Others)
+	v.Language = v.types.GoVersion()
+	return v, nil
+}
+
+// Close removes what reading v made.
+func (v *GoVersion) Close() { v.release() }
+
+// object is the function or method key names.
+func (v *GoVersion) object(key string) *gotypes.Func {
+	name, method, isMethod := strings.Cut(key, ".")
+	obj := v.types.Scope().Lookup(name)
+	if !isMethod {
+		fn, _ := obj.(*gotypes.Func)
+		return fn
+	}
+	if obj == nil {
+		return nil
+	}
+	m, _, _ := gotypes.LookupFieldOrMethod(gotypes.NewPointer(obj.Type()), false, v.types, method)
+	fn, _ := m.(*gotypes.Func)
+	return fn
+}
+
+// Function is what is known of the function key, whose Func is judged free of
+// side effects.
+func (v *GoVersion) Function(key string) GoFunction {
+	var out GoFunction
+	fn := v.object(key)
+	if fn == nil {
+		return out
+	}
+	out.Signature = gotypes.TypeString(fn.Type(), func(p *gotypes.Package) string { return p.Path() })
+	if j, effect, looked := v.g.judge(v.Package.Path, key); looked && effect == nil {
+		out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
+	}
+	return out
+}
+
+// Shown are the types held by what the functions keys give whose String is
+// judged to have no side effect.
+func (v *GoVersion) Shown(keys []string) []string {
+	var found []*gotypes.Named
+	seen := map[gotypes.Type]bool{}
+	for _, key := range keys {
+		if fn := v.object(key); fn != nil {
+			heldIn(fn.Type(), v.types, seen, &found)
+			if recv := fn.Signature().Recv(); recv != nil {
+				heldIn(recv.Type(), v.types, seen, &found)
+			}
+		}
+	}
+	return v.g.shownOf(found)
+}
+
+// Observed is a function a program of Build calls: its key, and the key of the
+// function that makes each of its operands, "" for one written in the call.
+type Observed struct {
+	Key    string
+	Makers []string
+	// MakerValues is how many values each maker is given.
+	MakerValues []int
+}
+
+// observer writes the program that calls fns.
+func (v *GoVersion) observer(fns []Observed, said []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, map[string]observe.Target{\n",
+		v.Package.Path, observePackage, said)
+	for _, f := range fns {
+		fn := "lib." + f.Key
+		if name, method, isMethod := strings.Cut(f.Key, "."); isMethod {
+			fn = "(*lib." + name + ")." + method
+		}
+		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, fn)
+		for i, maker := range f.Makers {
+			if maker == "" {
+				b.WriteString("{},")
+			} else {
+				fmt.Fprintf(&b, "{Maker: lib.%s, N: %s},", maker, strconv.Itoa(f.MakerValues[i]))
+			}
+		}
+		b.WriteString("}},\n")
+	}
+	b.WriteString("\t})\n}\n")
+	return b.String()
+}
+
+// observePackage is the package of the runtime the programs of compare run.
+const observePackage = whiskerModulePath + "/runtime/observe"
+
+// Build builds the program that calls fns, said being the types whose String
+// it may run, and answers its path. The Go of the package's module counts its
+// steps in it, so that a call that does not end is stopped at the same point on
+// every machine. It is a *goreader.InitCode where a package it links does more
+// than give its variables their values when it starts.
+func (v *GoVersion) Build(fns []Observed, said []string) (string, error) {
+	c, site := v.c, v.site
+	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said)}); err != nil {
+		return "", err
+	}
+	if err := c.refuseInitCode(site); err != nil {
+		return "", err
+	}
+	if err := v.copyModule(); err != nil {
+		return "", err
+	}
+	overlay, err := c.countUserSteps(site)
+	if err != nil {
+		return "", err
+	}
+	bin := filepath.Join(site.dir, goenv.Exe("observe"))
+	build := c.goCommand(site.dir, "build", "-o", bin, "-overlay="+overlay, ".")
+	var wrote bytes.Buffer
+	build.Stderr = &wrote
+	if err := build.Run(); err != nil {
+		return "", fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(wrote.String()))
+	}
+	return bin, nil
+}
+
+// copyModule has the build read the package's module from a copy of it in the
+// build directory: the go command takes no overlay of its cache, and steps are
+// counted by one.
+func (v *GoVersion) copyModule() error {
+	to := filepath.Join(v.site.dir, "_counted")
+	err := filepath.WalkDir(v.moduleDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(v.moduleDir, path)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if rel != "." {
+				// Another module, which the build reads where it is.
+				if _, missing := os.Stat(filepath.Join(path, "go.mod")); missing == nil {
+					return filepath.SkipDir
+				}
+			}
+			return os.MkdirAll(filepath.Join(to, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, rel), text, 0o644)
+	})
+	if err != nil {
+		return fmt.Errorf("error: Cannot copy %s to count its steps: %w", v.Module, err)
+	}
+	if _, err := os.Stat(filepath.Join(to, "go.mod")); errors.Is(err, fs.ErrNotExist) {
+		if err := os.WriteFile(filepath.Join(to, "go.mod"), []byte("module "+v.Module+"\n"), 0o644); err != nil {
+			return fmt.Errorf("error: Cannot write go.mod: %w", err)
+		}
+	}
+	edit := v.c.goCommand(v.site.dir, "mod", "edit", "-replace="+v.Module+"=./_counted")
+	if said, err := runSaying(edit); err != nil {
+		return fmt.Errorf("error: go mod edit failed: %w\n%s", err, strings.TrimSpace(said))
+	}
+	if said, err := v.c.tidy(v.site.dir); err != nil {
+		return fmt.Errorf("%w\n%s", err, said)
+	}
+	return nil
+}
+
+const (
+	// compareMemory is how many MiB a program of compare may hold.
+	compareMemory = 2048
+	// callTime is how long one call may take before the program is ended:
+	// only what counts no steps, such as Go outside the package's module,
+	// comes near it.
+	callTime = 10 * time.Second
+)
+
+// Observer runs the program of Build and answers its calls. It starts the
+// program again after a call that ended it. Close it.
+type Observer struct {
+	bin, home string
+	run       *exec.Cmd
+	in        io.WriteCloser
+	lines     chan string
+}
+
+// NewObserver is the Observer of the program bin.
+func NewObserver(bin string) (*Observer, error) {
+	home, err := os.MkdirTemp("", "whisker-compare-run-*")
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot create a directory to run in: %w", err)
+	}
+	return &Observer{bin: bin, home: home}, nil
+}
+
+func (o *Observer) start() error {
+	run := exec.Command(o.bin)
+	run.Dir = o.home
+	run.Env = append(goreader.RunEnv(o.home), rttesting.EnvTrialMemory+"="+strconv.Itoa(compareMemory))
+	in, err := run.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := run.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := run.Start(); err != nil {
+		return err
+	}
+	lines := make(chan string)
+	go func() {
+		sc := bufio.NewScanner(out)
+		sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
+		for sc.Scan() {
+			if text, ok := strings.CutPrefix(sc.Text(), observe.Mark); ok {
+				lines <- text
+			}
+		}
+		close(lines)
+	}()
+	o.run, o.in, o.lines = run, in, lines
+	return nil
+}
+
+// Call makes the call of the function key with tokens (see observe.Serve).
+func (o *Observer) Call(key string, tokens []string) observe.Obs {
+	if o.run == nil {
+		if err := o.start(); err != nil {
+			return observe.Obs{Kind: observe.Broken, Text: "the program could not start: " + err.Error()}
+		}
+	}
+	line := strings.Join(append([]string{key}, tokens...), "\t") + "\n"
+	// A write that fails is a program that ended, which the read tells.
+	_, _ = io.WriteString(o.in, line)
+	clock := time.NewTimer(callTime)
+	defer clock.Stop()
+	select {
+	case text, ok := <-o.lines:
+		if !ok {
+			return o.ended()
+		}
+		var out observe.Obs
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			return observe.Obs{Kind: observe.Broken, Text: err.Error()}
+		}
+		return out
+	case <-clock.C:
+		o.stop()
+		return observe.Obs{Kind: observe.Stopped}
+	}
+}
+
+// ended is what the call that ended the program did.
+func (o *Observer) ended() observe.Obs {
+	err := o.run.Wait()
+	o.run = nil
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == rttesting.MemoryStatus {
+		return observe.Obs{Kind: observe.TooMuch}
+	}
+	return observe.Obs{Kind: observe.Crashed}
+}
+
+func (o *Observer) stop() {
+	if o.run == nil {
+		return
+	}
+	_ = o.run.Process.Kill()
+	for range o.lines {
+	}
+	_ = o.run.Wait()
+	o.run = nil
+}
+
+// Close ends the program.
+func (o *Observer) Close() {
+	o.stop()
+	_ = os.RemoveAll(o.home)
+}

@@ -29,20 +29,28 @@ import (
 // the checker judges a call of it (see types.GoPurity and types.GoEffects), or
 // that takes a value that cannot be made, has LeftOut set, and is never run.
 func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, error) {
-	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	prog := &ast.Program{Stmts: []ast.Stmt{&ast.FetchStmt{Path: importPath, Go: true}}}
 	env, release, err := c.readGoPackages(prog, srcPath)
 	defer release()
 	if err != nil {
-		return out, err
+		return suggest.Package{Path: importPath}, err
 	}
+	out, _, err := goFunctionsOf(env, importPath, false)
+	return out, err
+}
+
+// goFunctionsOf is GoFunctions of a package that was read, with the package
+// itself. With all, a function that takes nothing to generate is not left out:
+// it can be called once all the same.
+func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package, types *gotypes.Package, err error) {
+	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	g, ok := env.pkgs.(*goPackages)
 	if !ok {
-		return out, errNoGoPackages
+		return out, nil, errNoGoPackages
 	}
 	pkg, err := g.types(importPath)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	out.Name = pkg.Name()
 	effects := func(f *suggest.Func) {
@@ -116,8 +124,11 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	}
 	for _, fn := range funcs {
 		f := describeGoFunc(pkg, fn, makers)
-		if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+		if f.LeftOut == "" && !all && !takesSomething(f, out.Makers) {
 			f.LeftOut = suggest.TakesNothing
+		}
+		if all && f.LeftOut == suggest.TakesNothing {
+			f.LeftOut = ""
 		}
 		effects(&f)
 		out.Funcs = append(out.Funcs, f)
@@ -134,7 +145,7 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 			if _, made := makers[f.Recv]; !made && f.LeftOut == "" {
 				f.LeftOut = suggest.NoMaker
 			}
-			if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+			if f.LeftOut == "" && !all && !takesSomething(f, out.Makers) {
 				f.LeftOut = suggest.TakesNothing
 			}
 			effects(&f)
@@ -143,7 +154,7 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	}
 	slices.SortStableFunc(out.Funcs, func(a, b suggest.Func) int { return strings.Compare(a.Key(), b.Key()) })
 	out.Literals = goLiterals(g, importPath)
-	return out, nil
+	return out, pkg, nil
 }
 
 // makerOf is the function of funcs a value of the type tn is made by, and
@@ -559,12 +570,20 @@ var nearLimits = []int64{-1, 0, 1, 2, 7, 8, 15, 16, 31, 32, 63, 64, 100, 127, 12
 func suggestValues(given string, m checker.Mentions, literals []string) string {
 	var v rttesting.TrialValues
 	if given == "" || json.Unmarshal([]byte(given), &v) != nil {
-		strs := slices.DeleteFunc(slices.Clone(m.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
-		v = rttesting.TrialValues{Strings: strs, Runes: m.Runes, Ints: m.Ints}
+		v = rttesting.TrialValues{Strings: m.Strings, Runes: m.Runes, Ints: m.Ints}
 	}
+	return trialValuesText(InputValues(v, literals))
+}
+
+// InputValues are what the inputs of suggest and compare are built on: the
+// values named, of which the long strings are left out, the numbers near
+// limits, and literals to start a string with.
+func InputValues(named rttesting.TrialValues, literals []string) rttesting.TrialValues {
+	v := named
+	v.Strings = slices.DeleteFunc(slices.Clone(v.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
 	v.Ints = append(slices.Clone(v.Ints), nearLimits...)
 	slices.Sort(v.Ints)
 	v.Ints = slices.Compact(v.Ints)
 	v.Heads = literals
-	return trialValuesText(v)
+	return v
 }

@@ -237,23 +237,8 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	if err := c.finishBuildDir(site, buildFile{"main.go", goCode}); err != nil {
 		return "", err
 	}
-	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
-	if err != nil {
-		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
-	}
-	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
-	if site.userPath != whiskerModulePath {
-		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
-	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, site.startsPlainly)
-	if err != nil {
+	if err := c.refuseInitCode(site); err != nil {
 		return "", err
-	}
-	if found != nil {
-		if effect := site.startEffect(found.Pkg); effect != nil {
-			found.Why = effect.Error()
-		}
-		return "", found
 	}
 	path := filepath.Join(site.dir, goenv.Exe(bin))
 	args := []string{"build", "-o", path}
@@ -267,10 +252,34 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	build := c.goCommand(site.dir, append(args, ".")...)
 	var buildOut bytes.Buffer
 	build.Stderr = &buildOut
-	if err = build.Run(); err != nil {
+	if err := build.Run(); err != nil {
 		return "", site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
 	}
 	return path, nil
+}
+
+// refuseInitCode answers a *goreader.InitCode where the program of site links a
+// package that does more than give its variables their values when it starts.
+func (c *Compiler) refuseInitCode(site *buildSite) error {
+	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
+	if err != nil {
+		return fmt.Errorf("error: Cannot read the build module: %w", err)
+	}
+	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
+	if site.userPath != whiskerModulePath {
+		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
+	}
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, site.startsPlainly)
+	if err != nil {
+		return err
+	}
+	if found != nil {
+		if effect := site.startEffect(found.Pkg); effect != nil {
+			found.Why = effect.Error()
+		}
+		return found
+	}
+	return nil
 }
 
 // countUserSteps has the build of site count the steps of the user's Go (see
