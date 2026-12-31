@@ -41,7 +41,8 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 
 // goFunctionsOf is GoFunctions of a package that was read, with the package
 // itself. With all, a function that takes nothing to generate is not left out:
-// it can be called once all the same.
+// it can be called once all the same, and nor is one whose effects stay in the
+// memory of the program (see goeffect.Analyzer.Reach).
 func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package, types *gotypes.Package, err error) {
 	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	g, ok := env.pkgs.(*goPackages)
@@ -60,6 +61,14 @@ func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package
 		// A member is written camelCase, so no program calls this one.
 		if strings.Contains(f.Name, "_") {
 			f.LeftOut = suggest.Unwritable
+			return
+		}
+		if all {
+			// compare runs what stays in the memory of a program it throws
+			// away; suggest does not.
+			if within, _, _ := g.reach(importPath, f.Key()); !within {
+				f.LeftOut = suggest.MayHaveEffects
+			}
 			return
 		}
 		if pure, _ := g.Pure(importPath, f.Key()); !pure {

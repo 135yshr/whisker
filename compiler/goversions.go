@@ -20,6 +20,7 @@ import (
 	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
@@ -61,6 +62,12 @@ type GoFunction struct {
 	Strings []string
 	Runes   []rune
 	Ints    []int64
+	// Effect is what of it may reach outside the memory of the program, and
+	// where, and "" for one that is run.
+	Effect string
+	// Keeps is what of it changes, or depends on, memory that lasts from one
+	// call to the next, and where, and "" for one known not to.
+	Keeps string
 }
 
 // ReadGoVersion reads the package importPath at version of its module, as a
@@ -121,8 +128,7 @@ func (v *GoVersion) object(key string) *gotypes.Func {
 	return fn
 }
 
-// Function is what is known of the function key, whose Func is judged free of
-// side effects.
+// Function is what is known of the function key.
 func (v *GoVersion) Function(key string) GoFunction {
 	var out GoFunction
 	fn := v.object(key)
@@ -130,9 +136,15 @@ func (v *GoVersion) Function(key string) GoFunction {
 		return out
 	}
 	out.Signature = gotypes.TypeString(fn.Type(), func(p *gotypes.Package) string { return p.Path() })
-	if j, effect, looked := v.g.judge(v.Package.Path, key); looked && effect == nil {
-		out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
+	within, j, effect := v.g.reach(v.Package.Path, key)
+	switch {
+	case !within:
+		out.Effect = effect.Error()
+		return out
+	case effect != nil:
+		out.Keeps = effect.Error()
 	}
+	out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
 	return out
 }
 
@@ -149,7 +161,12 @@ func (v *GoVersion) Shown(keys []string) []string {
 			}
 		}
 	}
-	return v.g.shownOf(found)
+	// Only what stays in the memory of the program is run at all.
+	return slices.DeleteFunc(v.g.shownOf(found), func(shown string) bool {
+		at := strings.LastIndex(shown, ".")
+		extent, _, _ := v.g.effects.Reach(v.Package.Path, shown[:at], shown[at+1:]+".String")
+		return extent == goeffect.Outside
+	})
 }
 
 // Observed is a function a program of Build calls: its key, and the key of the
@@ -191,14 +208,14 @@ const observePackage = whiskerModulePath + "/runtime/observe"
 // Build builds the program that calls fns, said being the types whose String
 // it may run, and answers its path. The Go of the package's module counts its
 // steps in it, so that a call that does not end is stopped at the same point on
-// every machine. It is a *goreader.InitCode where a package it links does more
-// than give its variables their values when it starts.
+// every machine. It is a *goreader.InitCode where a package it links may reach
+// outside the memory of the program when it starts.
 func (v *GoVersion) Build(fns []Observed, said []string) (string, error) {
 	c, site := v.c, v.site
 	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said)}); err != nil {
 		return "", err
 	}
-	if err := c.refuseInitCode(site); err != nil {
+	if err := c.refuseInitCodeBut(site, func(path string) *goeffect.Effect { return v.g.effects.StartReach(v.Package.Path, path) }); err != nil {
 		return "", err
 	}
 	if err := v.copyModule(); err != nil {
@@ -274,6 +291,11 @@ const (
 	// only what counts no steps, such as Go outside the package's module,
 	// comes near it.
 	callTime = 10 * time.Second
+	// stoppedTime is how long the calls that were ended so may take in all.
+	// Once they did, a call has laterCallTime: a package may have a hundred
+	// functions that do not end for some number.
+	stoppedTime   = time.Minute
+	laterCallTime = time.Second
 )
 
 // Observer runs the program of Build and answers its calls. It starts the
@@ -285,6 +307,8 @@ type Observer struct {
 	drop      func()
 	in        io.WriteCloser
 	lines     chan string
+	// stopped is how long the calls ended for their time took.
+	stopped time.Duration
 }
 
 // NewObserver is the Observer of the program bin.
@@ -298,8 +322,10 @@ func NewObserver(bin string) (*Observer, error) {
 
 func (o *Observer) start() error {
 	run := exec.Command(o.bin)
+	run.Args = []string{"observe"} // where the program is differs from run to run
 	run.Dir = o.home
-	run.Env = append(goreader.RunEnv(o.home), rttesting.EnvTrialMemory+"="+strconv.Itoa(compareMemory))
+	// A package that names time.Local as it starts would read a file for it.
+	run.Env = append(goreader.RunEnv(o.home), "TZ=UTC", rttesting.EnvTrialMemory+"="+strconv.Itoa(compareMemory))
 	in, err := run.StdinPipe()
 	if err != nil {
 		return err
@@ -339,7 +365,11 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 	line := strings.Join(append([]string{how + key}, tokens...), "\t") + "\n"
 	// A write that fails is a program that ended, which the read tells.
 	_, _ = io.WriteString(o.in, line)
-	clock := time.NewTimer(callTime)
+	limit := callTime
+	if o.stopped >= stoppedTime {
+		limit = laterCallTime
+	}
+	clock := time.NewTimer(limit)
 	defer clock.Stop()
 	select {
 	case text, ok := <-o.lines:
@@ -352,6 +382,7 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 		}
 		return out
 	case <-clock.C:
+		o.stopped += limit
 		o.stop()
 		return observe.Obs{Kind: observe.Stopped}
 	}
@@ -367,6 +398,9 @@ func (o *Observer) ended() observe.Obs {
 	}
 	return observe.Obs{Kind: observe.Crashed}
 }
+
+// Restart has the next call made in a program that made none before.
+func (o *Observer) Restart() { o.stop() }
 
 func (o *Observer) stop() {
 	if o.run == nil {

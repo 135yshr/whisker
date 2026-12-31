@@ -21,6 +21,7 @@ import (
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -262,6 +263,12 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 // refuseInitCode answers a *goreader.InitCode where the program of site links a
 // package that does more than give its variables their values when it starts.
 func (c *Compiler) refuseInitCode(site *buildSite) error {
+	return c.refuseInitCodeBut(site, site.startEffect)
+}
+
+// refuseInitCodeBut is refuseInitCode where effect says what of the
+// initialization code of a package of a module is not to be run, or nil.
+func (c *Compiler) refuseInitCodeBut(site *buildSite, effect func(path string) *goeffect.Effect) error {
 	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
 	if err != nil {
 		return fmt.Errorf("error: Cannot read the build module: %w", err)
@@ -270,13 +277,17 @@ func (c *Compiler) refuseInitCode(site *buildSite) error {
 	if site.userPath != whiskerModulePath {
 		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
 	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, site.startsPlainly)
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, func(path string) bool {
+		return site.effects != nil && !site.effects.IsStd(path) && effect(path) == nil
+	})
 	if err != nil {
 		return err
 	}
 	if found != nil {
-		if effect := site.startEffect(found.Pkg); effect != nil {
-			found.Why = effect.Error()
+		if site.effects != nil && !site.effects.IsStd(found.Pkg) {
+			if why := effect(found.Pkg); why != nil {
+				found.Why = why.Error()
+			}
 		}
 		return found
 	}

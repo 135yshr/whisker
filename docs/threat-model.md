@@ -122,14 +122,30 @@ it, not that it is what was wanted.
   run). That such code ends is not shown: a run it keeps going is stopped at
   the 5 minute limit. `suggest` builds and runs, under the same rule, the
   exported functions of the package it is given that are taken to have no
-  side effects, with no contract of yours asking for them, and `compare` those
-  of two versions of it that are taken to have none in both, their Go
-  initialization code refused as for the others. The runs those make get an empty
+  side effects, with no contract of yours asking for them. `compare` runs more
+  (see [below](#what-compare-runs)). The runs those make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,
   not the comparison of Go with its model. `prove` also sends the source to an AI (`claude -p`
   unless `-ai` says otherwise). Run these only on code you trust.
+- <a id="what-compare-runs"></a>**What `compare` runs.** It runs the exported
+  functions of two versions of a package, and the initialization code of what
+  they link, whose side effects are taken to stay in the memory of the program:
+  writes to variables, caches, locks, pools, `recover` and goroutines included.
+  Nothing else runs such a function, and nothing is proved of one. The
+  source is gone over for all it may lead to: each function that is named counts
+  as called, a call through an interface as one of every type of the packages
+  linked that fits it, and what the standard library may call of a value it is
+  given as called. What reaches a file, the network, a process, the environment, a
+  standard stream, the clock, a random number, `unsafe`, assembly, C or the end of
+  the program is refused, and so is what is not known: a function of the standard
+  library not on a list, a value of one of its types not on it, a method found
+  by name with `reflect`, and a finalizer. That list is trusted, and what is
+  on it reads one thing from outside: the settings of Go itself (`GODEBUG`), which
+  the program does not get. A mistake here runs code that can do what the user
+  can. A function may also use memory and time up to the limits given in the
+  [guide](guardrails.md#before-upgrading-a-dependency).
 - **A hole in Lean, or in the rules a proof is held to.** Lean is not a sandbox:
   it can run code while it reads a file. The rules refuse the words that do, and
   a test compares them with every keyword of the Lean versions supported. Lean

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -231,11 +232,16 @@ func prepare(older, newer comparedSide, was, now suggest.Func) (compared, *compa
 		return compared{}, &compare.Result{Key: key, Status: compare.NotCompared, Why: why}
 	}
 	effects := func(f suggest.Func) bool { return f.LeftOut == suggest.MayHaveEffects }
+	reaches := func(side comparedSide) string { return side.version.Function(key).Effect }
 	switch {
 	case effects(was) && now.LeftOut == "":
-		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may have side effects in " + older.label + " alone, so it is not run"}
+		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + older.label + " alone, so it is not run: " + reaches(older)}
 	case effects(now) && was.LeftOut == "":
-		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may have side effects in " + newer.label + " alone, so it is not run"}
+		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + newer.label + " alone, so it is not run: " + reaches(newer)}
+	case effects(was):
+		return not("it may reach outside the program, so it is not run: " + reaches(older))
+	case effects(now):
+		return not("it may reach outside the program, so it is not run: " + reaches(newer))
 	case was.LeftOut != "":
 		return not(string(was.LeftOut))
 	case now.LeftOut != "":
@@ -284,6 +290,7 @@ func prepare(older, newer comparedSide, was, now suggest.Func) (compared, *compa
 	if same {
 		return compared{}, &compare.Result{Key: key, Status: compare.SameCode}
 	}
+	c.f.Keeps = cmp.Or(after.Keeps, before.Keeps)
 	slices.Sort(named.Strings)
 	slices.Sort(named.Runes)
 	slices.Sort(named.Ints)
@@ -348,7 +355,7 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 func observe(v *compiler.GoVersion, fns []compiler.Observed, said []string) (*compiler.Observer, error) {
 	bin, err := v.Build(fns, said)
 	if code, ok := errors.AsType[*goreader.InitCode](err); ok {
-		return nil, fmt.Errorf("error: %s (%s) has initialization code, which compare does not run", code.Pkg, code.At)
+		return nil, fmt.Errorf("error: %s (%s) has initialization code that may reach outside the program, so nothing of it is run: %s", code.Pkg, code.At, cmp.Or(code.Why, "what it does is not known"))
 	}
 	if err != nil {
 		return nil, err

@@ -431,19 +431,41 @@ Each function is one of these:
 - **differs**: how many of the inputs give something else, and for each way
   they do (other values, an error, a panic or no end in one version alone, and
   so on) the smallest input found with what each version gives. A function that
-  may have side effects in one version alone differs too, and is not run.
+  may reach outside the program in one version alone differs too, and is not run.
+- **differs only after earlier calls**: some inputs give something else, but none
+  of those tried does as the only call of a program. What a function keeps
+  from call to call, such as a cache, does this.
 - **same on N inputs**: none of those inputs showed a difference. This does not
   say that there is none.
 - **the same code**: the Go a call runs, and the other modules it is built with,
   are the same in both, so it is not run.
-- **not compared**, with why: it may have side effects, it takes a value that
+- **not compared**, with why: it may reach outside the program (with the function
+  and the line that may), it leaves a goroutine running, it takes a value that
   cannot be made, its type changed, it does not give the same each time, or
   nothing it gives can be told apart.
 
 Functions that one version alone has are listed. The exit status is 0 when no
-difference was found, 1 when some function differs, and 2 when nothing could be
+difference was found, 1 when some function differs, be it only after earlier
+calls, and 2 when nothing could be
 compared, as when the functions you name are in one version alone. A difference is not a bug by itself: an upgrade is meant to change
 some things, and you decide which of these you expected.
+
+Unlike `check` and `suggest`, `compare` also runs functions that have side
+effects, where these stay in the memory of the program: a package variable that
+is written, a cache, a lock or an atomic, a pooled buffer, `recover`, goroutines
+that end, an argument that is changed, and initialization code that fills
+tables. It does so in a program made for this alone and thrown away. What may
+reach a file, the network, a process, the environment, a standard stream, the
+clock, a random number that no written seed gives, or `unsafe`, what may end the
+program, and what cannot be told is not run. One package that does so as the
+program starts keeps every function that would link it from being run. A time in
+the local zone is one in UTC.
+
+Each function starts in a program that has called nothing. What it gives for its
+first 100 inputs is asked again of another program, and one that gives something
+else then, as where it depends on the order of a map or of goroutines, is not
+compared. Each difference shown was seen 5 times (3 where a call does not end),
+each time as the only call of a new program of each version.
 
 Values are compared, not their text: a number that is not a number is the same
 as itself, and the exported fields of a struct are compared one by one (a field
@@ -470,7 +492,7 @@ steps and 8 times the stack: a slower function is not one that does not end.
 Only the Go of the library counts steps: what goes on elsewhere for 10 seconds,
 or holds more than 2 GiB, is left aside, and near those limits the answer can
 differ from one machine to another. A function is run no more once 3 calls took
-those 10 seconds. An interrupt removes what the command made.
+those 10 seconds, and once a minute went by so in all, a call has 1 second. An interrupt removes what the command made.
 
 Each version is read on its own, at the versions of other modules that it asks
 for itself: the `go.mod` of your module is not read, so what your build would

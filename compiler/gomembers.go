@@ -62,14 +62,9 @@ type buildSite struct {
 	file *userModule
 }
 
-// startsPlainly reports whether the package path, of a module, does nothing
-// when the program starts but give its variables their values.
-func (s *buildSite) startsPlainly(path string) bool {
-	return startsPlainly(s.effects, path)
-}
-
-// startEffect is what the package path is known to do when the program starts
-// but that, or nil where it was not judged.
+// startEffect is what the package path, of a module, is known to do when the
+// program starts but give its variables their values, or nil where it was not
+// judged.
 func (s *buildSite) startEffect(path string) *goeffect.Effect {
 	if s.effects == nil || s.effects.IsStd(path) {
 		return nil
@@ -77,8 +72,9 @@ func (s *buildSite) startEffect(path string) *goeffect.Effect {
 	return s.effects.Init(path)
 }
 
-// startsPlainly is that judgement, of effects, which is nil where nothing was
-// judged: nothing is then known to start so.
+// startsPlainly reports whether the package path is judged to do only that, by
+// effects, which is nil where nothing was judged: nothing is then known to start
+// so.
 func startsPlainly(effects *goeffect.Analyzer, path string) bool {
 	return effects != nil && !effects.IsStd(path) && effects.Init(path) == nil
 }
