@@ -51,6 +51,9 @@ type Limit struct {
 	// newly is set for a question of a contract over what is newly read (see
 	// Verification.Newly), which has NewlyReadSteps unless Steps says more.
 	newly bool
+	// brief is set for a question given UnboundedSteps at most, unless Steps says
+	// how many.
+	brief bool
 }
 
 // DefaultSteps is what z3 is given for a question on bit vectors alone, and
@@ -74,6 +77,16 @@ const (
 // contract needed.
 const NewlyReadSteps = 12_000_000
 
+// UnboundedSteps is the most z3 is given, when Steps is zero, for whether what
+// strings.Repeat makes of a string nothing is known of is short enough (see
+// repeated.unbounded). It is not, unless the count is always 0 or the call is
+// never reached, so there is next to nothing to prove; and z3 looks for a string of millions of
+// characters, over which it takes the longer over each step the longer it is:
+// 25 million took over a minute, and some of the ways it is asked in took all
+// the memory, to decide nothing. A string found would be no counterexample
+// either, as no run confirms a limit of the model.
+const UnboundedSteps = 1_000_000
+
 // memoryMB is the megabytes one z3 is given, several times what the proofs of
 // the tests take at most (under 450). Several are asked at once for one
 // question, and no more run at once than the memory holds (see solvers).
@@ -89,6 +102,9 @@ func (l Limit) steps(script string) uint32 {
 		}
 		if l.newly {
 			n = NewlyReadSteps
+		}
+		if l.brief {
+			n = min(n, UnboundedSteps)
 		}
 	}
 	return max(n/max(l.part, 1)/max(l.early, 1), l.least, 1)
