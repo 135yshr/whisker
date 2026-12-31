@@ -149,10 +149,10 @@ it, not that it is what was wanted.
   What reaches a file, the network, a process, standard input, C or the end of
   the program is refused, and so is what is not known: a function of the
   standard library not on a list, a method not on it of one of its types that
-  may be called, and a finalizer. A
-  template that runs counts as calling every method, so one that may be given a
-  template, whose `ParseFiles` reads files, is refused. So does code that looks for
-  a method with `reflect`, by its name or its number; and `reflect` is taken to
+  may be called, and a finalizer. A template that runs counts as calling every method, so one that may be given a
+  template, whose `ParseFiles` reads files, is refused. Code that looks for a method
+  with `reflect`, by its name or its number, counts as calling every one too. And
+  `reflect` is taken to
   reach the types of the exported fields of what is used, and, where code asks for
   a method or for what a function takes or gives, those that any function of the
   packages, or method of a type they use, takes or gives. That list is trusted, and
