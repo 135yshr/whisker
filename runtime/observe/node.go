@@ -42,6 +42,8 @@ const (
 	// the code, out of the texts the call gives, for a function that may name one: a program built from
 	// another version has others.
 	Unplaced = "@"
+	// Direct asks nothing after the call but what it gave.
+	Direct = "-"
 )
 
 // LongTimes is how many times the steps of an input a Long call has, and
@@ -69,6 +71,9 @@ type Obs struct {
 	Running bool `json:"r,omitempty"`
 	// Placed says that an address was left out (see Unplaced).
 	Placed bool `json:"p,omitempty"`
+	// Spoiled says that a method asked after the call did not end or left a
+	// goroutine running: the program is not to be called again.
+	Spoiled bool `json:"x,omitempty"`
 }
 
 // The sorts of Node.
@@ -125,4 +130,7 @@ type Node struct {
 	// Seen are, in the answer to a Say call, what the methods of an Own value
 	// give, one Node for each, Of naming it.
 	Seen []Node `json:"z,omitempty"`
+	// look is one more than the place of a Held value among those still to be
+	// asked about.
+	look int
 }

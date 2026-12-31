@@ -52,3 +52,48 @@ func TestWhatAValueKeepsIsSeenByItsMethods(t *testing.T) {
 		t.Errorf("nil: %+v", o.Values)
 	}
 }
+
+type shaky struct{ m map[int]bool }
+
+func (s *shaky) Len() int { return len(s.m) }
+func (s *shaky) Keys() (out []int) {
+	for k := range s.m {
+		out = append(out, k)
+	}
+	return out
+}
+
+type stuck struct{ n int }
+
+func (s *stuck) Val() int { return s.n }
+func (s *stuck) Wait() int {
+	never := make(chan int)
+	return <-never
+}
+
+func TestAMethodThatCannotBeBelievedDecidesNothing(t *testing.T) {
+	const path = "github.com/135yshr/whisker/runtime/observe."
+	own := Own{Module: "github.com/135yshr/whisker", Looks: map[string][]string{
+		path + "shaky": {"Keys", "Len"},
+		path + "stuck": {"Val", "Wait"},
+	}}
+	targets := map[string]Target{
+		"shaky": {Fn: func() *shaky { return &shaky{m: map[int]bool{1: true, 2: true, 3: true}} }},
+		"stuck": {Fn: func() *stuck { return &stuck{1} }},
+	}
+	ask := func(name string) Obs {
+		var out bytes.Buffer
+		serve(strings.NewReader(name+"\n"), &out, nil, own, targets)
+		return parsed(t, out.String())
+	}
+	if o := ask(Say + "shaky"); o.Spoiled || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Len" {
+		t.Errorf("shaky: %+v", o)
+	}
+	o := ask(Say + "stuck")
+	if o.Kind != OK || !o.Spoiled || o.Running || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Val" {
+		t.Errorf("stuck: %+v", o)
+	}
+	if o := ask(Direct + Say + "stuck"); o.Spoiled || o.Values[0].Seen != nil {
+		t.Errorf("direct: %+v", o)
+	}
+}

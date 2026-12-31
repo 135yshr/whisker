@@ -244,16 +244,19 @@ type found struct {
 
 type past struct {
 	// restart says that the program of each side was started for the call.
-	restart          bool
-	args             []rt.Value
-	tokens           []string
-	oldSaid, newSaid string
+	restart    bool
+	args       []rt.Value
+	tokens     []string
+	gave, then observe.Obs
 }
 
 // comparison is the running of one function.
 type comparison struct {
 	f            Func
 	older, newer Side
+	// direct says that nothing is asked besides what a call gives, once
+	// asking has not ended.
+	direct *bool
 }
 
 // Run compares the two sides of f.
@@ -268,7 +271,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer}
+	c := comparison{f, older, newer, new(bool)}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -290,7 +293,12 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		tokens := encode(args)
 		before := calls
 		calls = append(calls, tokens)
+		direct := *c.direct
 		a, b, steps := c.both(tokens)
+		if *c.direct != direct {
+			// Both programs were started again for the call.
+			restarted, calls = true, [][]string{tokens}
+		}
 		oldSteps, newSteps = oldSteps+steps[0], newSteps+steps[1]
 		if why := running(a, b); why != "" {
 			c.restart()
@@ -343,7 +351,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			c.restart() // both forget the calls before
 		} else {
 			if len(kept) < rerun {
-				kept = append(kept, past{restarted, args, tokens, outcome(a), outcome(b)})
+				kept = append(kept, past{restarted, args, tokens, a, b})
 			}
 			restarted = false
 		}
@@ -419,8 +427,19 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		b, more = c.newer.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	}
 	if sayWanted(a, b) {
-		a, b = c.each(more+observe.Say, tokens)
+		// What the calls gave stands where asking fails.
+		if x, y := c.each(more+observe.Say, tokens); x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running {
+			a, b = x, y
+		}
 	}
+	if a.Spoiled || b.Spoiled {
+		// Asking did not end, or left something running: nothing is asked any
+		// more, in programs that did not.
+		c.restart()
+		*c.direct = true
+		return c.both(tokens)
+	}
+	a, b = matched(a, b)
 	if c.f.Keeps != "" {
 		a.Text, b.Text = unaddressed(a.Text), unaddressed(b.Text)
 	}
@@ -454,13 +473,10 @@ func (c comparison) unsteady(kept []past) string {
 			c.restart()
 		}
 		a, b, _ := c.both(p.tokens)
-		for _, again := range []struct {
-			o    observe.Obs
-			said string
-		}{{a, p.oldSaid}, {b, p.newSaid}} {
+		for _, once := range [][2]observe.Obs{{a, p.gave}, {b, p.then}} {
 			// A limit on the memory of the program or on its time may end
 			// any call: that tells nothing of what the function gives.
-			if outcome(again.o) != again.said && !ends(again.o.Kind) {
+			if !again(once[1], once[0]) && !ends(once[0].Kind) {
 				return "it does not give the same each time, on " + c.f.written(p.args)
 			}
 		}

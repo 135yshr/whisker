@@ -259,7 +259,7 @@ const maxHistory, maxReads = 6, 6
 // compared by itself.
 func (p *planner) unchanged(fname string) bool {
 	code := p.older.code(fname)
-	return code != "" && code == p.newer.code(fname)
+	return code != "" && code == p.newer.code(fname) && !p.older.waits(fname)
 }
 
 // methods are the exported methods of n that both versions have alike and may

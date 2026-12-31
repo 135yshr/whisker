@@ -473,7 +473,8 @@ difference.
 Each function starts in a program that has called nothing. What it gives for its
 first 100 inputs is asked again of another program, and one that gives something
 else then, as where it depends on the order of a map or of goroutines, is not
-compared. Each difference shown was seen 5 times (3 where a call does not end),
+compared. What the methods of a value show is left out of this: it has its own
+test, below. Each difference shown was seen 5 times (3 where a call does not end),
 each time as the only call of a new program of each version.
 
 Values are compared, not their text: a number that is not a number is the same
@@ -484,9 +485,11 @@ error is compared too; a type of the library that has an `Error` method is a
 value like any other. What a value keeps to itself is not
 compared for its own sake: where two values of a type of the library hold
 different things inside, the exported methods of the type that give something
-and take nothing, or plain values, are called on both (those that may be run, at
-most 8, in the order of their names), and the values differ where one of them
-shows it (`a *Eag whose Low() gives "a"`) or their `String` says other things.
+and take nothing, or plain values, are called on both (those that may be run and
+whose code is the same in both versions, at most 8, in the order of their
+names), and the values differ where one of them shows it
+(`a *Eag whose Low() gives "a"`) or their `String` says other things. A method
+that changed shows nothing here: it is compared by itself.
 Where none does, as when one version remembers what the other works out again,
 it is noted and not counted. A value of a type of the standard library or of
 another module that keeps its state to itself is the same where both lay it out
@@ -503,6 +506,15 @@ that uses the memory of the program gives, the address of a variable or a
 function, a stack, and the line of the code it says it is at. A `time.Time`, a
 `*url.URL` and the other values of the standard library that write themselves as
 text are shown and compared by that text.
+
+The results of a call are read before any method is asked about them. A method
+asked afterwards, `String` among them, is believed only where asking it again
+gives the same: one that follows the order of a map, panics on one side alone,
+does not end within a second or leaves a goroutine running is left out, and
+decides nothing. After one that does not end or leaves something running, both
+programs are started again and no more is asked for that function. A method that
+starts a goroutine or sends or receives on a channel is not asked at all, nor
+called before or after the function compared.
 
 The names of parameters, results and type parameters are not part of a
 function's type: one whose types are unchanged is compared.

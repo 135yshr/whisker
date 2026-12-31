@@ -226,7 +226,10 @@ const maxLooks = 8
 
 // Looks are, for each type of the package, the methods that both versions have
 // alike and may call, which give something and take nothing but plain values:
-// what shows from outside what a value of the type holds.
+// what shows from outside what a value of the type holds. A method is one only
+// where what it does is written alike in both, so that one that changed is not
+// told as a difference of every function that gives such a value, and where it
+// starts no goroutine and waits on no channel.
 func Looks(older, newer *GoVersion) map[string][]string {
 	out := map[string][]string{}
 	scope := older.types.Scope()
@@ -247,13 +250,34 @@ func Looks(older, newer *GoVersion) map[string][]string {
 			}
 			key := name + "." + fn.Name()
 			if !plain || fn.Signature().Variadic() || newer.object(key) == nil ||
-				older.Function(key).Signature != newer.Function(key).Signature || older.Effect(key) != "" || newer.Effect(key) != "" {
+				older.Function(key).Signature != newer.Function(key).Signature || older.Effect(key) != "" || newer.Effect(key) != "" ||
+				!lookedThrough(older, newer, fn) {
 				continue
 			}
 			out[older.Package.Path+"."+name] = append(out[older.Package.Path+"."+name], fn.Name())
 		}
 	}
 	return out
+}
+
+// lookedThrough reports whether the method m of the older version does in both
+// what it does in the older one, and waits for nothing. A method of another
+// package that a type embeds is kept where it is of the standard library.
+func lookedThrough(older, newer *GoVersion, m *gotypes.Func) bool {
+	if m.Pkg() != older.types {
+		return !strings.HasPrefix(m.Pkg().Path()+"/", older.Module+"/")
+	}
+	recv := gotypes.Unalias(m.Signature().Recv().Type())
+	if p, ok := recv.(*gotypes.Pointer); ok {
+		recv = gotypes.Unalias(p.Elem())
+	}
+	n, ok := recv.(*gotypes.Named)
+	if !ok {
+		return false
+	}
+	key := n.Obj().Name() + "." + m.Name()
+	does := older.does(key)
+	return does != "" && does == newer.does(key) && !older.waits(key)
 }
 
 // Observed is a function a program of Build calls: its key, and the key of the
