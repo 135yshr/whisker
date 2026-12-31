@@ -28,6 +28,12 @@ const (
 	maxSeeds, maxFile = 200, 1 << 20
 	// maxPool is how many single literals a parameter is given.
 	maxPool = 60
+	// maxBuilt is how many parts of values are made of what one file writes,
+	// and maxRows how many rows of tables it gives the functions it calls. A
+	// name may stand for a list that names others, and a table may be ranged
+	// over in any number of functions, so that a small file would else ask for
+	// all the memory there is.
+	maxBuilt, maxRows = 200_000, 50_000
 )
 
 // Seeds are the calls and tables of one version of a package.
@@ -39,6 +45,25 @@ type Seeds struct {
 	rows  map[string][]seedRow
 	// literals are every literal written, with where.
 	literals []seedExpr
+	// built and listed are what each file has used of maxBuilt and maxRows.
+	built, listed map[string]int
+}
+
+// spend takes n of the parts of values the file may still be made into, and
+// reports whether there were as many.
+func (s *Seeds) spend(file string, n int) bool {
+	if s.built[file] > maxBuilt-n {
+		return false
+	}
+	s.built[file] += n
+	return true
+}
+
+// table adds the rows of file to those of name, as far as it may.
+func (s *Seeds) table(name, file string, rows []seedRow) {
+	n := min(len(rows), maxRows-s.listed[file])
+	s.listed[file] += n
+	s.rows[name] = append(s.rows[name], rows[:n]...)
 }
 
 type seedExpr struct {
@@ -67,7 +92,7 @@ type seedScope struct {
 
 // Seeds reads the test files and the README of the package.
 func (v *GoVersion) Seeds() *Seeds {
-	s := &Seeds{v: v, calls: map[string][]seedCall{}, rows: map[string][]seedRow{}}
+	s := &Seeds{v: v, calls: map[string][]seedCall{}, rows: map[string][]seedRow{}, built: map[string]int{}, listed: map[string]int{}}
 	dir := v.packageDir()
 	read := func(path string) []byte {
 		info, err := os.Lstat(path)
@@ -116,9 +141,9 @@ func (s *Seeds) readme(text, name string) {
 }
 
 // file takes what one file calls and lists.
-func (s *Seeds) file(f *goast.File, name string) {
+func (s *Seeds) file(f *goast.File, file string) {
 	for _, d := range f.Decls {
-		scope := &seedScope{file: name, locals: map[string]goast.Expr{}}
+		scope := &seedScope{file: file, locals: map[string]goast.Expr{}}
 		// The names given once are read through.
 		given := func(names []*goast.Ident, values []goast.Expr) {
 			if len(names) != len(values) {
@@ -198,14 +223,14 @@ func (s *Seeds) file(f *goast.File, name string) {
 				for _, spec := range g.Specs {
 					if vs, ok := spec.(*goast.ValueSpec); ok {
 						for _, n := range vs.Names {
-							s.rows["table "+n.Name] = append(s.rows["table "+n.Name], rows...)
+							s.table("table "+n.Name, file, rows)
 						}
 					}
 				}
 				continue
 			}
 			for _, c := range called {
-				s.rows[c] = append(s.rows[c], rows...)
+				s.table(c, file, rows)
 			}
 		}
 		// The tables of the package that a function ranges over are its own.
@@ -222,7 +247,7 @@ func (s *Seeds) file(f *goast.File, name string) {
 			slices.Sort(called)
 			for _, t := range tables {
 				for _, c := range slices.Compact(slices.Clone(called)) {
-					s.rows[c] = append(s.rows[c], s.rows[t]...)
+					s.table(c, file, s.rows[t])
 				}
 			}
 		}
@@ -556,6 +581,9 @@ func (s *Seeds) constantOf(e goast.Expr, scope *seedScope, depth int) (constant.
 // plain is what e gives a value of the plain type t.
 func (s *Seeds) plain(e goast.Expr, scope *seedScope, t suggest.Type, depth int) (rt.Value, bool) {
 	e, scope = scope.through(e)
+	if !s.spend(scope.file, 1) {
+		return nil, false
+	}
 	switch x := e.(type) {
 	case *goast.CallExpr:
 		if len(x.Args) == 1 && t.Kind == suggest.String {
@@ -569,6 +597,9 @@ func (s *Seeds) plain(e goast.Expr, scope *seedScope, t suggest.Type, depth int)
 		if t.Kind == suggest.String {
 			// A list of bytes is a text too.
 			var b strings.Builder
+			if !s.spend(scope.file, len(x.Elts)) {
+				return nil, false
+			}
 			for _, elt := range x.Elts {
 				c, ok := s.constantOf(elt, scope, 0)
 				if !ok || c.Kind() != constant.Int {
@@ -580,6 +611,9 @@ func (s *Seeds) plain(e goast.Expr, scope *seedScope, t suggest.Type, depth int)
 			return rt.NewString(b.String()), true
 		}
 		if t.Kind != suggest.List || depth > 4 {
+			return nil, false
+		}
+		if len(x.Elts) > maxBuilt-s.built[scope.file] {
 			return nil, false
 		}
 		items := make([]rt.Value, len(x.Elts))
@@ -641,6 +675,9 @@ func (s *Seeds) shaped(e goast.Expr, scope *seedScope, sh *compare.Shape, depth 
 		return nil, false
 	}
 	e, scope = scope.through(e)
+	if !s.spend(scope.file, 1) {
+		return nil, false
+	}
 	if id, ok := e.(*goast.Ident); ok && id.Name == "nil" {
 		switch sh.Kind {
 		case compare.ShapePointer, compare.ShapeSlice, compare.ShapeMap, compare.ShapeError, compare.ShapeAny:
@@ -679,7 +716,7 @@ func (s *Seeds) shaped(e goast.Expr, scope *seedScope, sh *compare.Shape, depth 
 		if !isLit || sh.Kind == compare.ShapeArray && len(lit.Elts) > sh.Len {
 			return nil, false
 		}
-		items := make([]rt.Value, 0, len(lit.Elts))
+		items := make([]rt.Value, 0, min(len(lit.Elts), maxBuilt-s.built[scope.file]))
 		for _, elt := range lit.Elts {
 			if kv, ok := elt.(*goast.KeyValueExpr); ok {
 				elt = kv.Value
