@@ -107,6 +107,27 @@ func foreignType(t types.Type) string {
 	return name
 }
 
+// withoutParams is t with int for each type argument that is a type parameter,
+// and t itself where it is not of a generic type.
+func withoutParams(t types.Type) types.Type {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		return types.NewPointer(withoutParams(p.Elem()))
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.TypeArgs().Len() == 0 {
+		return t
+	}
+	args := make([]types.Type, n.TypeArgs().Len())
+	for i := range args {
+		args[i] = types.Typ[types.Int]
+	}
+	out, err := types.Instantiate(nil, n.Origin(), args, false)
+	if err != nil {
+		return t
+	}
+	return out
+}
+
 // elem is what a range over a value of type t gives a part of, or nil.
 func elem(t types.Type) types.Type {
 	switch u := t.Underlying().(type) {

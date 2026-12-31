@@ -20,6 +20,11 @@ var (
 func Add(undo func()) (drop func()) {
 	mu.Lock()
 	defer mu.Unlock()
+	return add(undo)
+}
+
+// add is Add with the lock held.
+func add(undo func()) (drop func()) {
 	next++
 	id := next
 	undos[id] = undo
@@ -33,12 +38,15 @@ func Add(undo func()) (drop func()) {
 // MkdirTemp is os.MkdirTemp in the directory for temporary files, of a
 // directory that is removed if the program is interrupted. remove removes it.
 func MkdirTemp(pattern string) (dir string, remove func(), err error) {
+	// Held over both, so that none is made that an interrupt does not know of.
+	mu.Lock()
+	defer mu.Unlock()
 	dir, err = os.MkdirTemp("", pattern)
 	if err != nil {
 		return "", func() {}, err
 	}
 	undo := func() { _ = os.RemoveAll(dir) }
-	drop := Add(undo)
+	drop := add(undo)
 	return dir, func() { undo(); drop() }, nil
 }
 

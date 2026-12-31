@@ -80,7 +80,7 @@ func TestWhatACallDidIsWritten(t *testing.T) {
 	}{
 		"nan":    {nil, `{"k":"ok","v":[{"v":"NaN"}]}`},
 		"zero":   {nil, `{"k":"ok","v":[{"v":"0","m":true}]}`},
-		"text":   {[]string{`"a\xff"`}, `{"k":"ok","v":[{"v":"\"a\\xff\""}]}`},
+		"text":   {[]string{`"a\xff"`}, `{"k":"ok","v":[{"v":"\"a\\xff\""}],"w":[{"v":"\"a\\xff\""}]}`},
 		"fail":   {[]string{`3`}, `{"k":"error","v":[{"v":"0"}],"t":"no"}`},
 		"panic":  {nil, `{"k":"panic","t":"boom"}`},
 		"unmade": {[]string{`""`}, `{"k":"unmade","t":"error"}`},

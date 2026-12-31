@@ -25,8 +25,10 @@ import (
 // name for memory of one type than a reference to it or to what holds it, so a
 // write and a root whose types do not meet are of different memory.
 type walk struct {
-	a *Analyzer
-	p *pkg
+	// made says that the caller makes what is given (see Analyzer.Generic).
+	made bool
+	a    *Analyzer
+	p    *pkg
 	// starting says that what runs when a program starts is judged, which may
 	// change package variables.
 	starting bool
@@ -306,7 +308,12 @@ func (w *walk) taken(t types.Type, what string) {
 		w.fail("", "%s a copy of a %s, which shares memory with the caller's", what, types.TypeString(shared, (*types.Package).Name))
 		return
 	}
-	if foreign := foreignType(t); foreign != "" {
+	seen := t
+	if w.made {
+		// Its type parameters are given types with no method.
+		seen = withoutParams(t)
+	}
+	if foreign := foreignType(seen); foreign != "" {
 		w.fail("", "%s a value of %s, and what that does is not known", what, foreign)
 		return
 	}

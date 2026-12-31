@@ -27,8 +27,8 @@ func F(s string) bool { return re().MatchString(s) }`,
 func F(n int) int { var wg sync.WaitGroup; out := make(chan int, 3); for i := range 3 { wg.Go(func() { out <- i * n }) }; wg.Wait(); close(out); all := 0; for v := range out { all += v }; return all }`,
 		"an argument that is changed": `func F(b []byte) { for i := range b { b[i]++ } }`,
 		"a map in any order":          `func F(m map[string]int) (out []string) { for k := range m { out = append(out, k) }; return out }`,
-		"a function it is given":      `func F(f func(int) int, n int) int { return f(n) }`,
-		"a type that is not told":     `func F[T any](xs []T) int { return len(xs) }`,
+		"a function it is given":      "var n int\nfunc F(f func(int) int, x int) int { n++; return f(x) + n }",
+		"a type that is not told":     "var n int\nfunc F[T any](xs []T) int { n++; return len(xs) + n }",
 		"what a value is, by reflect": `import "reflect"
 func F(v any) int { r := reflect.ValueOf(v); if r.Kind() == reflect.Slice { return r.Len() }; return 0 }`,
 		"what is read of JSON": `import "encoding/json"

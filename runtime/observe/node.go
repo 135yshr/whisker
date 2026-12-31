@@ -51,7 +51,10 @@ const (
 type Obs struct {
 	Kind   string `json:"k"`
 	Values []Node `json:"v,omitempty"`
-	Text   string `json:"t,omitempty"`
+	// After are what the call was given that it may change, its receiver
+	// among them, as they are once it has returned.
+	After []Node `json:"w,omitempty"`
+	Text  string `json:"t,omitempty"`
 	// Steps is how many steps the call made.
 	Steps int64 `json:"s,omitempty"`
 	// Running says that a goroutine the call started was still running after

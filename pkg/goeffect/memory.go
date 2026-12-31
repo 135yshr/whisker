@@ -31,7 +31,7 @@ type Extent int
 
 // The extents.
 const (
-	// NoEffect is a function Func answers for.
+	// NoEffect is a function Generic answers for.
 	NoEffect Extent = iota + 1
 	// MemoryOnly is one that has effects, on the memory of the program alone.
 	MemoryOnly
@@ -41,12 +41,12 @@ const (
 
 // Reach answers how far a call of the function name of the package path, made
 // by a program that calls those of root, which is path or imports it, reaches, and with what effect: the first found that is not on memory for
-// Outside, and for MemoryOnly a package variable that is changed, or what Func
+// Outside, and for MemoryOnly a package variable that is changed, or what Generic
 // names. The judgment is nil for
 // Outside, and has no Source for MemoryOnly: what a call does then depends on
 // more than its own code.
 //
-// Func alone is not enough to answer NoEffect: other calls the program makes may
+// Generic alone is not enough to answer NoEffect: other calls the program makes may
 // have changed what it takes to stay as it is.
 func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 	r, p := a.load(root), a.load(path)
@@ -64,7 +64,7 @@ func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 	if run.effect != nil {
 		return Outside, nil, run.effect
 	}
-	j, narrow := a.Func(path, name)
+	j, narrow := a.Generic(path, name)
 	if narrow == nil {
 		return NoEffect, j, nil
 	}

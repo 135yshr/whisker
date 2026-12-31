@@ -15,10 +15,12 @@ import (
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/cleanup"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/compare"
 	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
-	"github.com/135yshr/whisker/pkg/suggest"
+	"github.com/135yshr/whisker/runtime/observe"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -36,7 +38,7 @@ type compareArgs struct {
 	path, older, newer string
 	names              []string
 	seed               *uint64
-	count              int
+	count, show        int
 }
 
 func parseCompareArgs(args []string) (compareArgs, error) {
@@ -49,7 +51,7 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 			continue
 		}
 		name, v, joined := strings.Cut(a, "=")
-		if name != "-seed" && name != "-prop-count" {
+		if name != "-seed" && name != "-prop-count" && name != "-show" {
 			return out, fmt.Errorf("error: Unknown flag for compare: %s", a)
 		}
 		if !joined {
@@ -69,7 +71,11 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 		}
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return out, fmt.Errorf("error: -prop-count must be 1 or more, got %q", v)
+			return out, fmt.Errorf("error: %s must be 1 or more, got %q", name, v)
+		}
+		if name == "-show" {
+			out.show = n
+			continue
 		}
 		out.count = n
 	}
@@ -111,7 +117,7 @@ func compareStatus(out, notes io.Writer, args []string) int {
 type comparedSide struct {
 	label   string
 	version *compiler.GoVersion
-	funcs   map[string]suggest.Func
+	keys    []string
 }
 
 // compareVersions is `whisker compare`: it runs the functions of two versions
@@ -153,32 +159,24 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 		older.label, newer.label = older.label+" (old)", newer.label+" (new)"
 	}
 
-	var all []suggest.Func
-	all = append(all, older.version.Package.Funcs...)
-	for _, f := range newer.version.Package.Funcs {
-		if _, both := older.funcs[f.Key()]; !both {
-			all = append(all, f)
-		}
-	}
-	slices.SortStableFunc(all, func(x, y suggest.Func) int { return strings.Compare(x.Key(), y.Key()) })
-	picked, err := pickFuncs(a.path, all, a.names)
-	if err != nil {
-		return false, err
-	}
+	keys := slices.Concat(older.keys, newer.keys)
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	picked, unknown := pickKeys(keys, a.names)
 
 	result := compare.Report{What: a.path, Old: older.label, New: newer.label, Seed: seed, Count: a.count}
+	for _, name := range unknown {
+		result.Results = append(result.Results, compare.Result{Key: name.name, Status: compare.NotCompared, Why: a.path + " has no exported function of that name" + name.hint})
+	}
 	var run []compared
-	for _, f := range picked {
-		key := f.Key()
-		was, inOld := older.funcs[key]
-		now, inNew := newer.funcs[key]
+	for _, key := range picked {
 		switch {
-		case !inNew:
+		case !slices.Contains(newer.keys, key):
 			result.OldOnly = append(result.OldOnly, key)
-		case !inOld:
+		case !slices.Contains(older.keys, key):
 			result.NewOnly = append(result.NewOnly, key)
 		default:
-			c, r := prepare(older, newer, was, now)
+			c, r := prepare(older, newer, key)
 			if r != nil {
 				result.Results = append(result.Results, *r)
 				continue
@@ -187,11 +185,13 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 		}
 	}
 	if len(run) > 0 {
-		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count}, progress(notes))
+		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count, Show: a.show}, progress(notes))
+
 		if err != nil {
 			return false, err
 		}
 		result.Results = append(result.Results, results...)
+		result.Results = underMaker(result.Results, run)
 	}
 	result.Write(out)
 	if !result.Compared() {
@@ -208,14 +208,40 @@ func readSide(notes io.Writer, src, path, version string) (comparedSide, error) 
 	if err != nil {
 		return comparedSide{}, fmt.Errorf("error: Cannot read %s at %s: %s", path, version, strings.TrimPrefix(err.Error(), "error: "))
 	}
-	side := comparedSide{label: version, version: v, funcs: map[string]suggest.Func{}}
+	side := comparedSide{label: version, version: v, keys: v.Funcs()}
 	if v.Version != "" && v.Version != version {
 		side.label = fmt.Sprintf("%s (%s)", version, v.Version)
 	}
-	for _, f := range v.Package.Funcs {
-		side.funcs[f.Key()] = f
-	}
 	return side, nil
+}
+
+// unknownName is a name no function of either version has, and what to say it
+// may have been meant for.
+type unknownName struct{ name, hint string }
+
+// pickKeys are the functions of keys that names ask for, all of them where
+// none is named, and the names that ask for none.
+func pickKeys(keys, names []string) (picked []string, unknown []unknownName) {
+	if len(names) == 0 {
+		return keys, nil
+	}
+	want := map[string]bool{}
+	for _, name := range names {
+		pick, candidates := gopkg.Match(name, keys)
+		if pick != "" {
+			want[pick] = true
+			continue
+		}
+		if len(candidates) == 0 {
+			candidates = checker.Nearest(name, keys)
+		}
+		hint := ""
+		if len(candidates) > 0 {
+			hint = "; did you mean " + strings.Join(candidates, " or ") + "?"
+		}
+		unknown = append(unknown, unknownName{name, hint})
+	}
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !want[k] }), unknown
 }
 
 // compared is a function to run on both sides.
@@ -224,64 +250,46 @@ type compared struct {
 	observed compiler.Observed
 }
 
-// prepare is how the function both sides have is run, or what is said of it
-// without running it.
-func prepare(older, newer comparedSide, was, now suggest.Func) (compared, *compare.Result) {
-	key := was.Key()
+// prepare is how the function key, which both sides have, is run, or what is
+// said of it without running it.
+func prepare(older, newer comparedSide, key string) (compared, *compare.Result) {
 	not := func(why string) (compared, *compare.Result) {
 		return compared{}, &compare.Result{Key: key, Status: compare.NotCompared, Why: why}
 	}
-	effects := func(f suggest.Func) bool { return f.LeftOut == suggest.MayHaveEffects }
-	reaches := func(side comparedSide) string { return side.version.Function(key).Effect }
-	switch {
-	case effects(was) && now.LeftOut == "":
-		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + older.label + " alone, so it is not run: " + reaches(older)}
-	case effects(now) && was.LeftOut == "":
-		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + newer.label + " alone, so it is not run: " + reaches(newer)}
-	case effects(was):
-		return not("it may reach outside the program, so it is not run: " + reaches(older))
-	case effects(now):
-		return not("it may reach outside the program, so it is not run: " + reaches(newer))
-	case was.LeftOut != "":
-		return not(string(was.LeftOut))
-	case now.LeftOut != "":
-		return not(string(now.LeftOut))
+	was, now := older.version.Effect(key), newer.version.Effect(key)
+	if was != "" && now != "" {
+		// An argument nothing is made for says more of why than what is made
+		// of it by the judge of effects.
+		if _, why := compiler.Plan(older.version, newer.version, key); why != "" {
+			return not(why)
+		}
+		return not("it may reach outside the program, so it is not run: " + was)
 	}
 	before, after := older.version.Function(key), newer.version.Function(key)
-	if before.Signature != after.Signature || !slices.Equal(was.Params, now.Params) {
+	if before.Signature != after.Signature {
 		return not(fmt.Sprintf("its type changed, from %s to %s", before.Signature, after.Signature))
 	}
+	call, why := compiler.Plan(older.version, newer.version, key)
+	if why != "" {
+		return not(why)
+	}
+	switch {
+	case was != "":
+		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + older.label + " alone, so it is not run: " + was}
+	case now != "":
+		return compared{}, &compare.Result{Key: key, Status: compare.Differs, Why: "it may reach outside the program in " + newer.label + " alone, so it is not run: " + now}
+	}
 
-	c := compared{f: compare.Func{Key: key, Method: was.Recv != ""}, observed: compiler.Observed{Key: key}}
-	operands := was.Params
-	if was.Recv != "" {
-		operands = append([]suggest.Type{{Kind: suggest.Object, Object: was.Recv}}, operands...)
-	}
-	befores, afters := []compiler.GoFunction{before}, []compiler.GoFunction{after}
-	for _, t := range operands {
-		if t.Kind != suggest.Object {
-			c.f.Operands = append(c.f.Operands, compare.Operand{})
-			c.f.Params = append(c.f.Params, t)
-			c.observed.Makers, c.observed.MakerValues = append(c.observed.Makers, ""), append(c.observed.MakerValues, 0)
-			continue
-		}
-		maker, ok := sharedMaker(older, newer, t.Object)
-		if !ok {
-			return not("no one function makes the " + t.Object + " it takes on both sides")
-		}
-		name := maker.Name
-		c.f.Operands = append(c.f.Operands, compare.Operand{Maker: name, N: len(maker.Params)})
-		c.f.Params = append(c.f.Params, maker.Params...)
-		c.observed.Makers, c.observed.MakerValues = append(c.observed.Makers, name), append(c.observed.MakerValues, len(maker.Params))
-		befores, afters = append(befores, older.version.Function(name)), append(afters, newer.version.Function(name))
-	}
+	_, _, method := strings.Cut(key, ".")
+	c := compared{observed: call.Observed, f: compare.Func{Key: key, Method: method,
+		Operands: call.Operands, Params: call.Params, Shapes: call.Shapes}}
 
 	// The code is the same where every part of it is known to be, and built
 	// with the same of everything else.
 	same := older.version.Language == newer.version.Language && slices.Equal(older.version.Others, newer.version.Others)
 	var named rttesting.TrialValues
-	for i := range befores {
-		x, y := befores[i], afters[i]
+	for _, k := range c.runs() {
+		x, y := older.version.Function(k), newer.version.Function(k)
 		same = same && x.Source != "" && x.Source == y.Source
 		for _, g := range []compiler.GoFunction{x, y} {
 			named.Strings, named.Runes, named.Ints = append(named.Strings, g.Strings...), append(named.Runes, g.Runes...), append(named.Ints, g.Ints...)
@@ -302,23 +310,57 @@ func prepare(older, newer comparedSide, was, now suggest.Func) (compared, *compa
 	return c, nil
 }
 
-// sharedMaker is a function that makes a value of the type typ on both sides,
-// from the same values: the one the older side would take, or the newer.
-func sharedMaker(older, newer comparedSide, typ string) (suggest.Func, bool) {
-	for _, side := range []comparedSide{older, newer} {
-		maker, ok := side.version.Package.Makers[typ]
-		if !ok {
-			continue
-		}
-		was, now := older.funcs[maker.Name], newer.funcs[maker.Name]
-		if was.Name == "" || now.Name == "" || was.LeftOut != "" || now.LeftOut != "" || !slices.Equal(was.Params, now.Params) {
-			continue
-		}
-		if older.version.Function(maker.Name).Signature == newer.version.Function(maker.Name).Signature {
-			return maker, true
+// runs are the functions of the package a call of c runs: its own, and those
+// that make what it is given.
+func (c compared) runs() []string {
+	out := []string{c.observed.Key}
+	for _, m := range c.observed.Makers {
+		if m != "" {
+			out = append(out, m)
 		}
 	}
-	return suggest.Func{}, false
+	for _, u := range c.observed.Uses {
+		out = append(out, u.Key)
+	}
+	return out
+}
+
+// underMaker takes what differs only in that no value could be made for it on
+// one side, and says it under the function that makes the value, where that
+// one was run and differs: it is one change, and not one of each function.
+func underMaker(results []compare.Result, run []compared) []compare.Result {
+	makers := map[string][]string{}
+	for _, c := range run {
+		makers[c.f.Key] = c.runs()[1:]
+	}
+	differs := map[string]bool{}
+	for _, r := range results {
+		differs[r.Key] = r.Status == compare.Differs
+	}
+	folded := map[string][]string{}
+	results = slices.DeleteFunc(results, func(r compare.Result) bool {
+		if r.Status != compare.Differs || len(r.Kinds) == 0 || r.MoreKinds > 0 {
+			return false
+		}
+		for _, k := range r.Kinds {
+			if k.Old != observe.Unmade && k.New != observe.Unmade {
+				return false
+			}
+		}
+		for _, m := range makers[r.Key] {
+			if m != r.Key && differs[m] {
+				folded[m] = append(folded[m], r.Key)
+				return true
+			}
+		}
+		return false
+	})
+	for i := range results {
+		if under := folded[results[i].Key]; len(under) > 0 {
+			results[i].Notes = append(results[i].Notes, "what it makes is given to "+strings.Join(under, ", ")+", which differ only in that it cannot be made on one side")
+		}
+	}
+	return results
 }
 
 // runCompared builds both sides and runs the functions of run on them.
@@ -327,17 +369,16 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	var keys []string
 	for _, c := range run {
 		observed = append(observed, c.observed)
-		keys = append(keys, c.f.Key)
-		keys = append(keys, slices.DeleteFunc(slices.Clone(c.observed.Makers), func(m string) bool { return m == "" })...)
+		keys = append(keys, c.runs()...)
 	}
 	newShown := newer.Shown(keys)
 	said := slices.DeleteFunc(older.Shown(keys), func(t string) bool { return !slices.Contains(newShown, t) })
-	olderRun, err := observe(older, observed, said)
+	olderRun, err := buildSide(older, observed, said)
 	if err != nil {
 		return nil, err
 	}
 	defer olderRun.Close()
-	newerRun, err := observe(newer, observed, said)
+	newerRun, err := buildSide(newer, observed, said)
 	if err != nil {
 		return nil, err
 	}
@@ -351,8 +392,8 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	return out, nil
 }
 
-// observe builds the program of the version v and runs it.
-func observe(v *compiler.GoVersion, fns []compiler.Observed, said []string) (*compiler.Observer, error) {
+// buildSide builds the program of the version v and runs it.
+func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string) (*compiler.Observer, error) {
 	bin, err := v.Build(fns, said)
 	if code, ok := errors.AsType[*goreader.InitCode](err); ok {
 		return nil, fmt.Errorf("error: %s (%s) has initialization code that may reach outside the program, so nothing of it is run: %s", code.Pkg, code.At, cmp.Or(code.Why, "what it does is not known"))

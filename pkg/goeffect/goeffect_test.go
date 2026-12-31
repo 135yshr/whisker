@@ -764,3 +764,39 @@ func F(n int) bool { var v any = T{n}; _, ok := v.(interface{ Foo() }); return o
 		t.Error("the name of a parameter of a method that is not reached changes the source")
 	}
 }
+
+// TestWhatACallerThatMakesTheArgumentsMayAsk holds Generic, whose caller gives
+// no value and no type argument that runs code of its own.
+func TestWhatACallerThatMakesTheArgumentsMayAsk(t *testing.T) {
+	t.Parallel()
+	a := analyzerOf(t, "1.22", map[string]string{"p": `import ("context"; "io")
+func Last[T any](s []T) int { return len(s) - 1 }
+type Box[T comparable] struct{ items []T }
+func (b *Box[T]) Has(v T) bool { for _, x := range b.items { if x == v { return true } }; return false }
+func Count(s []string, keep func(string) bool) int { n := 0; for _, x := range s { if keep(x) { n++ } }; return n }
+func Kind(v any) bool { _, ok := v.([]any); return ok }
+func Read(ctx context.Context, r io.Reader) int { var b [4]byte; if r == nil { return 0 }; return len(b) }
+type Asks interface{ Ask() int }
+func Method[T Asks](v T) int { return v.Ask() }
+func Own(v Asks) int { return v.Ask() }
+func Send(c chan int) int { return len(c) }
+func Gives(f func() Asks) int { return f().Ask() }
+func Prints[T any](v T) { println(v) }
+`})
+	for _, name := range []string{"Last", "Box.Has", "Count", "Kind", "Read"} {
+		if _, effect := a.Generic("m/p", name); effect != nil {
+			t.Errorf("%s: %s", name, effect.Error())
+		}
+	}
+	for _, name := range []string{"Method", "Own", "Send", "Gives", "Prints"} {
+		if _, effect := a.Generic("m/p", name); effect == nil {
+			t.Errorf("%s: judged to have no effect", name)
+		}
+	}
+	// What asks of a function that anyone may call is what it was.
+	for _, name := range []string{"Last", "Count", "Kind"} {
+		if _, effect := a.Func("m/p", name); effect == nil {
+			t.Errorf("Func %s: judged to have no effect", name)
+		}
+	}
+}

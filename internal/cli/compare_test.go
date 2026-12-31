@@ -66,7 +66,7 @@ func Count(n uint8) int {
 	return i
 }
 
-// Say may have side effects in the newer.
+// Say may reach outside the program in the newer.
 func Say(s string) string { return s }
 
 // Width takes another type in the newer.
@@ -219,12 +219,12 @@ func TestCompareSaysWhatItCannotCompare(t *testing.T) {
 		want string
 	}{
 		"a version that is not there":  {[]string{"example.com/lib", "v1.0.0", "v9.0.0"}, "Cannot read example.com/lib at v9.0.0"},
-		"a function that is not there": {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Nothing"}, "has no exported function Nothing"},
+		"a function that is not there": {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Nothing"}, "has no exported function of that name"},
 		"initialization code":          {[]string{"example.com/starts", "v1.0.0", "v1.1.0"}, "initialization code"},
 		"nothing to compare":           {[]string{"example.com/lib", "v1.0.0", "v1.1.0", "Width"}, "nothing of example.com/lib could be compared"},
 	} {
 		out, notes, status := runCompare(tt.args...)
-		if status != compareFailed || !strings.Contains(notes, tt.want) {
+		if status != compareFailed || !strings.Contains(out+notes, tt.want) {
 			t.Errorf("%s: status %d\n%s%s", name, status, out, notes)
 		}
 	}
