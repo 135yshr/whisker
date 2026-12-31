@@ -176,3 +176,11 @@ Inputs that show no difference do not say that there is none.
 		t.Error("nothing differs, and something was compared")
 	}
 }
+
+func TestAnAddressIsNotShown(t *testing.T) {
+	t.Parallel()
+	got := Run(textFunc(), always(gives()), always(observe.Obs{Kind: observe.Panicked, Text: "0xc000012345"}), opt)
+	if k := got.Kinds[0]; k.NewGave != "a panic: 0x…" {
+		t.Errorf("%q", k.NewGave)
+	}
+}

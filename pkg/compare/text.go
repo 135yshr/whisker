@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -77,6 +78,13 @@ func given(a, b observe.Obs) (olderGave, newerGave string) {
 	return cut(x), cut(y)
 }
 
+// address is an address as fmt writes one.
+var address = regexp.MustCompile(`0x[0-9a-f]{6,}`)
+
+// unaddressed is s, what an error or a panic says, with the addresses in it left
+// out, which differ from run to run.
+func unaddressed(s string) string { return address.ReplaceAllString(s, "0x…") }
+
 // did is what a call did. typed has each part named by its type.
 func did(o observe.Obs, typed bool) string {
 	switch o.Kind {
@@ -87,9 +95,9 @@ func did(o observe.Obs, typed bool) string {
 		}
 		return strings.Join(parts, ", ")
 	case observe.Failed:
-		return "the error " + quoted(o.Text)
+		return "the error " + quoted(unaddressed(o.Text))
 	case observe.Panicked:
-		return "a panic: " + strings.ReplaceAll(o.Text, "\n", " ")
+		return "a panic: " + strings.ReplaceAll(unaddressed(o.Text), "\n", " ")
 	case observe.Slow:
 		return "no end within the steps a run has"
 	case observe.Crashed:
