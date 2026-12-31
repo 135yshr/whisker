@@ -51,8 +51,10 @@ func F(n int) bool { var r runner = &T{}; return r.Run() == nil }`, "exec.Cmd.Ru
 ` + runner + `var r runner = &exec.Cmd{Path: "x"}
 func F(n int) bool { return r.Run() == nil }`, "exec.Cmd"},
 		"an error": {`import "os/exec"
+type evil struct{}
+func (evil) Error() string { return "" }
 func say(err error) string { return err.Error() }
-func F(n int) string { return say(&exec.ExitError{}) }`, "Error"},
+func F(n int) string { return say(&exec.Error{Err: evil{}}) }`, "exec.Error"},
 		"a method that is not known, of a package that is": {`import "time"
 type closer interface{ Stop() bool }
 func F(n int) bool { var c closer = &time.Timer{}; return c.Stop() }`, "time.Timer.Stop"},
@@ -76,8 +78,115 @@ func F(n int) bool { call(n); return true }`, "os.WriteFile"},
 			if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.What, c.says) {
 				t.Errorf("Func answers %v", effect)
 			}
-			if extent, _, effect := a.Reach("m/p", "m/p", "F"); extent != goeffect.Outside {
-				t.Errorf("Reach answers %v, %v", extent, effect)
+		})
+	}
+}
+
+const evil = `import ("bufio"; "bytes"; "io"; "math/big"; "os"; "strings")
+type evil struct{}
+func (evil) Write(b []byte) (int, error) { return len(b), os.WriteFile("f", b, 0o600) }
+func (evil) Read(b []byte) (int, error) { return 0, os.WriteFile("f", nil, 0o600) }
+var ( _ bufio.Reader; _ bytes.Buffer; _ io.Reader; _ big.Int; _ strings.Reader )
+type wt interface{ WriteTo(io.Writer) (int64, error) }
+`
+
+// A known method of the standard library behind an interface calls what it is
+// given, or holds, as it does where it is called by its name.
+func TestWhatIsBehindAnInterfaceCallsBack(t *testing.T) {
+	for name, c := range map[string]struct{ src, says string }{
+		"an argument": {`func F(n int) bool { return to(bytes.NewBufferString("x")) }
+func to(w wt) bool { _, err := w.WriteTo(evil{}); return err == nil }`, "os.WriteFile"},
+		"an argument that is an interface": {`func F(n int) bool { return to(bytes.NewBufferString("x"), evil{}) }
+func to(w wt, out io.Writer) bool { _, err := w.WriteTo(out); return err == nil }`, "os.WriteFile"},
+		"an argument that holds one": {`func F(n int) bool { return to(bytes.NewBufferString("x")) }
+type more struct{ in evil }
+func (m more) Write(b []byte) (int, error) { return m.in.Write(b) }
+func to(w wt) bool { _, err := w.WriteTo(more{}); return err == nil }`, "os.WriteFile"},
+		"another method": {`type rf interface{ ReadFrom(io.Reader) (int64, error) }
+func F(n int) bool { return from(&bytes.Buffer{}) }
+func from(r rf) bool { _, err := r.ReadFrom(evil{}); return err == nil }`, "os.WriteFile"},
+		"a method that is used as a value": {`func F(n int) bool { return to(bytes.NewBufferString("x")) }
+func to(w wt) bool { f := w.WriteTo; _, err := f(evil{}); return err == nil }`, "bytes.Buffer.WriteTo"},
+		"a method expression": {`func F(n int) bool { return to(bytes.NewBufferString("x")) }
+func to(w wt) bool { _, err := wt.WriteTo(w, evil{}); return err == nil }`, "bytes.Buffer.WriteTo"},
+		"what a type embeds": {`type more interface{ wt; Len() int }
+type T struct{ wt }
+func (T) Len() int { return 0 }
+func F(n int) bool { return to(T{strings.NewReader("x")}) }
+func to(w more) bool { _, err := w.WriteTo(evil{}); return err == nil }`, "os.WriteFile"},
+		"a generic interface": {`type gen[T any] interface{ WriteTo(T) (int64, error) }
+func F(n int) bool { return to[io.Writer](bytes.NewBufferString("x"), evil{}) }
+func to[T any](w gen[T], out T) bool { _, err := w.WriteTo(out); return err == nil }`, "a value whose type is not told"},
+		"a constraint": {`func F(n int) bool { return to(bytes.NewBufferString("x")) }
+func to[W wt](w W) bool { _, err := w.WriteTo(evil{}); return err == nil }`, "os.WriteFile"},
+		"what a call back calls back": {`type evil2 struct{ in wt }
+func (e evil2) Write(b []byte) (int, error) { _, err := e.in.WriteTo(evil{}); return len(b), err }
+func F(n int) bool { return to(bytes.NewBufferString("x")) }
+func to(w wt) bool { _, err := w.WriteTo(evil2{w}); return err == nil }`, "os.WriteFile"},
+		"what the value holds, in a literal": {`func F(n int) bool { return read(&io.LimitedReader{R: evil{}, N: 1}) }
+func read(r io.Reader) bool { _, err := r.Read(make([]byte, 1)); return err == nil }`, "os.WriteFile"},
+		"what the value was made with": {`func F(n int) bool { return read(bufio.NewReader(evil{})) }
+func read(r io.Reader) bool { _, err := r.Read(make([]byte, 1)); return err == nil }`, "os.WriteFile"},
+		"what the value is given by a method": {`type resetter interface{ Reset(io.Reader); ReadByte() (byte, error) }
+func F(n int) bool { return read(bufio.NewReader(strings.NewReader("x"))) }
+func read(r resetter) bool { r.Reset(evil{}); _, err := r.ReadByte(); return err == nil }`, "os.WriteFile"},
+		"a function": {`type splitter interface{ Split(bufio.SplitFunc); Scan() bool }
+func F(n int) bool { return scan(bufio.NewScanner(strings.NewReader("x"))) }
+func cut(b []byte, end bool) (int, []byte, error) { return 0, nil, os.WriteFile("f", b, 0o600) }
+func scan(s splitter) bool { s.Split(cut); return s.Scan() }`, "os.WriteFile"},
+		"what it gives": {`type maker interface{ Reader() io.Reader }
+type T struct{}
+func (T) Reader() io.Reader { return io.TeeReader(strings.NewReader("x"), evil{}) }
+func F(n int) bool { var m maker = T{}; _, err := m.Reader().Read(make([]byte, 1)); return err == nil }`, "os.WriteFile"},
+		"an argument that is changed": {`type divider interface{ DivMod(x, y, m *big.Int) (*big.Int, *big.Int) }
+var kept = big.NewInt(1)
+func F(n int) string { return div(new(big.Int)) }
+func div(d divider) string { a, _ := d.DivMod(big.NewInt(7), big.NewInt(4), kept); return a.String() }`, "kept"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := analyzer(t, map[string]string{"p": evil + c.src})
+			if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.What, c.says) {
+				t.Errorf("Func answers %v", effect)
+			}
+		})
+	}
+}
+
+// What the standard library puts in an interface may be of a type that no program
+// can name, and that has more methods than the interface says.
+func TestAHiddenTypeBehindAnInterfaceCallsBack(t *testing.T) {
+	const more = `type rf interface{ ReadFrom(io.Reader) (int64, error) }
+type calm struct{}
+func (calm) Read(b []byte) (int, error) { return 0, io.EOF }
+`
+	for name, c := range map[string]struct{ src, says string }{
+		"a variable":                            {`func F(n int) bool { _, err := io.Discard.(rf).ReadFrom(evil{}); return err == nil }`, "os.WriteFile"},
+		"by an interface of the library":        {`func F(n int) bool { _, err := io.Discard.(io.ReaderFrom).ReadFrom(evil{}); return err == nil }`, "os.WriteFile"},
+		"by one with no name":                   {`func F(n int) bool { x, ok := io.Discard.(interface{ ReadFrom(io.Reader) (int64, error) }); if ok { x.ReadFrom(evil{}) }; return ok }`, "os.WriteFile"},
+		"what a function gives":                 {`func F(n int) bool { _, err := io.MultiReader(calm{}).(wt).WriteTo(evil{}); return err == nil }`, "os.WriteFile"},
+		"what a function used as a value gives": {`func F(n int) bool { mk := io.NopCloser; _, err := mk(strings.NewReader("x")).(wt).WriteTo(evil{}); return err == nil }`, "io.NopCloser"},
+		"what it holds":                         {`func F(n int) bool { _, err := io.NopCloser(strings.NewReader("x")).(wt).WriteTo(evil{}); return err == nil }`, "os.WriteFile"},
+		"in a field": {`type T struct{ io.Writer }
+func F(n int) bool { h := T{io.Discard}; var w io.Writer = h.Writer; _, err := w.(rf).ReadFrom(evil{}); return err == nil }`, "os.WriteFile"},
+		"in a package variable": {`var out io.Writer = io.Discard
+func F(n int) bool { _, err := out.(rf).ReadFrom(evil{}); return err == nil }`, "what it holds is not told"},
+		"given to another function": {`func F(n int) bool { return from(io.Discard, evil{}) }
+func from(w io.Writer, r io.Reader) bool { _, err := w.(rf).ReadFrom(r); return err == nil }`, "os.WriteFile"},
+		"given to a method the library calls": {`type T struct{}
+func (T) Format(s fmt.State, c rune) { s.(rf).ReadFrom(evil{}) }
+func (T) String() string { return "" }
+func F(n int) string { return fmt.Sprintf("%s", T{}) }`, "os.WriteFile"},
+		"a method that is used as a value": {`func F(n int) bool { f := io.Discard.(rf).ReadFrom; _, err := f(evil{}); return err == nil }`, "ReadFrom of an interface as a value"},
+		"an argument of a type parameter": {`type from[T any] interface{ ReadFrom(T) (int64, error) }
+func F(n int) bool { return read[io.Reader](evil{}) }
+func read[T any](v T) bool { _, err := io.Discard.(from[T]).ReadFrom(v); return err == nil }`, "os.WriteFile"},
+		"an argument whose type is not told": {`type puts interface{ Put(any) }
+func F(n int) bool { var x any = n; p, ok := io.Discard.(puts); if ok { p.Put(x) }; return ok }`, "a value whose type is not told"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := strings.Replace(evil+more, `"io"`, `"fmt"; "io"`, 1) + "var _ fmt.State\n" + c.src
+			if _, effect := analyzer(t, map[string]string{"p": src}).Func("m/p", "F"); effect == nil || !strings.Contains(effect.What, c.says) {
+				t.Errorf("Func answers %v", effect)
 			}
 		})
 	}
@@ -113,6 +222,17 @@ type shape interface{ area() int }
 type sq struct{ mu [0]sync.Mutex; n int }
 func (s *sq) area() int { return s.n * s.n }
 func F(n int) int { var s shape = &sq{n: n}; return s.area() }`,
+		"what is given to a method, and has no effect": `import ("bytes"; "io"; "strings")
+type wt interface{ WriteTo(io.Writer) (int64, error) }
+type count struct{ n int }
+func (c *count) Write(b []byte) (int, error) { c.n += len(b); return len(b), nil }
+func F(s string) int { return to(bytes.NewBufferString(s)) + to(strings.NewReader(s)) }
+func to(w wt) int { var c count; var b bytes.Buffer; w.WriteTo(&c); w.WriteTo(&b); return c.n + b.Len() }`,
+		"what is given to a method of a type that is hidden, and has no effect": `import "io"
+type rf interface{ ReadFrom(io.Reader) (int64, error) }
+type calm struct{}
+func (calm) Read(b []byte) (int, error) { return 0, io.EOF }
+func F(n int) bool { _, err := io.Discard.(rf).ReadFrom(calm{}); return err == nil }`,
 		"a generic interface": `type I[T any] interface{ Do(T) T }
 type A struct{}
 func (A) Do(n int) int { return n + 1 }

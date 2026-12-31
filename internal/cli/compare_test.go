@@ -185,7 +185,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		"Width: not compared: its type changed, from func(int) int to func(string) int\n",
 		"the field Size of lib.Item is in the newer one alone, and is not compared",
 		"MakeItem: same on 500 inputs\n",
-		`NewName("`,
+		`Name{}.Upper()`,
 		`lib.Name that says "name `,
 		"Tally.Next: differs on ",
 		"only in v1.0.0: Gone\n",
