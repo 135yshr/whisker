@@ -64,6 +64,9 @@ type typesWritten struct {
 	named []*types.Named
 	// structs are those with no name that embed a field.
 	structs []*types.Struct
+	// structsOf is, for each of structs, the other package a type of which was
+	// found to be made of it, or nil.
+	structsOf []*types.Package
 	// keys are the key types of its maps, and args what it gives the type
 	// parameters of generic types and functions.
 	keys, args []types.Type
@@ -84,6 +87,8 @@ func (p *pkg) wrote() *typesWritten {
 		}
 		return append(list, t)
 	}
+	// of is the other package whose type look is in, or nil.
+	var of *types.Package
 	var look func(typ types.Type)
 	look = func(typ types.Type) {
 		if typ == nil || seen[typ] {
@@ -96,7 +101,12 @@ func (p *pkg) wrote() *typesWritten {
 				t.args = add(t.args, arg)
 				look(arg)
 			}
+			outer := of
+			if u.Obj().Pkg() != p.types {
+				of = u.Obj().Pkg()
+			}
 			look(u.Underlying())
+			of = outer
 		case *types.Pointer:
 			look(u.Elem())
 		case *types.Slice:
@@ -116,7 +126,7 @@ func (p *pkg) wrote() *typesWritten {
 				look(f.Type())
 			}
 			if embeds {
-				t.structs = append(t.structs, u)
+				t.structs, t.structsOf = append(t.structs, u), append(t.structsOf, of)
 			}
 		case *types.Tuple:
 			for v := range u.Variables() {

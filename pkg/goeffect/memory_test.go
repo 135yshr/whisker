@@ -32,6 +32,10 @@ func F(n int) int { var wg sync.WaitGroup; out := make(chan int, 3); for i := ra
 		"a type that is not told":     "var n int\nfunc F[T any](xs []T) int { n++; return len(xs) + n }",
 		"what a value is, by reflect": `import "reflect"
 func F(v any) int { r := reflect.ValueOf(v); if r.Kind() == reflect.Slice { return r.Len() }; return 0 }`,
+		"a method behind an interface, beside one of a part of what the standard library is made of": `import "reflect"
+type sized interface{ Len() int }
+var it *reflect.MapIter
+func F(s sized) int { return s.Len() }`,
 		"what is read of JSON": `import "encoding/json"
 type v struct{ A int }
 func F(s string) (*v, error) { x := &v{}; err := json.Unmarshal([]byte(s), x); return x, err }`,

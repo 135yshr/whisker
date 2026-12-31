@@ -414,8 +414,15 @@ func (in *within) methodsOf(d dynamic) *callees {
 	for _, t := range in.types.namedTypes() {
 		add(t)
 	}
-	for _, t := range in.types.unnamedTypes() {
-		add(t)
+	for _, p := range in.types.reachedPackages() {
+		typed := p.wrote()
+		for i, t := range typed.structs {
+			// What a type of the standard library is made of is no type of a
+			// value unless it is written too.
+			if of := typed.structsOf[i]; of == nil || !in.types.isStd(of) {
+				add(t)
+			}
+		}
 	}
 	in.callees[key] = append(in.callees[key], c)
 	return c
