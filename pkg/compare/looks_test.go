@@ -14,8 +14,8 @@ func TestOnlyWhatBothSidesCanBeAskedIsCompared(t *testing.T) {
 		}
 	}
 	at := func(of, value string) observe.Node { return observe.Node{Of: of, Value: value} }
-	a := seen(at("Len", "1"), at("Peek", aPanicked), at("Low", "1"))
-	b := seen(at("Len", "1"), at("Peek", "2"))
+	a := seen(at("Len", "1"), at("Top", aPanicked), at("Low", "1"))
+	b := seen(at("Len", "1"), at("Top", "2"))
 	a.After = []observe.Node{at("Keys", "1"), at("Size", "2")}
 	b.After = []observe.Node{at("Size", "2")}
 	a, b = matched(a, b)
