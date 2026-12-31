@@ -763,7 +763,7 @@ func printSubcommandHelp(cmd string) {
 // no such command.
 func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
-		"compare": `Usage: whisker compare [-seed n] [-prop-count n] [-show n] <package> <old> <new> [function...]
+		"compare": `Usage: whisker compare [-seed n] [-prop-count n] [-show n] [-timeout d] <package> <old> <new> [function...]
 
 Run the exported functions of two versions of a Go package's module on the same
 inputs, and show where the results differ, with the smallest input found for
@@ -782,6 +782,10 @@ Flags:
   -seed n          Make other inputs, the same ones each time for one seed
   -prop-count n    Run each function on n inputs (default 10000)
   -show n          Show up to n inputs for each way of differing (default 1)
+  -timeout d       Run no further function once d has passed, as 30m (default
+                   10m); those not reached are told as not compared
+
+An interrupt writes what was found before it.
 
 Exit status: 0 no difference was found, 1 some function differs, 2 nothing could
 be compared (as when the functions named are in one version alone), no difference

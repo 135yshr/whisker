@@ -77,6 +77,8 @@ type Own struct {
 	// may be called to see what a value of it holds: they give something, and
 	// stay in the memory of the program.
 	Looks map[string][]string
+	// Errors are what is asked of the error a call gives.
+	Errors Errors
 }
 
 // Serve answers the calls of standard input, a line each, until it ends, on
@@ -101,6 +103,7 @@ func serve(in io.Reader, out, errs io.Writer, said []string, own Own, targets ma
 	for _, name := range said {
 		shown[name] = true
 	}
+	asked := &asking{bad: map[string]bool{}}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
 	if !sc.Scan() {
@@ -112,7 +115,7 @@ func serve(in io.Reader, out, errs io.Writer, said []string, own Own, targets ma
 		return false
 	}
 	for sc.Scan() {
-		text, err := json.Marshal(answer(sc.Text(), shown, own, targets))
+		text, err := json.Marshal(answer(sc.Text(), shown, own, targets, asked))
 		if err != nil {
 			text, _ = json.Marshal(Obs{Kind: Broken, Text: err.Error()})
 		}
@@ -130,9 +133,9 @@ func ownLine(w io.Writer, mark string, text []byte) bool {
 }
 
 // answer makes the call of one line.
-func answer(line string, said map[string]bool, own Own, targets map[string]Target) Obs {
+func answer(line string, said map[string]bool, own Own, targets map[string]Target, a *asking) Obs {
 	parts := strings.Split(line, "\t")
-	given, asked, bare := int64(rttesting.TrialInputSteps), false, false
+	given, asked, bare, direct := int64(rttesting.TrialInputSteps), false, false, false
 	stack := rttesting.CallStack
 	for {
 		if name, long := strings.CutPrefix(parts[0], Long); long {
@@ -141,6 +144,11 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 			parts[0], asked = name, true
 		} else if name, un := strings.CutPrefix(parts[0], Unplaced); un {
 			parts[0], bare = name, true
+		} else if rest, drop := strings.CutPrefix(parts[0], Drop); drop {
+			key, name, _ := strings.Cut(rest, Drop)
+			parts[0], a.bad[key] = name, true
+		} else if name, only := strings.CutPrefix(parts[0], Direct); only {
+			parts[0], direct = name, true
 		} else {
 			break
 		}
@@ -155,16 +163,27 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	debug.SetMaxStack(stack)
 	steps.Give(given)
 	before := runtime.NumGoroutine()
-	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks}
-	o := call(t, parts[1:], e)
-	o.Text = e.text(o.Text)
-	o.Placed = e.placed
+	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks, errs: own}
+	o, recv := call(t, parts[1:], e)
 	o.Running = !settled(before)
 	if steps.Spent() {
 		o = Obs{Kind: Slow, Running: o.Running}
 	}
 	o.Steps = given - steps.Left()
 	steps.Give(math.MaxInt64 / 2)
+	// What is asked next is no part of the call, and decides nothing of how it
+	// ended.
+	if !direct && !o.Running && (o.Kind == OK || o.Kind == Failed) {
+		var reads []Read
+		if recv.IsValid() {
+			reads = t.Reads
+		}
+		a.spoiled = nil
+		e.see(&o, a, reads, recv)
+		o.Spoiled = a.spoiled
+	}
+	o.Text = e.text(o.Text)
+	o.Placed = e.placed
 	return bounded(o)
 }
 
@@ -186,7 +205,9 @@ func settled(before int) bool {
 	return true
 }
 
-func call(t Target, tokens []string, e *encoder) (o Obs) {
+// call makes the call of t, and gives what the Reads of t are to be read of,
+// which is valid where the function gives nothing.
+func call(t Target, tokens []string, e *encoder) (o Obs, recv reflect.Value) {
 	fn := reflect.ValueOf(t.Fn)
 	ft := fn.Type()
 	var in []reflect.Value
@@ -208,20 +229,20 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		case operand.Recipe:
 			made, why := build(tokens[0], pt, t.Makers)
 			if why != nil {
-				return *why
+				return *why, recv
 			}
 			v = made
 			tokens = tokens[1:]
 		case operand.Maker == nil:
 			var err error
 			if v, err = value(tokens[0], pt); err != nil {
-				return Obs{Kind: Broken, Text: err.Error()}
+				return Obs{Kind: Broken, Text: err.Error()}, recv
 			}
 			tokens = tokens[1:]
 		default:
 			made, why := makeOperand(operand.Maker, tokens[:operand.N], pt)
 			if why != nil {
-				return *why
+				return *why, recv
 			}
 			v = made
 			tokens = tokens[operand.N:]
@@ -230,7 +251,7 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		operands = append(operands, v)
 		if len(rest) > 0 && rest[0].History {
 			if why := history(tokens[0], v, t.Makers); why != nil {
-				return *why
+				return *why, recv
 			}
 			rest, tokens = rest[1:], tokens[1:]
 		}
@@ -253,22 +274,23 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	if n := len(results); n > 0 && ft.Out(n-1) == errorType {
 		if last := results[n-1]; !isNil(last) {
 			// What is given beside it is compared too.
-			o = Obs{Kind: Failed, Text: errorText(last.Interface().(error))}
+			err := last.Interface().(error)
+			o = Obs{Kind: Failed, Text: errorText(err), Is: which(err, e.errs)}
 		}
 		results = results[:n-1]
 		if o.Kind == Failed {
 			for _, r := range results {
 				o.Values = append(o.Values, e.encode(r))
 			}
-			return o
+			return o, recv
 		}
 	}
 	// A function with nothing to give is called for what it does to what it is
 	// given: that is its result.
 	if len(results) == 0 {
 		results, o.Nothing = operands, true
-		for _, read := range t.Reads {
-			o.After = append(o.After, e.read(read, operands[0])...)
+		if len(t.Reads) > 0 {
+			recv = operands[0]
 		}
 	} else {
 		for _, v := range operands {
@@ -280,26 +302,7 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	for _, r := range results {
 		o.Values = append(o.Values, e.encode(r))
 	}
-	return o
-}
-
-// read is what the method read of recv gives once the call was made, and that
-// it panics where it does.
-func (e *encoder) read(read Read, recv reflect.Value) (out []Node) {
-	defer func() {
-		if recover() != nil {
-			out = []Node{{Value: "a panic", Of: read.Name}}
-		}
-	}()
-	for i, v := range reflect.ValueOf(read.Fn).Call([]reflect.Value{recv}) {
-		out = append(out, e.encode(v))
-		if i == 0 {
-			out[0].Of = read.Name
-		} else {
-			out[i].More = true
-		}
-	}
-	return out
+	return o, recv
 }
 
 // mayChange reports whether a call may change what v leads to.

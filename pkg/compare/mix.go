@@ -2,9 +2,11 @@ package compare
 
 import (
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/rt"
@@ -141,6 +143,33 @@ func (m *mixer) relate(args []rt.Value) {
 		return 0
 	}
 	sized := slices.Concat(texts, lists)
+	if len(texts) > 0 && m.r.IntN(8) == 0 {
+		// Many lines, and the same with a few of them changed.
+		old, changed := m.lines()
+		n := m.r.IntN(len(texts))
+		args[texts[n]] = rt.NewString(old)
+		if len(texts) > 1 {
+			args[texts[(n+1)%len(texts)]] = rt.NewString(changed)
+		}
+	}
+	// Places in order, as what edits or marks parts of a text is given in.
+	for _, n := range lists {
+		s := m.f.shape(n)
+		if s == nil || m.r.IntN(2) != 0 {
+			continue
+		}
+		items := slices.Clone(args[n].(*rt.List).Items)
+		for range m.r.IntN(3) {
+			items = append(items, items[m.r.IntN(len(items))])
+		}
+		span := 0
+		for _, t := range texts {
+			span = max(span, length(t))
+		}
+		if ordered := m.inOrder(s, items, span); !slices.Equal(ordered, items) {
+			args[n] = rt.NewList(ordered...)
+		}
+	}
 	switch choice := m.r.IntN(4); {
 	case choice == 0 && len(ints) > 0 && len(sized) > 0:
 		// An index in and just out of what is given.
@@ -179,15 +208,20 @@ func (m *mixer) relate(args []rt.Value) {
 				items = slices.Insert(items, m.r.IntN(len(items)+1), items[m.r.IntN(len(items))])
 			}
 		} else if s := m.f.shape(n); s != nil {
-			items = m.inOrder(s, items)
+			span := 0
+			if len(texts) > 0 {
+				span = length(texts[0])
+			}
+			items = m.inOrder(s, items, span)
 		}
 		args[n] = rt.NewList(items...)
 	}
 }
 
 // inOrder gives the number fields of items values that rise from one item to
-// the next, one starting now and then where another ends.
-func (m *mixer) inOrder(s *Shape, items []rt.Value) []rt.Value {
+// the next, one starting now and then where another ends. span is how long the
+// text they may be places in is, or 0.
+func (m *mixer) inOrder(s *Shape, items []rt.Value, span int) []rt.Value {
 	if s.Elem == nil {
 		return items
 	}
@@ -205,6 +239,11 @@ func (m *mixer) inOrder(s *Shape, items []rt.Value) []rt.Value {
 		return items
 	}
 	out := slices.Clone(items)
+	step := 4
+	if n := len(items) * len(numbers); span > 4*n && m.r.IntN(2) == 0 {
+		// Spread over the whole of the text.
+		step = 2*span/n + 1
+	}
 	at := int64(m.r.IntN(5))
 	for i, item := range out {
 		tag, rest := untagged(item)
@@ -218,7 +257,7 @@ func (m *mixer) inOrder(s *Shape, items []rt.Value) []rt.Value {
 		})
 		for _, f := range numbers {
 			fields = append(fields, pair(rt.NewString(f.Name), within(f.Shape.Plain, rt.NewInt(at))))
-			at += int64(m.r.IntN(4))
+			at += int64(m.r.IntN(step))
 		}
 		out[i] = tagged(recipeStruct, fields...)
 	}
@@ -237,7 +276,7 @@ func (m *mixer) text(s, other string) string {
 		to := from + 1 + m.r.IntN(3)
 		return from, min(to, len(rs))
 	}
-	switch m.r.IntN(7) {
+	switch m.r.IntN(9) {
 	case 0:
 		from, to := span()
 		return string(rs[:from]) + string(rs[to:])
@@ -267,16 +306,47 @@ func (m *mixer) text(s, other string) string {
 			return s + between + other
 		}
 	case 5:
+		if m.r.IntN(4) == 0 {
+			return NumberTexts[m.r.IntN(len(NumberTexts))]
+		}
 		start := strings.IndexAny(s, "0123456789")
 		if start >= 0 {
 			end := start
 			for end < len(s) && s[end] >= '0' && s[end] <= '9' {
 				end++
 			}
+			// The whole of a number with a part after its point becomes 0.
+			if end+1 < len(s) && s[end] == '.' && m.r.IntN(2) == 0 {
+				after := end + 1
+				for after < len(s) && s[after] >= '0' && s[after] <= '9' {
+					after++
+				}
+				if after > end+1 {
+					return s[:start] + "0" + s[after:]
+				}
+			}
 			if n, err := strconv.ParseInt(s[start:end], 10, 64); err == nil {
 				n = []int64{n + 1, n - 1, n * 10, 0, n + 1000}[m.r.IntN(5)]
 				return s[:start] + strconv.FormatInt(n, 10) + s[end:]
 			}
+		}
+	case 6:
+		// What a text quotes is emptied.
+		if quoted := quotes.FindAllStringIndex(s, -1); len(quoted) > 0 {
+			at := quoted[m.r.IntN(len(quoted))]
+			return s[:at[0]+1] + s[at[1]-1:]
+		}
+	case 7:
+		// A mark is doubled, as separators written twice are.
+		var at []int
+		for n, r := range rs {
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				at = append(at, n)
+			}
+		}
+		if len(at) > 0 {
+			n := at[m.r.IntN(len(at))]
+			return string(rs[:n+1]) + string(rs[n:])
 		}
 	}
 	if len(rs) > 0 {
@@ -411,4 +481,29 @@ func (m *mixer) items(list *rt.List, s *Shape, t suggest.Type, other rt.Value, d
 		out[i] = m.mutate(s, t, out[i], nil, depth+1)
 	}
 	return rt.NewList(out...)
+}
+
+// quotes is what a text quotes with something in it.
+var quotes = regexp.MustCompile(`"[^"\n]+"|'[^'\n]+'`)
+
+// lines is a text of many short lines, and the same with a few of them changed,
+// taken out or put in.
+func (m *mixer) lines() (old, changed string) {
+	lines := make([]string, 8+m.r.IntN(25))
+	for i := range lines {
+		lines[i] = string(rune('a'+m.r.IntN(26))) + "\n"
+	}
+	other := slices.Clone(lines)
+	for range 1 + m.r.IntN(3) {
+		at := m.r.IntN(len(other))
+		switch m.r.IntN(3) {
+		case 0:
+			other[at] = "X" + other[at]
+		case 1:
+			other = slices.Delete(other, at, at+1)
+		default:
+			other = slices.Insert(other, at, "Y\n")
+		}
+	}
+	return strings.Join(lines, ""), strings.Join(other, "")
 }

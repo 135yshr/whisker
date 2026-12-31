@@ -27,8 +27,11 @@ import (
 type walk struct {
 	// made says that the caller makes what is given (see Analyzer.Generic).
 	made bool
-	a    *Analyzer
-	p    *pkg
+	// given, where it is set, is told of each value that is given to something,
+	// and nothing else is done with it.
+	given func(p *pkg, pos token.Pos, to, from types.Type)
+	a     *Analyzer
+	p     *pkg
 	// starting says that what runs when a program starts is judged, which may
 	// change package variables.
 	starting bool

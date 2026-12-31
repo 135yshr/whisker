@@ -492,21 +492,27 @@ difference.
 Each function starts in a program that has called nothing. What it gives for its
 first 100 inputs is asked again of another program, and one that gives something
 else then, as where it depends on the order of a map or of goroutines, is not
-compared. Each difference shown was seen 5 times (3 where a call does not end, and
+compared. What the methods of a value show is left out of this: it has its own
+test, below. Each difference shown was seen 5 times (3 where a call does not end, and
 20 where the clock or a random number may be read),
 each time as the only call of a new program of each version.
 
 Values are compared, not their text: a number that is not a number is the same
 as itself, and the exported fields of a struct are compared one by one (a field
 that one version alone has is noted and left out). Of what a function gives as
-an `error` only that there is one is compared, and what it gives beside the
-error is compared too; a type of the library that has an `Error` method is a
-value like any other. What a value keeps to itself is not
+an `error` it is compared that there is one, and which of the exported error
+variables `errors.Is` says it is, and which exported error types are in its
+chain. Those asked of are the ones both versions have, of the package and of
+what it imports. An error that says other words and is the same in this is not a
+difference. What a function gives beside the error is compared too; a type of
+the library that has an `Error` method is a value like any other. What a value keeps to itself is not
 compared for its own sake: where two values of a type of the library hold
 different things inside, the exported methods of the type that give something
-and take nothing, or plain values, are called on both (those that may be run, at
-most 8, in the order of their names), and the values differ where one of them
-shows it (`a *Eag whose Low() gives "a"`) or their `String` says other things.
+and take nothing, or plain values, are called on both (those that may be run and
+whose code is the same in both versions, at most 8, in the order of their
+names), and the values differ where one of them shows it
+(`a *Eag whose Low() gives "a"`) or their `String` says other things. A method
+that changed shows nothing here: it is compared by itself.
 Where none does, as when one version remembers what the other works out again,
 it is noted and not counted. A value of a type of the standard library or of
 another module that keeps its state to itself is the same where both lay it out
@@ -524,6 +530,15 @@ function, a stack, and the line of the code it says it is at. A `time.Time`, a
 `*url.URL` and the other values of the standard library that write themselves as
 text are shown and compared by that text.
 
+The results of a call are read before any method is asked about them. A method
+asked afterwards, `String` among them, is believed only where asking it again
+gives the same: one that follows the order of a map, panics on one side alone,
+does not end within a second or leaves a goroutine running is left out, and
+decides nothing. After one that does not end or leaves something running, both
+programs are started again and no more is asked for that function. A method that
+starts a goroutine or sends or receives on a channel is not asked at all, nor
+called before or after the function compared.
+
 The names of parameters, results and type parameters are not part of a
 function's type: one whose types are unchanged is compared.
 
@@ -537,7 +552,10 @@ that decides what it gives by what it is given. A value of a type of the library
 is made by the library's own functions (up to 3 of them), and field by field
 where all its fields are exported, which gives values no function of the library
 may make: the report shows how each was made, so you can tell whether a program
-of yours could have. A type parameter is given a type such as `string` or `int`
+of yours could have. The zero value of an exported type that keeps its state to
+itself is tried too, since a caller can write it. An interface of the standard
+library that the above does not name is also given that package's own types
+which are written in numbers and texts, as `color.RGBA` is for `color.Color`. A type parameter is given a type such as `string` or `int`
 that satisfies its constraint; one whose constraint asks for methods is not
 tried. A method is not called on nil. Where a parameter cannot be made, the
 report names it and says why. The receiver, and each pointer, slice or map
@@ -555,6 +573,10 @@ methods that take nothing and give something (`after which Len() gives 1`), of
 those whose code is the same in both. A method whose code changed is compared by
 itself, with what it leaves in its receiver.
 
+A run of a whole package is bounded: once 10 minutes have passed (or what
+`-timeout` says), no further function is run, and each one left is told as not
+compared. An interrupt writes what was found before it.
+
 How much state is reached by earlier calls is limited. Each function starts in a
 program that has called nothing and is called there with its inputs one after
 another, so what a package keeps in a variable builds up over them; a receiver
@@ -564,7 +586,8 @@ functions in turn is not found.
 
 **The tests and documents of the module are read for inputs**, of both
 versions: what its `_test.go` files call the function with, the rows of their
-table tests, and the Go blocks of its README. They are parsed, and never run.
+table tests, and the Go blocks of its README. They are parsed, and never run. What a test
+gives `json.Unmarshal` is given to the `UnmarshalJSON` it calls.
 A fix usually comes with a test of the case it fixes, so this finds differences
 that no generated input reaches, and it says more of what the authors meant to
 change than of what they changed by mistake. About a third of the inputs are
@@ -576,7 +599,11 @@ in the module's README.md at v1.1.0]`; one that says nothing was generated.
 
 The inputs are built as those of [`suggest`](#candidate-contracts-for-a-go-library),
 on the texts and numbers both versions name, with numbers of every size
-and runes that are no character, which Go takes as any other. A number
+and runes that are no character, which Go takes as any other. Also tried are
+numbers at and past the widths they are read into (in texts and as `*big.Int`),
+small negative ones that round to zero, the texts that the source of one version
+names and the other does not, times in zones of their own, and texts of many
+lines of which a few are changed. A number
 parameter is also given the package's constants of its type, alone and OR'd
 together; a text is now and then made of the characters the code compares with,
 one after another; and now and then values are set by one another, as an index

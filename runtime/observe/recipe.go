@@ -281,10 +281,13 @@ func (b *builder) tagged(r recipe, t reflect.Type) reflect.Value {
 		}
 		return decides(t, number(r, 0))
 	case "time":
-		if len(r.items) != 2 {
-			return of(time.Time{})
+		switch len(r.items) {
+		case 2:
+			return of(time.Unix(number(r, 0), number(r, 1)).UTC())
+		case 4:
+			return of(time.Unix(number(r, 0), number(r, 1)).In(time.FixedZone(text(r, 2), int(number(r, 3)))))
 		}
-		return of(time.Unix(number(r, 0), number(r, 1)).UTC())
+		return of(time.Time{})
 	case "utc":
 		return of(time.UTC)
 	case "url":
@@ -300,7 +303,11 @@ func (b *builder) tagged(r recipe, t reflect.Type) reflect.Value {
 		}
 		return of(re)
 	case "big":
-		return of(big.NewInt(number(r, 0)))
+		n, ok := new(big.Int).SetString(text(r, 0), 10)
+		if !ok {
+			n = new(big.Int)
+		}
+		return of(n)
 	case "reader":
 		switch t {
 		case reflect.TypeFor[*bytes.Buffer]():

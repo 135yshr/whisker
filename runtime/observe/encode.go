@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/runtime/rt"
-	"github.com/135yshr/whisker/runtime/steps"
-	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 const (
@@ -27,8 +25,8 @@ const (
 	maxWritten = 64 << 10
 )
 
-// encoder reads one result. It runs no method of it but the String of the types
-// named in said.
+// encoder reads one result. Reading runs no method of it: what is asked of the
+// types named in said and in looks is asked afterwards (see see).
 type encoder struct {
 	said map[string]bool
 	say  bool
@@ -43,7 +41,10 @@ type encoder struct {
 	// the call was given.
 	own   string
 	looks map[string][]string
+	errs  Own
 	args  []reflect.Value
+	// pending are the held values still to be asked about.
+	pending []pending
 }
 
 var errorType = reflect.TypeFor[error]()
@@ -278,96 +279,19 @@ func (e *encoder) held(v reflect.Value) Node {
 	out.Own = e.own != "" && (named.PkgPath() == e.own || strings.HasPrefix(named.PkgPath(), e.own+"/"))
 	stringer := e.said[named.PkgPath()+"."+named.Name()]
 	out.Sayable = stringer || len(e.looks[key]) > 0
-	if stringer && e.say {
-		// A method on the pointer may be the String.
-		at := v
-		if at.Kind() != reflect.Pointer {
-			at = reflect.New(t)
-			at.Elem().Set(v)
-		}
-		if s, ok := at.Interface().(fmt.Stringer); ok {
-			if out.Said = say(s); out.Said != nil {
-				*out.Said = e.text(*out.Said)
-			}
-		}
-	}
 	// The digest of a value read through a pointer is that of the value.
 	digest := rt.HeldDigest(rt.NewOpaque("", v.Interface()))
 	if digest != t.String() {
 		out.Value = strings.TrimPrefix(digest, t.String()+" ")
 	}
 	out.Layout = layout(named)
-	// The methods may change what they are called on, so they come last.
-	if e.say && len(e.looks[key]) > 0 {
-		out.Seen = e.look(v, e.looks[key])
+	if e.say && out.Sayable {
+		e.pending = append(e.pending, pending{v: v, key: key, stringer: stringer, looks: e.looks[key]})
+		out.look = len(e.pending)
 	}
 	if out.Value == "" && !out.Sayable && !out.Own {
 		return Node{Kind: Opaque, Type: t.String()}
 	}
-	return out
-}
-
-// lookSteps is how many steps one method has that is called to see what a value
-// holds.
-const lookSteps = rttesting.TrialInputSteps
-
-// look is what the methods names of v give, in their order. A parameter of one
-// is given the first value of its type that the call was given, or else the
-// zero one.
-func (e *encoder) look(v reflect.Value, names []string) (out []Node) {
-	if steps.Spent() {
-		return nil
-	}
-	if v.Kind() != reflect.Pointer {
-		p := reflect.New(v.Type())
-		p.Elem().Set(v)
-		v = p
-	}
-	left := steps.Left()
-	defer func() { steps.Give(left) }()
-	for _, name := range names {
-		method := v.MethodByName(name)
-		if !method.IsValid() {
-			continue
-		}
-		steps.Give(lookSteps)
-		out = append(out, e.lookAt(name, method))
-	}
-	return out
-}
-
-func (e *encoder) lookAt(name string, method reflect.Value) (out Node) {
-	defer func() {
-		if r := recover(); r != nil {
-			out = Node{Value: "a panic", Of: name}
-		}
-		if steps.Spent() {
-			out = Node{Value: "no end", Of: name}
-		}
-	}()
-	t := method.Type()
-	in := make([]reflect.Value, t.NumIn())
-	for i := range in {
-		in[i] = reflect.Zero(t.In(i))
-		for _, arg := range e.args {
-			if arg.Type() == t.In(i) {
-				in[i] = arg
-				break
-			}
-		}
-	}
-	// What is inside what it gives is not looked at in turn.
-	inner := &encoder{said: e.said, unplaced: e.unplaced, path: map[uintptr]bool{}, own: e.own, depth: e.depth, nodes: e.nodes}
-	var parts []Node
-	for _, r := range method.Call(in) {
-		parts = append(parts, inner.encode(r))
-	}
-	e.nodes, e.placed = inner.nodes, e.placed || inner.placed
-	out = Node{Kind: List, Parts: parts}
-	if len(parts) == 1 {
-		out = parts[0]
-	}
-	out.Of = name
 	return out
 }
 
@@ -428,12 +352,21 @@ func floatText(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
-// bounded is o, with results too large to write out as a digest of them.
+// bounded is o, with results too large to write out as a digest of them. What
+// was asked of values is left out of one too large first: how much of it there
+// is depends on what was not dropped, and a digest is of what the call gave.
 func bounded(o Obs) Obs {
 	if after, err := json.Marshal(o.After); err == nil && len(after) > maxWritten {
-		o.After = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(after), sha256.Sum256(after))[:40]}}
+		o.After = direct(slices.DeleteFunc(o.After, func(n Node) bool { return n.Of != "" || n.More }))
+		if after, err = json.Marshal(o.After); err == nil && len(after) > maxWritten {
+			o.After = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(after), sha256.Sum256(after))[:40]}}
+		}
 	}
 	text, err := json.Marshal(o.Values)
+	if err == nil && len(text) > maxWritten {
+		o.Values = direct(o.Values)
+		text, err = json.Marshal(o.Values)
+	}
 	if err != nil {
 		return Obs{Kind: Broken, Text: err.Error(), Steps: o.Steps}
 	}
@@ -444,4 +377,12 @@ func bounded(o Obs) Obs {
 		o.Text = o.Text[:maxWritten]
 	}
 	return o
+}
+
+// direct are nodes without what was asked of the values in them.
+func direct(nodes []Node) []Node {
+	for i := range nodes {
+		nodes[i].Said, nodes[i].Seen, nodes[i].Parts = nil, nil, direct(nodes[i].Parts)
+	}
+	return nodes
 }

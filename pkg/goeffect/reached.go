@@ -265,6 +265,62 @@ func namesParam(t types.Type) bool {
 	return found
 }
 
+// walkTypes gives each type t is written with to visit, until that answers false
+// for one, whose parts are then left out.
+func walkTypes(t types.Type, visit func(types.Type) bool) {
+	seen := map[types.Type]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		if !visit(t) {
+			return
+		}
+		switch u := types.Unalias(t).(type) {
+		case *types.Named:
+			for arg := range u.TypeArgs().Types() {
+				walk(arg)
+			}
+		case *types.Pointer:
+			walk(u.Elem())
+		case *types.Slice:
+			walk(u.Elem())
+		case *types.Array:
+			walk(u.Elem())
+		case *types.Chan:
+			walk(u.Elem())
+		case *types.Map:
+			walk(u.Key())
+			walk(u.Elem())
+		case *types.Union:
+			for term := range u.Terms() {
+				walk(term.Type())
+			}
+		case *types.Struct:
+			for f := range u.Fields() {
+				walk(f.Type())
+			}
+		case *types.Interface:
+			for m := range u.Methods() {
+				walk(m.Type())
+			}
+			for e := range u.EmbeddedTypes() {
+				walk(e)
+			}
+		case *types.Tuple:
+			for v := range u.Variables() {
+				walk(v.Type())
+			}
+		case *types.Signature:
+			walk(u.Params())
+			walk(u.Results())
+		}
+	}
+	walk(t)
+}
+
 // stdUsed is a type of the standard library, and where a value of it is used.
 type stdUsed struct {
 	at string

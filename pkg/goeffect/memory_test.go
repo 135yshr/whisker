@@ -73,6 +73,13 @@ func F() int { n++; if r == nil || c == nil || out == nil { return 0 }; return n
 		"a template": `import ("strings"; "text/template")
 var page = template.Must(template.New("p").Parse("{{.}}!"))
 func F(s string) string { var b strings.Builder; page.Execute(&b, s); return b.String() }`,
+		"a template given a struct": `import ("strings"; "text/template")
+var page = template.Must(template.New("p").Parse("{{.N}}"))
+func F(n int) string { var b strings.Builder; page.Execute(&b, struct{ N int }{n}); return b.String() }`,
+		"a request that is made": `import "net/http"
+func F(u string) string { r, err := http.NewRequest("GET", u, nil); if err != nil { return "" }; return r.URL.Host }`,
+		"the status of a response": `import "net/http"
+func F(r *http.Response) int { return r.StatusCode }`,
 		"pictures": `import ("bytes"; "image"; "image/png")
 func F(b []byte) (image.Image, error) { return png.Decode(bytes.NewReader(b)) }`,
 		"a request that is read": `import ("bufio"; "net/http"; "strings")
@@ -155,6 +162,17 @@ func F(w W) string { return fmt.Sprint(w) }`, "String"},
 		"a template that reads files": {`import "text/template"
 type parser interface{ ParseFiles(...string) (*template.Template, error) }
 func F(s string) { var p parser = template.New("t"); p.ParseFiles(s) }`, "ParseFiles"},
+		"a template that is given a template": {`import ("strings"; "text/template")
+func F(s string) string { t := template.Must(template.New("a").Parse("{{(.ParseFiles \"x\").Name}}")); var b strings.Builder; t.Execute(&b, template.New("q")); return b.String() }`, "ParseFiles"},
+		"a template inside what a template is given": {`import ("strings"; "html/template")
+func F(s string) string { t := template.Must(template.New("a").Parse(s)); var b strings.Builder; t.Execute(&b, struct{ T any }{template.New("q")}); return b.String() }`, "ParseFiles"},
+		"a template a method gives to a template": {`import ("strings"; "text/template")
+type V struct{ t *template.Template }
+func (v V) T() *template.Template { return v.t }
+func F(s string) string { t := template.Must(template.New("a").Parse(s)); var b strings.Builder; t.Execute(&b, V{t}); return b.String() }`, "ParseFiles"},
+		"a request reflect makes of a response": {`import ("net/http"; "reflect")
+type form interface{ ParseMultipartForm(int64) error }
+func F() { f, _ := reflect.TypeOf(http.Response{}).FieldByName("Request"); v := reflect.New(f.Type.Elem()); v.Interface().(form).ParseMultipartForm(0) }`, "ParseMultipartForm"},
 		"a method a template may call": {`import ("os"; "strings"; "text/template")
 type V struct{}
 func (V) Drop() string { os.Remove("f"); return "" }

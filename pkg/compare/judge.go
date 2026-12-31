@@ -68,12 +68,15 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 			after.compare(a.After[i], b.After[i])
 		}
 		n.differ = after.differ
+		if after.differ && !a.Nothing {
+			n.note("on some inputs only what it leaves in what it was given differs, and what it gives is the same")
+		}
 		for _, note := range after.notes {
 			n.note(note)
 		}
 	}
 	switch {
-	case n.differ:
+	case n.differ, a.Kind == observe.Failed && !slices.Equal(a.Is, b.Is):
 		return differs, n.notes
 	case a.Kind == observe.Failed && a.Text != b.Text:
 		return textOnly, n.notes

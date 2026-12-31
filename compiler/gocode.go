@@ -21,6 +21,9 @@ type declared struct {
 	used    map[string][]string
 	// named are the methods of each name.
 	named map[string][]string
+	// waits are the declarations that start a goroutine or send or receive on
+	// a channel, and types those of types.
+	waits, types map[string]bool
 }
 
 // packageDir is the directory of the package in its module.
@@ -32,7 +35,10 @@ func (v *GoVersion) declarations() *declared {
 	if v.decls != nil {
 		return v.decls
 	}
-	d := &declared{written: map[string]string{}, used: map[string][]string{}, named: map[string][]string{}}
+	d := &declared{
+		written: map[string]string{}, used: map[string][]string{}, named: map[string][]string{},
+		waits: map[string]bool{}, types: map[string]bool{},
+	}
 	v.decls = d
 	entries, err := os.ReadDir(v.packageDir())
 	if err != nil {
@@ -47,8 +53,15 @@ func (v *GoVersion) declarations() *declared {
 		// One name may be declared in a file for each system.
 		d.written[name] += b.String() + "\n"
 		goast.Inspect(n, func(n goast.Node) bool {
-			if id, ok := n.(*goast.Ident); ok {
-				d.used[name] = append(d.used[name], id.Name)
+			switch x := n.(type) {
+			case *goast.Ident:
+				d.used[name] = append(d.used[name], x.Name)
+			case *goast.GoStmt, *goast.SelectStmt, *goast.SendStmt:
+				d.waits[name] = true
+			case *goast.UnaryExpr:
+				if x.Op == gotoken.ARROW {
+					d.waits[name] = true
+				}
 			}
 			return true
 		})
@@ -92,6 +105,7 @@ func (v *GoVersion) declarations() *declared {
 							add(n.Name, s)
 						}
 					case *goast.TypeSpec:
+						d.types[s.Name.Name] = true
 						add(s.Name.Name, s)
 					}
 				}
@@ -104,7 +118,37 @@ func (v *GoVersion) declarations() *declared {
 // code is the text of what a call of the function key may run in its package:
 // its declaration and those of all that is named in it, a method being any of
 // that name.
-func (v *GoVersion) code(key string) string {
+func (v *GoVersion) code(key string) string { return v.written(key, true) }
+
+// does is code without the declarations of types: what a method does with what
+// a value holds, however that is laid out.
+func (v *GoVersion) does(key string) string {
+	if v.declarations().written[key] == "" {
+		return ""
+	}
+	return v.written(key, false)
+}
+
+// waits reports whether a call of key may start a goroutine, or send or receive
+// on a channel, and so may not end or may leave something running.
+func (v *GoVersion) waits(key string) bool {
+	d := v.declarations()
+	return slices.ContainsFunc(v.reached(key), func(name string) bool { return d.waits[name] })
+}
+
+func (v *GoVersion) written(key string, types bool) string {
+	d := v.declarations()
+	var b strings.Builder
+	for _, name := range v.reached(key) {
+		if types || !d.types[name] {
+			b.WriteString(d.written[name])
+		}
+	}
+	return b.String()
+}
+
+// reached are the declarations a call of key may run, by their names.
+func (v *GoVersion) reached(key string) []string {
 	d := v.declarations()
 	seen := map[string]bool{}
 	work := []string{key}
@@ -124,9 +168,5 @@ func (v *GoVersion) code(key string) string {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	var b strings.Builder
-	for _, name := range names {
-		b.WriteString(d.written[name])
-	}
-	return b.String()
+	return names
 }

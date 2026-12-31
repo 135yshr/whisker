@@ -1,3 +1,8 @@
+# [v0.158.2](https://github.com/135yshr/whisker/compare/v0.158.1...v0.158.2) (2026-12-31)
+
+## 🐛 Bug Fixes
+- [`1fbc76d`](https://github.com/135yshr/whisker/commit/1fbc76d)  fix: judge what a call through an interface may be of a standard type (#370) (Issues: [`#370`](https://github.com/135yshr/whisker/issues/370))
+
 # [v0.158.1](https://github.com/135yshr/whisker/compare/v0.158.0...v0.158.1) (2026-12-31)
 
 ## 🐛 Bug Fixes

@@ -1,53 +1,44 @@
 package compiler
 
 import (
-	"go/ast"
-	"go/importer"
+	goast "go/ast"
 	"go/parser"
-	"go/token"
-	"go/types"
 	"testing"
+
+	"github.com/135yshr/whisker/pkg/compare"
+	"github.com/135yshr/whisker/pkg/suggest"
 )
 
-func TestSignatureOfLeavesNamesOut(t *testing.T) {
-	signatures := func(source string) map[string]string {
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, "p.go", source, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conf := types.Config{Importer: importer.Default()}
-		pkg, err := conf.Check("example.com/p", fset, []*ast.File{f}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]string{}
-		for _, name := range pkg.Scope().Names() {
-			if fn, ok := pkg.Scope().Lookup(name).(*types.Func); ok {
-				out[name] = signatureOf(fn)
-			}
-		}
-		return out
+func TestWhatOneFileMakesOfValuesAndRowsIsBounded(t *testing.T) {
+	text, err := parser.ParseExpr(`[]string{"x","x","x","x","x","x","x","x","x","x"}`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	older := signatures(`package p
-func A(t int) (at int, err error) { return }
-func G[T any, U comparable](x T, y U) []T { return nil }
-func V(n ...int) {}
-func C(x int) {}`)
-	newer := signatures(`package p
-func A(n int) (int, error) { return 0, nil }
-func G[E any, K comparable](a E, b K) []E { return nil }
-func V(m ...int) {}
-func C(x []int) {}`)
-	for _, name := range []string{"A", "G", "V"} {
-		if older[name] != newer[name] {
-			t.Errorf("%s: %q and %q differ in names alone", name, older[name], newer[name])
+	// Each name stands for a list of ten of the one before.
+	scope := &seedScope{file: "a_test.go", locals: map[string]goast.Expr{"a": text}}
+	shape := &compare.Shape{Kind: compare.ShapeSlice, Elem: &compare.Shape{Kind: compare.ShapePlain, Plain: suggest.Type{Kind: suggest.String}}}
+	before := "a"
+	for _, name := range []string{"b", "c", "d", "e", "f", "g"} {
+		ten := &goast.CompositeLit{}
+		for range 10 {
+			ten.Elts = append(ten.Elts, &goast.Ident{Name: before})
 		}
+		scope.locals[name], before = ten, name
+		shape = &compare.Shape{Kind: compare.ShapeSlice, Elem: shape}
 	}
-	if older["C"] == newer["C"] {
-		t.Errorf("C: a changed type is not seen: %q", older["C"])
+	s := &Seeds{rows: map[string][]seedRow{}, built: map[string]int{}, listed: map[string]int{}}
+	if _, ok := s.shaped(&goast.Ident{Name: "g"}, scope, shape, 0); ok {
+		t.Error("a value of ten million texts was made")
 	}
-	if want := "func(...int)"; older["V"] != want {
-		t.Errorf("V is %q, want %q", older["V"], want)
+	if n := s.built["a_test.go"]; n > maxBuilt {
+		t.Errorf("%d parts made", n)
+	}
+
+	rows := make([]seedRow, 1000)
+	for range 1000 {
+		s.table("F", "b_test.go", rows)
+	}
+	if n := len(s.rows["F"]); n != maxRows {
+		t.Errorf("%d rows", n)
 	}
 }

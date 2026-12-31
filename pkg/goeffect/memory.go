@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -456,62 +457,6 @@ func methodsNamed(t types.Type, named []string) (fns []*types.Func) {
 	return fns
 }
 
-// walkTypes gives each type t is written with to visit, until that answers false
-// for one, whose parts are then left out.
-func walkTypes(t types.Type, visit func(types.Type) bool) {
-	seen := map[types.Type]bool{}
-	var walk func(t types.Type)
-	walk = func(t types.Type) {
-		if t == nil || seen[t] {
-			return
-		}
-		seen[t] = true
-		if !visit(t) {
-			return
-		}
-		switch u := types.Unalias(t).(type) {
-		case *types.Named:
-			for arg := range u.TypeArgs().Types() {
-				walk(arg)
-			}
-		case *types.Pointer:
-			walk(u.Elem())
-		case *types.Slice:
-			walk(u.Elem())
-		case *types.Array:
-			walk(u.Elem())
-		case *types.Chan:
-			walk(u.Elem())
-		case *types.Map:
-			walk(u.Key())
-			walk(u.Elem())
-		case *types.Union:
-			for term := range u.Terms() {
-				walk(term.Type())
-			}
-		case *types.Struct:
-			for f := range u.Fields() {
-				walk(f.Type())
-			}
-		case *types.Interface:
-			for m := range u.Methods() {
-				walk(m.Type())
-			}
-			for e := range u.EmbeddedTypes() {
-				walk(e)
-			}
-		case *types.Tuple:
-			for v := range u.Variables() {
-				walk(v.Type())
-			}
-		case *types.Signature:
-			walk(u.Params())
-			walk(u.Results())
-		}
-	}
-	walk(t)
-}
-
 // ofFunc is of of a function by its object.
 func (in *within) ofFunc(fn *types.Func) *facts {
 	refuse := func(at, format string, args ...any) *facts {
@@ -590,6 +535,9 @@ func (in *within) of(p *pkg, node ast.Node, start bool) *facts {
 		}
 		return s.effect == nil
 	})
+	if s.effect == nil {
+		s.boxes(node)
+	}
 	f.strings, f.runes = lits.strings, lits.runes
 	if len(ints) <= maxInts {
 		f.ints = ints
@@ -1094,7 +1042,25 @@ func (in *within) keeps() []stdUsed {
 		return in.kept
 	}
 	in.keptAsked = true
+	// used are the types of the standard library that are known, and where each
+	// is first used.
+	used := map[*types.Named]string{}
+	use := func(n *types.Named, at string) {
+		if was, ok := used[n]; !ok || at < was {
+			used[n] = at
+		}
+	}
 	for _, p := range in.types.reachedPackages() {
+		for e, tv := range p.info.Types {
+			if tv.Type != nil {
+				walkTypes(tv.Type, func(t types.Type) bool {
+					if n, ok := types.Unalias(t).(*types.Named); ok && in.types.isStd(n.Obj().Pkg()) && containedType(n) {
+						use(n, p.at(e.Pos()))
+					}
+					return true
+				})
+			}
+		}
 		for _, n := range p.wrote().named {
 			walkTypes(n.Underlying(), func(t types.Type) bool {
 				if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
@@ -1103,9 +1069,20 @@ func (in *within) keeps() []stdUsed {
 				held, ok := types.Unalias(t).(*types.Named)
 				if ok && in.types.isStd(held.Obj().Pkg()) && !containedType(held) && !isFile(held) {
 					in.kept = append(in.kept, stdUsed{at: p.at(n.Obj().Pos()), t: held})
+				} else if ok && in.types.isStd(held.Obj().Pkg()) {
+					use(held, p.at(n.Obj().Pos()))
 				}
 				return true
 			})
+		}
+	}
+	// reflect gives a hold too of what an exported field of a type that is
+	// known holds.
+	for _, n := range slices.SortedFunc(maps.Keys(used), func(a, b *types.Named) int {
+		return cmp.Compare(types.TypeString(a, (*types.Package).Path), types.TypeString(b, (*types.Package).Path))
+	}) {
+		for _, part := range in.partsOf(n)[1:] {
+			in.kept = append(in.kept, stdUsed{at: used[n], t: part})
 		}
 	}
 	return in.kept

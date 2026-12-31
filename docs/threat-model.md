@@ -150,13 +150,16 @@ it, not that it is what was wanted.
   the program is refused, and so is what is not known: a function of the
   standard library not on a list, a method not on it of one of its types that
   may be called, a method found by name with `reflect`, and a finalizer. A
-  template that runs counts as calling every method. That list is trusted, and
+  template that runs counts as calling every method, so one that may be given a
+  template, whose `ParseFiles` reads files, is refused; and `reflect` is taken to
+  reach the types of the exported fields of what is used. That list is trusted, and
   what is on it reads little from outside: the clock, random numbers, the time
   zones of the machine, how many processors there are and how large a page is.
   The environment is one `compare` makes, with nothing of yours in it, so that a
   secret held in a variable reaches neither the function nor the report. What
   is written to standard output and standard error goes to `compare`, which tells
-  it from the answers of the program by a mark chosen anew for each run. What only depends on how the program runs is on it: the
+  it from the answers of the program by a mark chosen anew for each run. What only
+  depends on how the program runs is on it: the
   order of a map, the seed of `hash/maphash`, the stack, the line a call is made
   from. A function that reads the clock or a random number could make a difference
   of nothing: one is reported only where each version, alone in a new program,

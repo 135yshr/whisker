@@ -9,6 +9,7 @@ import (
 	gotypes "go/types"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -245,7 +246,10 @@ const maxLooks = 8
 
 // Looks are, for each type of the package, the methods that both versions have
 // alike and may call, which give something and take nothing but plain values:
-// what shows from outside what a value of the type holds.
+// what shows from outside what a value of the type holds. A method is one only
+// where what it does is written alike in both, so that one that changed is not
+// told as a difference of every function that gives such a value, and where it
+// starts no goroutine and waits on no channel.
 func Looks(older, newer *GoVersion) map[string][]string {
 	out := map[string][]string{}
 	scope := older.types.Scope()
@@ -266,13 +270,34 @@ func Looks(older, newer *GoVersion) map[string][]string {
 			}
 			key := name + "." + fn.Name()
 			if !plain || fn.Signature().Variadic() || newer.object(key) == nil ||
-				older.Function(key).Signature != newer.Function(key).Signature || !older.shows(key) || !newer.shows(key) {
+				older.Function(key).Signature != newer.Function(key).Signature || !older.shows(key) || !newer.shows(key) ||
+				!lookedThrough(older, newer, fn) {
 				continue
 			}
 			out[older.Package.Path+"."+name] = append(out[older.Package.Path+"."+name], fn.Name())
 		}
 	}
 	return out
+}
+
+// lookedThrough reports whether the method m of the older version does in both
+// what it does in the older one, and waits for nothing. A method of another
+// package that a type embeds is kept where it is of the standard library.
+func lookedThrough(older, newer *GoVersion, m *gotypes.Func) bool {
+	if m.Pkg() != older.types {
+		return !strings.HasPrefix(m.Pkg().Path()+"/", older.Module+"/")
+	}
+	recv := gotypes.Unalias(m.Signature().Recv().Type())
+	if p, ok := recv.(*gotypes.Pointer); ok {
+		recv = gotypes.Unalias(p.Elem())
+	}
+	n, ok := recv.(*gotypes.Named)
+	if !ok {
+		return false
+	}
+	key := n.Obj().Name() + "." + m.Name()
+	does := older.does(key)
+	return does != "" && does == newer.does(key) && !older.waits(key)
 }
 
 // Observed is a function a program of Build calls: its key, and the key of the
@@ -303,13 +328,15 @@ type Used struct {
 	// Aside is a function that is called only before or after the one that is
 	// compared, on its receiver.
 	Aside bool
+	// Import is the package of the standard library Expr names, or "".
+	Import string
 }
 
 // observer writes the program that calls fns.
-func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string) string {
+func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string, errs ErrorNames) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v}, map[string]observe.Target{\n",
-		v.Package.Path, observePackage, said, v.Module, looks)
+	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n%s)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v, Errors: %s}, map[string]observe.Target{\n",
+		v.Package.Path, observePackage, errs.imports()+standardImports(fns), said, v.Module, looks, errs.expr())
 	for _, f := range fns {
 		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
@@ -345,6 +372,23 @@ func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]s
 	return b.String()
 }
 
+// standardImports are the imports of the packages the makers of fns name.
+func standardImports(fns []Observed) string {
+	paths := map[string]bool{}
+	for _, f := range fns {
+		for _, u := range f.Uses {
+			if u.Import != "" {
+				paths[u.Import] = true
+			}
+		}
+	}
+	var b strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		fmt.Fprintf(&b, "\tstd_%s %q\n", strings.ReplaceAll(path, "/", "_"), path)
+	}
+	return b.String()
+}
+
 // observePackage is the package of the runtime the programs of compare run.
 const observePackage = whiskerModulePath + "/runtime/observe"
 
@@ -353,9 +397,9 @@ const observePackage = whiskerModulePath + "/runtime/observe"
 // steps in it, so that a call that does not end is stopped at the same point on
 // every machine. It is a *goreader.InitCode where a package it links may reach
 // outside the memory of the program when it starts.
-func (v *GoVersion) Build(fns []Observed, said []string, looks map[string][]string) (string, error) {
+func (v *GoVersion) Build(fns []Observed, said []string, looks map[string][]string, errs ErrorNames) (string, error) {
 	c, site := v.c, v.site
-	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said, looks)}); err != nil {
+	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said, looks, errs)}); err != nil {
 		return "", err
 	}
 	if err := c.refuseInitCodeBut(site, func(path string) *goeffect.Effect { return v.g.effects.StartReach(v.Package.Path, path) }); err != nil {

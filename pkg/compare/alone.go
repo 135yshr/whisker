@@ -36,10 +36,11 @@ func (c comparison) each(how string, tokens []string) (a, b observe.Obs) {
 // memory of the program can say where it is: of any other, a text that looks as
 // an address does is one it worked out.
 func (c comparison) how() string {
+	how := ""
 	if c.f.Keeps != "" {
-		return observe.Unplaced
+		how = observe.Unplaced
 	}
-	return ""
+	return how + c.dropped.how()
 }
 
 // maxAlone is how many of the inputs that differ in one way are called alone,
@@ -80,7 +81,7 @@ func (c comparison) replays(at *found) bool {
 			c.both(tokens)
 		}
 		a, b, _ := c.both(encode(at.args))
-		if outcome(a) != outcome(at.older) || outcome(b) != outcome(at.newer) {
+		if verdict, _ := c.judge(a, b); verdict != differs || !again(at.older, a) || !again(at.newer, b) {
 			return false
 		}
 	}

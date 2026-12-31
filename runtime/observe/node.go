@@ -42,6 +42,10 @@ const (
 	// the code, out of the texts the call gives, for a function that may name one: a program built from
 	// another version has others.
 	Unplaced = "@"
+	// Direct asks nothing after the call but what it gave.
+	Direct = "-"
+	// Drop, before and after the name of a method, has it asked no more.
+	Drop = "!"
 )
 
 // LongTimes is how many times the steps of an input a Long call has, and
@@ -59,6 +63,9 @@ type Obs struct {
 	// among them, as they are once it has returned.
 	After []Node `json:"w,omitempty"`
 	Text  string `json:"t,omitempty"`
+	// Is names the sentinels and the types of Own.Errors that the error of a
+	// call that Failed is.
+	Is []string `json:"e,omitempty"`
 	// Nothing says that the function gives nothing: Values are what it was
 	// given, as they are once it has returned.
 	Nothing bool `json:"g,omitempty"`
@@ -72,7 +79,11 @@ type Obs struct {
 	// Out and Err are what the call wrote to standard output and to standard
 	// error. The one who runs the program says so (see Written).
 	Out string `json:"o,omitempty"`
-	Err string `json:"e,omitempty"`
+	Err string `json:"u,omitempty"`
+	// Spoiled are the methods asked after the call that did not end or left a
+	// goroutine running: the program is not to be called again, and they are
+	// not to be asked again (see Drop).
+	Spoiled []string `json:"x,omitempty"`
 }
 
 // The sorts of Node.
@@ -129,4 +140,7 @@ type Node struct {
 	// Seen are, in the answer to a Say call, what the methods of an Own value
 	// give, one Node for each, Of naming it.
 	Seen []Node `json:"z,omitempty"`
+	// look is one more than the place of a Held value among those still to be
+	// asked about.
+	look int
 }

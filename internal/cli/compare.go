@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/cleanup"
@@ -20,7 +22,9 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
+	"github.com/135yshr/whisker/runtime/rt"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -39,10 +43,16 @@ type compareArgs struct {
 	names              []string
 	seed               *uint64
 	count, show        int
+	// timeout is how long the functions may be run for, all of them together.
+	timeout time.Duration
 }
 
+// compareTimeout is how long the functions of one run are run for where
+// -timeout says nothing else.
+const compareTimeout = 10 * time.Minute
+
 func parseCompareArgs(args []string) (compareArgs, error) {
-	out := compareArgs{}
+	out := compareArgs{timeout: compareTimeout}
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -51,7 +61,7 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 			continue
 		}
 		name, v, joined := strings.Cut(a, "=")
-		if name != "-seed" && name != "-prop-count" && name != "-show" {
+		if name != "-seed" && name != "-prop-count" && name != "-show" && name != "-timeout" {
 			return out, fmt.Errorf("error: Unknown flag for compare: %s", a)
 		}
 		if !joined {
@@ -67,6 +77,14 @@ func parseCompareArgs(args []string) (compareArgs, error) {
 				return out, fmt.Errorf("error: -seed must be a non-negative whole number, got %q", v)
 			}
 			out.seed = &n
+			continue
+		}
+		if name == "-timeout" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				return out, fmt.Errorf("error: -timeout must be a time such as 90s or 20m, got %q", v)
+			}
+			out.timeout = d
 			continue
 		}
 		n, err := strconv.Atoi(v)
@@ -186,8 +204,11 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 		}
 	}
 	if len(run) > 0 {
-		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count, Show: a.show}, progress(notes))
-
+		sofar := &partial{report: result, run: run}
+		// An interrupt still says what was found before it.
+		drop := cleanup.Add(func() { sofar.write(out, "the run was interrupted before it was reached") })
+		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count, Show: a.show}, a.timeout, sofar.add, progress(notes))
+		drop()
 		if err != nil {
 			return false, err
 		}
@@ -323,10 +344,28 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	slices.Sort(literals)
 	c.f.Values = compiler.InputValues(named, slices.Compact(literals))
 	c.f.Values.Wide = true
+	changed := compiler.ChangedTexts(older.version, newer.version)
+	c.f.Values.Strings = slices.Concat(c.f.Values.Strings, compare.NumberTexts, changed)
 	c.f.Seeds = append(older.seeds.For(call, older.label), newer.seeds.For(call, newer.label)...)
+	c.f.Seeds = append(c.f.Seeds, textSeeds(c.f, changed)...)
 	c.f.Flags = compiler.Flags(older.version, newer.version, key, call)
 	c.f.Alphabet = compiler.Alphabet(named)
 	return c, nil
+}
+
+// textSeeds give each text that is written as it is each of the texts.
+func textSeeds(f compare.Func, texts []string) (out []compare.Seed) {
+	for n, p := range f.Params {
+		if p.Kind != suggest.String || n < len(f.Shapes) && f.Shapes[n] != nil {
+			continue
+		}
+		for _, text := range texts {
+			args := make([]rt.Value, len(f.Params))
+			args[n] = rt.NewString(text)
+			out = append(out, compare.Seed{Args: args, From: "a text one version alone names"})
+		}
+	}
+	return out
 }
 
 // own are the functions of runs that the call is of.
@@ -401,8 +440,38 @@ func underMaker(results []compare.Result, run []compared) []compare.Result {
 	return results
 }
 
+// partial is a report while its functions are being run.
+type partial struct {
+	mu     sync.Mutex
+	report compare.Report
+	run    []compared
+	done   []compare.Result
+}
+
+func (p *partial) add(r compare.Result) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.done = append(p.done, r)
+}
+
+// write writes the report of what was run, the rest not compared for why.
+func (p *partial) write(w io.Writer, why string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.done) == 0 {
+		return
+	}
+	out := p.report
+	out.Results = slices.Concat(out.Results, p.done)
+	for _, c := range p.run[len(p.done):] {
+		out.Results = append(out.Results, compare.Result{Key: c.f.Key, Status: compare.NotCompared, Why: why})
+	}
+	out.Results = underMaker(out.Results, p.run)
+	out.Write(w)
+}
+
 // runCompared builds both sides and runs the functions of run on them.
-func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.Options, at func(i, n int, key string)) ([]compare.Result, error) {
+func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.Options, timeout time.Duration, done func(compare.Result), at func(i, n int, key string)) ([]compare.Result, error) {
 	var observed []compiler.Observed
 	var keys []string
 	for _, c := range run {
@@ -411,29 +480,36 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	}
 	newShown := newer.Shown(keys)
 	said := slices.DeleteFunc(older.Shown(keys), func(t string) bool { return !slices.Contains(newShown, t) })
-	looks := compiler.Looks(older, newer)
-	olderRun, err := buildSide(older, observed, said, looks)
+	looks, errs := compiler.Looks(older, newer), compiler.SharedErrors(older, newer)
+	olderRun, err := buildSide(older, observed, said, looks, errs)
 	if err != nil {
 		return nil, err
 	}
 	defer olderRun.Close()
-	newerRun, err := buildSide(newer, observed, said, looks)
+	newerRun, err := buildSide(newer, observed, said, looks, errs)
 	if err != nil {
 		return nil, err
 	}
 	defer newerRun.Close()
 	out := make([]compare.Result, len(run))
+	end := time.Now().Add(timeout)
 	for i, c := range run {
-		at(i, len(run), c.f.Key)
-		out[i] = compare.Run(c.f, olderRun, newerRun, opt)
+		// The first is run whatever the time.
+		if i > 0 && time.Now().After(end) {
+			out[i] = compare.Result{Key: c.f.Key, Status: compare.NotCompared, Why: fmt.Sprintf("the %s of the run were over before it was reached: name it, or give -timeout more", timeout)}
+		} else {
+			at(i, len(run), c.f.Key)
+			out[i] = compare.Run(c.f, olderRun, newerRun, opt)
+		}
+		done(out[i])
 	}
 	at(len(run), len(run), "")
 	return out, nil
 }
 
 // buildSide builds the program of the version v and runs it.
-func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string, looks map[string][]string) (*compiler.Observer, error) {
-	bin, err := v.Build(fns, said, looks)
+func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string, looks map[string][]string, errs compiler.ErrorNames) (*compiler.Observer, error) {
+	bin, err := v.Build(fns, said, looks, errs)
 	if code, ok := errors.AsType[*goreader.InitCode](err); ok {
 		return nil, fmt.Errorf("error: %s (%s) has initialization code that may reach outside the program, so nothing of it is run: %s", code.Pkg, code.At, cmp.Or(code.Why, "what it does is not known"))
 	}
