@@ -83,9 +83,12 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	// can be given as.
 	pointed := map[*gotypes.TypeName]bool{}
 	note := func(fn *gotypes.Func, recv string) {
-		if f := (suggest.Func{Name: fn.Name(), Recv: recv}); !takesWhatIsMade(pkg, fn) {
+		f := suggest.Func{Name: fn.Name(), Recv: recv}
+		if !takesWhatIsMade(pkg, fn) {
 			return
-		} else if effects(&f); f.LeftOut != "" {
+		}
+		effects(&f)
+		if f.LeftOut != "" {
 			return // never called, so it asks for nothing
 		}
 		for v := range fn.Signature().Params().Variables() {

@@ -99,7 +99,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 	var toks []token.Token
 	for tok := range tokens {
 		// After a dot any word is a member's name, `path.match(s)`, and is
-		// laid out as one: it opens no block and is no operator's neighbour.
+		// laid out as one: it opens no block, and is spaced as a name is.
 		if tok.Type.IsKeyword() && previousType(toks, len(toks)) == token.DOT {
 			tok.Type = token.IDENT
 		}
