@@ -80,7 +80,7 @@ func TestTheLengthsATheoremAssumes(t *testing.T) {
 // Where an int is 32 bits, the lengths are below 2^31 as before.
 func TestTheLengthsATheoremAssumesOn386(t *testing.T) {
 	t.Parallel()
-	r := exportGoIn(t, append(os.Environ(), "GOARCH=386"), lengthLib, "fn count(s String) Int\n  ensures true\n{ lib.count(s) }\n")
+	r := exportGoIn(t, append(os.Environ(), "GOOS=linux", "GOARCH=386"), lengthLib, "fn count(s String) Int\n  ensures true\n{ lib.count(s) }\n")
 	if got := theoremOf(t, r.Source, "count_ensures_1"); !strings.Contains(got, "s.length < 2 ^ 31)") {
 		t.Errorf("%s", got)
 	}
