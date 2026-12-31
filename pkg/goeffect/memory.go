@@ -719,7 +719,7 @@ func (s *scan) value(e ast.Expr, t types.Type) {
 		return
 	}
 	s.seen[t] = true
-	walkTypes(t, func(t types.Type) bool {
+	s.in.types.walkValue(t, func(t types.Type) bool {
 		if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
 			return false
 		}

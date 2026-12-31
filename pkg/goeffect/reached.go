@@ -304,7 +304,7 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 		w.stdsSeen = map[types.Type]bool{}
 	}
 	w.stdsSeen[t] = true
-	walkTypes(t, func(t types.Type) bool {
+	w.walkValue(t, func(t types.Type) bool {
 		if _, isFunc := t.(*types.Signature); isFunc {
 			return false // what it gives is a value where it is called
 		}
@@ -317,6 +317,35 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 		}
 		return true
 	})
+}
+
+// walkValue is walkTypes of the type of a value, and of the fields that a struct
+// of the packages embeds: a method of one that is generic, called of the struct,
+// is given a pointer to it where the source names only the struct.
+func (w *walk) walkValue(t types.Type, visit func(types.Type) bool) {
+	seen := map[*types.Named]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		walkTypes(t, func(t types.Type) bool {
+			if !visit(t) {
+				return false
+			}
+			n, ok := types.Unalias(t).(*types.Named)
+			if !ok || seen[n] || w.isStd(n.Obj().Pkg()) {
+				return true
+			}
+			seen[n] = true
+			if st, ok := n.Underlying().(*types.Struct); ok {
+				for f := range st.Fields() {
+					if f.Embedded() {
+						walk(f.Type())
+					}
+				}
+			}
+			return true
+		})
+	}
+	walk(t)
 }
 
 // behind looks at the methods that a call through an interface may be of, where
