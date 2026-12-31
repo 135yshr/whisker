@@ -375,15 +375,24 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		if !pinned && copyOf(filepath.Join(tree, at), now.Module.Path, pkg) {
 			return ""
 		}
-		for _, r := range now.Require {
-			local := slices.ContainsFunc(now.Replace, func(x struct {
-				Old, New struct{ Path, Version string }
-			}) bool {
-				return x.Old.Path == r.Path && x.New.Version == ""
-			})
-			if !local && len(r.Path) > len(module) && under(r.Path, now.Module.Path) && r.Path != now.Module.Path && under(pkg, r.Path) {
-				module = r.Path
+		// The longest path is the module the package is of, also where it has a
+		// directory: a shorter one that is published does not stand in for it.
+		local := false
+		take := func(path string, hasDir bool) {
+			if len(path) >= len(module) && under(path, now.Module.Path) && path != now.Module.Path && under(pkg, path) {
+				module, local = path, hasDir
 			}
+		}
+		for _, r := range now.Require {
+			take(r.Path, false)
+		}
+		for _, r := range now.Replace {
+			if r.New.Version == "" {
+				take(r.Old.Path, true)
+			}
+		}
+		if local {
+			return ""
 		}
 		return module
 	}

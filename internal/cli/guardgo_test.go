@@ -607,3 +607,37 @@ func TestGuardReadsTheCopyOfAModuleBelowTheOwnOne(t *testing.T) {
 		})
 	}
 }
+
+// The module of a package is the longest that matches, so one with a directory is
+// lent with it, though the module around it is published.
+func TestGuardLendsTheDirectoryOfTheLongestModule(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": {
+			"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+			"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+		},
+	}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"private/go.mod": "module example.com/app/sub/lib\n\ngo 1.21\n",
+		"private/l.go":   "package lib\n\nfunc Two() int { return 2 }\n",
+		"main.wsk":       "print(1)\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire (\n\texample.com/app/sub v1.0.0\n\texample.com/app/sub/lib v0.0.0\n)\n\nreplace example.com/app/sub/lib => ./private\n")
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { g.release() }()
+	defer g.letGo()
+	prog, errs := whisker.Parse("import go \"example.com/app/sub/lib\"\n\nprint(lib.two())\n", "main.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if _, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true); err != nil {
+		t.Errorf("the revision was not read with the directory: %v", err)
+	}
+}
