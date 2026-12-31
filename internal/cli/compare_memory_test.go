@@ -182,8 +182,8 @@ import "unsafe"
 // Size reads a number out of a text.
 func Size(s string) int { return *(*int)(unsafe.Add(unsafe.Pointer(&s), unsafe.Sizeof(uintptr(0)))) }
 
-// Peek reads what is after a text.
-func Peek(s string) int { return len(unsafe.String(unsafe.StringData(s), len(s))) }
+// Look reads what is after a text.
+func Look(s string) int { return len(unsafe.String(unsafe.StringData(s), len(s))) }
 
 // Make makes a function of a number.
 func Make(p int) int { q := &p; return (*(*func() int)(unsafe.Pointer(&q)))() }
@@ -208,8 +208,8 @@ func Make(p int) int { q := &p; return (*(*func() int)(unsafe.Pointer(&q)))() }
 	}
 	for _, want := range []string{
 		"Size: differs on 100 of 100 inputs\n",
-		"Peek: same on ",
-		"note: on some inputs the program ended in the newer version alone, which is not counted as a difference, since it may come of memory that unsafe broke: example.com/raw/lib.go:9: Peek uses unsafe\n",
+		"Look: same on ",
+		"note: on some inputs the program ended in the newer version alone, which is not counted as a difference, since it may come of memory that unsafe broke: example.com/raw/lib.go:9: Look uses unsafe\n",
 		"Make: not compared: it may reach outside the program, so it is not run: example.com/raw/lib.go:12: Make reads or writes a function through unsafe\n",
 	} {
 		if !strings.Contains(out, want) {
