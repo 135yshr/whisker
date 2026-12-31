@@ -54,6 +54,9 @@ type Obs struct {
 	Text   string `json:"t,omitempty"`
 	// Steps is how many steps the call made.
 	Steps int64 `json:"s,omitempty"`
+	// Running says that a goroutine the call started was still running after
+	// it, so that what later calls give may depend on it.
+	Running bool `json:"r,omitempty"`
 }
 
 // The sorts of Node.

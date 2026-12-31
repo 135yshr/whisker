@@ -9,8 +9,10 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/runtime/rt"
 	"github.com/135yshr/whisker/runtime/steps"
@@ -61,6 +63,8 @@ func Serve(said []string, targets map[string]Target) {
 	debug.SetMaxStack(rttesting.CallStack)
 	rt.LeaveStackToGo()
 	rttesting.WatchMemory()
+	// A time in the zone of the machine would differ from one to another.
+	time.Local = time.UTC
 	serve(os.Stdin, os.Stdout, said, targets)
 }
 
@@ -103,13 +107,33 @@ func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	}
 	debug.SetMaxStack(stack)
 	steps.Give(given)
+	before := runtime.NumGoroutine()
 	o := call(t, parts[1:], &encoder{said: said, say: asked, path: map[uintptr]bool{}})
+	o.Running = !settled(before)
 	if steps.Spent() {
-		o = Obs{Kind: Slow}
+		o = Obs{Kind: Slow, Running: o.Running}
 	}
 	o.Steps = given - steps.Left()
 	steps.Give(math.MaxInt64 / 2)
 	return bounded(o)
+}
+
+// settling is how long the goroutines a call started have to end after it.
+const settling = 100 * time.Millisecond
+
+// settled waits for them, and reports whether no more run than before.
+func settled(before int) bool {
+	for i, end := 0, time.Now().Add(settling); runtime.NumGoroutine() > before; i++ {
+		if i < 100 {
+			runtime.Gosched()
+			continue
+		}
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(time.Millisecond / 10)
+	}
+	return true
 }
 
 func call(t Target, tokens []string, e *encoder) (o Obs) {
