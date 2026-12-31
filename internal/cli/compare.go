@@ -118,6 +118,7 @@ type comparedSide struct {
 	label   string
 	version *compiler.GoVersion
 	keys    []string
+	seeds   *compiler.Seeds
 }
 
 // compareVersions is `whisker compare`: it runs the functions of two versions
@@ -208,7 +209,7 @@ func readSide(notes io.Writer, src, path, version string) (comparedSide, error) 
 	if err != nil {
 		return comparedSide{}, fmt.Errorf("error: Cannot read %s at %s: %s", path, version, strings.TrimPrefix(err.Error(), "error: "))
 	}
-	side := comparedSide{label: version, version: v, keys: v.Funcs()}
+	side := comparedSide{label: version, version: v, keys: v.Funcs(), seeds: v.Seeds()}
 	if v.Version != "" && v.Version != version {
 		side.label = fmt.Sprintf("%s (%s)", version, v.Version)
 	}
@@ -282,15 +283,20 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 
 	_, _, method := strings.Cut(key, ".")
 	c := compared{observed: call.Observed, f: compare.Func{Key: key, Method: method,
-		Operands: call.Operands, Params: call.Params, Shapes: call.Shapes}}
+		Operands: call.Operands, Params: call.Params, Shapes: call.Shapes, Variadic: call.Variadic}}
 
 	// The code is the same where every part of it is known to be, and built
 	// with the same of everything else.
 	same := older.version.Language == newer.version.Language && slices.Equal(older.version.Others, newer.version.Others)
 	var named rttesting.TrialValues
+	// A function whose own code is the same is not run for what is only called
+	// before or after it, which is compared by itself.
+	own := c.own()
 	for _, k := range c.runs() {
 		x, y := older.version.Function(k), newer.version.Function(k)
-		same = same && x.Source != "" && x.Source == y.Source
+		if slices.Contains(own, k) {
+			same = same && x.Source != "" && x.Source == y.Source
+		}
 		for _, g := range []compiler.GoFunction{x, y} {
 			named.Strings, named.Runes, named.Ints = append(named.Strings, g.Strings...), append(named.Runes, g.Runes...), append(named.Ints, g.Ints...)
 		}
@@ -298,7 +304,10 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	if same {
 		return compared{}, &compare.Result{Key: key, Status: compare.SameCode}
 	}
-	c.f.Keeps = cmp.Or(after.Keeps, before.Keeps)
+	// What a call made first leaves behind is left behind by the whole.
+	for _, k := range c.runs() {
+		c.f.Keeps = cmp.Or(c.f.Keeps, newer.version.Function(k).Keeps, older.version.Function(k).Keeps)
+	}
 	slices.Sort(named.Strings)
 	slices.Sort(named.Runes)
 	slices.Sort(named.Ints)
@@ -307,7 +316,27 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	slices.Sort(literals)
 	c.f.Values = compiler.InputValues(named, slices.Compact(literals))
 	c.f.Values.Wide = true
+	c.f.Seeds = append(older.seeds.For(call, older.label), newer.seeds.For(call, newer.label)...)
+	c.f.Flags = compiler.Flags(older.version, newer.version, key, call)
+	c.f.Alphabet = compiler.Alphabet(named)
 	return c, nil
+}
+
+// own are the functions of runs that the call is of.
+func (c compared) own() []string {
+	out := c.runs()[:0:0]
+	out = append(out, c.observed.Key)
+	for _, m := range c.observed.Makers {
+		if m != "" && !strings.HasPrefix(m, ".") {
+			out = append(out, m)
+		}
+	}
+	for _, u := range c.observed.Uses {
+		if !u.Aside {
+			out = append(out, u.Key)
+		}
+	}
+	return out
 }
 
 // runs are the functions of the package a call of c runs: its own, and those
@@ -319,7 +348,7 @@ func (c compared) runs() []string {
 			out = append(out, m)
 		}
 	}
-	for _, u := range c.observed.Uses {
+	for _, u := range slices.Concat(c.observed.Uses, c.observed.Reads) {
 		out = append(out, u.Key)
 	}
 	return out

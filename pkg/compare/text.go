@@ -28,10 +28,17 @@ func (f Func) written(args []rt.Value) string {
 		}
 		return out
 	}
-	for _, o := range f.Operands {
-		if o.Maker == "" {
+	for i, o := range f.Operands {
+		switch {
+		case o.History:
+			// The calls made on the receiver are written after it.
+			operands[len(operands)-1] += values(1)[0]
+		case f.Variadic && i == len(f.Operands)-1 && o.Maker == "":
+			operands = append(operands, spread(f.shape(next), args[next])...)
+			next++
+		case o.Maker == "":
 			operands = append(operands, values(1)...)
-		} else {
+		default:
 			operands = append(operands, o.Maker+"("+strings.Join(values(o.N), ", ")+")")
 		}
 	}
@@ -41,6 +48,31 @@ func (f Func) written(args []rt.Value) string {
 		name, operands = operands[0]+"."+method, operands[1:]
 	}
 	return name + "(" + strings.Join(operands, ", ") + ")"
+}
+
+// spread are the values of a list given to the parameter that repeats, one by
+// one.
+func spread(s *Shape, v rt.Value) []string {
+	tag, _ := untagged(v)
+	list, ok := v.(*rt.List)
+	switch {
+	case tag == recipeNil:
+		return nil
+	case !ok:
+		if s != nil {
+			return []string{s.written(v) + "..."}
+		}
+		return []string{rttesting.Shown(v) + "..."}
+	}
+	out := make([]string, len(list.Items))
+	for i, item := range list.Items {
+		if s != nil && s.Elem != nil {
+			out[i] = s.Elem.written(item)
+		} else {
+			out[i] = rttesting.Shown(item)
+		}
+	}
+	return out
 }
 
 // maxShown is how many bytes of what a call did are shown.
@@ -93,11 +125,26 @@ func leaving(o observe.Obs, typed bool) string {
 	if len(o.After) == 0 {
 		return ""
 	}
-	parts := make([]string, len(o.After))
-	for i, n := range o.After {
-		parts[i] = node(n, typed)
+	// What methods called afterwards give comes first, each after its name.
+	var read, left []string
+	for _, n := range o.After {
+		switch {
+		case n.Of != "":
+			read = append(read, n.Of+"() gives "+node(n, typed))
+		case len(read) > 0 && len(left) == 0 && n.More:
+			read = append(read, node(n, typed))
+		default:
+			left = append(left, node(n, typed))
+		}
 	}
-	return ", leaving what it was given as " + strings.Join(parts, ", ")
+	var out string
+	if len(read) > 0 {
+		out = ", after which " + strings.Join(read, ", ")
+	}
+	if len(left) > 0 {
+		out += ", leaving what it was given as " + strings.Join(left, ", ")
+	}
+	return out
 }
 
 // address is an address as fmt writes one.

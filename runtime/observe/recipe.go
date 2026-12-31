@@ -328,21 +328,7 @@ func (b *builder) made(r recipe, t reflect.Type) reflect.Value {
 		return b.fail(Broken, "no function "+text(r, 0), t)
 	}
 	fn := reflect.ValueOf(maker)
-	ft := fn.Type()
-	var in []reflect.Value
-	args := r.items[1:]
-	for i := range ft.NumIn() {
-		pt := ft.In(i)
-		if pt == contextType {
-			in = append(in, reflect.ValueOf(context.Background()))
-			continue
-		}
-		if len(args) == 0 {
-			break
-		}
-		in = append(in, b.build(args[0], pt))
-		args = args[1:]
-	}
+	in := b.arguments(fn.Type(), nil, r.items[1:])
 	if b.why != nil {
 		return reflect.Zero(t)
 	}
@@ -351,6 +337,53 @@ func (b *builder) made(r recipe, t reflect.Type) reflect.Value {
 		return b.fail(Unmade, "error", t)
 	}
 	return b.fit(out[0], t)
+}
+
+// arguments are what a function of type ft is given: first, and then what args
+// make, a context being the background one.
+func (b *builder) arguments(ft reflect.Type, first []reflect.Value, args []recipe) []reflect.Value {
+	in := first
+	for i := len(first); i < ft.NumIn(); i++ {
+		pt := ft.In(i)
+		if pt == contextType {
+			in = append(in, reflect.ValueOf(context.Background()))
+			continue
+		}
+		if len(args) == 0 {
+			break // the one that repeats
+		}
+		in = append(in, b.build(args[0], pt))
+		args = args[1:]
+	}
+	return in
+}
+
+// history makes the calls token lists on recv, or says how that failed. What a
+// call gives is left alone, an error too.
+func history(token string, recv reflect.Value, makers map[string]any) (why *Obs) {
+	calls, rest, err := parseRecipe(token)
+	if err != nil || rest != "" || !calls.list {
+		return &Obs{Kind: Broken, Text: errRecipe.Error()}
+	}
+	b := &builder{makers: makers}
+	defer func() {
+		if recover() != nil {
+			why = &Obs{Kind: Unmade, Text: "panic"}
+		}
+	}()
+	for _, c := range calls.items {
+		method, ok := makers[text(c, 0)]
+		if !ok || len(c.items) == 0 {
+			return &Obs{Kind: Broken, Text: "no method " + text(c, 0)}
+		}
+		fn := reflect.ValueOf(method)
+		in := b.arguments(fn.Type(), []reflect.Value{recv}, c.items[1:])
+		if b.why != nil {
+			return b.why
+		}
+		fn.Call(in)
+	}
+	return nil
 }
 
 // decides is a function of type t with no side effects: what it gives is told

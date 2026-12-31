@@ -106,4 +106,8 @@ type Node struct {
 	// that a zero is -0: neither is counted as a difference.
 	Empty    bool `json:"e,omitempty"`
 	Negative bool `json:"m,omitempty"`
+	// Of names the method that was called afterwards and gave this, and More
+	// says that the same method gave it as the one before.
+	Of   string `json:"o,omitempty"`
+	More bool   `json:"r,omitempty"`
 }

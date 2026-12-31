@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -45,6 +46,9 @@ func (e *encoder) encode(v reflect.Value) Node {
 	if e.depth > maxDepth || e.nodes > maxNodes {
 		return Node{Kind: Opaque, Type: v.Type().String()}
 	}
+	if text, ok := stdText(v); ok {
+		return Node{Value: text, Type: v.Type().String()}
+	}
 	switch v.Kind() {
 	case reflect.Bool:
 		return Node{Value: strconv.FormatBool(v.Bool())}
@@ -75,7 +79,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 		if v.IsNil() {
 			return Node{Kind: Nil}
 		}
-		if t := v.Type().Elem(); t.Kind() == reflect.Struct && holdsAll(t) {
+		if t := v.Type().Elem(); t.Kind() == reflect.Struct && holdsAll(t) && !hasText(t) {
 			return e.held(v)
 		}
 		p := v.Pointer()
@@ -157,6 +161,42 @@ func (e *encoder) encode(v reflect.Value) Node {
 		return out
 	}
 	return Node{Kind: Opaque, Type: v.Type().String()}
+}
+
+// hasText reports whether a value of the type t of the standard library is
+// shown and compared by what its String says, which has no side effect and
+// tells what it holds.
+func hasText(t reflect.Type) bool {
+	switch t.PkgPath() + "." + t.Name() {
+	case "time.Time", "time.Location", "math/big.Int", "math/big.Float", "math/big.Rat", "net/url.Userinfo",
+		"regexp.Regexp", "net/netip.Addr", "net/netip.AddrPort", "net/netip.Prefix":
+		return true
+	}
+	return false
+}
+
+// stdText is what v says, where it is such a value.
+func stdText(v reflect.Value) (text string, ok bool) {
+	t := v.Type()
+	if t.Kind() != reflect.Struct || !hasText(t) || !v.CanInterface() {
+		return "", false
+	}
+	defer func() {
+		if recover() != nil {
+			text, ok = "", false
+		}
+	}()
+	// A method on the pointer may be the String.
+	at := reflect.New(t)
+	at.Elem().Set(v)
+	switch x := at.Interface().(type) {
+	case *time.Time:
+		// Without the reading of the clock, which differs from run to run.
+		return "time " + x.Round(0).String(), true
+	case fmt.Stringer:
+		return t.String() + " " + strconv.Quote(x.String()), true
+	}
+	return "", false
 }
 
 // holdsAll reports whether a struct of type t has fields and none is exported.

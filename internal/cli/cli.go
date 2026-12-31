@@ -771,10 +771,12 @@ each way they do. No contract is written and z3 is not needed. Use it before
 upgrading a dependency. Nothing is proved: inputs that show no difference do not
 say that there is none.
 
-Only a function whose parameters can be made, by their types, and that is judged
-to have no side effects in both versions is run; the report names what could not
-be made, or what was seen. A function whose code is the same
-in both is not run. A method is named by its type and name, as Version.LessThan.
+Only a function whose parameters can be made, by their types, and whose side
+effects are judged to stay in the memory of the program in both versions is run;
+the report names what could not be made, or what was seen. A function whose code
+is the same in both is not run. A method is named by its type and name, as
+Version.LessThan. The module's own tests and README are read, never run, for
+what to give a function, and an input taken from them says so.
 
 Flags:
   -seed n          Make other inputs, the same ones each time for one seed

@@ -79,8 +79,8 @@ func (r Report) write(w io.Writer, x Result) {
 		fmt.Fprintf(w, "%s: differs on %d of %s%s\n", x.Key, x.Differing, inputs(x.Compared), undecided)
 		for _, k := range x.Kinds {
 			fmt.Fprintf(w, "  %s, on %d:\n", r.way(k), k.Count)
-			for _, e := range append([]Example{{k.Call, k.OldGave, k.NewGave}}, k.More...) {
-				fmt.Fprintf(w, "    %s\n      %s: %s\n      %s: %s\n", e.Call, r.Old, e.OldGave, r.New, e.NewGave)
+			for _, e := range append([]Example{{k.Call, k.OldGave, k.NewGave, k.From}}, k.More...) {
+				fmt.Fprintf(w, "    %s%s\n      %s: %s\n      %s: %s\n", e.Call, origin(e.From), r.Old, e.OldGave, r.New, e.NewGave)
 			}
 		}
 		if x.MoreKinds > 0 {
@@ -94,7 +94,7 @@ func (r Report) write(w io.Writer, x Result) {
 		} else {
 			fmt.Fprintf(w, "  only after earlier calls, on %d more:\n", x.Carried.Count)
 		}
-		fmt.Fprintf(w, "    %s\n      %s: %s\n      %s: %s\n", k.Call, r.Old, k.OldGave, r.New, k.NewGave)
+		fmt.Fprintf(w, "    %s%s\n      %s: %s\n      %s: %s\n", k.Call, origin(k.From), r.Old, k.OldGave, r.New, k.NewGave)
 		if x.Keeps != "" {
 			fmt.Fprintf(w, "  what lasts from one call to the next: %s\n", x.Keeps)
 		}
@@ -105,6 +105,14 @@ func (r Report) write(w io.Writer, x Result) {
 	for _, n := range x.Notes {
 		fmt.Fprintf(w, "  note: %s\n", n)
 	}
+}
+
+// origin says after a call where its input is from.
+func origin(from string) string {
+	if from == "" {
+		return ""
+	}
+	return "    [" + from + "]"
 }
 
 func inputs(n int) string {

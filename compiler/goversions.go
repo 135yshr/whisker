@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,7 +133,7 @@ func (v *GoVersion) Function(key string) GoFunction {
 	if fn == nil {
 		return out
 	}
-	out.Signature = gotypes.TypeString(fn.Type(), func(p *gotypes.Package) string { return p.Path() })
+	out.Signature = signatureOf(fn)
 	within, j, effect := v.g.reach(v.Package.Path, key)
 	switch {
 	case !within:
@@ -141,6 +142,54 @@ func (v *GoVersion) Function(key string) GoFunction {
 		out.Keeps = effect.Error()
 	}
 	out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
+	return out
+}
+
+// signatureOf is the types of what fn takes and gives, without the names of its
+// parameters and results, and with its type parameters named by their place:
+// two that are written so alike are called alike.
+func signatureOf(fn *gotypes.Func) string {
+	sig := fn.Signature()
+	path := func(p *gotypes.Package) string { return p.Path() }
+	var names []string
+	var params strings.Builder
+	for _, list := range []*gotypes.TypeParamList{sig.RecvTypeParams(), sig.TypeParams()} {
+		for tp := range list.TypeParams() {
+			names = append(names, tp.Obj().Name())
+			params.WriteString(" $" + strconv.Itoa(len(names)-1) + " " + gotypes.TypeString(tp.Constraint(), path) + ";")
+		}
+	}
+	list := func(vars *gotypes.Tuple, repeats bool) []string {
+		var out []string
+		for v := range vars.Variables() {
+			out = append(out, gotypes.TypeString(v.Type(), path))
+		}
+		if repeats {
+			out[len(out)-1] = "..." + strings.TrimPrefix(out[len(out)-1], "[]")
+		}
+		return out
+	}
+	out := "func(" + strings.Join(list(sig.Params(), sig.Variadic()), ", ") + ")"
+	switch results := list(sig.Results(), false); len(results) {
+	case 0:
+	case 1:
+		out += " " + results[0]
+	default:
+		out += " (" + strings.Join(results, ", ") + ")"
+	}
+	if recv := sig.Recv(); recv != nil {
+		if _, pointer := gotypes.Unalias(recv.Type()).(*gotypes.Pointer); pointer {
+			out = "(*) " + out
+		}
+	}
+	if len(names) == 0 {
+		return out
+	}
+	out = "[" + params.String() + "] " + out
+	for i, name := range names {
+		word := regexp.MustCompile(`(^|[^\w./$])` + regexp.QuoteMeta(name) + `\b`)
+		out = word.ReplaceAllString(out, "${1}$$"+strconv.Itoa(i))
+	}
 	return out
 }
 
@@ -178,11 +227,22 @@ type Observed struct {
 	Recipe []bool
 	// Uses are the functions its recipes name.
 	Uses []Used
+	// History is the place of the operand that is calls made on the receiver
+	// first, and 0 where there is none.
+	History int
+	// Reads are the methods that are called afterwards on the receiver of a
+	// method that gives nothing.
+	Reads []Used
 }
 
 // Used is a function a recipe names: the name it goes by there, the Go that
 // names it, and its key.
-type Used struct{ Name, Expr, Key string }
+type Used struct {
+	Name, Expr, Key string
+	// Aside is a function that is called only before or after the one that is
+	// compared, on its receiver.
+	Aside bool
+}
 
 // observer writes the program that calls fns.
 func (v *GoVersion) observer(fns []Observed, said []string) string {
@@ -193,6 +253,8 @@ func (v *GoVersion) observer(fns []Observed, said []string) string {
 		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
 			switch {
+			case f.History > 0 && i == f.History:
+				b.WriteString("{History: true},")
 			case f.Recipe[i]:
 				b.WriteString("{Recipe: true},")
 			case maker == "":
@@ -206,6 +268,13 @@ func (v *GoVersion) observer(fns []Observed, said []string) string {
 			b.WriteString(", Makers: map[string]any{")
 			for _, u := range f.Uses {
 				fmt.Fprintf(&b, "%q: %s,", u.Name, u.Expr)
+			}
+			b.WriteString("}")
+		}
+		if len(f.Reads) > 0 {
+			b.WriteString(", Reads: []observe.Read{")
+			for _, u := range f.Reads {
+				fmt.Fprintf(&b, "{%q, %s},", u.Name, u.Expr)
 			}
 			b.WriteString("}")
 		}

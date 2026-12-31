@@ -4,9 +4,11 @@
 package compare
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/suggest"
@@ -28,6 +30,8 @@ type Side interface {
 type Operand struct {
 	Maker string
 	N     int
+	// History says that the value is calls made on the receiver first.
+	History bool
 }
 
 // Func is a function both sides have, as it is called.
@@ -44,6 +48,14 @@ type Func struct {
 	Shapes []*Shape
 	// Values are what inputs are built on.
 	Values rttesting.TrialValues
+	// Seeds are what the module calls it with, Flags, where it is not nil, the
+	// constants each number parameter may be, and Alphabet the characters the
+	// code compares with.
+	Seeds    []Seed
+	Flags    [][]int64
+	Alphabet []string
+	// Variadic says that the last operand is the one that repeats.
+	Variadic bool
 	// Keeps is what it may leave in the memory of the program for a later call,
 	// and where, and "" where it is known to leave nothing.
 	Keeps string
@@ -111,6 +123,8 @@ type Kind struct {
 	// side did.
 	Call             string
 	OldGave, NewGave string
+	// From is where the input comes from, and "" for a generated one.
+	From string
 	// More are further inputs that differ this way.
 	More []Example
 }
@@ -119,6 +133,7 @@ type Kind struct {
 type Example struct {
 	Call             string
 	OldGave, NewGave string
+	From             string
 }
 
 const (
@@ -135,7 +150,43 @@ const (
 	attempts = 10
 )
 
-type kindKey struct{ older, newer string }
+// kindKey tells the ways of differing apart: how each side ends, and what
+// sort of thing it gives where they differ.
+type kindKey struct{ older, newer, shape string }
+
+// shapeOf is the sort of the difference between a and b.
+func shapeOf(a, b observe.Obs) string {
+	if a.Kind != observe.OK || b.Kind != observe.OK {
+		return ""
+	}
+	sort := func(n observe.Node) string {
+		switch {
+		case n.Kind == observe.Nil:
+			return "nil"
+		case n.Kind == observe.List || n.Kind == observe.Map:
+			return n.Kind + strconv.Itoa(min(len(n.Parts), 2))
+		case n.Kind != observe.Scalar:
+			return n.Kind
+		case n.Value == "true" || n.Value == "false" || n.Value == "0" || n.Value == `""`:
+			return n.Value
+		case strings.HasPrefix(n.Value, `"`):
+			return "text"
+		case strings.HasPrefix(n.Value, "-"):
+			return "negative"
+		}
+		return "number"
+	}
+	for _, both := range [][2][]observe.Node{{a.Values, b.Values}, {a.After, b.After}} {
+		for i := range min(len(both[0]), len(both[1])) {
+			x, _ := json.Marshal(both[0][i])
+			y, _ := json.Marshal(both[1][i])
+			if !bytes.Equal(x, y) {
+				return strconv.Itoa(i) + " " + sort(both[0][i]) + " " + sort(both[1][i])
+			}
+		}
+	}
+	return ""
+}
 
 type found struct {
 	count int
@@ -147,6 +198,10 @@ type found struct {
 	first [][]rt.Value
 	// more are other inputs of the kind, the first found.
 	more [][]rt.Value
+	// from is where args come from, and firstFrom and moreFrom where those of
+	// first and more do.
+	from                string
+	firstFrom, moreFrom []string
 }
 
 type past struct {
@@ -185,8 +240,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	ended, stopped, broken := 0, 0, ""
 	// An input no value could be made of on either side is not one of those
 	// asked for.
+	mix := &mixer{f: f, in: in, r: rttesting.NewRand(opt.Seed + 1)}
 	for run, made := 0, 0; run < count && made < count*attempts && ended < maxEnded && stopped < maxStopped; made++ {
-		args := in.Next()
+		args, from := mix.input()
 		if !f.fits(args) {
 			continue
 		}
@@ -221,20 +277,20 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		case differs:
 			out.Compared++
 			out.Differing++
-			key := kindKey{a.Kind, b.Kind}
+			key := kindKey{a.Kind, b.Kind, shapeOf(a, b)}
 			size := len(f.written(args))
 			if at := kinds[key]; at == nil {
-				kinds[key] = &found{count: 1, args: args, size: size, older: a, newer: b, first: [][]rt.Value{args}}
+				kinds[key] = &found{count: 1, args: args, size: size, older: a, newer: b, from: from, first: [][]rt.Value{args}, firstFrom: []string{from}}
 			} else {
 				at.count++
 				if len(at.first) < maxAlone {
-					at.first = append(at.first, args)
+					at.first, at.firstFrom = append(at.first, args), append(at.firstFrom, from)
 				}
 				if len(at.more) < opt.Show-1 {
-					at.more = append(at.more, args)
+					at.more, at.moreFrom = append(at.more, args), append(at.moreFrom, from)
 				}
 				if size < at.size {
-					at.args, at.size, at.older, at.newer = args, size, a, b
+					at.args, at.size, at.older, at.newer, at.from = args, size, a, b, from
 				}
 			}
 		}
@@ -378,8 +434,20 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		if d := kinds[y].count - kinds[x].count; d != 0 {
 			return d
 		}
-		return strings.Compare(x.older+" "+x.newer, y.older+" "+y.newer)
+		return strings.Compare(x.older+" "+x.newer+" "+x.shape, y.older+" "+y.newer+" "+y.shape)
 	})
+	// One of each way of ending comes before a second of one.
+	seen := map[[2]string]bool{}
+	var firsts, rest []kindKey
+	for _, k := range keys {
+		if ways := [2]string{k.older, k.newer}; seen[ways] {
+			rest = append(rest, k)
+		} else {
+			seen[ways] = true
+			firsts = append(firsts, k)
+		}
+	}
+	keys = slices.Concat(firsts, rest)
 	for n, key := range keys {
 		if len(out) == maxKinds {
 			return out, len(keys) - n, carried
@@ -387,19 +455,19 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
 			verdict, _ := judge(a, b)
-			return verdict == differs && a.Kind == key.older && b.Kind == key.newer
+			return verdict == differs && a.Kind == key.older && b.Kind == key.newer && shapeOf(a, b) == key.shape
 		}
 		at := kinds[key]
-		start := at.args
+		start, from := at.args, at.from
 		_, _, ok := c.alone(key, start, 1)
 		for i := 0; !ok && i < len(at.first); i++ {
-			start = at.first[i]
+			start, from = at.first[i], at.firstFrom[i]
 			_, _, ok = c.alone(key, start, 1)
 		}
 		if !ok {
 			if carried == nil {
 				oldGave, newGave := given(at.older, at.newer)
-				carried = &Carried{Example: Kind{Old: key.older, New: key.newer, Call: c.f.written(at.args), OldGave: oldGave, NewGave: newGave}}
+				carried = &Carried{Example: Kind{Old: key.older, New: key.newer, Call: c.f.written(at.args), OldGave: oldGave, NewGave: newGave, From: at.from}}
 			}
 			carried.Count += at.count
 			continue
@@ -430,12 +498,15 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 			}
 		}
 		oldGave, newGave := given(a, b)
-		k := Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave}
-		for _, args := range at.more {
+		k := Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave, From: from}
+		if from != "" && c.f.written(start) != k.Call {
+			k.From = "made smaller, " + from
+		}
+		for i, args := range at.more {
 			a, b, ok := c.alone(key, args, times)
 			if call := c.f.written(args); ok && call != k.Call {
 				oldGave, newGave := given(a, b)
-				k.More = append(k.More, Example{call, oldGave, newGave})
+				k.More = append(k.More, Example{call, oldGave, newGave, at.moreFrom[i]})
 			}
 		}
 		out = append(out, k)

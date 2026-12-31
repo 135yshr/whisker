@@ -33,6 +33,15 @@ type Target struct {
 	Operands []Operand
 	// Makers are the functions a recipe names, by the names it gives them.
 	Makers map[string]any
+	// Reads are methods of what a method with no result is called on, which
+	// take nothing and give what is there to see afterwards.
+	Reads []Read
+}
+
+// Read is one of them, and its name.
+type Read struct {
+	Name string
+	Fn   any
 }
 
 // Operand is what one parameter is given.
@@ -45,6 +54,9 @@ type Operand struct {
 	// Recipe says that the value is written as a recipe, which may name a
 	// function of the Target's Makers.
 	Recipe bool
+	// History says that the value is a recipe of calls that are made on the
+	// receiver before the call, each naming a function of the Target's Makers.
+	History bool
 }
 
 // values is how many values a call of t is written with.
@@ -183,13 +195,24 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		}
 		in = append(in, v)
 		operands = append(operands, v)
+		if len(rest) > 0 && rest[0].History {
+			if why := history(tokens[0], v, t.Makers); why != nil {
+				return *why
+			}
+			rest, tokens = rest[1:], tokens[1:]
+		}
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			o = Obs{Kind: Panicked, Text: panicText(r)}
 		}
 	}()
-	results := fn.Call(in)
+	var results []reflect.Value
+	if ft.IsVariadic() && len(in) == ft.NumIn() {
+		results = fn.CallSlice(in)
+	} else {
+		results = fn.Call(in)
+	}
 	o = Obs{Kind: OK}
 	// Only error itself is the error of a call: a value of a type that has the
 	// method is a result like any other.
@@ -210,6 +233,9 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	// given: that is its result.
 	if len(results) == 0 {
 		results = operands
+		for _, read := range t.Reads {
+			o.After = append(o.After, e.read(read, operands[0])...)
+		}
 	} else {
 		for _, v := range operands {
 			if mayChange(v) {
@@ -221,6 +247,25 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		o.Values = append(o.Values, e.encode(r))
 	}
 	return o
+}
+
+// read is what the method read of recv gives once the call was made, and that
+// it panics where it does.
+func (e *encoder) read(read Read, recv reflect.Value) (out []Node) {
+	defer func() {
+		if recover() != nil {
+			out = []Node{{Value: "a panic", Of: read.Name}}
+		}
+	}()
+	for i, v := range reflect.ValueOf(read.Fn).Call([]reflect.Value{recv}) {
+		out = append(out, e.encode(v))
+		if i == 0 {
+			out[0].Of = read.Name
+		} else {
+			out[i].More = true
+		}
+	}
+	return out
 }
 
 // mayChange reports whether a call may change what v leads to.

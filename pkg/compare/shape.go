@@ -32,6 +32,22 @@ const (
 	recipeContext  = "context"
 )
 
+// The words a seed's recipe is headed by.
+const (
+	RecipeNil    = recipeNil
+	RecipeStruct = recipeStruct
+	RecipeMade   = recipeMade
+	RecipeAny    = recipeAny
+	RecipeTime   = recipeTime
+	RecipeURL    = recipeURL
+	RecipeRegexp = recipeRegexp
+	RecipeReader = recipeReader
+	RecipeError  = recipeError
+)
+
+// Recipe is a recipe headed by the word tag.
+func Recipe(tag string, rest ...rt.Value) rt.Value { return tagged(tag, rest...) }
+
 // ShapeKind is the sort of value a Shape makes.
 type ShapeKind int
 
@@ -60,6 +76,9 @@ const (
 	ShapeError
 	ShapeStringer
 	ShapeContext
+	// ShapeHistory is a few calls of the methods in Makers, made on a receiver
+	// before the call of the function.
+	ShapeHistory
 )
 
 // Shape is what a value of a Go type is made as.
@@ -284,6 +303,20 @@ func (m *making) draw(s *Shape, r *rand.Rand, i int) rt.Value {
 		return tagged(recipeStringer, m.string(r))
 	case ShapeContext:
 		return tagged(recipeContext)
+	case ShapeHistory:
+		// Most receivers are as they are made.
+		var calls []rt.Value
+		if i > 1 && r.IntN(2) == 0 {
+			for range 1 + r.IntN(3) {
+				method := s.Makers[r.IntN(len(s.Makers))]
+				rest := []rt.Value{rt.NewString(method.Name)}
+				for _, p := range method.Params {
+					rest = append(rest, m.draw(p, r, part(r)))
+				}
+				calls = append(calls, tagged(recipeMade, rest...))
+			}
+		}
+		return rt.NewList(calls...)
 	}
 	return tagged(recipeNil)
 }
@@ -416,6 +449,27 @@ func (m *making) shrink(s *Shape, v rt.Value) []rt.Value {
 		}
 	case ShapeAny:
 		out = append(out, tagged(recipeNil))
+	case ShapeHistory:
+		list, ok := v.(*rt.List)
+		if !ok {
+			return nil
+		}
+		if len(list.Items) > 0 {
+			out = append(out, rt.NewList())
+		}
+		for n, call := range list.Items {
+			out = append(out, rt.NewList(slices.Delete(slices.Clone(list.Items), n, n+1)...))
+			_, of := untagged(call)
+			method, ok := s.maker(of)
+			if !ok {
+				continue
+			}
+			each(of[1:], func(i int) *Shape { return method.Params[i] }, func(args []rt.Value) rt.Value {
+				calls := slices.Clone(list.Items)
+				calls[n] = tagged(recipeMade, append([]rt.Value{of[0]}, args...)...)
+				return rt.NewList(calls...)
+			})
+		}
 	case ShapeReader, ShapeError, ShapeStringer, ShapeURL:
 		if len(rest) == 1 {
 			for _, c := range m.text.Shrink(rest[0]) {
@@ -530,6 +584,17 @@ func (s *Shape) written(v rt.Value) string {
 		return "stringer(" + text() + ")"
 	case ShapeContext:
 		return "context.Background()"
+	case ShapeHistory:
+		out := ""
+		if list, ok := v.(*rt.List); ok {
+			for _, call := range list.Items {
+				_, rest := untagged(call)
+				if method, ok := s.maker(rest); ok {
+					out += method.Name + "(" + all(rest[1:], func(n int) *Shape { return method.Params[n] }) + ")"
+				}
+			}
+		}
+		return out
 	}
 	return rttesting.Shown(v)
 }

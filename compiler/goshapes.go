@@ -32,6 +32,11 @@ type GoCall struct {
 	Params   []suggest.Type
 	Shapes   []*compare.Shape
 	Operands []compare.Operand
+	// Args says of each of Params which of the Go parameters it is for, -1 for
+	// one of the receiver and -2 for one of no parameter.
+	Args []int
+	// Variadic says that the last operand is the parameter that repeats.
+	Variadic bool
 	// Observed is what the program that calls it is written from.
 	Observed Observed
 }
@@ -132,20 +137,40 @@ func Plan(older, newer *GoVersion, key string) (call GoCall, why string) {
 		}
 	}
 
+	// whose marks the values added since from as for the parameter arg.
+	whose := func(from, arg int) {
+		for range len(out.Params) - from {
+			out.Args = append(out.Args, arg)
+		}
+	}
 	if recv != nil {
 		if why := p.operand(&out, recv, true); why != "" {
 			return out, "the receiver cannot be made: " + why
+		}
+		whose(0, -1)
+		from := len(out.Params)
+		p.history(&out, recv.(*gotypes.Named), targs)
+		whose(from, -2)
+		if sig.Results().Len() == 0 {
+			p.reads(&out, recv.(*gotypes.Named), targs, method)
 		}
 	}
 	params := sig.Params()
 	for i := range params.Len() {
 		v := params.At(i)
-		// The one that repeats is given nothing, and a context is always the
-		// background one.
-		if isContext(v.Type()) || sig.Variadic() && i == params.Len()-1 {
+		// A context is always the background one.
+		if isContext(v.Type()) {
 			continue
 		}
-		if why := p.operand(&out, v.Type(), false); why != "" {
+		from, repeats := len(out.Params), sig.Variadic() && i == params.Len()-1
+		why := p.operand(&out, v.Type(), false)
+		whose(from, i)
+		if repeats {
+			// One that no value is made for is given none.
+			out.Variadic = why == ""
+			continue
+		}
+		if why != "" {
 			arg := fmt.Sprintf("argument %d", i+1)
 			if v.Name() != "" && v.Name() != "_" {
 				arg += " (" + v.Name() + " " + p.shown(v.Type()) + ")"
@@ -222,6 +247,121 @@ func (p *planner) operand(out *GoCall, t gotypes.Type, receiver bool) string {
 	out.Observed.Recipe = append(out.Observed.Recipe, true)
 	add(suggest.Type{}, shape)
 	return ""
+}
+
+// maxHistory is how many methods the calls made first on a receiver are of, and
+// maxReads how many are called afterwards.
+const maxHistory, maxReads = 6, 6
+
+// methods are the exported methods of n that both versions have alike and may
+// call.
+func (p *planner) methods(n *gotypes.Named) (out []*gotypes.Func) {
+	if n.Obj().Pkg() != p.older.types || gotypes.IsInterface(n) {
+		return nil
+	}
+	for m := range gotypes.NewMethodSet(gotypes.NewPointer(n)).Methods() {
+		fn, ok := m.Obj().(*gotypes.Func)
+		if !ok || !fn.Exported() {
+			continue
+		}
+		if p.callable(n.Obj().Name()+"."+fn.Name()) == "" {
+			out = append(out, fn)
+		}
+	}
+	return out
+}
+
+// history adds the calls of methods that may be made on the receiver first:
+// those of a pointer to it, which may change it, the ones that give nothing or
+// the receiver before the others.
+func (p *planner) history(out *GoCall, n *gotypes.Named, targs []gotypes.Type) {
+	type method struct {
+		maker compare.Maker
+		used  Used
+		uses  map[string]Used
+		rank  int
+	}
+	var all []method
+	for _, fn := range p.methods(n) {
+		sig := fn.Signature()
+		if _, pointer := gotypes.Unalias(sig.Recv().Type()).(*gotypes.Pointer); !pointer {
+			continue
+		}
+		used := p.used
+		p.used = map[string]Used{}
+		m := method{maker: compare.Maker{Name: "." + fn.Name()}, rank: 2}
+		usable := true
+		params := sig.Params()
+		for i := range params.Len() {
+			t := params.At(i).Type()
+			if isContext(t) || sig.Variadic() && i == params.Len()-1 {
+				continue
+			}
+			shape, _ := p.shape(t, 2)
+			if shape == nil {
+				usable = false
+				break
+			}
+			m.maker.Params = append(m.maker.Params, shape)
+		}
+		m.uses, p.used = p.used, used
+		if !usable {
+			continue
+		}
+		switch results := sig.Results(); {
+		case results.Len() == 0:
+			m.rank = 0
+		case gotypes.Identical(results.At(0).Type(), sig.Recv().Type()):
+			m.rank = 1
+		case len(m.maker.Params) == 0:
+			continue // it most likely only reads
+		}
+		expr := "(*lib." + n.Obj().Name()
+		if len(targs) > 0 {
+			expr += typeArgs(targs)
+		}
+		m.used = Used{Name: m.maker.Name, Expr: expr + ")." + fn.Name(), Key: n.Obj().Name() + "." + fn.Name()}
+		all = append(all, m)
+	}
+	if len(all) == 0 {
+		return
+	}
+	slices.SortStableFunc(all, func(a, b method) int { return cmp.Compare(a.rank, b.rank) })
+	shape := &compare.Shape{Kind: compare.ShapeHistory}
+	for _, m := range all[:min(len(all), maxHistory)] {
+		shape.Makers = append(shape.Makers, m.maker)
+		m.used.Aside = true
+		p.used[m.used.Name] = m.used
+		for name, u := range m.uses {
+			if _, ok := p.used[name]; !ok {
+				u.Aside = true
+				p.used[name] = u
+			}
+		}
+	}
+	out.Observed.History = len(out.Operands)
+	out.Operands = append(out.Operands, compare.Operand{History: true})
+	out.Observed.Makers = append(out.Observed.Makers, "")
+	out.Observed.MakerValues = append(out.Observed.MakerValues, 0)
+	out.Observed.Recipe = append(out.Observed.Recipe, false)
+	out.Params = append(out.Params, suggest.Type{})
+	out.Shapes = append(out.Shapes, shape)
+}
+
+// reads adds the methods that show afterwards what a method that gives nothing
+// did: those that take nothing and give something.
+func (p *planner) reads(out *GoCall, n *gotypes.Named, targs []gotypes.Type, not string) {
+	for _, fn := range p.methods(n) {
+		sig := fn.Signature()
+		if fn.Name() == not || sig.Params().Len() > 0 || sig.Results().Len() == 0 || len(out.Observed.Reads) == maxReads {
+			continue
+		}
+		expr := "(*lib." + n.Obj().Name()
+		if len(targs) > 0 {
+			expr += typeArgs(targs)
+		}
+		out.Observed.Reads = append(out.Observed.Reads, Used{Name: fn.Name(), Expr: expr + ")." + fn.Name(), Key: n.Obj().Name() + "." + fn.Name()})
+	}
 }
 
 // onlyMaker is the one function of s, where it can be named as the maker of an

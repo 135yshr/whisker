@@ -182,7 +182,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		"v1.1.0 did not end within 20000000 steps where v1.0.0 returns, on ",
 		"Count(7)",
 		"Say: differs: it may reach outside the program in v1.1.0 alone, so it is not run: example.com/lib/lib.go:49: Say prints\n",
-		"Width: not compared: its type changed, from func(n int) int to func(s string) int\n",
+		"Width: not compared: its type changed, from func(int) int to func(string) int\n",
 		"the field Size of lib.Item is in the newer one alone, and is not compared",
 		"MakeItem: same on 500 inputs\n",
 		`NewName("`,
