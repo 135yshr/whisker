@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -290,5 +291,23 @@ func TestTheTextOfALargeHeldValueEnds(t *testing.T) {
 				t.Errorf("%s: %s and then %s", name, a, b)
 			}
 		}
+	}
+}
+
+type listing struct{ items []int }
+
+func (*listing) Do() {}
+
+// A slice read as another goroutine puts another in its place may have the length
+// of one and the memory of the other, and reading it panics: the value is shown by
+// its type. Here it has a length and no memory.
+func TestAHeldValueWhoseReadingPanicsIsShownByItsType(t *testing.T) {
+	t.Parallel()
+	torn := struct {
+		p        unsafe.Pointer
+		len, cap int
+	}{nil, 3, 3}
+	if got := text(&listing{*(*[]int)(unsafe.Pointer(&torn))}); got != "<*rt_test.listing>" {
+		t.Errorf("shown as %s", got)
 	}
 }

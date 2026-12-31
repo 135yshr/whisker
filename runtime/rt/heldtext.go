@@ -74,8 +74,15 @@ func HeldDigest(v *Opaque) string {
 
 // digested is the type of v and a digest of what it holds, or the type alone
 // where that is not to be read (see heldReader.shared) or is nothing that can be.
-func digested(v any) string {
+// It is the type alone too where the reading panics: another goroutine may put
+// another slice where one is being read, and no lock is seen that says so.
+func digested(v any) (text string) {
 	name := reflect.TypeOf(v).String()
+	defer func() {
+		if recover() != nil {
+			text = name
+		}
+	}()
 	switch reflect.TypeOf(v).Kind() {
 	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
 		return name

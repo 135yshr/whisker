@@ -95,8 +95,9 @@ func isChan(t types.Type) bool {
 // plain reports whether nothing that is put in memory of type t later can be
 // run, and reading it as it is put there cannot end the program: it holds no
 // function, channel or interface, and no map. A slice may be read as another
-// goroutine changes it: the text may then be wrong, as that of a number may, but
-// Go does not end the program for it.
+// goroutine changes it: the text may then be wrong, as that of a number may, and
+// the read may panic, which is recovered from where the value is shown
+// (saysItself in runtime/rt), as what ends a program that reads a map is not.
 func plain(t types.Type) bool {
 	return !holds(t, func(t types.Type) bool {
 		if isMap(t) {
