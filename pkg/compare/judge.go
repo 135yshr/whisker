@@ -201,6 +201,8 @@ func (n *nodes) compare(a, b observe.Node) {
 		case a.Own && b.Own && a.Layout == b.Layout:
 			n.known = true
 			n.note("on some inputs a " + a.Type + " it gives holds something else inside, which no method that may be called shows, and which is not counted as a difference")
+		case a.Sayable && b.Sayable:
+			n.cannot("on some inputs a " + a.Type + " it gives holds something else, and was not asked what it says")
 		case a.Layout == b.Layout && a.Value != "" && b.Value != "":
 			n.known = true
 			n.differ = n.differ || a.Value != b.Value

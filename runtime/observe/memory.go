@@ -19,6 +19,8 @@ import (
 type meter struct {
 	// most is how many bytes a call may ask for.
 	most uint64
+	// from is what the program had asked for as the call that is being made began.
+	from uint64
 	// until is what the program may have asked for since it started once the
 	// call that is being made has.
 	until atomic.Uint64
@@ -65,25 +67,24 @@ func inUse() (asked, held uint64) {
 
 // start has the count start for a call.
 func (m *meter) start() {
-	if m.most == 0 {
-		return
-	}
 	if _, held := inUse(); held > littering {
 		runtime.GC()
 	}
-	m.until.Store(asked() + m.most)
+	m.from = asked()
+	if m.most > 0 {
+		m.until.Store(m.from + m.most)
+	}
 }
 
-// end ends the program where the call that was made asked for too much and was
-// done before that was seen. What follows is not counted.
-func (m *meter) end() {
-	if m.most == 0 {
-		return
-	}
-	if asked() > m.until.Load() {
+// end is what the call that was made asked for. It ends the program where that was
+// too much and the call was done before that was seen. What follows is not counted.
+func (m *meter) end() uint64 {
+	now := asked()
+	if now > m.until.Load() {
 		os.Exit(rttesting.MemoryStatus)
 	}
 	m.until.Store(math.MaxUint64)
+	return now - m.from
 }
 
 // asked is what the program asked for since it started.

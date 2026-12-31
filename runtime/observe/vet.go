@@ -22,6 +22,10 @@ const (
 	// value holds, and lookTime the time, after which it is taken not to end.
 	lookSteps = rttesting.TrialInputSteps
 	lookTime  = time.Second
+	// lookMemory is how much a call may have asked for that is followed by any of
+	// them: whether one ends in time on a value larger than that is for the machine
+	// to say.
+	lookMemory = 64 << 20
 	// A method that changes nothing is asked lookAgain times, so that one that
 	// follows the order of a map is found out, and no more than lookFew times
 	// once lookLong passed.

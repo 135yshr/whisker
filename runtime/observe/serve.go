@@ -168,7 +168,7 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks, errs: own}
 	a.meter.start()
 	o, recv := call(t, parts[1:], e)
-	a.meter.end()
+	spent := a.meter.end()
 	o.Running = !settled(before)
 	if steps.Spent() {
 		o = Obs{Kind: Slow, Running: o.Running}
@@ -177,7 +177,7 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	steps.Give(math.MaxInt64 / 2)
 	// What is asked next is no part of the call, and decides nothing of how it
 	// ended.
-	if !direct && !o.Running && (o.Kind == OK || o.Kind == Failed) {
+	if !direct && spent <= lookMemory && !o.Running && (o.Kind == OK || o.Kind == Failed) {
 		var reads []Read
 		if recv.IsValid() {
 			reads = t.Reads

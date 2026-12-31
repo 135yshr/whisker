@@ -39,6 +39,21 @@ func TestACallThatAsksForTooMuchEndsTheProgram(t *testing.T) {
 	}
 }
 
+func TestAValueOfALargeCallIsAskedNothing(t *testing.T) {
+	own := Own{Module: "github.com/135yshr/whisker", Looks: map[string][]string{"github.com/135yshr/whisker/runtime/observe.cached": {"Len"}}}
+	targets := map[string]Target{"F": {Fn: func(n int) *cached {
+		sink = make([]byte, n)
+		return &cached{text: "ab"}
+	}, Operands: []Operand{{}}}}
+	for n, seen := range map[string]int{"10": 1, "70000000": 0} {
+		var out strings.Builder
+		serve(strings.NewReader(mark+"\n"+Say+"F\t"+n+"\n"), &out, io.Discard, nil, own, targets)
+		if o := parsed(t, out.String()); o.Kind != OK || len(o.Values) != 1 || len(o.Values[0].Seen) != seen {
+			t.Errorf("%s: %+v", n, o)
+		}
+	}
+}
+
 type placed struct{ n int }
 
 func (p *placed) String() string { return fmt.Sprintf("n %d at %p", p.n, p) }

@@ -497,9 +497,11 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	}
 	if sayWanted(a, b) {
 		// What the calls gave stands where asking fails.
-		if x, y := c.each(more+observe.Say, tokens); x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running {
+		x, y := c.each(more+observe.Say, tokens)
+		if x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running {
 			a, b = x, y
 		}
+		*c.gone = *c.gone || ends(x.Kind) || ends(y.Kind)
 	}
 	if len(a.Spoiled) > 0 || len(b.Spoiled) > 0 {
 		// Asking a method did not end, or left something running: it is not

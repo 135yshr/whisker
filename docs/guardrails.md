@@ -538,7 +538,8 @@ does not end within a second or leaves a goroutine running is left out, and
 decides nothing. So is one that shows something else when the whole call is made
 again in a new program, as one that tells when the value was made: this is asked
 where a function first differs. An address that such a method gives is left out
-of what it says. After one that does not end or leaves something running, both
+of what it says. After a call that asked for more than 64 MiB of memory no method is
+asked, since how long one takes on so much is for the machine to say. After one that does not end or leaves something running, both
 programs are started again and no more is asked for that function. A method that
 starts a goroutine or sends or receives on a channel is not asked at all, nor
 called before or after the function compared.
