@@ -40,6 +40,9 @@ type Package struct {
 	// Std says that the package is of the standard library, and Cgo that some
 	// of Files import C.
 	Std, Cgo bool
+	// GoVersion is the version of Go the package's module says it is written
+	// in, as "1.21", and "" where it says none.
+	GoVersion string
 	// Shown is the directory a position in the package is shown under.
 	Shown string
 	Err   string
@@ -104,12 +107,14 @@ func New(cfg Config) *Analyzer {
 
 // pkg is a package read from its source.
 type pkg struct {
-	path  string
-	types *types.Package
-	fset  *token.FileSet
-	files []*ast.File
-	info  *types.Info
-	shown string
+	// language is Package.GoVersion.
+	language string
+	path     string
+	types    *types.Package
+	fset     *token.FileSet
+	files    []*ast.File
+	info     *types.Info
+	shown    string
 	// decls are the functions declared, and values where each package
 	// variable is given its value.
 	decls  map[*types.Func]*ast.FuncDecl
@@ -214,7 +219,9 @@ func (a *Analyzer) read(p *pkg) error {
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{},
+		FileVersions: map[*ast.File]string{},
 	}
+	p.language = info.GoVersion
 	conf := types.Config{Importer: a, Sizes: types.SizesFor("gc", a.cfg.GOARCH)}
 	tp, err := conf.Check(p.path, p.fset, p.files, p.info)
 	if err != nil {

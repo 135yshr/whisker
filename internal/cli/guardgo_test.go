@@ -730,3 +730,36 @@ func readAt(t *testing.T, modules map[string]map[string]string, required, import
 		t.Errorf("read %q, want %q", said, want)
 	}
 }
+
+// A function that is run may do another thing though its own source is as it
+// was: a type it makes a value of gains a method, or its file names another
+// version of Go. guard reports each.
+func TestGuardReportsAGoFunctionWhoseMethodSetOrGoVersionChanged(t *testing.T) {
+	needZ3(t)
+	const assertM = "package lib\n\ntype T struct{ N int }\n\nfunc AssertM(n int) bool { var v any = T{n}; _, ok := v.(interface{ Foo() }); return ok }\n"
+	const loopVar = "package lib\n\nfunc LoopVar(n int) int {\n\tvar fs []func() int\n\tfor i := 0; i < 3; i++ {\n\t\tfs = append(fs, func() int { return i })\n\t}\n\ts := n\n\tfor _, f := range fs {\n\t\ts += f()\n\t}\n\treturn s\n}\n"
+	for name, c := range map[string]struct{ was, now, contract, want string }{
+		"a method added": {
+			assertM, assertM + "\nfunc (T) Foo() {}\n",
+			"fn found(n Int) Bool\n  ensures result == lib.assertM(n)\n{\n  lib.assertM(n)\n}\n", "Go lib.AssertM changed since HEAD",
+		},
+		"a file's Go version": {
+			loopVar, "//go:build go1.22\n\n" + loopVar,
+			"fn sum(n Int) Int\n  ensures result == lib.loopVar(n)\n{\n  lib.loopVar(n)\n}\n", "Go lib.LoopVar changed since HEAD",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			offlineGo(t)
+			dir := guardRepo(t, map[string]string{
+				"go.mod":     "module example.com/app\n\ngo 1.21\n",
+				"lib/lib.go": c.was,
+				"main.wsk":   "import go \"example.com/app/lib\"\n\n" + c.contract,
+			})
+			writeGuardFile(t, dir, "lib/lib.go", c.now)
+			out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+			if code != 1 || !strings.Contains(out+errs, c.want) {
+				t.Errorf("code %d\n%s%s", code, out, errs)
+			}
+		})
+	}
+}
