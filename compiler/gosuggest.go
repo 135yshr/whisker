@@ -117,7 +117,7 @@ func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package
 	}
 	makers := map[string]*gotypes.Func{}
 	for _, tn := range named {
-		if maker, f := makerOf(tn, funcs, effects, pointed[tn]); maker != nil {
+		if maker, f := makerOf(tn, funcs, effects, pointed[tn] || !all && readAsItsValue(tn)); maker != nil {
 			makers[tn.Name()] = maker
 			out.Makers[tn.Name()] = f
 		}
@@ -142,7 +142,13 @@ func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package
 			}
 			f := describeGoFunc(pkg, fn, makers)
 			f.Recv = tn.Name()
-			if _, made := makers[f.Recv]; !made && f.LeftOut == "" {
+			// A claim reaches the method through the bridge, which reads such a
+			// value as the number or list it is: the method of a pointer is then
+			// not there to call. compare calls it in Go, which has the value.
+			maker, made := makers[f.Recv]
+			lost := made && !all && readAsItsValue(tn) && !givesPointer(maker) &&
+				gotypes.NewMethodSet(tn.Type()).Lookup(fn.Pkg(), fn.Name()) == nil
+			if (!made || lost) && f.LeftOut == "" {
 				f.LeftOut = suggest.NoMaker
 			}
 			if f.LeftOut == "" && !all && !takesSomething(f, out.Makers) {
@@ -244,6 +250,24 @@ func heldByValue(tn *gotypes.TypeName) bool {
 	}
 	for f := range st.Fields() {
 		if f.Exported() {
+			return false
+		}
+	}
+	return true
+}
+
+// readAsItsValue reports whether the bridge reads a value of the type tn as the
+// number, text or list it holds and keeps nothing of the type: a type that is
+// one of those and has no method of its own that a value may call (see
+// worthKeeping in runtime/rt). A pointer to such a value is kept.
+func readAsItsValue(tn *gotypes.TypeName) bool {
+	switch tn.Type().Underlying().(type) {
+	case *gotypes.Basic, *gotypes.Slice, *gotypes.Array:
+	default:
+		return false
+	}
+	for m := range gotypes.NewMethodSet(tn.Type()).Methods() {
+		if m.Obj().Exported() {
 			return false
 		}
 	}

@@ -181,3 +181,66 @@ func (m Made) Get(n int) int      { return m.n + n }
 		}
 	}
 }
+
+// The bridge keeps nothing of the type of a number or a list with no method of
+// its values, so a method of a pointer to it takes one that a maker gives a
+// pointer to, and is left out where none does. A function still takes the value.
+// Not parallel: it reads the package with the go command.
+func TestGoFunctionsGivesAPointerMethodAReceiverItCanBeCalledOn(t *testing.T) {
+	short.Skip(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.27\n",
+		"lib/lib.go": `package lib
+
+type Item int
+
+func NewItem(s string) Item { return Item(len(s)) }
+func (i *Item) Len() int    { return int(*i) }
+func Use(i *Item) int       { return int(*i) }
+
+type Row []int
+
+func NewRow(n int) Row  { return Row{n} }
+func (r *Row) Size() int { return len(*r) }
+
+type Num int
+
+func NewNum(n int) Num    { return Num(n) }
+func ParseNum(n int) *Num { v := Num(n); return &v }
+func (v *Num) Neg() int   { return -int(*v) }
+
+type Tag int
+
+func NewTag(n int) Tag    { return Tag(n) }
+func (t Tag) Get() int    { return int(t) }
+func (t *Tag) Twice() int { return int(*t) * 2 }
+`,
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg, err := New(nil).GoFunctions(filepath.Join(dir, "s.wsk"), "example.com/app/lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pkg.Makers["Num"].Name; got != "ParseNum" {
+		t.Errorf("Num is made by %q", got)
+	}
+	left := map[string]suggest.Reason{}
+	for _, f := range pkg.Funcs {
+		left[f.Key()] = f.LeftOut
+	}
+	for key, want := range map[string]suggest.Reason{
+		"Item.Len": suggest.NoMaker, "Row.Size": suggest.NoMaker, "Use": "", "Num.Neg": "", "Tag.Get": "", "Tag.Twice": "",
+	} {
+		if got, ok := left[key]; !ok || got != want {
+			t.Errorf("%s: listed %v, left out for %q, want %q", key, ok, got, want)
+		}
+	}
+}

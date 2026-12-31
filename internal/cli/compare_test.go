@@ -83,6 +83,14 @@ func (n Name) String() string { return "name " + n.text }
 
 func (n Name) Upper() Name { return Name{text: strings.ToUpper(n.text)} }
 
+// Tally is a number whose method is one of a pointer to it, and its maker gives
+// the number itself. The newer counts in twos.
+type Tally int
+
+func NewTally(n int) Tally { return Tally(n) }
+
+func (t *Tally) Next() int { return int(*t) + 1 }
+
 // Gone is in the older alone.
 func Gone(s string) string { return s }
 `
@@ -111,6 +119,7 @@ func compareNewer(t *testing.T) string {
 		{"	Name string\n}", "	Name string\n	Size int\n}"},
 		{"Item{Name: s} }", "Item{Name: s, Size: len(s)} }"},
 		{"strings.ToUpper(n.text)", `strings.ToUpper(n.text) + "!"`},
+		{"int(*t) + 1", "int(*t) + 2"},
 		{"// Gone is in the older alone.\nfunc Gone", "// Added is in the newer alone.\nfunc Added"},
 	} {
 		if !strings.Contains(out, r[0]) {
@@ -173,6 +182,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		"MakeItem: same on 500 inputs\n",
 		`NewName("`,
 		`lib.Name that says "name `,
+		"Tally.Next: differs on ",
 		"only in v1.0.0: Gone\n",
 		"only in v1.1.0: Added\n",
 		"Inputs that show no difference do not say that there is none.\n",
