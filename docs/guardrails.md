@@ -479,14 +479,19 @@ by what its `String` says, where that is shown to have no side effect.
 What is seen and not counted as a difference is noted: another message of an
 error or a panic, nil where the other version gives an empty slice or map, 0
 where it gives -0, fields kept to themselves beside exported ones that differ,
-and two values that say the same and hold something else.
+and two values that say the same and hold something else. A `time.Time`, a
+`*url.URL` and the other values of the standard library that write themselves as
+text are shown and compared by that text.
+
+The names of parameters, results and type parameters are not part of a
+function's type: one whose types are unchanged is compared.
 
 What a function is given is made by the type of each parameter. Numbers, texts
 and `Bool`s are generated; a slice, an array, a map or a pointer holds values
 made the same way; an empty interface is given plain values, lists and maps of
 them; `error`, `io.Reader`, `io.Writer` and `fmt.Stringer` are given values of
 the standard library's kind, as `time.Time`, `*url.URL`, `*regexp.Regexp` and
-`*big.Int` are; a function parameter is given a function with no side effects
+`*big.Int` are; a parameter that repeats (`...T`) is given none, one or a few; a function parameter is given a function with no side effects
 that decides what it gives by what it is given. A value of a type of the library
 is made by the library's own functions (up to 3 of them), and field by field
 where all its fields are exported, which gives values no function of the library
@@ -498,11 +503,36 @@ report names it and says why. The receiver, and each pointer, slice or map
 given, is looked at after the call, and what is left in it is compared too.
 A method that differs only in that its receiver cannot be made in one version is
 told under the function that makes it. `-show 3` shows up to 3 inputs for each
-way of differing.
+way of differing; kinds are told apart also by the shape of the input and of the
+result, so that the ones shown first differ from one another.
+
+A method of a pointer may be called after up to 3 calls of other methods of its
+receiver that change it, the same ones in both versions, written as a chain:
+`NewList().Add("a").Join()`. A method that gives nothing is followed by the
+methods that take nothing and give something (`after which Len() gives 1`). A
+method whose own code is the same in both versions is not run for what only
+these calls do differently; they are compared by themselves.
+
+**The tests and documents of the module are read for inputs**, of both
+versions: what its `_test.go` files call the function with, the rows of their
+table tests, and the Go blocks of its README. They are parsed, and never run.
+A fix usually comes with a test of the case it fixes, so this finds differences
+that no generated input reaches, and it says more of what the authors meant to
+change than of what they changed by mistake. About a third of the inputs are
+these as they are written (while there are unused ones), a third are these
+changed (a piece deleted, put in, moved or repeated, two joined, a number next
+to another), and a third are generated. An input shown says where it comes from,
+as `[from the module's tests (parse_test.go) at v1.2.0]` or `[changed from one
+in the module's README.md at v1.1.0]`; one that says nothing was generated.
 
 The inputs are built as those of [`suggest`](#candidate-contracts-for-a-go-library),
 on the texts and numbers both versions name, with numbers of every size
-and runes that are no character, which Go takes as any other. Each function is
+and runes that are no character, which Go takes as any other. A number
+parameter is also given the package's constants of its type, alone and OR'd
+together; a text is now and then made of the characters the code compares with,
+one after another; and now and then values are set by one another, as an index
+within a text, one text cut from another, numbers near one another, a repeated
+item, or positions that rise from one item of a list to the next. Each function is
 run on 10,000 of them (`-prop-count`), and the same command gives the same
 output (`-seed` makes other inputs). A function has the steps a trial of
 `suggest` has, so one that takes long is run on fewer. A call that runs out of
