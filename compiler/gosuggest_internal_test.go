@@ -136,6 +136,15 @@ type Open struct{ S string }
 func NewOpen(s string) Open       { return Open{s} }
 func TakeOpen(o *Open, n int) int { return len(o.S) + n }
 
+type Asked struct{ s string }
+
+func NewAsked(s string) Asked      { return Asked{s} }
+func EmptyAsked() *Asked           { return &Asked{} }
+func (a Asked) Len() int           { return len(a.s) }
+func Ignore[T any](a *Asked) int   { return len(a.s) }
+func Send(a *Asked, c chan int) int { return len(a.s) }
+func Print(a *Asked)               { println(a.s) }
+
 type Made struct{ n int }
 
 func New() (Made, error)          { return Made{1}, nil }
@@ -154,7 +163,7 @@ func (m Made) Get(n int) int      { return m.n + n }
 	if err != nil {
 		t.Fatal(err)
 	}
-	for typ, want := range map[string]string{"Held": "NewHeld", "Both": "ParseBoth", "Open": "NewOpen", "Made": "New"} {
+	for typ, want := range map[string]string{"Held": "NewHeld", "Both": "ParseBoth", "Open": "NewOpen", "Asked": "NewAsked", "Made": "New"} {
 		if got := pkg.Makers[typ].Name; got != want {
 			t.Errorf("%s is made by %q, want %q", typ, got, want)
 		}
@@ -166,7 +175,7 @@ func (m Made) Get(n int) int      { return m.n + n }
 	for _, f := range pkg.Funcs {
 		left[f.Key()] = f.LeftOut
 	}
-	for key, want := range map[string]suggest.Reason{"Take": suggest.NoMaker, "Read": "", "Held.Len": "", "Both.Add": "", "ReadBoth": "", "TakeOpen": "", "Made.Get": "", "New": suggest.TakesNothing} {
+	for key, want := range map[string]suggest.Reason{"Take": suggest.NoMaker, "Read": "", "Held.Len": "", "Asked.Len": "", "Ignore": suggest.Generic, "Both.Add": "", "ReadBoth": "", "TakeOpen": "", "Made.Get": "", "New": suggest.TakesNothing} {
 		if got, ok := left[key]; !ok || got != want {
 			t.Errorf("%s: listed %v, left out for %q, want %q", key, ok, got, want)
 		}

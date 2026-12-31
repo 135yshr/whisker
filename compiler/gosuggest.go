@@ -82,7 +82,12 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	// The types that some function takes a pointer to that no value of the type
 	// can be given as.
 	pointed := map[*gotypes.TypeName]bool{}
-	note := func(fn *gotypes.Func) {
+	note := func(fn *gotypes.Func, recv string) {
+		if f := (suggest.Func{Name: fn.Name(), Recv: recv}); !takesWhatIsMade(pkg, fn) {
+			return
+		} else if effects(&f); f.LeftOut != "" {
+			return // never called, so it asks for nothing
+		}
 		for v := range fn.Signature().Params().Variables() {
 			if tn := typeOf(v.Type()); tn != nil && isPointerType(v.Type()) && heldByValue(tn) {
 				pointed[tn] = true
@@ -90,12 +95,12 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 		}
 	}
 	for _, fn := range funcs {
-		note(fn)
+		note(fn, "")
 	}
 	for _, tn := range named {
 		for m := range gotypes.NewMethodSet(gotypes.NewPointer(tn.Type())).Methods() {
 			if fn, ok := m.Obj().(*gotypes.Func); ok && fn.Exported() {
-				note(fn)
+				note(fn, tn.Name())
 			}
 		}
 	}
@@ -181,6 +186,30 @@ func makerOf(tn *gotypes.TypeName, funcs []*gotypes.Func, effects func(*suggest.
 		}
 	}
 	return maker, made
+}
+
+// takesWhatIsMade reports whether fn may be called with values that are made
+// here, or that a function of pkg may make: it is not generic, and takes no
+// other.
+func takesWhatIsMade(pkg *gotypes.Package, fn *gotypes.Func) bool {
+	sig := fn.Signature()
+	if sig.TypeParams().Len() > 0 {
+		return false
+	}
+	params := sig.Params()
+	for i := range params.Len() {
+		t := params.At(i).Type()
+		if i == 0 && isContext(t) || sig.Variadic() && i == params.Len()-1 {
+			continue
+		}
+		if _, ok := describeGoValue(t); ok {
+			continue
+		}
+		if tn := typeOf(t); tn == nil || tn.Pkg() != pkg || !tn.Exported() {
+			return false
+		}
+	}
+	return true
 }
 
 func isPointerType(t gotypes.Type) bool {
