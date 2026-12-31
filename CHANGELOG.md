@@ -1,3 +1,8 @@
+# [v0.158.0](https://github.com/135yshr/whisker/compare/v0.157.1...v0.158.0) (2026-12-31)
+
+## ✨ New Features
+- [`a342560`](https://github.com/135yshr/whisker/commit/a342560)  feat: suggest candidate contracts for a Go package (#365) (Issues: [`#365`](https://github.com/135yshr/whisker/issues/365))
+
 # [v0.157.1](https://github.com/135yshr/whisker/compare/v0.157.0...v0.157.1) (2026-12-30)
 
 ## 🐛 Bug Fixes
