@@ -253,6 +253,15 @@ func (p *planner) operand(out *GoCall, t gotypes.Type, receiver bool) string {
 // maxReads how many are called afterwards.
 const maxHistory, maxReads = 6, 6
 
+// unchanged reports whether the code of a call of fname is the same on both
+// sides. Only such are called before or after the one compared: one that changed
+// would be told as a difference of every method of its receiver, and is
+// compared by itself.
+func (p *planner) unchanged(fname string) bool {
+	code := p.older.code(fname)
+	return code != "" && code == p.newer.code(fname)
+}
+
 // methods are the exported methods of n that both versions have alike and may
 // call.
 func (p *planner) methods(n *gotypes.Named) (out []*gotypes.Func) {
@@ -284,6 +293,9 @@ func (p *planner) history(out *GoCall, n *gotypes.Named, targs []gotypes.Type) {
 	var all []method
 	for _, fn := range p.methods(n) {
 		sig := fn.Signature()
+		if !p.unchanged(n.Obj().Name() + "." + fn.Name()) {
+			continue
+		}
 		if _, pointer := gotypes.Unalias(sig.Recv().Type()).(*gotypes.Pointer); !pointer {
 			continue
 		}
@@ -353,7 +365,7 @@ func (p *planner) history(out *GoCall, n *gotypes.Named, targs []gotypes.Type) {
 func (p *planner) reads(out *GoCall, n *gotypes.Named, targs []gotypes.Type, not string) {
 	for _, fn := range p.methods(n) {
 		sig := fn.Signature()
-		if fn.Name() == not || sig.Params().Len() > 0 || sig.Results().Len() == 0 || len(out.Observed.Reads) == maxReads {
+		if fn.Name() == not || !p.unchanged(n.Obj().Name()+"."+fn.Name()) || sig.Params().Len() > 0 || sig.Results().Len() == 0 || len(out.Observed.Reads) == maxReads {
 			continue
 		}
 		expr := "(*lib." + n.Obj().Name()

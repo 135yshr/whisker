@@ -68,7 +68,7 @@ type seedScope struct {
 // Seeds reads the test files and the README of the package.
 func (v *GoVersion) Seeds() *Seeds {
 	s := &Seeds{v: v, calls: map[string][]seedCall{}, rows: map[string][]seedRow{}}
-	dir := filepath.Join(v.moduleDir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(v.Package.Path, v.Module), "/")))
+	dir := v.packageDir()
 	read := func(path string) []byte {
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {

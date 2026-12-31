@@ -50,6 +50,8 @@ type GoVersion struct {
 	types     *gotypes.Package
 	g         *goPackages
 	moduleDir string
+	// decls are the declarations of the package, once read.
+	decls *declared
 }
 
 // GoFunction is what compare knows of a function or method of a GoVersion.

@@ -523,11 +523,12 @@ way of differing; kinds are told apart also by the shape of the input and of the
 result, so that the ones shown first differ from one another.
 
 A method of a pointer may be called after up to 3 calls of other methods of its
-receiver that change it, the same ones in both versions, written as a chain:
+receiver that change it, the same calls in both versions and only of methods
+whose code is the same in both, written as a chain:
 `NewList().Add("a").Join()`. A method that gives nothing is followed by the
-methods that take nothing and give something (`after which Len() gives 1`). A
-method whose own code is the same in both versions is not run for what only
-these calls do differently; they are compared by themselves.
+methods that take nothing and give something (`after which Len() gives 1`), of
+those whose code is the same in both. A method whose code changed is compared by
+itself, with what it leaves in its receiver.
 
 How much state is reached by earlier calls is limited. Each function starts in a
 program that has called nothing and is called there with its inputs one after

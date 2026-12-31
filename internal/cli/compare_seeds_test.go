@@ -83,6 +83,9 @@ type List struct {
 
 func NewList() *List { return &List{} }
 
+// Put changes the list the same way in both versions.
+func (l *List) Put(s string) { l.items = append(l.items, []string{s}...) }
+
 // Add changes the list, which Len shows.
 func (l *List) Add(s string) { l.items = append(l.items, s) }
 
@@ -206,7 +209,7 @@ func TestCompareMakesInputsFromWhatTheModuleHolds(t *testing.T) {
 		"Seen() gives 1",
 		"Greeting: differs on ",
 		"[from the module's README.md at v1.",
-		".Add(",
+		".Put(",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q", want)

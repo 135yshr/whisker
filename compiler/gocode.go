@@ -1,0 +1,132 @@
+package compiler
+
+import (
+	goast "go/ast"
+	"go/parser"
+	"go/printer"
+	gotoken "go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// declared are the declarations of one version of a package, as they are
+// written without their comments, to tell whether what a call runs is written
+// alike in another.
+type declared struct {
+	// written is the text of each declaration by its name, a method by its
+	// type, a dot and its name, and used the names it uses.
+	written map[string]string
+	used    map[string][]string
+	// named are the methods of each name.
+	named map[string][]string
+}
+
+// packageDir is the directory of the package in its module.
+func (v *GoVersion) packageDir() string {
+	return filepath.Join(v.moduleDir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(v.Package.Path, v.Module), "/")))
+}
+
+func (v *GoVersion) declarations() *declared {
+	if v.decls != nil {
+		return v.decls
+	}
+	d := &declared{written: map[string]string{}, used: map[string][]string{}, named: map[string][]string{}}
+	v.decls = d
+	entries, err := os.ReadDir(v.packageDir())
+	if err != nil {
+		return d
+	}
+	fset := gotoken.NewFileSet()
+	add := func(name string, n goast.Node) {
+		var b strings.Builder
+		if printer.Fprint(&b, fset, n) != nil {
+			return
+		}
+		// One name may be declared in a file for each system.
+		d.written[name] += b.String() + "\n"
+		goast.Inspect(n, func(n goast.Node) bool {
+			if id, ok := n.(*goast.Ident); ok {
+				d.used[name] = append(d.used[name], id.Name)
+			}
+			return true
+		})
+	}
+	for _, e := range entries {
+		if name := e.Name(); !e.Type().IsRegular() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(v.packageDir(), e.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, decl := range f.Decls {
+			switch x := decl.(type) {
+			case *goast.FuncDecl:
+				bare := *x
+				bare.Doc = nil
+				name := x.Name.Name
+				if x.Recv != nil && len(x.Recv.List) == 1 {
+					t := x.Recv.List[0].Type
+					if p, ok := t.(*goast.StarExpr); ok {
+						t = p.X
+					}
+					if i, ok := t.(*goast.IndexExpr); ok {
+						t = i.X
+					}
+					if i, ok := t.(*goast.IndexListExpr); ok {
+						t = i.X
+					}
+					if id, ok := t.(*goast.Ident); ok {
+						name = id.Name + "." + name
+						d.named[x.Name.Name] = append(d.named[x.Name.Name], name)
+					}
+				}
+				add(name, &bare)
+			case *goast.GenDecl:
+				for _, spec := range x.Specs {
+					switch s := spec.(type) {
+					case *goast.ValueSpec:
+						for _, n := range s.Names {
+							add(n.Name, s)
+						}
+					case *goast.TypeSpec:
+						add(s.Name.Name, s)
+					}
+				}
+			}
+		}
+	}
+	return d
+}
+
+// code is the text of what a call of the function key may run in its package:
+// its declaration and those of all that is named in it, a method being any of
+// that name.
+func (v *GoVersion) code(key string) string {
+	d := v.declarations()
+	seen := map[string]bool{}
+	work := []string{key}
+	for len(work) > 0 {
+		name := work[0]
+		work = work[1:]
+		if seen[name] || d.written[name] == "" {
+			continue
+		}
+		seen[name] = true
+		for _, used := range d.used[name] {
+			work = append(append(work, used), d.named[used]...)
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var b strings.Builder
+	for _, name := range names {
+		b.WriteString(d.written[name])
+	}
+	return b.String()
+}
