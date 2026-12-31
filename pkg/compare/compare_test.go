@@ -11,6 +11,9 @@ import (
 	"github.com/135yshr/whisker/runtime/observe"
 )
 
+// No test here is parallel: the generators of the process are built on the values
+// of one Run (see rttesting.NewInputsOf).
+
 // side answers a call as its function says.
 type side func(tokens []string) observe.Obs
 
@@ -32,7 +35,6 @@ func textFunc() Func {
 var opt = Options{Seed: 1, Count: 200}
 
 func TestWhatIsTheSameAndWhatDiffers(t *testing.T) {
-	t.Parallel()
 	said := func(s string) *string { return &s }
 	held := func(digest, layout string, text *string) observe.Node {
 		return observe.Node{Kind: observe.Held, Type: "lib.T", Value: digest, Layout: layout, Said: text}
@@ -82,7 +84,6 @@ func TestWhatIsTheSameAndWhatDiffers(t *testing.T) {
 }
 
 func TestTheSmallestInputIsShown(t *testing.T) {
-	t.Parallel()
 	hasSpace := side(func(tokens []string) observe.Obs {
 		s, _ := strconv.Unquote(tokens[0])
 		return gives(scalar(strconv.FormatBool(strings.Contains(s, " "))))
@@ -97,7 +98,6 @@ func TestTheSmallestInputIsShown(t *testing.T) {
 }
 
 func TestAFunctionThatDoesNotGiveTheSameEachTimeIsNotCompared(t *testing.T) {
-	t.Parallel()
 	calls := 0
 	counts := side(func([]string) observe.Obs {
 		calls++
@@ -110,7 +110,6 @@ func TestAFunctionThatDoesNotGiveTheSameEachTimeIsNotCompared(t *testing.T) {
 }
 
 func TestAProgramThatKeepsEndingIsRunNoMore(t *testing.T) {
-	t.Parallel()
 	calls := 0
 	got := Run(textFunc(), always(gives()), side(func([]string) observe.Obs {
 		calls++
@@ -122,7 +121,6 @@ func TestAProgramThatKeepsEndingIsRunNoMore(t *testing.T) {
 }
 
 func TestNumbersAreWithinTheirGoType(t *testing.T) {
-	t.Parallel()
 	f := Func{Key: "F", Operands: []Operand{{}}, Params: []suggest.Type{{Kind: suggest.Int, Bits: 8, Unsigned: true}}}
 	check := side(func(tokens []string) observe.Obs {
 		if n, err := strconv.Atoi(tokens[0]); err != nil || n < 0 || n > 255 {
@@ -136,7 +134,6 @@ func TestNumbersAreWithinTheirGoType(t *testing.T) {
 }
 
 func TestAFunctionThatTakesNothingIsCalledOnce(t *testing.T) {
-	t.Parallel()
 	got := Run(Func{Key: "F"}, always(gives(scalar("1"))), always(gives(scalar("2"))), opt)
 	if got.Status != Differs || got.Compared != 1 || got.Kinds[0].Call != "F()" {
 		t.Errorf("%+v", got)
@@ -144,7 +141,6 @@ func TestAFunctionThatTakesNothingIsCalledOnce(t *testing.T) {
 }
 
 func TestAMethodIsWrittenOnWhatItIsCalledOn(t *testing.T) {
-	t.Parallel()
 	f := Func{Key: "T.Less", Method: true, Operands: []Operand{{Maker: "New", N: 1}, {}},
 		Params: []suggest.Type{{Kind: suggest.String}, {Kind: suggest.Bool}}}
 	got := Run(f, always(gives(scalar("1"))), always(gives(scalar("2"))), opt)
@@ -154,7 +150,6 @@ func TestAMethodIsWrittenOnWhatItIsCalledOn(t *testing.T) {
 }
 
 func TestTheReportIsInTheOrderOfTheNames(t *testing.T) {
-	t.Parallel()
 	r := Report{What: "example.com/lib", Old: "v1", New: "v2", Seed: 1, Count: 5, Results: []Result{
 		{Key: "B", Status: SameCode}, {Key: "A", Status: Same, Compared: 1, Undecided: 2},
 	}, OldOnly: []string{"D", "C"}}
@@ -179,7 +174,6 @@ Inputs that show no difference do not say that there is none.
 }
 
 func TestAnAddressIsNotShown(t *testing.T) {
-	t.Parallel()
 	got := Run(textFunc(), always(gives()), always(observe.Obs{Kind: observe.Panicked, Text: "0xc000012345"}), opt)
 	if k := got.Kinds[0]; k.NewGave != "a panic: 0x…" {
 		t.Errorf("%q", k.NewGave)
@@ -189,7 +183,6 @@ func TestAnAddressIsNotShown(t *testing.T) {
 // A call that only one side does not end is made again with more, and is a
 // difference only where it still does not end.
 func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
-	t.Parallel()
 	slower := how(func(how string) observe.Obs {
 		if strings.Contains(how, observe.Long) {
 			return gives(scalar("1"))
@@ -213,7 +206,6 @@ func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
 }
 
 func TestAFunctionTheClockStopsIsRunNoMore(t *testing.T) {
-	t.Parallel()
 	calls := 0
 	got := Run(textFunc(), always(gives()), side(func([]string) observe.Obs {
 		calls++
@@ -227,7 +219,6 @@ func TestAFunctionTheClockStopsIsRunNoMore(t *testing.T) {
 // What a value says is asked only where the digests of two do not show them
 // equal.
 func TestWhatAValueSaysIsAskedOnlyWhereDigestsDiffer(t *testing.T) {
-	t.Parallel()
 	held := func(digest, text string) how {
 		return func(h string) observe.Obs {
 			n := observe.Node{Kind: observe.Held, Type: "lib.T", Value: digest, Layout: "a", Sayable: true}
@@ -257,7 +248,6 @@ func TestWhatAValueSaysIsAskedOnlyWhereDigestsDiffer(t *testing.T) {
 }
 
 func TestWhatIsGivenBesideAnErrorIsCompared(t *testing.T) {
-	t.Parallel()
 	failed := func(v string) side {
 		return always(observe.Obs{Kind: observe.Failed, Text: "no", Values: []observe.Node{scalar(v)}})
 	}
