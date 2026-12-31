@@ -15,7 +15,9 @@ type Errors struct {
 	// both versions have, and what each is called.
 	Types map[string]string
 	// Opened are the types of the module, named as in Types, whose Is and
-	// Unwrap may be called. Those of the standard library always may.
+	// Unwrap may be called. Those of another module always may, since a
+	// function that may lead to one that leaves the memory is not run, and those
+	// of a type with no name never.
 	Opened []string
 }
 
@@ -51,7 +53,8 @@ func which(err error, own Own) (names []string) {
 		if name, ok := own.Errors.Types[key]; ok {
 			names = append(names, name)
 		}
-		open := own.Module == "" || t.PkgPath() != own.Module && !strings.HasPrefix(t.PkgPath(), own.Module+"/") ||
+		// A type with no name may have the methods of one of the module.
+		open := own.Module == "" || t.PkgPath() != "" && t.PkgPath() != own.Module && !strings.HasPrefix(t.PkgPath(), own.Module+"/") ||
 			slices.Contains(own.Errors.Opened, key)
 		is, _ := e.(interface{ Is(error) bool })
 		for _, s := range own.Errors.Sentinels {

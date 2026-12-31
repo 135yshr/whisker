@@ -136,8 +136,9 @@ type callees struct {
 	fns []*types.Func
 }
 
-// asksError is a call of the Error of any error.
-var asksError = dynamic{errorType.Underlying().(*types.Interface), []string{"Error"}}
+// asksError is what may be asked of any error a function gives: what it says, and
+// what it is and what is in it, as errors.Is and errors.As ask.
+var asksError = dynamic{errorType.Underlying().(*types.Interface), []string{"Error", "Is", "As", "Unwrap"}}
 
 // starts are what p does as a program starts.
 func (in *within) starts(p *pkg) []*facts {

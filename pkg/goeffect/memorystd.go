@@ -223,7 +223,8 @@ var containedPackages = map[string]*contained{
 		"ReadMemStats", "Stack", "UnlockOSThread", "Version"},
 		types: []string{"BlockProfileRecord", "Frame", "Frames", "Func", "MemProfileRecord", "MemStats", "PanicNilError", "Pinner", "StackRecord", "TypeAssertionError"}},
 	// SetMaxStack and SetMaxThreads would undo the limits compare sets.
-	"runtime/debug": {only: []string{"FreeOSMemory", "ParseBuildInfo", "ReadBuildInfo", "ReadGCStats", "SetGCPercent", "SetMemoryLimit", "SetPanicOnFault", "Stack"},
+	// ReadBuildInfo names the directory the program was built in.
+	"runtime/debug": {only: []string{"FreeOSMemory", "ParseBuildInfo", "ReadGCStats", "SetGCPercent", "SetMemoryLimit", "SetPanicOnFault", "Stack"},
 		types: []string{"BuildInfo", "BuildSetting", "GCStats", "Module"}},
 	"runtime/metrics":     {},
 	"runtime/trace":       {only: []string{"IsEnabled", "Log", "Logf", "NewTask", "StartRegion", "WithRegion"}, types: []string{"Region", "Task"}},

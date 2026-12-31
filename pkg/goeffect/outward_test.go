@@ -247,3 +247,25 @@ func TestLinkname(t *testing.T) {
 		})
 	}
 }
+
+// Of the error a function gives it is asked what it is and what is in it, whatever
+// module its type is of.
+func TestReachAsksWhatIsAskedOfAnError(t *testing.T) {
+	for _, method := range []string{"Is(error) bool { os.Remove(\"x\"); return false }", "As(any) bool { os.Remove(\"x\"); return false }", "Unwrap() error { os.Remove(\"x\"); return nil }"} {
+		a := analyzer(t, map[string]string{
+			"dep": "import \"os\"\ntype E struct{}\nfunc (E) Error() string { return \"e\" }\nfunc (E) " + method + "\nfunc Do() error { return E{} }",
+			"p":   "import \"m/dep\"\nfunc F() error { return dep.Do() }",
+		})
+		if extent, _, effect := a.Reach("m/p", "m/p", "F"); extent != goeffect.Outside || !strings.Contains(effect.Error(), "os.Remove") {
+			t.Errorf("%s: %v, %v", method, extent, effect)
+		}
+	}
+}
+
+// Where a program was built is told to no function.
+func TestReachRefusesWhereAProgramWasBuilt(t *testing.T) {
+	a := analyzer(t, map[string]string{"p": "import \"runtime/debug\"\nfunc F() string { i, _ := debug.ReadBuildInfo(); return i.String() }"})
+	if extent, _, _ := a.Reach("m/p", "m/p", "F"); extent != goeffect.Outside {
+		t.Errorf("got %v", extent)
+	}
+}

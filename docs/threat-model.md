@@ -158,6 +158,13 @@ it, not that it is what was wanted.
   packages, or method of a type they use, takes or gives. That list is trusted, and
   what is on it reads little from outside: the clock, random numbers, the time
   zones of the machine, how many processors there are and how large a page is.
+  Of an error a function gives, `Error`, `Is`, `As` and `Unwrap` are called, or may
+  be by the standard library, so all four are gone over for every type of error it
+  may give; `Is` and `Unwrap` of a type with no name are not called. Time zones are looked for
+  where the machine has them as the program starts to be called, so a function that
+  sets `ZONEINFO` changes nothing by it; initialization code that sets it to a
+  file and then loads a zone could still have that file read. How the program was
+  built, which names a directory of yours, is refused.
   The environment is one `compare` makes, with nothing of yours in it, so that a
   secret held in a variable reaches neither the function nor the report. What
   is written to standard output and standard error goes to `compare`, which tells
