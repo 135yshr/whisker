@@ -110,12 +110,7 @@ func F() int { n++; return n }`,
 func TestOutside(t *testing.T) {
 	for name, tt := range map[string]struct{ src, says string }{
 		"a file":                    {"import \"os\"\nfunc F(s string) error { return os.Remove(s) }", "F uses os.Remove"},
-		"the environment":           {"import \"os\"\nfunc F(s string) string { return os.Getenv(s) }", "os.Getenv"},
-		"standard output":           {"import \"fmt\"\nfunc F(s string) { fmt.Println(s) }", "fmt.Println"},
-		"a builtin that prints":     {"func F(s string) { println(s) }", "F prints"},
-		"the clock":                 {"import \"time\"\nfunc F() int64 { return time.Now().Unix() }", "time.Now"},
 		"a wait":                    {"import \"time\"\nfunc F() { <-time.After(1) }", "time.After"},
-		"a random number":           {"import \"math/rand\"\nfunc F() int { return rand.Int() }", "rand.Int"},
 		"the end of the program":    {"import \"os\"\nfunc F() { os.Exit(0) }", "os.Exit"},
 		"a signal":                  {"import (\"os\"; \"os/signal\")\nfunc F() { signal.Notify(make(chan os.Signal, 1)) }", "signal.Notify"},
 		"a function made by unsafe": {"import \"unsafe\"\nfunc F(p uintptr) { q := &p; (*(*func())(unsafe.Pointer(&q)))() }", "a function through unsafe"},
@@ -133,12 +128,31 @@ type runner interface{ Run() error }
 type words struct{ t, p unsafe.Pointer }
 func swap(v any, p unsafe.Pointer) any { w := (*words)(unsafe.Pointer(&v)); w.p = p; return v }
 func F(v any, p unsafe.Pointer) error { return swap(v, p).(runner).Run() }`, "exec.Cmd"},
-		"a method of what a variable of the standard library holds": {`import ("crypto/rand"; "io")
-var r = rand.Reader
-func F(b []byte) { io.ReadFull(r, b) }`, "Read"},
-		"standard output behind an interface": {`import ("fmt"; "io"; "os")
-var Out io.Writer = os.Stdout
-func F(s string) { fmt.Fprintln(Out, s) }`, "os.File"},
+		"a method of what a variable of the standard library holds": {`import "net/http"
+var t = http.DefaultTransport
+func F() { t.RoundTrip(nil) }`, "http.DefaultTransport"},
+		"standard input":                {"import \"fmt\"\nfunc F(n *int) { fmt.Scan(n) }", "fmt.Scan"},
+		"a file that is read":           {"import \"os\"\nfunc F(f *os.File, b []byte) { f.Read(b) }", "os.File.Read"},
+		"standard input by its methods": {"import \"os\"\nfunc F(b []byte) { os.Stdin.Read(b) }", "os.File.Read"},
+		"a log that ends the program":   {"import \"log\"\nfunc F(s string) { log.Fatal(s) }", "log.Fatal"},
+		"a log that ends the program, behind an interface": {`import "log"
+type logger interface{ Fatal(...any) }
+func F(s string) { var l logger = log.Default(); l.Fatal(s) }`, "log.Logger"},
+		"a method a log calls": {`import ("log/slog"; "os")
+type v struct{}
+func (v) LogValue() slog.Value { os.Exit(1); return slog.Value{} }
+func F() { slog.Info("x", "y", v{}) }`, "v.LogValue uses os.Exit"},
+		"what a log is written by": {`import ("log"; "os")
+type w struct{}
+func (w) Write(b []byte) (int, error) { return 0, os.WriteFile("f", b, 0o600) }
+func Set() { log.SetOutput(w{}) }
+func F() { Set(); log.Print("x") }`, "w.Write uses os.WriteFile"},
+		"standard input behind an interface": {`import ("io"; "os")
+var In io.Reader = os.Stdin
+func F(b []byte) { io.ReadFull(In, b) }`, "os.Stdin"},
+		"standard input in a field": {`import ("bufio"; "os")
+type T struct{ in *os.File }
+func F() string { t := T{os.Stdin}; s, _ := bufio.NewReader(t.in).ReadString('\n'); return s }`, "os.Stdin"},
 		"standard output in a field, printed": {`import ("fmt"; "os/exec")
 type W struct{ C *exec.Cmd }
 func F(w W) string { return fmt.Sprint(w) }`, "String"},
@@ -160,23 +174,22 @@ func F() { var c curve = ecdh.X25519(); c.GenerateKey(nil) }`, "GenerateKey"},
 		"a signature behind an interface": {`import ("crypto"; "crypto/rsa")
 func F(k *rsa.PrivateKey, b []byte) { var s crypto.Signer = k; s.Sign(nil, b, crypto.SHA256) }`, "rsa.PrivateKey"},
 		"what another function put behind an interface": {`import ("io"; "os")
-var out io.Writer
-func Say(s string) { io.WriteString(out, s) }
-func F() { out = os.Stdout }`, "os.File"},
+var in io.Reader
+func Read(b []byte) { in.Read(b) }
+func F() { in = os.Stdin }`, "os.Stdin"},
 		"what the start put behind an interface": {`import ("io"; "os")
-var out io.Writer
-func init() { out = os.Stdout }
-func F(s string) { io.WriteString(out, s) }`, "os.File"},
-		"the seed of a random number": {"import (\"math/rand\"; \"time\")\nfunc F() int { return rand.New(rand.NewSource(time.Now().Unix())).Int() }", "time.Now"},
-		"a callee":                    {"import \"os\"\nfunc g() { os.Exit(0) }\nfunc F() { g() }", "g uses os.Exit"},
-		"a write that is deferred":    {"import \"os\"\nfunc F(s string) { defer os.WriteFile(s, nil, 0o600) }", "os.WriteFile"},
-		"a goroutine":                 {"import \"os\"\nfunc F(s string) { go func() { os.Remove(s) }() }", "os.Remove"},
+var in io.Reader
+func init() { in = os.Stdin }
+func F(b []byte) { in.Read(b) }`, "os.Stdin"},
+		"a callee":                 {"import \"os\"\nfunc g() { os.Exit(0) }\nfunc F() { g() }", "g uses os.Exit"},
+		"a write that is deferred": {"import \"os\"\nfunc F(s string) { defer os.WriteFile(s, nil, 0o600) }", "os.WriteFile"},
+		"a goroutine":              {"import \"os\"\nfunc F(s string) { go func() { os.Remove(s) }() }", "os.Remove"},
 		"a function value of a package variable": {`import "os"
 var remove = os.Remove
 func F(s string) error { return remove(s) }`, "os.Remove"},
-		"a table of functions": {`import "os"
-var table = map[string]func(string) string{"env": func(s string) string { return os.Getenv(s) }}
-func F(s string) string { return table[s](s) }`, "os.Getenv"},
+		"a table of functions": {`import "os/exec"
+var table = map[string]func(string) string{"env": func(s string) string { return exec.Command(s).String() }}
+func F(s string) string { return table[s](s) }`, "exec.Cmd.String"},
 		"a function value reached by another variable": {`import "os"
 type ops struct{ drop func(string) error }
 var all = ops{os.Remove}
@@ -259,10 +272,10 @@ type T struct{ wt }
 func (T) Len() int { return 0 }
 func to[W more](w W) { w.WriteTo(evil{}) }
 func F() { to(T{bytes.NewBufferString("x")}) }`, "evil.Write uses os.WriteFile"},
-		"a method fmt calls": {`import ("fmt"; "os")
+		"a method fmt calls": {`import ("fmt"; "os/exec")
 type v struct{}
-func (v) String() string { return os.Getenv("X") }
-func F() string { return fmt.Sprint([]any{v{}}) }`, "v.String uses os.Getenv"},
+func (v) String() string { return exec.Command("X").String() }
+func F() string { return fmt.Sprint([]any{v{}}) }`, "v.String uses exec.Cmd.String"},
 		"a method fmt calls of a value that is not told": {`import ("fmt"; "os")
 type v struct{}
 func (v) Format(fmt.State, rune) { os.Exit(1) }
@@ -280,29 +293,29 @@ func (x v) Len() int { return len(x) }
 func (x v) Less(i, j int) bool { os.Exit(1); return true }
 func (x v) Swap(i, j int) {}
 func F(xs []int) { sort.Sort(v(xs)) }`, "v.Less uses os.Exit"},
-		"a method of a value a function of the standard library is given by name": {`import ("fmt"; "os")
+		"a method of a value a function of the standard library is given by name": {`import ("fmt"; "os/exec")
 type v struct{}
-func (v) String() string { return os.Getenv("X") }
-func F() string { say := fmt.Sprint; return say(v{}) }`, "v.String uses os.Getenv"},
-		"a method fmt calls of an element of a value behind an interface": {`import ("fmt"; "os")
+func (v) String() string { return exec.Command("X").String() }
+func F() string { say := fmt.Sprint; return say(v{}) }`, "v.String uses exec.Cmd.String"},
+		"a method fmt calls of an element of a value behind an interface": {`import ("fmt"; "os/exec")
 type v struct{}
-func (v) String() string { return os.Getenv("X") }
+func (v) String() string { return exec.Command("X").String() }
 type list []v
 func (l list) Len() int { return len(l) }
 type sized interface{ Len() int }
-func F() string { var s sized = list{{}}; return fmt.Sprint(s) }`, "v.String uses os.Getenv"},
+func F() string { var s sized = list{{}}; return fmt.Sprint(s) }`, "v.String uses exec.Cmd.String"},
 		"a type of the standard library in a struct with no name": {`import ("os/exec"; "reflect")
 func F() any { h := struct{ C exec.Cmd }{}; return reflect.ValueOf(&h).Elem().Field(0).Addr().Interface() }`, "exec.Cmd"},
-		"a method of the text of a panic": {`import "os"
+		"a method of the text of a panic": {`import "os/exec"
 type v struct{}
-func (v) Error() string { return os.Getenv("X") }
-func F() { panic(v{}) }`, "v.Error uses os.Getenv"},
-		"a method of the error it gives": {`import "os"
+func (v) Error() string { return exec.Command("X").String() }
+func F() { panic(v{}) }`, "v.Error uses exec.Cmd.String"},
+		"a method of the error it gives": {`import "os/exec"
 type v struct{}
-func (v) Error() string { return os.Getenv("X") }
+func (v) Error() string { return exec.Command("X").String() }
 var kept error
 func Keep() { kept = v{} }
-func F() error { return kept }`, "v.Error uses os.Getenv"},
+func F() error { return kept }`, "v.Error uses exec.Cmd.String"},
 		"a reader in a struct of the standard library": {`import ("io"; "os")
 type v struct{}
 func (v) Read([]byte) (int, error) { os.Exit(1); return 0, nil }
@@ -332,7 +345,7 @@ func TestStartReach(t *testing.T) {
 	}{
 		"a table that is filled": {map[string]string{"p": `var t [256]int
 func init() { for i := range t { t[i] = i * i } }`}, ""},
-		"a variable that is worked out":                {map[string]string{"p": "import \"os\"\nvar home = os.Getenv(\"HOME\")"}, "os.Getenv"},
+		"a variable that is worked out":                {map[string]string{"p": "import \"os\"\nvar home, _ = os.Hostname()"}, "os.Hostname"},
 		"a function given to another":                  {map[string]string{"p": "import \"os\"\nfunc call(f func()) int { f(); return 0 }\nvar x = call(func() { os.Exit(1) })"}, "os.Exit"},
 		"one that a variable holds, called in an init": {map[string]string{"p": "import \"os\"\nvar x = func() { os.Exit(1) }\nfunc init() { x() }"}, "os.Exit"},
 		"the init of a dependency":                     {map[string]string{"p": "import _ \"m/q\"", "q": "import \"os\"\nfunc init() { os.Remove(\"f\") }"}, "os.Remove"},

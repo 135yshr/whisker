@@ -119,7 +119,8 @@ func compareNewer(t *testing.T) string {
 	}
 	return s[:1]`, `	return s[:1]`},
 		{"	for i < int(n) {\n		i++\n", "	for i < int(n) || n == 7 {\n		i++\n"},
-		{"func Say(s string) string { return s }", "func Say(s string) string { println(s); return s }"},
+		{"func Say(s string) string { return s }", "func Say(s string) string { os.Hostname(); return s }"},
+		{"import (\n", "import (\n\t\"os\"\n"},
 		{"func Width(n int) int { return n }", "func Width(s string) int { return len(s) }"},
 		{"	Name string\n}", "	Name string\n	Size int\n}"},
 		{"Item{Name: s} }", "Item{Name: s, Size: len(s)} }"},
@@ -143,7 +144,7 @@ func compareModules(t *testing.T) {
 		return map[string]string{"go.mod": "module " + path + "\n\ngo 1.22\n", "lib.go": source}
 	}
 	starts := func(n string) map[string]string {
-		return module("example.com/starts", "package lib\n\nvar table = map[int]int{}\n\nfunc init() { println("+n+") }\n\nfunc Get(n int) int { return table[n] + "+n+" }\n")
+		return module("example.com/starts", "package lib\n\nimport \"os\"\n\nvar table = map[int]int{}\n\nfunc init() { os.Hostname() }\n\nfunc Get(n int) int { return table[n] + "+n+" }\n")
 	}
 	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
 		"example.com/lib@v1.0.0":    module("example.com/lib", compareLib),
@@ -181,7 +182,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		`Head("")`,
 		"v1.1.0 did not end within 20000000 steps where v1.0.0 returns, on ",
 		"Count(7)",
-		"Say: differs: it may reach outside the program in v1.1.0 alone, so it is not run: example.com/lib/lib.go:49: Say prints\n",
+		"Say: differs: it may reach outside the program in v1.1.0 alone, so it is not run: example.com/lib/lib.go:50: Say uses os.Hostname, which is not known to stay in the memory of the program\n",
 		"Width: not compared: its type changed, from func(int) int to func(string) int\n",
 		"the field Size of lib.Item is in the newer one alone, and is not compared",
 		"MakeItem: same on 500 inputs\n",

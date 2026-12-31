@@ -69,6 +69,10 @@ type Obs struct {
 	Running bool `json:"r,omitempty"`
 	// Placed says that an address was left out (see Unplaced).
 	Placed bool `json:"p,omitempty"`
+	// Out and Err are what the call wrote to standard output and to standard
+	// error. The one who runs the program says so (see Written).
+	Out string `json:"o,omitempty"`
+	Err string `json:"e,omitempty"`
 }
 
 // The sorts of Node.

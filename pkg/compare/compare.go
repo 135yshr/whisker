@@ -5,11 +5,13 @@ package compare
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
@@ -62,6 +64,9 @@ type Func struct {
 	// Unsafe is where it uses package unsafe, and how, and "" where neither side
 	// does.
 	Unsafe string
+	// Varies is where it may read the clock or a random number, and Seeded where
+	// the program does as it starts, and "" where they do not.
+	Varies, Seeded string
 }
 
 // Options are what a comparison is made with.
@@ -184,6 +189,13 @@ const (
 	rerun, confirm, confirmLong = 100, 5, 3
 	// attempts is how many inputs are made at most for each one that is run.
 	attempts = 10
+	// steady is confirm of a function that may read the clock or a random number,
+	// which may differ by chance: of one that gives a value by the toss of a
+	// coin, the two sides differ the same way so many times once in 4^20.
+	steady = 20
+	// timeStep is waited before such a function is run again: a time is most
+	// often told in seconds, and gives itself away by the next.
+	timeStep = 1100 * time.Millisecond
 )
 
 // kindKey tells the ways of differing apart: how each side ends, and what
@@ -220,6 +232,12 @@ func shapeOf(a, b observe.Obs) string {
 				return strconv.Itoa(i) + " " + sort(both[0][i]) + " " + sort(both[1][i])
 			}
 		}
+	}
+	switch {
+	case a.Out != b.Out:
+		return "standard output"
+	case a.Err != b.Err:
+		return "standard error"
 	}
 	return ""
 }
@@ -302,7 +320,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		if a.Kind == observe.Broken || b.Kind == observe.Broken {
 			broken = a.Text + b.Text
 		}
-		out.halted(f, a, b, args)
+		if !c.chancy() {
+			out.halted(f, a, b, args)
+		}
 		verdict, said := c.judge(a, b)
 		for _, n := range said {
 			notes[n] = true
@@ -358,7 +378,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d inputs ended the program or ran into a limit", maxEnded))
 	}
 	if why := c.unsteady(kept); why != "" {
-		return Result{Key: f.Key, Status: NotCompared, Why: why, Halts: out.Halts}
+		return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady(why), Halts: out.Halts}
 	}
 	var unsure int
 	out.Kinds, out.MoreKinds, out.Carried, unsure = c.show(kinds, in.Gens())
@@ -371,11 +391,14 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		out.Undecided += unsure
 		notes["some inputs differ after the calls before them, and not when those calls are made again, so nothing is said of them"] = true
 		if out.Differing == 0 && out.Carried == nil {
-			return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: made again after the same calls, an input that differed gives something else", Halts: out.Halts}
+			return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady("it does not give the same each time: made again after the same calls, an input that differed gives something else"), Halts: out.Halts}
 		}
 	}
 	if out.Differing > 0 && len(out.Kinds) == 0 {
-		return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: no difference showed again", Halts: out.Halts}
+		return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady("it does not give the same each time: no difference showed again"), Halts: out.Halts}
+	}
+	if f.Varies != "" && (out.Differing > 0 || out.Carried != nil) {
+		notes["it may read the clock or a random number, so a difference is shown only where each version gave the same "+strconv.Itoa(steady)+" times over: "+f.Varies] = true
 	}
 	for n := range notes {
 		out.Notes = append(out.Notes, n)
@@ -424,7 +447,26 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	if c.f.Keeps != "" {
 		a.Text, b.Text = unaddressed(a.Text), unaddressed(b.Text)
 	}
+	for _, wrote := range []*string{&a.Out, &a.Err, &b.Out, &b.Err} {
+		*wrote = unaddressed(*wrote)
+		if c.f.Varies != "" {
+			*wrote = untimed(*wrote)
+		}
+	}
 	return a, b, steps
+}
+
+// chancy reports whether what the function gives may differ by chance.
+func (c comparison) chancy() bool { return c.f.Varies != "" || c.f.Seeded != "" }
+
+// notSteady is why, which says that the function does not give the same each time.
+// Which input shows it is itself by chance where the clock or a random number may
+// be read, and so is left out.
+func (c comparison) notSteady(why string) string {
+	if at := cmp.Or(c.f.Varies, c.f.Seeded); at != "" {
+		return "it does not give the same each time, and may depend on the clock or on a random number: " + at
+	}
+	return why
 }
 
 // outcome is what a call did, to tell whether it does it again: what an error or
@@ -449,6 +491,9 @@ func unhidden(nodes []observe.Node) []observe.Node {
 // unsteady makes the calls kept again, in the same order from a program that
 // made none, and says how one side came to something else, or "".
 func (c comparison) unsteady(kept []past) string {
+	if c.f.Varies != "" {
+		time.Sleep(timeStep)
+	}
 	for _, p := range kept {
 		if p.restart {
 			c.restart()
@@ -534,10 +579,15 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		small := start
 		times := confirm
+		if c.chancy() {
+			times = steady
+		}
 		// One that does not end, or ends the program, is not made small, and is
 		// run fewer times: each takes long.
 		if ends(key.older) || ends(key.newer) || key.older == observe.Slow || key.newer == observe.Slow {
-			times = confirmLong
+			if !c.chancy() {
+				times = confirmLong
+			}
 		} else {
 			failure := &rttesting.Failure{Kind: rttesting.FailAssert}
 			small, _, _ = rttesting.Shrink(func(args []rt.Value) *rttesting.Failure {

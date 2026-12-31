@@ -91,6 +91,8 @@ func given(a, b observe.Obs) (olderGave, newerGave string) {
 	if left, right := leaving(a, false), leaving(b, false); left != right {
 		x, y = x+left, y+right
 	}
+	x, y = x+wrote(a.Out, b.Out, "output"), y+wrote(b.Out, a.Out, "output")
+	x, y = x+wrote(a.Err, b.Err, "error"), y+wrote(b.Err, a.Err, "error")
 	// Two that are written alike differ in their types.
 	if x == y {
 		x, y = did(a, true)+leaving(a, true), did(b, true)+leaving(b, true)
@@ -182,6 +184,25 @@ var address = regexp.MustCompile(`0x[0-9a-f]{6,}`)
 // unaddressed is s, what an error or a panic says, with the addresses in it left
 // out, which differ from run to run.
 func unaddressed(s string) string { return address.ReplaceAllString(s, "0x…") }
+
+// aTime is a time of the clock as packages log and time write one.
+var aTime = regexp.MustCompile(`(\d{4}[-/]\d\d[-/]\d\d[ T]|\b)\d\d:\d\d:\d\d([.,]\d+)?(Z|[+-]\d\d:?\d\d)?`)
+
+// untimed is s, what a call that reads the clock writes out, with the times in it
+// left out.
+func untimed(s string) string { return aTime.ReplaceAllString(s, "…:…") }
+
+// wrote says what a call wrote to a standard stream, where the other side wrote
+// something else.
+func wrote(this, other, stream string) string {
+	switch this {
+	case other:
+		return ""
+	case "":
+		return ", writing nothing to standard " + stream
+	}
+	return ", writing " + quoted(this) + " to standard " + stream
+}
 
 // did is what a call did. typed has each part named by its type.
 func did(o observe.Obs, typed bool) string {

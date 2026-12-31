@@ -14,8 +14,10 @@ import (
 // the memory of the program? `whisker compare` asks it, and runs what may not in
 // a program it throws away. A function that writes a package variable, keeps a
 // cache, takes a lock or starts a goroutine is answered for, and nothing that
-// reads or changes a file, the network, a process, the environment, a standard
-// stream, the clock or a random number, or that is not known.
+// reads or changes a file, the network or a process, that reads standard input,
+// or that is not known. The program is given an environment of its own, and what
+// it writes to its standard output and error is taken, so these may be used; so
+// may the clock and random numbers, which is told (see Judgment.Varies).
 //
 // The answer holds for the program and not only for one call, since what a call
 // leaves behind may be used by the next: every call the program makes, and all
@@ -73,11 +75,15 @@ func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 	if effect := cmp.Or(run.effect, in.behindAny(run)); effect != nil {
 		return Outside, nil, effect
 	}
+	seeded := in.started().varies
 	j, narrow := a.Generic(path, name)
 	if narrow == nil {
-		return NoEffect, j, nil
+		known := *j
+		known.Seeded = seeded
+		return NoEffect, &known, nil
 	}
-	return MemoryOnly, &Judgment{Strings: sortedKeys(run.strings), Runes: sortedKeys(run.runes), Ints: sortedKeys(run.ints), Unsafe: run.unsafe}, cmp.Or(run.keeps, narrow)
+	return MemoryOnly, &Judgment{Strings: sortedKeys(run.strings), Runes: sortedKeys(run.runes), Ints: sortedKeys(run.ints),
+		Unsafe: run.unsafe, Varies: run.varies, Seeded: seeded, Prints: run.prints}, cmp.Or(run.keeps, narrow)
 }
 
 // StartReach is Reach of what the package path does when a program that links it
@@ -207,8 +213,11 @@ type run struct {
 	*walk
 	// keeps is the first change of a package variable.
 	keeps *Effect
-	asked []*callees
-	stds  []stdUsed
+	// varies is the first use of the clock or of a random number.
+	varies *Effect
+	prints bool
+	asked  []*callees
+	stds   []stdUsed
 }
 
 // facts are what a function, or the value of a package variable, names.
@@ -223,7 +232,11 @@ type facts struct {
 	// value is used.
 	stds []stdUsed
 	// unsafe is the first use of package unsafe.
-	unsafe  *Effect
+	unsafe *Effect
+	// varies is the first use of the clock or of a random number, and prints
+	// says that a standard stream is written to.
+	varies  *Effect
+	prints  bool
 	strings map[string]bool
 	runes   map[rune]bool
 	ints    map[int64]bool
@@ -288,7 +301,7 @@ func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) *r
 		for i := range f.ints {
 			out.ints[i] = true
 		}
-		out.unsafe = cmp.Or(out.unsafe, f.unsafe)
+		out.unsafe, out.varies, out.prints = cmp.Or(out.unsafe, f.unsafe), cmp.Or(out.varies, f.varies), out.prints || f.prints
 		for _, s := range f.stds {
 			if !seen[s.t] {
 				seen[s.t] = true
@@ -377,7 +390,7 @@ func (in *within) partsOf(n *types.Named) []*types.Named {
 				if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
 					return false
 				}
-				if held, ok := types.Unalias(t).(*types.Named); ok && !containedType(held) {
+				if held, ok := types.Unalias(t).(*types.Named); ok && !containedType(held) && !isFile(held) {
 					add(held)
 				}
 				return true
@@ -709,6 +722,9 @@ func (s *scan) value(e ast.Expr, t types.Type) {
 		if !ok || !s.in.types.isStd(n.Obj().Pkg()) {
 			return true
 		}
+		if isFile(n) {
+			return true // see ident
+		}
 		if !containedType(n) {
 			s.stds = append(s.stds, stdUsed{at: s.p.at(e.Pos()), t: n})
 			return true
@@ -779,6 +795,8 @@ func (s *scan) ident(id *ast.Ident) {
 			s.vars = append(s.vars, obj)
 		case !containedPackages[obj.Pkg().Path()].knows(obj.Name()) && !s.held(id, obj):
 			s.refuse(id, "uses %s.%s, %s", obj.Pkg().Name(), obj.Name(), unknownReach)
+		default:
+			s.told(id, obj.Pkg(), obj.Name())
 		}
 	case *types.Func:
 		if obj.Signature().Recv() == nil {
@@ -791,7 +809,7 @@ func (s *scan) ident(id *ast.Ident) {
 				s.usesUnsafe(id)
 			}
 		case name == "print" || name == "println":
-			s.refuse(id, "prints")
+			s.prints = true
 		}
 	case *types.TypeName:
 		if obj.Pkg() == types.Unsafe {
@@ -800,12 +818,37 @@ func (s *scan) ident(id *ast.Ident) {
 	}
 }
 
+// told notes what is known of name, of the package std of the standard library,
+// which may be used.
+func (s *scan) told(n ast.Node, std *types.Package, name string) {
+	names, ok := varying[std.Path()]
+	if names == nil {
+		// A method is of a value that was made of a seed.
+		ok = ok && !slices.Contains(steady, name) && !strings.Contains(name, ".")
+	} else {
+		ok = slices.Contains(names, name)
+	}
+	if ok && s.varies == nil {
+		s.varies = &Effect{At: s.p.at(n.Pos()), What: s.name + " uses " + std.Name() + "." + name}
+	}
+	s.prints = s.prints || slices.Contains(printing[std.Path()], name)
+}
+
+// isFile reports whether n is os.File. The only values there are of it are those
+// of os.Stdin, os.Stdout and os.Stderr, since nothing that opens a file is known:
+// a call of any method of the last two stays in the program, whatever it is, and
+// what holds the first is looked at where that is named.
+func isFile(n *types.Named) bool { return pkgPath(n) == "os" && n.Obj().Name() == "File" }
+
 // held reports whether v, a variable of the standard library that is not known,
 // only holds a value of a type that is told, which is then looked at as any other
 // value of it.
 func (s *scan) held(id *ast.Ident, v *types.Var) bool {
 	if ptr, ok := v.Type().(*types.Pointer); ok {
 		n, ok := ptr.Elem().(*types.Named)
+		if ok && isFile(n) {
+			s.stds = append(s.stds, stdUsed{at: s.p.at(id.Pos()), t: n, of: "os." + v.Name()})
+		}
 		return ok && s.in.types.isStd(n.Obj().Pkg()) // value looks at it
 	}
 	of, ok := hiddenVars[v.Pkg().Path()+"."+v.Name()]
@@ -835,6 +878,7 @@ func (s *scan) function(n ast.Node, fn *types.Func) {
 		s.refuse(n, "uses %s, %s", shown, unknownReach)
 		return
 	}
+	s.told(n, fn.Pkg(), name)
 	path := fn.Pkg().Path()
 	if slices.Contains(containedPackages[path].gives, name) {
 		// It may give a value of a type that is not named.
@@ -1049,7 +1093,7 @@ func (in *within) keeps() []stdUsed {
 					return false
 				}
 				held, ok := types.Unalias(t).(*types.Named)
-				if ok && in.types.isStd(held.Obj().Pkg()) && !containedType(held) {
+				if ok && in.types.isStd(held.Obj().Pkg()) && !containedType(held) && !isFile(held) {
 					in.kept = append(in.kept, stdUsed{at: p.at(n.Obj().Pos()), t: held})
 				}
 				return true

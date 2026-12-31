@@ -313,6 +313,7 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	for _, k := range c.runs() {
 		x, y := newer.version.Function(k), older.version.Function(k)
 		c.f.Keeps, c.f.Unsafe = cmp.Or(c.f.Keeps, x.Keeps, y.Keeps), cmp.Or(c.f.Unsafe, x.Unsafe, y.Unsafe)
+		c.f.Varies, c.f.Seeded = cmp.Or(c.f.Varies, x.Varies, y.Varies), cmp.Or(c.f.Seeded, x.Seeded, y.Seeded)
 	}
 	slices.Sort(named.Strings)
 	slices.Sort(named.Runes)

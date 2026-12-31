@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,7 @@ func TestWhatAValueKeepsIsSeenByItsMethods(t *testing.T) {
 	}
 	ask := func(name string) Obs {
 		var out bytes.Buffer
-		serve(strings.NewReader(name+"\n"), &out, nil, own, targets)
+		serve(strings.NewReader(mark+"\n"+name+"\n"), &out, io.Discard, nil, own, targets)
 		return parsed(t, out.String())
 	}
 	if n := ask("make").Values[0]; !n.Own || !n.Sayable || n.Seen != nil {

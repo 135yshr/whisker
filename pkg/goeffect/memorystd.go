@@ -30,9 +30,11 @@ func (c *contained) knowsType(name string) bool {
 }
 
 // containedPackages are the packages of the standard library that code may use
-// and stay in the memory of the program: no file, network, process,
-// environment, standard stream, clock or random number is reached by what they
-// list, whatever it is given, but through a method or a function it is given.
+// and stay in the memory of the program: no file, network, process or standard
+// input is reached by what they list, whatever it is given, but through a method
+// or a function it is given. What of it reads the clock or a random number is in
+// varying, and what writes to a standard stream in printing. What reads the
+// environment reads what compare gives the program.
 // What is not listed is refused. It differs from stdPackages in what it allows:
 // what changes memory, keeps something for later or depends on what ran before.
 //
@@ -43,8 +45,8 @@ func (c *contained) knowsType(name string) bool {
 //
 // Each package of the standard library was gone over, and those with nothing
 // listed are not here: those that are for what they reach outside (net/smtp,
-// os/user, plugin, …), and expvar, flag and text/scanner, which may write to
-// standard error, crypto/hpke, and testing/quick, which makes random values.
+// os/user, plugin, …), flag, which may end the program, and expvar, crypto/hpke
+// and testing/quick.
 var containedPackages = map[string]*contained{
 	// FileInfoHeader looks up the names of users.
 	"archive/tar":    {not: []string{"FileInfoHeader"}},
@@ -80,6 +82,7 @@ var containedPackages = map[string]*contained{
 		"DecapsulationKey1024.Bytes", "DecapsulationKey1024.Decapsulate", "DecapsulationKey1024.EncapsulationKey", "DecapsulationKey768.Bytes", "DecapsulationKey768.Decapsulate", "DecapsulationKey768.EncapsulationKey",
 		"EncapsulationKey1024.Bytes", "EncapsulationKey768.Bytes"}, types: []string{}},
 	"crypto/pbkdf2": {},
+	"crypto/rand":   {only: []string{"Int", "Prime", "Read", "Reader", "Text"}},
 	"crypto/rc4":    {},
 	// Those of its functions that are listed and take a source of random numbers
 	// leave it.
@@ -121,12 +124,12 @@ var containedPackages = map[string]*contained{
 	"encoding/pem":           {},
 	"encoding/xml":           {},
 	"errors":                 {},
-	// The others read standard input or write to standard output.
-	"fmt": {not: []string{"Print", "Printf", "Println", "Scan", "Scanf", "Scanln"}},
+	// The others read standard input.
+	"fmt": {not: []string{"Scan", "Scanf", "Scanln"}},
 	"database/sql": {only: []string{"ConvertAssign", "ErrNoRows", "ErrTxDone", "ErrConnDone", "Named"}, types: []string{"IsolationLevel", "TxOptions", "NullBool", "NullByte", "NullFloat64",
 		"NullInt16", "NullInt32", "NullInt64", "NullString", "NullTime", "Null", "RawBytes", "NamedArg", "Out"}},
 	"database/sql/driver": {},
-	"go/ast":              {not: []string{"Print"}},
+	"go/ast":              {},
 	"go/build/constraint": {},
 	"go/constant":         {},
 	"go/doc":              {},
@@ -161,21 +164,18 @@ var containedPackages = map[string]*contained{
 	"io/fs":               {},
 	"io/ioutil":           {only: []string{"Discard", "NopCloser", "ReadAll"}},
 	"iter":                {},
-	// A Logger that writes tells the time first.
-	"log": {only: []string{"New", "Logger.Flags", "Logger.Prefix", "Logger.SetFlags", "Logger.SetOutput", "Logger.SetPrefix", "Logger.Writer"}, types: []string{}},
-	"log/slog": {only: []string{"Any", "AnyValue", "Bool", "BoolValue", "DiscardHandler", "Duration", "DurationValue", "Float64", "Float64Value", "Group", "GroupAttrs", "GroupValue",
-		"Int", "Int64", "Int64Value", "IntValue", "New", "NewJSONHandler", "NewMultiHandler", "NewRecord", "NewTextHandler", "String", "StringValue", "Time", "TimeValue", "Uint64", "Uint64Value",
-		"Logger.Enabled", "Logger.Handler", "Logger.With", "Logger.WithGroup"},
-		types: []string{"Attr", "HandlerOptions", "JSONHandler", "Kind", "Level", "LevelVar", "MultiHandler", "Record", "Source", "TextHandler", "Value"}},
-	"maps":       {},
-	"math":       {},
-	"math/big":   {},
-	"math/bits":  {},
-	"math/cmplx": {},
-	// The functions of the packages themselves use a source that is seeded
-	// anew each time the program starts.
-	"math/rand":            {only: []string{"New", "NewSource", "NewZipf"}},
-	"math/rand/v2":         {only: []string{"New", "NewPCG", "NewChaCha8", "NewZipf"}},
+	// The others end the program.
+	"log": {only: []string{"Default", "Flags", "New", "Output", "Panic", "Panicf", "Panicln", "Prefix", "Print", "Printf", "Println", "SetFlags", "SetOutput", "SetPrefix", "Writer",
+		"Logger.Flags", "Logger.Output", "Logger.Panic", "Logger.Panicf", "Logger.Panicln", "Logger.Prefix", "Logger.Print", "Logger.Printf", "Logger.Println",
+		"Logger.SetFlags", "Logger.SetOutput", "Logger.SetPrefix", "Logger.Writer"}, types: []string{}},
+	"log/slog":             {},
+	"maps":                 {},
+	"math":                 {},
+	"math/big":             {},
+	"math/bits":            {},
+	"math/cmplx":           {},
+	"math/rand":            {},
+	"math/rand/v2":         {},
 	"mime":                 {only: []string{"ErrInvalidMediaParameter", "FormatMediaType", "ParseMediaType", "BEncoding", "QEncoding"}},
 	"mime/multipart":       {only: []string{"ErrMessageTooLarge", "FileContentDisposition", "NewReader", "Reader.NextPart", "Reader.NextRawPart"}, types: []string{"Part"}},
 	"mime/quotedprintable": {},
@@ -200,7 +200,11 @@ var containedPackages = map[string]*contained{
 	"net/textproto":     {not: []string{"Dial"}},
 	"net/url":           {},
 	// Args is a variable: a program of compare has no arguments, and one name.
-	"os": {only: []string{"Args", "ErrClosed", "ErrDeadlineExceeded", "ErrExist", "ErrInvalid", "ErrNoDeadline", "ErrNoHandle", "ErrNotExist", "ErrPermission", "ErrProcessDone",
+	// The directories are what variables of the environment name. Of a File, see
+	// isFile.
+	"os": {only: []string{"Clearenv", "Environ", "ExpandEnv", "Getenv", "LookupEnv", "Setenv", "Unsetenv", "TempDir", "UserCacheDir", "UserConfigDir", "UserHomeDir",
+		"Stderr", "Stdout", "File.Close", "File.Fd", "File.Name", "File.ReadFrom", "File.Seek", "File.Stat", "File.Sync", "File.Write", "File.WriteAt", "File.WriteString",
+		"Args", "ErrClosed", "ErrDeadlineExceeded", "ErrExist", "ErrInvalid", "ErrNoDeadline", "ErrNoHandle", "ErrNotExist", "ErrPermission", "ErrProcessDone",
 		"Expand", "Getpagesize", "IsExist", "IsNotExist", "IsPathSeparator", "IsPermission", "IsTimeout", "NewSyscallError"}, types: []string{"LinkError", "SyscallError"}},
 	"os/exec":       {only: []string{"ErrDot", "ErrNotFound", "ErrWaitDelay"}, types: []string{"Error"}},
 	"path":          {},
@@ -230,16 +234,18 @@ var containedPackages = map[string]*contained{
 	"structs":             {},
 	"sync":                {},
 	"sync/atomic":         {},
-	"syscall":             {only: []string{}, types: []string{"Errno", "Signal"}},
+	"syscall":             {only: []string{"Clearenv", "Environ", "Getenv", "Setenv", "Unsetenv"}, types: []string{"Errno", "Signal"}},
 	"testing":             {only: []string{"Testing"}, types: []string{}},
 	"testing/fstest":      {},
 	"testing/iotest":      {not: []string{"NewReadLogger", "NewWriteLogger"}},
+	"text/scanner":        {},
 	"text/tabwriter":      {},
 	"text/template":       {not: []string{"ParseFiles", "ParseGlob", "Template.ParseFiles", "Template.ParseGlob"}, gives: []string{"Template.Execute", "Template.ExecuteTemplate"}},
 	"text/template/parse": {},
 	// A program of compare has UTC for its own time zone, so that Local is
-	// read from no file. What tells the time, or waits, is not here.
-	"time": {only: []string{"Date", "FixedZone", "LoadLocationFromTZData", "Local", "Parse", "ParseDuration", "ParseInLocation", "UTC", "Unix", "UnixMicro", "UnixMilli"},
+	// read from no file. LoadLocation reads the time zones of the machine, which
+	// are those of both programs. What waits is not here.
+	"time": {only: []string{"Date", "FixedZone", "LoadLocation", "LoadLocationFromTZData", "Local", "Now", "Since", "Until", "Parse", "ParseDuration", "ParseInLocation", "UTC", "Unix", "UnixMicro", "UnixMilli"},
 		types: []string{"Duration", "Location", "Month", "ParseError", "Time", "Weekday"}},
 	"unicode":       {},
 	"unicode/utf16": {},
@@ -249,6 +255,36 @@ var containedPackages = map[string]*contained{
 	// Whether what one points at is still there is told by a call that gives
 	// something else in another program, as the order of a map is.
 	"weak": {},
+}
+
+// varying are, of what containedPackages lists, the names of what reads the clock
+// or a random number, or makes what will, all but steady where nil. What only
+// depends on how a program runs, as the order of a map does, is not here.
+var varying = map[string][]string{
+	"crypto/rand":  nil,
+	"hash/maphash": {"MakeSeed", "Hash.Seed", "Hash.Sum", "Hash.Sum64"},
+	// A Logger tells the time before what it is given.
+	"log": {"Default", "New", "Output", "Panic", "Panicf", "Panicln", "Print", "Printf", "Println",
+		"Logger.Output", "Logger.Panic", "Logger.Panicf", "Logger.Panicln", "Logger.Print", "Logger.Printf", "Logger.Println"},
+	"log/slog": {"Debug", "DebugContext", "Default", "Error", "ErrorContext", "Info", "InfoContext", "Log", "LogAttrs", "New", "NewLogLogger", "Warn", "WarnContext", "With",
+		"Logger.Debug", "Logger.DebugContext", "Logger.Error", "Logger.ErrorContext", "Logger.Info", "Logger.InfoContext", "Logger.Log", "Logger.LogAttrs", "Logger.Warn", "Logger.WarnContext"},
+	"math/rand":    nil,
+	"math/rand/v2": nil,
+	"os":           {"File.Stat"},
+	"time":         {"Now", "Since", "Until"},
+}
+
+// steady are the names of the packages varying lists whole that give the same for
+// the same seed.
+var steady = []string{"New", "NewChaCha8", "NewPCG", "NewSource", "NewZipf"}
+
+// printing are those of what writes to standard output or standard error.
+var printing = map[string][]string{
+	"fmt":      {"Print", "Printf", "Println"},
+	"go/ast":   {"Print"},
+	"log":      {"Default", "Output", "Panic", "Panicf", "Panicln", "Print", "Printf", "Println", "Writer"},
+	"log/slog": {"Debug", "DebugContext", "Default", "Error", "ErrorContext", "Info", "InfoContext", "Log", "LogAttrs", "Warn", "WarnContext", "With"},
+	"os":       {"Stderr", "Stdout"},
 }
 
 // barred reports whether fn, a method called through an interface, may be one that
@@ -283,7 +319,7 @@ func executes(fn *types.Func) bool {
 // hiddenVars are variables of the standard library whose type is an interface,
 // and the type of what is in them, or "" for one that has the methods of the
 // interface alone.
-var hiddenVars = map[string]string{"crypto/rand.Reader": "", "net/http.DefaultTransport": "Transport"}
+var hiddenVars = map[string]string{"net/http.DefaultTransport": "Transport"}
 
 // asked are the methods that functions of the standard library may call of a
 // value they are given in an interface, besides those of the interface itself.

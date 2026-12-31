@@ -85,6 +85,12 @@ type Judgment struct {
 	Source string
 	// Unsafe is the first use of package unsafe, of what Reach answers for.
 	Unsafe *Effect
+	// Varies is where it reads the clock or a random number, of what Reach
+	// answers for, and Seeded where what the packages do as the program starts
+	// does: what it gives may then differ from one time to the next.
+	Varies, Seeded *Effect
+	// Prints says that it may write to a standard stream.
+	Prints bool
 }
 
 // Analyzer judges the functions of one build. It is not safe for use by more

@@ -461,19 +461,37 @@ effects, where these stay in the memory of the program: a package variable that
 is written, a cache, a lock or an atomic, a pooled buffer, `recover`, goroutines
 that end, an argument that is changed, and initialization code that fills
 tables. It does so in a program made for this alone and thrown away. What may
-reach a file, the network, a process, the environment, a standard stream, the
-clock, or a random number that no written seed gives, what may end the
-program, and what cannot be told is not run. One package that does so as the
-program starts keeps every function that would link it from being run. A time in
-the local zone is one in UTC. A function that uses `unsafe` to read or make a
-value is run (see [what that risks](threat-model.md#what-compare-runs)), and where
-the program then ends in one version alone, that is noted and not counted as a
+reach a file, the network or a process, what reads standard input, what waits
+for a time, what may end the program, and what cannot be told is not run. One
+package that does so as the program starts keeps every function that would link
+it from being run. A time in the local zone is one in UTC.
+
+Some of what a function reaches is given to it, or taken from it, by `compare`:
+
+- **The environment** is one of its own, the same for both versions and on every
+  machine: `HOME=/home/user`, `LANG=C.UTF-8`, `TERM=xterm` and a few more. No
+  variable of yours is in it. A function may read and set them.
+- **What it writes** to standard output and to standard error is a part of what
+  a call does: a call that writes something else differs, and the report shows
+  what. Addresses are left out, and so are times of the clock where the function
+  may read it. What a package writes as the program starts is not compared.
+- **The clock and random numbers** may be read. A function that gives something
+  else each time is then not compared, and the report says where it may read
+  one. A difference of any other is shown only where each version gave the same
+  20 times over, and a note says so. One thing can still mislead: a function that
+  tells how long it took, in units coarse enough to be the same each time, differs
+  where one version is slower.
+
+A function that uses `unsafe` to read or make a value is
+run too (see [what that risks](threat-model.md#what-compare-runs)). Where the
+program then ends in one version alone, that is noted and not counted as a
 difference.
 
 Each function starts in a program that has called nothing. What it gives for its
 first 100 inputs is asked again of another program, and one that gives something
 else then, as where it depends on the order of a map or of goroutines, is not
-compared. Each difference shown was seen 5 times (3 where a call does not end),
+compared. Each difference shown was seen 5 times (3 where a call does not end, and
+20 where the clock or a random number may be read),
 each time as the only call of a new program of each version.
 
 Values are compared, not their text: a number that is not a number is the same

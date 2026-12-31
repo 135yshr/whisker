@@ -141,17 +141,23 @@ it, not that it is what was wanted.
   called, a call through an interface as one of every type of the packages
   linked that fits it and of each type of the standard library a value is used
   of, and what the standard library may call of a value it is given as called.
-  What reaches a file, the network, a process, the environment, a standard
-  stream, the clock, a random number, `go:linkname`, assembly, C or the end of
-  the program is refused, and so is what is not known: a function of the
+  What reaches a file, the network, a process, standard input, `go:linkname`,
+  assembly, C or the end of the program is refused, and so is what is not known: a function of the
   standard library not on a list, a method not on it of one of its types that
   may be called, a method found by name with `reflect`, and a finalizer. A
   template that runs counts as calling every method. That list is trusted, and
-  what is on it reads little from outside: the settings of Go itself
-  (`GODEBUG`), which the program does not get, how many processors there are and
-  how large a page is. What only depends on how the program runs is on it: the
+  what is on it reads little from outside: the clock, random numbers, the time
+  zones of the machine, how many processors there are and how large a page is.
+  The environment is one `compare` makes, with nothing of yours in it, so that a
+  secret held in a variable reaches neither the function nor the report. What
+  is written to standard output and standard error goes to `compare`, which tells
+  it from the answers of the program by a mark chosen anew for each run. What only depends on how the program runs is on it: the
   order of a map, the seed of `hash/maphash`, the stack, the line a call is made
-  from. A mistake here runs code that can do what the user can. A function may
+  from. A function that reads the clock or a random number could make a difference
+  of nothing: one is reported only where each version, alone in a new program,
+  gives the same 20 times over, which two versions that differ by the toss of a
+  coin do once in 4^20. A function that tells how long it took may still differ
+  for its speed. A mistake here runs code that can do what the user can. A function may
   also use memory and time up to the limits given in the
   [guide](guardrails.md#before-upgrading-a-dependency).
 - **`unsafe` in what `compare` runs.** Code that uses `unsafe` can do anything,
@@ -160,7 +166,7 @@ it, not that it is what was wanted.
   accidents and not against a library that means harm: libraries use it to read
   a text as bytes, or a value as one of another type, and that stays in memory.
   Refused are the ways it would reach further by design: a function read or
-  written through it, `go:linkname`, assembly, C and package `syscall`. What it
+  written through it, `go:linkname`, assembly, C and the calls of package `syscall`. What it
   breaks is the memory of a program that is thrown away. Such a program may end
   for no reason of the function that was called, so its end on one side alone is
   noted and not counted as a difference. `check`, `verify`, `suggest` and

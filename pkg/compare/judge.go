@@ -35,6 +35,8 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 		return differs, nil
 	case a.Kind == observe.Slow:
 		return undecided, nil
+	case a.Kind != observe.Unmade && (a.Out != b.Out || a.Err != b.Err):
+		return differs, nil
 	case a.Kind == observe.Unmade:
 		if a.Text != b.Text {
 			return differs, nil

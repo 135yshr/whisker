@@ -19,10 +19,6 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-// Mark starts each line Serve writes, so that nothing else the program writes is
-// taken for an answer.
-const Mark = "whisker-compare:"
-
 // Target is a Go function that may be called.
 type Target struct {
 	// Fn is the function, or for a method the method expression, whose first
@@ -83,8 +79,9 @@ type Own struct {
 	Looks map[string][]string
 }
 
-// Serve answers the calls of standard input, a line each, until it ends. A call
-// is the name of a target and its values, each after a tab, a value written as
+// Serve answers the calls of standard input, a line each, until it ends, on
+// standard output, between what the calls write there (see Written). The first
+// line is the mark its own lines start with. A call is the name of a target and its values, each after a tab, a value written as
 // rttesting.ServeCalls reads one. said are the types, by their import path, a
 // dot and their name, whose String has no side effect.
 func Serve(said []string, own Own, targets map[string]Target) {
@@ -93,23 +90,43 @@ func Serve(said []string, own Own, targets map[string]Target) {
 	rttesting.WatchMemory()
 	// A time in the zone of the machine would differ from one to another.
 	time.Local = time.UTC
-	serve(os.Stdin, os.Stdout, said, own, targets)
+	if !serve(os.Stdin, os.Stdout, os.Stderr, said, own, targets) {
+		os.Exit(1)
+	}
 }
 
-func serve(in io.Reader, out io.Writer, said []string, own Own, targets map[string]Target) {
+// serve reports whether every answer could be written.
+func serve(in io.Reader, out, errs io.Writer, said []string, own Own, targets map[string]Target) bool {
 	shown := map[string]bool{}
 	for _, name := range said {
 		shown[name] = true
 	}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
+	if !sc.Scan() {
+		return true
+	}
+	mark := sc.Text()
+	// What was written so far is not of a call.
+	if !ownLine(out, mark, nil) || !ownLine(errs, mark, nil) {
+		return false
+	}
 	for sc.Scan() {
 		text, err := json.Marshal(answer(sc.Text(), shown, own, targets))
 		if err != nil {
 			text, _ = json.Marshal(Obs{Kind: Broken, Text: err.Error()})
 		}
-		fmt.Fprintf(out, "%s%s\n", Mark, text)
+		if !ownLine(errs, mark, nil) || !ownLine(out, mark, text) {
+			return false
+		}
 	}
+	return true
+}
+
+// ownLine writes a line of Serve's own, and reports whether it could.
+func ownLine(w io.Writer, mark string, text []byte) bool {
+	_, err := fmt.Fprintf(w, "\n%s%s\n", mark, text)
+	return err == nil
 }
 
 // answer makes the call of one line.

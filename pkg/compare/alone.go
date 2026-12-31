@@ -67,10 +67,14 @@ func (c comparison) alone(key kindKey, args []rt.Value, times int) (a, b observe
 }
 
 // replays reports whether the input of at, made again after the same calls in
-// programs of their own, twice, gives on each side what it gave: what differs
+// programs of their own, twice or more, gives on each side what it gave: what differs
 // for the calls before it does, and what differs by chance seldom.
 func (c comparison) replays(at *found) bool {
-	for range 2 {
+	times := 2
+	if c.chancy() {
+		times = steady
+	}
+	for range times {
 		c.restart()
 		for _, tokens := range at.before {
 			c.both(tokens)

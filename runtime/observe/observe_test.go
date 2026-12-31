@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -31,22 +32,32 @@ func (c *counter) Add(n int) { c.N += n }
 // parsed reads the one answer in out.
 func parsed(t *testing.T, out string) Obs {
 	t.Helper()
-	text, ok := strings.CutPrefix(strings.TrimSuffix(out, "\n"), Mark)
-	if !ok {
-		t.Fatalf("no answer in %q", out)
+	r := NewWritten(strings.NewReader(out), mark)
+	if before, says, err := r.Next(); err != nil || before != "" || len(says) > 0 {
+		t.Fatalf("the start: %q, %q, %v", before, says, err)
+	}
+	wrote, says, err := r.Next()
+	if err != nil {
+		t.Fatalf("no answer in %q: %v", out, err)
 	}
 	var o Obs
-	if err := json.Unmarshal([]byte(text), &o); err != nil {
+	if err := json.Unmarshal(says, &o); err != nil {
 		t.Fatal(err)
 	}
+	o.Out = wrote
 	return o
 }
+
+// mark is what the lines of Serve start with here.
+const mark = "mark:"
 
 // observed answers what a call of the target name did.
 func observed(t *testing.T, targets map[string]Target, said []string, name string, tokens ...string) Obs {
 	t.Helper()
 	var out bytes.Buffer
-	serve(strings.NewReader(strings.Join(append([]string{name}, tokens...), "\t")+"\n"), &out, said, Own{}, targets)
+	if !serve(strings.NewReader(mark+"\n"+strings.Join(append([]string{name}, tokens...), "\t")+"\n"), &out, io.Discard, said, Own{}, targets) {
+		t.Fatal("the answer is not written")
+	}
 	return parsed(t, out.String())
 }
 

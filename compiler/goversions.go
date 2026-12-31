@@ -1,8 +1,8 @@
 package compiler
 
 import (
-	"bufio"
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +22,6 @@ import (
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goeffect"
-	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
@@ -70,6 +69,12 @@ type GoFunction struct {
 	Keeps string
 	// Unsafe is where it uses package unsafe, and how, and "" where it does not.
 	Unsafe string
+	// Varies is where it may read the clock or a random number, and Seeded where
+	// the package or what it imports does as the program starts, and "" where
+	// they do not.
+	Varies, Seeded string
+	// Prints says that it may write to a standard stream.
+	Prints bool
 }
 
 // ReadGoVersion reads the package importPath at version of its module, as a
@@ -148,6 +153,13 @@ func (v *GoVersion) Function(key string) GoFunction {
 	if j.Unsafe != nil {
 		out.Unsafe = j.Unsafe.Error()
 	}
+	if j.Varies != nil {
+		out.Varies = j.Varies.Error()
+	}
+	if j.Seeded != nil {
+		out.Seeded = j.Seeded.Error()
+	}
+	out.Prints = j.Prints
 	out.Source, out.Strings, out.Runes, out.Ints = j.Source, j.Strings, j.Runes, j.Ints
 	return out
 }
@@ -216,9 +228,16 @@ func (v *GoVersion) Shown(keys []string) []string {
 	// Only what stays in the memory of the program is run at all.
 	return slices.DeleteFunc(v.g.shownOf(found), func(shown string) bool {
 		at := strings.LastIndex(shown, ".")
-		extent, _, _ := v.g.effects.Reach(v.Package.Path, shown[:at], shown[at+1:]+".String")
-		return extent == goeffect.Outside
+		extent, j, _ := v.g.effects.Reach(v.Package.Path, shown[:at], shown[at+1:]+".String")
+		return extent == goeffect.Outside || j.Varies != nil || j.Prints
 	})
+}
+
+// shows reports whether the function key may be called to see what a value
+// holds: it gives the same each time, and writes nothing out.
+func (v *GoVersion) shows(key string) bool {
+	within, j, _ := v.g.reach(v.Package.Path, key)
+	return within && j.Varies == nil && !j.Prints
 }
 
 // maxLooks is how many methods of a type are called to see what a value holds.
@@ -247,7 +266,7 @@ func Looks(older, newer *GoVersion) map[string][]string {
 			}
 			key := name + "." + fn.Name()
 			if !plain || fn.Signature().Variadic() || newer.object(key) == nil ||
-				older.Function(key).Signature != newer.Function(key).Signature || older.Effect(key) != "" || newer.Effect(key) != "" {
+				older.Function(key).Signature != newer.Function(key).Signature || !older.shows(key) || !newer.shows(key) {
 				continue
 			}
 			out[older.Package.Path+"."+name] = append(out[older.Package.Path+"."+name], fn.Name())
@@ -430,9 +449,46 @@ type Observer struct {
 	run       *exec.Cmd
 	drop      func()
 	in        io.WriteCloser
-	lines     chan string
+	// out and errs are what it writes to standard output and to standard error.
+	out, errs chan written
 	// stopped is how long the calls ended for their time took.
 	stopped time.Duration
+}
+
+// written is what a call wrote to one stream, and what observe.Serve says after
+// it.
+type written struct {
+	text string
+	says []byte
+}
+
+// writtenTo is what comes of r, in which observe.Serve starts its lines with mark,
+// but for what the program wrote as it started.
+func writtenTo(r io.Reader, mark string) chan written {
+	out := make(chan written, 1)
+	go func() {
+		defer close(out)
+		w := observe.NewWritten(r, mark)
+		for first := true; ; first = false {
+			text, says, err := w.Next()
+			if err != nil {
+				return
+			}
+			if !first {
+				out <- written{text, says}
+			}
+		}
+	}()
+	return out
+}
+
+// compareEnv is the environment of a program of compare, which a function may
+// read: the same for both versions and on every machine. None of its directories
+// is made, since nothing that opens one is run. A package that names time.Local as
+// it starts would read a file for it were there no TZ.
+var compareEnv = []string{
+	"HOME=/home/user", "USER=user", "LOGNAME=user", "SHELL=/bin/sh", "PATH=/usr/local/bin:/usr/bin:/bin", "TMPDIR=/tmp",
+	"LANG=C.UTF-8", "TERM=xterm", "TZ=UTC", rttesting.EnvTrialMemory + "=" + strconv.Itoa(compareMemory),
 }
 
 // NewObserver is the Observer of the program bin.
@@ -448,8 +504,7 @@ func (o *Observer) start() error {
 	run := exec.Command(o.bin)
 	run.Args = []string{"observe"} // where the program is differs from run to run
 	run.Dir = o.home
-	// A package that names time.Local as it starts would read a file for it.
-	run.Env = append(goreader.RunEnv(o.home), "TZ=UTC", rttesting.EnvTrialMemory+"="+strconv.Itoa(compareMemory))
+	run.Env = compareEnv
 	in, err := run.StdinPipe()
 	if err != nil {
 		return err
@@ -458,21 +513,18 @@ func (o *Observer) start() error {
 	if err != nil {
 		return err
 	}
+	errs, err := run.StderrPipe()
+	if err != nil {
+		return err
+	}
 	if err := run.Start(); err != nil {
 		return err
 	}
-	lines := make(chan string)
-	go func() {
-		sc := bufio.NewScanner(out)
-		sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
-		for sc.Scan() {
-			if text, ok := strings.CutPrefix(sc.Text(), observe.Mark); ok {
-				lines <- text
-			}
-		}
-		close(lines)
-	}()
-	o.run, o.in, o.lines = run, in, lines
+	// No call can write it but by chance.
+	mark := "whisker-compare " + rand.Text() + ":"
+	// A write that fails is a program that ended, which the read tells.
+	_, _ = io.WriteString(in, mark+"\n")
+	o.run, o.in, o.out, o.errs = run, in, writtenTo(out, mark), writtenTo(errs, mark)
 	// A call that does not end would otherwise go on after an interrupt.
 	o.drop = cleanup.Add(func() { _ = run.Process.Kill() })
 	return nil
@@ -496,14 +548,20 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 	clock := time.NewTimer(limit)
 	defer clock.Stop()
 	select {
-	case text, ok := <-o.lines:
+	case answer, ok := <-o.out:
+		if !ok {
+			return o.ended()
+		}
+		// It is written before the answer.
+		errs, ok := <-o.errs
 		if !ok {
 			return o.ended()
 		}
 		var out observe.Obs
-		if err := json.Unmarshal([]byte(text), &out); err != nil {
+		if err := json.Unmarshal(answer.says, &out); err != nil {
 			return observe.Obs{Kind: observe.Broken, Text: err.Error()}
 		}
+		out.Out, out.Err = answer.text, errs.text
 		return out
 	case <-clock.C:
 		o.stopped += limit
@@ -514,6 +572,7 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 
 // ended is what the call that ended the program did.
 func (o *Observer) ended() observe.Obs {
+	o.drain()
 	err := o.run.Wait()
 	o.run = nil
 	o.drop()
@@ -531,11 +590,18 @@ func (o *Observer) stop() {
 		return
 	}
 	_ = o.run.Process.Kill()
-	for range o.lines {
-	}
+	o.drain()
 	_ = o.run.Wait()
 	o.run = nil
 	o.drop()
+}
+
+// drain reads what is left of what the program wrote.
+func (o *Observer) drain() {
+	for range o.out {
+	}
+	for range o.errs {
+	}
 }
 
 // Close ends the program.
