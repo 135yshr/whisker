@@ -82,7 +82,7 @@ func (r Report) write(w io.Writer, x Result) {
 	}
 	// on is how many inputs there are of something, where that is the same on
 	// every machine.
-	on := func(n int) string { return inputs(n) }
+	on := inputs
 	if x.Clocked {
 		on = func(int) string { return "some inputs" }
 		undecided = "; how many were run is not told, since the clock ended some calls"
@@ -120,13 +120,14 @@ func (r Report) write(w io.Writer, x Result) {
 	}
 	if x.Carried != nil {
 		k := x.Carried.Example
-		if x.Clocked && x.Status == AfterOthers {
+		switch {
+		case x.Clocked && x.Status == AfterOthers:
 			fmt.Fprintf(w, "%s: differs only after earlier calls, on some inputs%s: no call differs alone\n", x.Key, undecided)
-		} else if x.Clocked {
+		case x.Clocked:
 			fmt.Fprintf(w, "  only after earlier calls, on some more:\n")
-		} else if x.Status == AfterOthers {
+		case x.Status == AfterOthers:
 			fmt.Fprintf(w, "%s: differs only after earlier calls, on %d of %s%s: no call differs alone\n", x.Key, x.Carried.Count, inputs(x.Compared), undecided)
-		} else {
+		default:
 			fmt.Fprintf(w, "  only after earlier calls, on %d more:\n", x.Carried.Count)
 		}
 		fmt.Fprintf(w, "    %s%s\n      %s: %s\n      %s: %s\n", k.Call, origin(k.From), r.Old, k.OldGave, r.New, k.NewGave)

@@ -158,24 +158,6 @@ func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value) {
 	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args), args: args})
 }
 
-// settleHalts leaves out of the Halts those of the clock whose first call, made
-// again alone, ends in time, or does not on either side.
-func (c comparison) settleHalts(r *Result) {
-	r.Halts = slices.DeleteFunc(r.Halts, func(h Halt) bool {
-		if h.Kind != observe.Stopped {
-			return false
-		}
-		c.restart()
-		a, b, _ := c.both(encode(h.args))
-		c.restart()
-		here, there := a.Kind, b.Kind
-		if h.Newer {
-			here, there = there, here
-		}
-		return here != observe.Stopped || ends(there)
-	})
-}
-
 // Kind is one way the two sides differ, with the smallest input found that
 // shows it.
 type Kind struct {

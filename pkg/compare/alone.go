@@ -1,6 +1,8 @@
 package compare
 
 import (
+	"slices"
+
 	"github.com/135yshr/whisker/runtime/observe"
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -108,4 +110,22 @@ func running(a, b observe.Obs) string {
 		return "a call leaves a goroutine running in the newer version, which may change what the next gives"
 	}
 	return ""
+}
+
+// settleHalts leaves out of the Halts those of the clock whose first call, made
+// again alone, ends in time, or does not on either side.
+func (c comparison) settleHalts(r *Result) {
+	r.Halts = slices.DeleteFunc(r.Halts, func(h Halt) bool {
+		if h.Kind != observe.Stopped {
+			return false
+		}
+		c.restart()
+		a, b, _ := c.both(encode(h.args))
+		c.restart()
+		here, there := a.Kind, b.Kind
+		if h.Newer {
+			here, there = there, here
+		}
+		return here != observe.Stopped || ends(there)
+	})
 }

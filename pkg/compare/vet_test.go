@@ -65,7 +65,8 @@ func TestWhereTheClockEndsCallsNoCountIsTold(t *testing.T) {
 			calls := 0
 			return side(func(tokens []string) observe.Obs {
 				if strings.Contains(tokens[0], "a") {
-					if calls++; calls > after {
+					calls++
+					if calls > after {
 						return observe.Obs{Kind: observe.Stopped}
 					}
 				}
@@ -90,7 +91,8 @@ func TestWhereTheClockEndsCallsNoCountIsTold(t *testing.T) {
 func TestACallTheClockEndsOnceIsNotToldOf(t *testing.T) {
 	calls := 0
 	got := Run(textFunc(), always(gives(scalar("1"))), side(func([]string) observe.Obs {
-		if calls++; calls == 5 {
+		calls++
+		if calls == 5 {
 			return observe.Obs{Kind: observe.Stopped}
 		}
 		return gives(scalar("1"))

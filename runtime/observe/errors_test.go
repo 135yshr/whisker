@@ -40,7 +40,7 @@ func TestTheZonesAreLookedForWhereTheyWere(t *testing.T) {
 	const inner = "WHISKER_TEST_ZONES"
 	if os.Getenv(inner) != "" {
 		Serve(nil, Own{}, map[string]Target{"F": {Fn: func(dir string) bool {
-			os.Setenv("ZONEINFO", dir)
+			_ = os.Setenv("ZONEINFO", dir)
 			_, err := time.LoadLocation("Made")
 			return err == nil
 		}, Operands: []Operand{{}}}})

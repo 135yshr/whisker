@@ -41,7 +41,7 @@ func (w *Written) Next() (wrote string, says []byte, err error) {
 		part, err := w.r.ReadSlice('\n')
 		more := errors.Is(err, bufio.ErrBufferFull)
 		if err != nil && !more {
-			return string(kept.Bytes()), nil, err
+			return kept.String(), nil, err
 		}
 		if own, ok := bytes.CutPrefix(part, w.mark); ok && atStart {
 			says = bytes.Clone(own)
