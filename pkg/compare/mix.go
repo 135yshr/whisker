@@ -146,9 +146,10 @@ func (m *mixer) relate(args []rt.Value) {
 	if len(texts) > 0 && m.r.IntN(8) == 0 {
 		// Many lines, and the same with a few of them changed.
 		old, changed := m.lines()
-		args[texts[0]] = rt.NewString(old)
+		n := m.r.IntN(len(texts))
+		args[texts[n]] = rt.NewString(old)
 		if len(texts) > 1 {
-			args[texts[1]] = rt.NewString(changed)
+			args[texts[(n+1)%len(texts)]] = rt.NewString(changed)
 		}
 	}
 	// Places in order, as what edits or marks parts of a text is given in.
@@ -162,8 +163,8 @@ func (m *mixer) relate(args []rt.Value) {
 			items = append(items, items[m.r.IntN(len(items))])
 		}
 		span := 0
-		if len(texts) > 0 {
-			span = length(texts[0])
+		for _, t := range texts {
+			span = max(span, length(t))
 		}
 		if ordered := m.inOrder(s, items, span); !slices.Equal(ordered, items) {
 			args[n] = rt.NewList(ordered...)

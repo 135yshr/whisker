@@ -477,7 +477,12 @@ func (c comparison) unsteady(kept []past) string {
 		for _, once := range [][2]observe.Obs{{a, p.gave}, {b, p.then}} {
 			// A limit on the memory of the program or on its time may end
 			// any call: that tells nothing of what the function gives.
-			if !again(once[1], once[0]) && !ends(once[0].Kind) {
+			// What is read afterwards is left out: a method that reads may
+			// change what the next one reads, and which of them are still
+			// asked depends on the calls a program made before.
+			x, y := once[1], once[0]
+			x.After, y.After = unread(x.After), unread(y.After)
+			if !again(x, y) && !ends(once[0].Kind) {
 				// Which input gave something else is a matter of chance, so
 				// none is named: the report is the same for the same seed.
 				return "it does not give the same each time: asked again of another program, an input gave something else"
