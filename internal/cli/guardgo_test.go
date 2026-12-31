@@ -660,6 +660,24 @@ func TestGuardRequiresOneVersionOfAModuleBelowTheOwnOne(t *testing.T) {
 		"example.com/app/sub v1.0.0")
 }
 
+// A package that names a version is found in the module that has it, which may
+// be a longer one than the go.mod there is now requires.
+func TestGuardFindsThePinnedPackageInItsOwnModule(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": {
+			"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+			"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+		},
+		"example.com/app/sub/lib@v1.2.0": {
+			"go.mod": "module example.com/app/sub/lib\n\ngo 1.21\n",
+			"l.go":   "package lib\n\nfunc Two() int { return 2 }\n",
+		},
+	}, "example.com/app/sub v1.0.0",
+		"import go \"example.com/app/sub/lib@v1.2.0\"\nimport go \"example.com/app/calc\"\n\nprint(lib.two() + calc.two())\n",
+		"example.com/app/sub/lib v1.2.0")
+}
+
 // A package that names a version is read at it, though it is of a module below
 // the go.mod's own.
 func TestGuardReadsAPinnedModuleBelowTheOwnOne(t *testing.T) {
