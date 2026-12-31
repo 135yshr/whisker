@@ -614,6 +614,8 @@ output (`-seed` makes other inputs). A function has the steps a trial of
 `suggest` has, so one that takes long is run on fewer. A call that runs out of
 them, or of stack, in one version alone is made again with 20 times as many
 steps and 8 times the stack: a slower function is not one that does not end.
+One that neither version ends is made again with 20 times the steps too, up to 3
+that still do not end, and counts where both end then.
 Only the Go of the library counts steps: what goes on elsewhere for 10 seconds,
 or holds more than 2 GiB, is left aside, and near those limits the answer can
 differ from one machine to another. A function is run no more once 3 calls took

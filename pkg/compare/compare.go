@@ -274,6 +274,8 @@ type comparison struct {
 	older, newer Side
 	// dropped are the methods that are asked no more.
 	dropped *notAsked
+	// patience is what was found of the inputs that no side is done with.
+	patience *patience
 }
 
 // Run compares the two sides of f.
@@ -288,7 +290,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer, &notAsked{}}
+	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -435,7 +437,9 @@ func ends(kind string) bool {
 // both makes one call on each side, and answers what each did and the steps
 // each made at first. Where one side alone runs out of steps or of stack, it is
 // called again with more: only a call that still does not end differs from one
-// that does. Where values that keep their state to themselves differ, both are
+// that does. Where both run out of steps, both are called again with more, and what
+// they did stands only where neither runs out again: how near the longer limit each
+// comes tells nothing of what it does. Where values that keep their state to themselves differ, both are
 // called again to ask what they say.
 func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	a, b = c.each("", tokens)
@@ -443,6 +447,21 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	more := ""
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
 	switch {
+	case a.Kind == observe.Slow && b.Kind == observe.Slow:
+		if input := strings.Join(tokens, "\t"); c.patience.with(input) {
+			x, y := c.each(observe.Long, tokens)
+			switch slow := x.Kind == observe.Slow || y.Kind == observe.Slow; {
+			case !slow:
+				c.patience.ended[input] = true
+				a, b, more = x, y, observe.Long
+			case ends(x.Kind) || ends(y.Kind):
+				// The program of one side is gone, and nothing is told.
+				a, b = observe.Obs{Kind: observe.TooMuch}, observe.Obs{Kind: observe.TooMuch}
+				c.patience.lost++
+			default:
+				c.patience.lost++
+			}
+		}
 	case out(a) && !out(b):
 		a, more = c.older.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	case out(b) && !out(a):
@@ -475,6 +494,20 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	}
 	return a, b, steps
 }
+
+// maxPatience is how many inputs both sides may fail to end on with the steps of a
+// Long call before none is given them any more.
+const maxPatience = 3
+
+// patience is which inputs both sides ended on with the steps of a Long call, and
+// how many they did not. An input they ended on is given those steps each time it
+// is asked again.
+type patience struct {
+	ended map[string]bool
+	lost  int
+}
+
+func (p *patience) with(input string) bool { return p.ended[input] || p.lost < maxPatience }
 
 // chancy reports whether what the function gives may differ by chance.
 func (c comparison) chancy() bool { return c.f.Varies != "" || c.f.Seeded != "" }
@@ -608,7 +641,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		// One that does not end, or ends the program, is not made small, and is
 		// run fewer times: each takes long.
-		if ends(key.older) || ends(key.newer) || key.older == observe.Slow || key.newer == observe.Slow {
+		if ends(key.older) || ends(key.newer) || key.older == observe.Slow || key.newer == observe.Slow || c.patience.ended[strings.Join(encode(start), "\t")] {
 			if !c.chancy() {
 				times = confirmLong
 			}

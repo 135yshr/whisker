@@ -9,6 +9,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/suggest"
 	"github.com/135yshr/whisker/runtime/observe"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // No test here is parallel: the generators of the process are built on the values
@@ -202,6 +203,39 @@ func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
 	Report{Old: "v1", New: "v2", Results: []Result{Run(textFunc(), always(gives()), always(observe.Obs{Kind: observe.Slow}), opt)}}.Write(&out)
 	if want := "v2 did not end within 20000000 steps where v1 returns"; !strings.Contains(out.String(), want) {
 		t.Errorf("no %q in:\n%s", want, out.String())
+	}
+}
+
+// A call that neither side ends is made again with more, and tells something only
+// where both end then.
+func TestBothSidesAreGivenMoreWhereNeitherEnds(t *testing.T) {
+	long := 0
+	slow := observe.Obs{Kind: observe.Slow, Steps: rttesting.TrialInputSteps}
+	then := func(o observe.Obs) Side {
+		return how(func(how string) observe.Obs {
+			if strings.Contains(how, observe.Long) {
+				long++
+				return o
+			}
+			return slow
+		})
+	}
+	for name, tt := range map[string]struct {
+		older, newer observe.Obs
+		want         Status
+		long         int
+	}{
+		"both the same":     {gives(scalar("1")), gives(scalar("1")), Same, 0},
+		"both differ":       {gives(scalar("1")), gives(scalar("2")), Differs, 0},
+		"one alone":         {gives(scalar("1")), slow, NotCompared, 2 * maxPatience},
+		"neither":           {slow, slow, NotCompared, 2 * maxPatience},
+		"one ends for good": {observe.Obs{Kind: observe.Crashed}, slow, NotCompared, 2 * maxPatience},
+	} {
+		long = 0
+		got := Run(textFunc(), then(tt.older), then(tt.newer), opt)
+		if got.Status != tt.want || tt.long > 0 && long != tt.long || long > 200 {
+			t.Errorf("%s: %d long calls, %+v", name, long, got)
+		}
 	}
 }
 
