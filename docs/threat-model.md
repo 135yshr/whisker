@@ -86,8 +86,10 @@ it, not that it is what was wanted.
   which may call it. A method called through an interface is taken to be that
   of any type of the module, or of a library, that fits it, and of each type of
   the standard library that the code gone over uses a value of: one of those that
-  is not known to have no side effects refuses the function. One put there by code that is not gone over, or through
-  `reflect` or `unsafe`, is not seen. A package variable is taken to hold what
+  is not known to have no side effects refuses the function, and one that is
+  known is taken to call what the call gives it, as it does called by its name.
+  A value put there by code that is not gone over, or through `reflect` or
+  `unsafe`, is not seen. A package variable is taken to hold what
   it was given at the start when no function of its own package may change it or
   what it leads to: a package that the function does not reach, and that assigns
   an exported one or writes to what one leads to, is not seen. A mistake here

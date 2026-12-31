@@ -306,9 +306,15 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 }
 
 // behind looks at the methods that a call through an interface may be of, where
-// what is in it is a value of the standard library, which is not read.
+// what is in it is a value of the standard library, which is not read: one that
+// is known is given what the call gives, as it is where it is called by name. That
+// may be called in turn, for which dynamics and work are looked at after it.
 func (w *walk) behind() {
-	for _, d := range w.dynamics {
+	for i, d := range slices.Clone(w.dynamics) {
+		var sites []int
+		if len(w.stds) > 0 {
+			sites = w.sitesOf(i)
+		}
 		for _, s := range w.stds {
 			if !d.maybe(s.t) {
 				continue
@@ -322,7 +328,48 @@ func (w *walk) behind() {
 					w.odd(s.at, "it may call %s through an interface, which is not known to have no side effects", shown)
 					return
 				}
+				for _, at := range sites {
+					w.givenBehind(fn, at)
+				}
 			}
 		}
+	}
+}
+
+// sitesOf are the places in w.sites of the calls that may be of the dynamic at i:
+// its own, and those of a method that a type has of an interface it embeds.
+func (w *walk) sitesOf(i int) []int {
+	of := []int{i}
+	for n := 0; n < len(of); n++ {
+		for _, outer := range w.promoted[of[n]] {
+			if !slices.Contains(of, outer) {
+				of = append(of, outer)
+			}
+		}
+	}
+	var out []int
+	for at, s := range w.sites {
+		if slices.Contains(of, s.d) {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+// givenBehind looks, once, at what the call at the place at in w.sites gives fn, a
+// known method of the standard library.
+func (w *walk) givenBehind(fn *types.Func, at int) {
+	key := siteOf{fn, at}
+	if w.asked[key] {
+		return
+	}
+	if w.asked == nil {
+		w.asked = map[siteOf]bool{}
+	}
+	w.asked[key] = true
+	if s := w.sites[at]; s.call != nil {
+		w.stdGiven(s.it, fn, s.call)
+	} else {
+		w.stdValue(fn, s.at)
 	}
 }
