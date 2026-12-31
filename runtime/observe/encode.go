@@ -25,9 +25,12 @@ const (
 // encoder reads one result. It runs no method of it but the String of the types
 // named in said.
 type encoder struct {
-	said         map[string]bool
-	say          bool
-	depth, nodes int
+	said map[string]bool
+	say  bool
+	// unplaced leaves the addresses of variables and functions out of texts,
+	// and placed says that there were some.
+	unplaced, placed bool
+	depth, nodes     int
 	// path are the pointers, maps and slices being read.
 	path map[uintptr]bool
 }
@@ -51,6 +54,10 @@ func (e *encoder) encode(v reflect.Value) Node {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return Node{Value: strconv.FormatInt(v.Int(), 10)}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if v.Kind() == reflect.Uintptr && e.unplaced && inImage(v.Uint()) {
+			e.placed = true
+			return Node{Value: "0x…"}
+		}
 		return Node{Value: strconv.FormatUint(v.Uint(), 10)}
 	case reflect.Float32, reflect.Float64:
 		f := v.Float()
@@ -59,7 +66,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 		c := v.Complex()
 		return Node{Value: "(" + floatText(real(c)) + ", " + floatText(imag(c)) + "i)"}
 	case reflect.String:
-		return Node{Value: strconv.Quote(v.String())}
+		return Node{Value: strconv.Quote(e.text(v.String()))}
 	case reflect.Interface:
 		if v.IsNil() {
 			return Node{Kind: Nil}
@@ -91,7 +98,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 			for i := range b {
 				b[i] = byte(v.Index(i).Uint())
 			}
-			return Node{Value: strconv.Quote(string(b)), Empty: v.Kind() == reflect.Slice && v.IsNil()}
+			return Node{Value: strconv.Quote(e.text(string(b))), Empty: v.Kind() == reflect.Slice && v.IsNil()}
 		}
 		if v.Kind() == reflect.Slice && v.Len() > 0 {
 			p := v.Pointer()
@@ -129,7 +136,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 		}
 		var entries []entry
 		for it := v.MapRange(); it.Next(); {
-			k := (&encoder{said: e.said, say: e.say, path: map[uintptr]bool{}}).encode(it.Key())
+			k := (&encoder{said: e.said, say: e.say, unplaced: e.unplaced, path: map[uintptr]bool{}}).encode(it.Key())
 			text, _ := json.Marshal(k)
 			entries = append(entries, entry{string(text), it.Key(), it.Value()})
 		}
@@ -157,6 +164,16 @@ func (e *encoder) encode(v reflect.Value) Node {
 		return out
 	}
 	return Node{Kind: Opaque, Type: v.Type().String()}
+}
+
+// text is s as it is told of.
+func (e *encoder) text(s string) string {
+	if e.unplaced {
+		var found bool
+		s, found = unplaced(s)
+		e.placed = e.placed || found
+	}
+	return s
 }
 
 // holdsAll reports whether a struct of type t has fields and none is exported.
@@ -199,7 +216,9 @@ func (e *encoder) held(v reflect.Value) Node {
 			at.Elem().Set(v)
 		}
 		if s, ok := at.Interface().(fmt.Stringer); ok {
-			out.Said = say(s)
+			if out.Said = say(s); out.Said != nil {
+				*out.Said = e.text(*out.Said)
+			}
 		}
 	}
 	// The digest of a value read through a pointer is that of the value.

@@ -13,6 +13,7 @@ import (
 const compareState = `package lib
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -95,6 +96,12 @@ func Wait(n int8) int {
 // Year is of the same zone on every machine.
 func Year(n int32) string { return time.Unix(int64(n), 0).Format("2006 MST") }
 
+// Place says where a variable is, which another version of the program keeps
+// elsewhere.
+func Place(n int8) string { return fmt.Sprintf("%p %d", &calls, n) + filler[:0] }
+
+var filler = "filler"
+
 // Save writes a file.
 func Save(name string) error { return write(name) }
 
@@ -107,6 +114,7 @@ func TestCompareRunsWhatStaysInMemory(t *testing.T) {
 	newer := strings.NewReplacer(
 		"key := s\n", "key := s[:min(1, len(s))]\n",
 		"total := 0\n", "total := 1\n",
+		`var filler = "filler"`, `var filler = "`+strings.Repeat("filler", 20_000)+`"`,
 	).Replace(compareState)
 	module := func(source string) map[string]string {
 		return map[string]string{"go.mod": "module example.com/state\n\ngo 1.25\n", "lib.go": source}
@@ -129,15 +137,17 @@ func TestCompareRunsWhatStaysInMemory(t *testing.T) {
 		"Count: same on 300 inputs\n",
 		"Length: differs only after earlier calls, on ",
 		"no call differs alone\n",
-		"what lasts from one call to the next: example.com/state/lib.go:34: Length changes the package variable seen",
+		"what lasts from one call to the next: example.com/state/lib.go:35: Length changes the package variable seen",
 		"Total: differs on 300 of 300 inputs\n",
 		"Total(0)\n",
 		"Keys: not compared: it does not give the same each time",
 		"First: not compared: it does not give the same each time",
 		"Wait: not compared: a call leaves a goroutine running",
+		"Place: same on 300 inputs\n",
+		"on some inputs what it gives names an address of the program, which is not compared\n",
 		"Year: same on 300 inputs\n",
-		"Save: not compared: it may reach outside the program, so it is not run: example.com/state/lib.go:89: write uses os.WriteFile, ",
-		"Functions: 1 differ, 1 only after earlier calls, 2 the same",
+		"Save: not compared: it may reach outside the program, so it is not run: example.com/state/lib.go:96: write uses os.WriteFile, ",
+		"Functions: 1 differ, 1 only after earlier calls, 3 the same",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q", want)

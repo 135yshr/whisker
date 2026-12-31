@@ -479,7 +479,8 @@ by what its `String` says, where that is shown to have no side effect.
 What is seen and not counted as a difference is noted: another message of an
 error or a panic, nil where the other version gives an empty slice or map, 0
 where it gives -0, fields kept to themselves beside exported ones that differ,
-and two values that say the same and hold something else.
+two values that say the same and hold something else, and, in what a function
+that uses the memory of the program gives, the address of a variable or a function.
 
 What a function is given is made by the type of each parameter. Numbers, texts
 and `Bool`s are generated; a slice, an array, a map or a pointer holds values

@@ -92,13 +92,15 @@ func serve(in io.Reader, out io.Writer, said []string, targets map[string]Target
 // answer makes the call of one line.
 func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	parts := strings.Split(line, "\t")
-	given, asked := int64(rttesting.TrialInputSteps), false
+	given, asked, bare := int64(rttesting.TrialInputSteps), false, false
 	stack := rttesting.CallStack
 	for {
 		if name, long := strings.CutPrefix(parts[0], Long); long {
 			parts[0], given, stack = name, given*LongTimes, LongStack
 		} else if name, say := strings.CutPrefix(parts[0], Say); say {
 			parts[0], asked = name, true
+		} else if name, un := strings.CutPrefix(parts[0], Unplaced); un {
+			parts[0], bare = name, true
 		} else {
 			break
 		}
@@ -113,7 +115,10 @@ func answer(line string, said map[string]bool, targets map[string]Target) Obs {
 	debug.SetMaxStack(stack)
 	steps.Give(given)
 	before := runtime.NumGoroutine()
-	o := call(t, parts[1:], &encoder{said: said, say: asked, path: map[uintptr]bool{}})
+	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}}
+	o := call(t, parts[1:], e)
+	o.Text = e.text(o.Text)
+	o.Placed = e.placed
 	o.Running = !settled(before)
 	if steps.Spent() {
 		o = Obs{Kind: Slow, Running: o.Running}

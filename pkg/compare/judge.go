@@ -52,6 +52,9 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 		return differs, nil
 	}
 	n := &nodes{}
+	if a.Placed || b.Placed {
+		n.note("on some inputs what it gives names an address of the program, which is not compared")
+	}
 	for i := range a.Values {
 		n.compare(a.Values[i], b.Values[i])
 	}

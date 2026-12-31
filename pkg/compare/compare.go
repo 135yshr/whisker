@@ -305,12 +305,15 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
 	switch {
 	case out(a) && !out(b):
-		a, more = c.older.Call(observe.Long, c.f.Key, tokens), observe.Long
+		a, more = c.older.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	case out(b) && !out(a):
-		b, more = c.newer.Call(observe.Long, c.f.Key, tokens), observe.Long
+		b, more = c.newer.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	}
 	if sayWanted(a, b) {
 		a, b = c.each(more+observe.Say, tokens)
+	}
+	if c.f.Keeps != "" {
+		a.Text, b.Text = unaddressed(a.Text), unaddressed(b.Text)
 	}
 	return a, b, steps
 }
