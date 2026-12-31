@@ -212,7 +212,7 @@ func (w *walk) stdValue(fn *types.Func, at string) {
 // its arguments.
 func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 	at := it.p.at(call.Pos())
-	name, shown := stdName(fn)
+	_, shown := stdName(fn)
 	known := stdKnown(fn)
 	if !known {
 		w.odd(at, "it calls %s, which is not known to have no side effects", shown)
@@ -222,7 +222,6 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 	}
 	path := fn.Pkg().Path()
 	sig := fn.Type().(*types.Signature)
-	changes := !known || stdPackages[path].changesArgument(name)
 	if path == "fmt" {
 		w.formatted(it, fn, call)
 	}
@@ -234,6 +233,18 @@ func (w *walk) stdCall(it *item, fn *types.Func, call *ast.CallExpr) {
 			it.lent[ast.Unparen(arg)] = true
 		}
 	}
+	w.stdGiven(it, fn, call)
+}
+
+// stdGiven looks at what a call gives fn, of the standard library, which may be a
+// method of what is in an interface.
+func (w *walk) stdGiven(it *item, fn *types.Func, call *ast.CallExpr) {
+	at := it.p.at(call.Pos())
+	name, shown := stdName(fn)
+	path := fn.Pkg().Path()
+	sig := fn.Type().(*types.Signature)
+	known := stdKnown(fn)
+	changes := !known || stdPackages[path].changesArgument(name)
 	for i, arg := range call.Args {
 		var param types.Type
 		switch last := sig.Params().Len() - 1; {
