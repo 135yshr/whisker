@@ -3948,7 +3948,12 @@ them), another name of an error of the standard library, or one of the
 [builtins that convert a value](#translated-builtins)
 (`toString`, `parseInt`, `toUInt`, `toInt`, `reverse`), in itself or in the Go it
 calls, is given 12 million instead, for either kind of question: not being
-proved fails nothing of it, so z3 is not left long on it. `-steps` gives every question as
+proved fails nothing of it, so z3 is not left long on it. Whether what
+`strings.Repeat` makes of a parameter is short enough is given 1 million where
+nothing in the contract or the Go before the call says anything of that string
+(and there is no loop or function value, which may): where the call is reached
+with a count over 0, a long enough one is too long, so bound its length with a
+`requires`. `-steps` gives every question as
 many as it says instead, this one's too (raise it where such a contract is not
 decided), in `verify`, `check` and `guard`: `-steps 200M` is 200
 million, and the most is `4294M`.

@@ -254,6 +254,8 @@ type Obligation struct {
 	rec *recCall
 	// ind is what an induction over a list takes of it (see induction.go).
 	ind *inductive
+	// brief is set when it is given UnboundedSteps at most (see there).
+	brief bool
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -703,6 +705,8 @@ type pending struct {
 	// ind is set for an obligation met in a function given to map, filter or
 	// fold (see induction.go).
 	ind *inductive
+	// repeat is what strings.Repeat is given where its length is asked about.
+	repeat *repeated
 }
 
 func assumed(reqs []string, n int) []string {
@@ -1681,7 +1685,7 @@ func (t *translator) obligations(v *Verification, reqTerms []string) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces, rests: t.rests(p.goal), rec: p.rec, ind: p.ind,
+			traces: traces, rests: t.rests(p.goal), rec: p.rec, ind: p.ind, brief: p.repeat != nil && p.repeat.unbounded(head, t.defs, t.strBounds, v.Params),
 		})
 		if p.kind == assertKind {
 			v.assertions++

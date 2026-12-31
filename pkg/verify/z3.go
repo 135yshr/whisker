@@ -251,6 +251,8 @@ func run(v *Verification, z3 string, limit Limit) (out Report, err error) {
 		}
 	}()
 	for _, o := range v.Obligations {
+		limit := limit
+		limit.brief = o.brief
 		o.Script, o.head = dropJSONLemmas(o.Script, failed), dropJSONLemmas(o.head, failed)
 		byteWise := readsBytes(o.Script)
 		var (

@@ -338,3 +338,22 @@ func TestStepsOfWhatIsNewlyRead(t *testing.T) {
 		}
 	}
 }
+
+// A Repeat of a string nothing is known of is asked about in fewer steps, unless
+// -steps says how many.
+func TestStepsOfAnUnboundedRepeat(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		limit Limit
+		want  uint32
+	}{
+		{Limit{brief: true}, UnboundedSteps},
+		{Limit{brief: true, newly: true}, UnboundedSteps},
+		{Limit{brief: true}.Early(5), UnboundedSteps / 5},
+		{Limit{brief: true, Steps: 40_000_000}, 40_000_000},
+	} {
+		if got := c.limit.steps(""); got != c.want {
+			t.Errorf("%+v: %d steps, want %d", c.limit, got, c.want)
+		}
+	}
+}

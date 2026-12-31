@@ -1,3 +1,8 @@
+# [v0.158.1](https://github.com/135yshr/whisker/compare/v0.158.0...v0.158.1) (2026-12-31)
+
+## 🐛 Bug Fixes
+- [`6bc152d`](https://github.com/135yshr/whisker/commit/6bc152d)  fix: ask briefly whether a Repeat of a string nothing is known of is short enough (#369) (Issues: [`#369`](https://github.com/135yshr/whisker/issues/369))
+
 # [v0.158.0](https://github.com/135yshr/whisker/compare/v0.157.1...v0.158.0) (2026-12-31)
 
 ## ✨ New Features

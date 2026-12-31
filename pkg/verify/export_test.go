@@ -51,3 +51,6 @@ func DiffGoOn(f *goreader.Func, run GoRun, z3 string, cases [][]rt.Value) ([]str
 	}
 	return out, nil
 }
+
+// Brief reports whether o is given UnboundedSteps at most.
+func Brief(o Obligation) bool { return o.brief }
