@@ -2253,7 +2253,16 @@ Three tools use contracts:
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
   `_range`, and one of only `UInt`s, `String`s and `List`s `_lt`. A length of
   2^63 - 1 is allowed, so these do not show that `len(xs) + 1` cannot
-  overflow. A parameter that holds
+  overflow. A theorem that reaches Go code with a loop or a `make`, through
+  its function, its `requires` or the clause it states, assumes instead that
+  each `String`, and each list, slice and map, is shorter than 2^47, `(s_lt :
+  s.length < 2 ^ 47)`, but for a slice of elements that take no memory: no
+  process has the 128 TiB such a length is, and twice it still fits in an
+  `int`, so an index stepped by two and a `make([]byte, 0, 2*len(s)+2)` are as
+  Go runs them (2^31 stays where an `int` is 32 bits). A proof file written for
+  such a theorem by a version of `whisker` that assumed 2^63 has no proof of
+  the statement as it is now: `prove -check` says that the statement changed,
+  and `whisker prove -o` writes the proof again. A parameter that holds
   more than 1000 of them, as a type that holds another twice, which holds
   another twice, and so on, can, leaves the function's contract out, with a
   reason that names the parameter's type. Lean's `omega` reasons
@@ -2279,7 +2288,7 @@ Three tools use contracts:
   in the program, and Go's `len(s)` is `Int64.ofNat s.length`, of the width of
   Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
   length, while a string's length is a Go `int`, below 2^63: a theorem assumes
-  each `String` parameter is (above), and each string field of a Go struct
+  each `String` parameter is, or shorter (above), and each string field of a Go struct
   parameter, nested structs and pointers too, and each string in a slice, an
   array or a map of one, so Go's `len` does not wrap, and
   `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
@@ -2470,9 +2479,22 @@ Three tools use contracts:
   negative or past the length (a slice from Whisker has no room past its
   elements), or `i > j`. A slice the function makes is written out
   (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
-  with `.error .index` where `n` is negative or longer than `verify` lets
-  `make` make, and `make([]T, n, c)` the same, with `.error .index` also where
-  `n` is more than `c` or `c` is too long) or `nil` (`[]`); a buffer is the
+  with `.error .index` where `n` is negative or longer than Go makes on the
+  target: its bytes are at most `maxAlloc` of Go's runtime, 2^48 on a 64-bit
+  target and 2^40 on iOS, and are taken to be at most 2^31 - 1 on a 32-bit one
+  and WebAssembly, so `n <= 281474976710656` for a `[]bool` on `amd64` say;
+  `make([]T, n, c)` is the same, with `.error .index` also where `n` is more
+  than `c` or `c` is too long. Running out of memory below that is outside the
+  model, as it is for a Whisker program. So is a string or a list built longer
+  than Go can allocate (2^48 bytes on a 64-bit target), whether Go ends or
+  panics, as `strings.Join` of many references to one long string does, but for
+  the lengths a program asks for by number (`make`, `Grow`, `Repeat`), which are
+  checked. A slice of elements that take no memory
+  (`struct{ A [0]int64 }`) could be as long as an `int` goes, so a `make` of one
+  stops past 2^32, sooner than Go, and a function that appends to one is not
+  written. `verify` asks more of a `make`, at
+  most 2^32 elements and what every target of the architecture allocates) or
+  `nil` (`[]`); a buffer is the
   `Whisker.Bytes` written to it (`WriteRune(r)` appends `utf8.encode r`); `[]rune(s)` is
   `utf8.runes s`, with `.error .index` where a slice of it is bounded past its
   length (Go, whose capacity of it the language does not say, may not stop there; the
@@ -2521,7 +2543,7 @@ Three tools use contracts:
   left for after the value but its calls. So `m[key()] = value()` stops in
   `key`, `ys[zs[i]+0] = 10 / n` at the index of `zs`, and `ys[zs[i]] = 10 / n`
   and `m[xs[i]] = 10 / n` at the division. A theorem assumes of a Go struct parameter that each slice and each
-  map in it is shorter than 2^63 (as a string), each array of its length, and
+  map in it is shorter than 2^63, or 2^47, as a string is (above), each array of its length, and
   the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
   A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
   `xs.map Int64.ofInt`, a list of the same Lean type as it is, and an array
@@ -2609,11 +2631,34 @@ Three tools use contracts:
   decreasing_by all_goals whisker [Int64.toInt_div]
   ```
 
-  Two forms of Go give definitions that may not end, of the type
+  Some such definitions could be given no proof at all, though the Go ends.
+  What Lean leaves to be shown at the loop's call of itself has the conditions
+  of the `if`s ahead of the call and the values of a plain `let` of one name,
+  but not what a name bound by `←` or a `let` of several names holds, nor what
+  a check of the file (`if ... then .error .index`) has seen. A loop whose end
+  rests on one of these is written as a `Run` (below) instead, whose theorem
+  follows the code step by step. It is told by either of two signs, of a
+  variable the loop's condition reads or one such a variable is computed from:
+
+  - it takes its next value from a call that can stop, or with others from
+    several values at once (`r, size := utf8.DecodeRuneInString(s)`, `a, b =
+    b, a%b`), and no `if` in the loop orders it (`<`, `<=`, `>`, `>=`) or
+    compares it with `0`, which the goal would keep;
+  - the condition is `i < n` or `i > n` with `n` no constant, an iteration may
+    step `i` by other than one step of 1 (`i++` twice, `i += w`), and no `if`
+    in the loop orders `i`: past the last `int` `i` wraps around, which only
+    the checks of the index would rule out.
+
+  Both are signs, not a proof: a loop with neither may still be one whose
+  termination cannot be shown, and one with a sign may be one that could have
+  been.
+
+  Three forms of Go give definitions that may not end, of the type
   `Whisker.Run T`, `ExceptT Whisker.Defect Option T`, from the module
   `Whisker.Run` of the library: `none` is a run that does not end, `some
   (.error d)` one that stops with a defect and `some (.ok v)` one that returns
-  `v`. They are a loop with only a condition, or none, that holds a loop or is
+  `v`. They are a loop with only a condition that one of the two signs above is
+  of, a loop with only a condition, or none, that holds a loop or is
   inside one, to any depth, and a call, in a loop, of the function the loop is
   in, directly or through others, whose loop and function definitions are then
   in one `mutual` ... `end`. What calls such a definition, from Go or from
@@ -2723,8 +2768,13 @@ Three tools use contracts:
   one of the module by its definition (`strings.IndexFunc s lib.isVowel`),
   and a table by its runs (`unicode.Is unicode.Han r`, `unicode.In r
   [unicode.Latin, unicode.Greek]`). `strings.Repeat` gives `.error .panic`
-  where Go panics, on a negative count or a length past the largest `int`; the
-  bound `verify` puts on what it makes is not stated. As `verify` does, a call
+  where Go panics, on a negative count or a result longer than Go can allocate,
+  which takes no memory to ask for: 2^48 bytes on a 64-bit target, and on iOS
+  and WebAssembly the limit of a `make` of bytes there, written
+  `strings.RepeatWithin 1099511627776`; the bound of 2^32 that `verify` puts on
+  what it makes is not stated. On WebAssembly Go allocates up to 2^32 bytes, so
+  there a contract whose requires reach a `strings.Repeat` is not written. As
+  `verify` does, a call
   is refused where the target's `int` is not 64 bits (`skipped: strings.Index
   (strings.Index is modeled for an int of 64 bits, and this target's int is of
   32)`) and where a function of the module handed to it can panic (`skipped:
@@ -3154,8 +3204,12 @@ one left open would hide the statement after it; a string is written `"..."`
 only, with no `s!"..."` or `r"..."`; and a number, a character or a string has a
 space between it and a word. A `/--` comment, a `@[simp]` and a word such as
 `protected` stand ahead of a theorem of the lemmas. A name in `«»` made of letters, digits and `_`
-only, such as `«axiom»` for a function called `axiom`, is a name and may be used;
-a `«»` with anything else in it is turned away.
+only, such as `«axiom»` for a function called `axiom`, is a name and may be used,
+as is one of those and `#` with a number, `«switch#1»`, which `export lean` names a
+second `switch` of Go by; a `«»` with anything else in it is turned away. A
+variable called `stop`, `mstop` or `impossible`, which written bare in a proof
+are tactics that leave a `sorry`, is written `«stop»` in a proof, the same name
+to Lean as the `stop` of the statement.
 The same rules hold for the proof files `prove -check` and
 `check` read. Lean itself is given its own variables, `PATH`, `HOME` and the
 like of your environment, and not the rest. Lean is also given each statement a second time, ahead of the lemmas and of every proof
@@ -5566,7 +5620,18 @@ What is read:
   A buffer is the bytes written to it: `WriteString`, `WriteByte`, `WriteRune`
   (an invalid rune writes U+FFFD), `Write` of a `[]byte` the function reads,
   `Reset`, `Len`, `String`, `Grow(n)` (which changes nothing; `n < 0` panics
-  and a count past what `make` may make is not proved past) and `a.WriteTo(b)`
+  and a count past what `make` may make is not proved past. In the Lean model,
+  a buffer that is as it was made, with nothing between its declaration and
+  `Grow` that names it, stops where `n` is past what `make([]byte, n)` takes,
+  and any other where `2*len + 3*n` is, since Go then makes under that many
+  bytes, where it makes any: `len` is what the buffer holds, and the room it
+  already has is not read, so the model may stop where Go does not. `verify`
+  asks the same of a buffer that may hold something on a 32-bit target and on
+  WebAssembly. On another target it asks only that `n` is at most `2^32`: Go can
+  then panic only where the buffer holds about 2^47 bytes (2^39 on iOS), which is
+  outside the model as running out of memory is. Where an `int` is 32 bits,
+  both take a page of 8192 bytes, less one, off the limit of a `Grow`, since Go
+  rounds its size up to one) and `a.WriteTo(b)`
   of one `bytes.Buffer` into another, which leaves `a` empty, and
   [`fmt.Fprintf`](#formats) into it. A write gives the
   length written and a `nil` error. The variable may only be the receiver of one
@@ -5667,7 +5732,9 @@ expanded as the model. The functions modeled are:
   cannot panic.
 
 A negative count given to `strings.Repeat`, or one that makes the result longer
-than Go allows, is a panic, an obligation like an index out of range. Anything
+than Go allows, is a panic, an obligation like an index out of range. A result
+longer than 2^32 bytes, which Go may make or panic on, is asked not to be made,
+as of a `make`, so an input that asks for one is `unknown`. Anything
 else of these packages is refused with its reason: `strings.NewReplacer`
 (a `Replacer` is not modeled), `strings.NewReader`, a use of a
 `strings.Builder` other than those of a [buffer](#go-functions-that-are-pure),
@@ -6254,6 +6321,8 @@ them and without them at once, since with them it proves more and without
 them it finds counterexamples more readily. The facts are said as well of
 each slice the function makes, which the solver takes at once: of a slice the
 program has, which is far shorter than 2^62 elements, as every one is.
+`export lean` assumes a length below 2^47 where a theorem reaches a loop or a
+`make` of Go ([above](#prove)).
 `make([]T, n)` asks whether `0 <= n` and `n` is at most the longest slice Go
 allocates on every target of the architecture: Go panics on a length whose
 bytes pass what it may allocate, which is 2^40 bytes or more on a 64-bit target

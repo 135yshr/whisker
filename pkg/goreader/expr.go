@@ -641,7 +641,7 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				t.reject(e.Pos(), "make is read only as make([]T, n) or make([]T, n, c), of a slice, or as make(map[string]T)")
 			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
-			m := &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+			m := &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), Most: t.r.mostMake(elem), At: at}
 			if len(e.Args) == 3 {
 				m.Cap = t.expr(e.Args[2])
 				t.newForm()

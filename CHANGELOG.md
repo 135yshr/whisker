@@ -1,3 +1,8 @@
+# [v0.157.1](https://github.com/135yshr/whisker/compare/v0.157.0...v0.157.1) (2026-12-30)
+
+## 🐛 Bug Fixes
+- [`b20c855`](https://github.com/135yshr/whisker/commit/b20c855)  fix: make what is said of Go loops in Lean provable, and stop where Go cannot allocate (#367) (Issues: [`#367`](https://github.com/135yshr/whisker/issues/367))
+
 # [v0.157.0](https://github.com/135yshr/whisker/compare/v0.156.1...v0.157.0) (2026-12-30)
 
 ## ✨ New Features

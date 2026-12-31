@@ -896,7 +896,8 @@ prove); a file of another namespace, or one that declares a name of the library,
 declares them itself. A String is its bytes, Whisker.Bytes (List UInt8), so a
 theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is
-(2^31 where a Go len in the module gives a 32-bit int).
+(2^31 where a Go len in the module gives a 32-bit int), and shorter than 2^47 where
+it reaches Go code with a loop or a make.
 
 len, map, parMap, filter and fold of a list are List.length, List.map, List.filter and
 List.foldl (List.mapM, List.filterM and List.foldlM where the function handed to them

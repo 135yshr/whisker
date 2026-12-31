@@ -55,18 +55,25 @@ the lemmas section, ahead of the ones that use it, and use that theorem.
    match; refine Run.Ends.check h ?_ at each Run.check (h : the condition = false); apply
    Run.Ends.bind (the theorem of what is called), then intro v hv; exact Run.Ends.pure h where it returns;
    Run.Ends.mono h (fun v hv => ...) to weaken what a theorem gives.
+   Where split runs out of steps, refine Run.Ends.ite (fun h => ?_) (fun h => ?_) shows each branch under its
+   side of the condition; in a goal that is not a Run.Ends, by_cases h : c, then rw [if_pos h] and rw [if_neg h].
 Loops or functions that call each other: a mutual block is refused. Where the caller only calls the loop
 and returns, first prove that the caller ends if the loop does (theorem caller_of_loop ... (h : Run.Ends
 (f.loop1 x) Q) : Run.Ends (f x) Q'), then let the loop's theorem use it on its recursive call:
 exact caller_of_loop _ (f_loop1 smaller ...). Otherwise state both at once, as a conjunction over every
 state whose measure is n, and prove it by induction on n (induction n using Nat.strongRecOn).
 
+In the proof file, each part stands between two marker lines, -- whisker: lemmas, -- whisker: termination
+<definition> or -- whisker: proof <theorem>, and -- whisker: end, without which -check does not read it.
+whisker writes them around the sections of your reply: write none yourself.
 Lemmas of the library for this (the file is in namespace Whisker):
 - Run.Ends.pure, bind, check, mono, ite, lift, and Run.Ends.loop.
 - slice_ok i n (0 ≤ i) (i ≤ n) and index_ok i n (0 ≤ i) (i < n): the check of a slice bound or an index is false.
 - i64_len s h : (Int64.ofNat s.length).toInt = s.length for h : s.length < 2^63; i64_ofNat n h;
   i64_add a b lo hi and i64_sub a b lo hi: toInt of a + b and a - b where it does not overflow. Compare
   Int64 by Int64.lt_iff_toInt_lt and Int64.le_iff_toInt_le, and literals by Int64.reduceToInt.
+- i64_succ k : Int64.ofNat k + 1 = Int64.ofNat (k + 1); i64_len_eq l h k : (Int64.ofNat l.length == k) =
+  decide ((l.length : Int) = k.toInt) for h : l.length < 2^63, of a list's len compared with a number.
 - getElem!_take_of_lt, getElem!_drop', getElem!_zero_cons, eq_cons_getElem!.
 `
 
@@ -79,6 +86,12 @@ const loopStdLemmas = `- Runes: utf8.decode_width s (the width is at most s.leng
   (one more trim), .first (t ≠ [] keeps the first rune) and .length_le.
 - utf8.runes_nil, runes_cons, runes_ascii, runes_ascii_append, runes_encode_append, runes_encodeRunes,
   decode_encode.
+- The rune at an index i < s.length: utf8.runes_drop s i (the runes from i are the one decoded there, then
+  those past its width, 1 or more and inside s), utf8.DecodeRuneInString_drop_ascii (s[i]! < 0x80: that
+  byte, width 1), utf8.DecodeRuneInString_drop_encodeRunes p q r (a valid string, at a rune's start).
+- A valid string: utf8.valid_encodeRunes s h gives rs of code points with s = utf8.encodeRunes rs; its first
+  and last rune are utf8.DecodeRuneInString_encodeRunes and utf8.DecodeLastRuneInString_encodeRunes (of
+  utf8.decodeLast, utf8.decodeLast_encode).
 `
 
 // guideDefinitions and guideAnswer are the guide's example.
@@ -119,7 +132,7 @@ decreasing_by exact falls
 
 ### proof walk_ensures_1
 unfold walk
-apply Run.Ends.bind (walk_loop1 s s_lt 0 (by decide) (by simp))
+apply Run.Ends.bind (walk_loop1 s (by omega) 0 (by decide) (by simp))
 intro i hi
 exact Run.Ends.pure hi
 `
@@ -131,8 +144,8 @@ const loopTraps = `Traps:
   read: use rw [List.length_drop]; omega, and say have : n.toNatClampNeg = n.toInt.toNat := rfl.
 - omega knows nothing of Int64: go to .toInt first and give it the range. A rune is Int32
   (Int32.lt_iff_toInt_lt), a byte UInt8 (UInt8.lt_iff_toNat_lt). Do not decide anything over 2^63.
-- Use the hypotheses the statement has (the requires clauses, each string shorter than 2^63), and pass them
-  to the loop's theorem.
+- Use the hypotheses the statement has (the requires clauses, each string shorter than 2^63, or 2^47 where
+  it reaches a loop or a make of Go), and pass them to the loop's theorem, by (by omega) where it asks less.
 - A loop that does not end on some input, or stops there, cannot be proved: the contract or the code is
   wrong on it.
 `

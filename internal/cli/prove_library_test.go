@@ -223,12 +223,12 @@ theorem loop1_some (s : Whisker.Bytes) (j : Nat) (hj : j < s.length)
 whisker_norm [allUsable]
 obtain ⟨b, hb, hbad⟩ := h1
 obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hb
-have := loop1_some s j hj (by omega) s_lt _ 0 rfl (by omega) (by omega)
-whisker [password1, password.NewPassword, Whisker.int64_toInt_ofNat s_lt, this]
+have := loop1_some s j hj (by omega) (by omega) _ 0 rfl (by omega) (by omega)
+whisker [password1, password.NewPassword, Whisker.int64_toInt_ofNat (n := s.length) (by omega), this]
 
 ### proof PASSWORD_2
-whisker [password2, password.NewPassword, Whisker.int64_toInt_ofNat s_lt, loop1_none0 s h1 s_lt]
+whisker [password2, password.NewPassword, Whisker.int64_toInt_ofNat (n := s.length) (by omega), loop1_none0 s h1 (by omega)]
 
 ### proof PASSWORD_3
-whisker [password3, password.NewPassword, password.Password.String, Whisker.int64_toInt_ofNat s_lt, loop1_none0 s h1 s_lt]
+whisker [password3, password.NewPassword, password.Password.String, Whisker.int64_toInt_ofNat (n := s.length) (by omega), loop1_none0 s h1 (by omega)]
 `

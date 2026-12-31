@@ -610,10 +610,18 @@ type Make struct {
 	// buffer asks of its argument, which is not negative where it is
 	// reached, as a Panic before it has seen (see buffer.go).
 	Grow bool
+	// Held is, of a Grow of a buffer that may have held or grown
+	// something, the bytes the buffer holds: Go then makes an array of
+	// under 2*len(Held) + 3*Cap bytes, where it makes one at all. It is nil
+	// where the buffer is as it was made, and Go makes at most Cap.
+	Held Expr
 	// Max is the longest slice of these elements Go allocates on every
 	// target of the architecture: past what it may allocate, Go panics.
 	Max uint64
-	At  Pos
+	// Most is the longest slice of these elements Go makes on the target
+	// itself, at least Max: past it, Go panics.
+	Most uint64
+	At   Pos
 }
 
 func (e *Make) Type() Type { return e.T }

@@ -46,6 +46,9 @@ type Config struct {
 	// int and uint are. When it is not one Go knows, what depends on that
 	// width is not read.
 	GOARCH string
+	// GOOS is the operating system the module is built for, which with
+	// GOARCH says how much Go allocates at most (see mostMake).
+	GOOS string
 	// GoVersion is the version of the Go toolchain that builds the module,
 	// as go env GOVERSION says it (go1.27.5). What encoding/json does with
 	// the tag option string on a string changed in Go 1.27.1: with no
@@ -461,6 +464,44 @@ func (r *Reader) maxMake(elem types.Type) uint64 {
 		return most
 	}
 	return min(most, limit/size)
+}
+
+// mostMake is the longest slice of elem Go makes on the target: past it make
+// panics, and up to it the program allocates the memory or runs out of it. Its
+// bytes are at most maxAlloc of Go's runtime/malloc.go, 2^48 on a 64-bit
+// target and 2^40 on iOS; of a 32-bit target and WebAssembly they are taken to
+// be at most 2^31 - 1, which the least of them allows. Elements of no size take
+// no memory, so nothing but the largest int would stop a make of them: the
+// model stops past 2^32 of them, sooner than Go (see also append, which export
+// lean does not write of them).
+func (r *Reader) mostMake(elem types.Type) uint64 {
+	limit := uint64(1<<31 - 1)
+	if r.word == 64 {
+		switch {
+		case r.cfg.GOARCH == "wasm":
+		case r.cfg.GOOS == "ios" && r.cfg.GOARCH == "arm64":
+			limit = 1 << 40
+		default:
+			limit = 1 << 48
+		}
+	}
+	size := uint64(r.sizes.Sizeof(elem))
+	if size == 0 {
+		return 1 << 32
+	}
+	return limit / size
+}
+
+// mostGrown is the most bytes a buffer grows by: as many as make([]byte, n)
+// makes, but where an int is 32 bits a page less. Growing rounds the size up
+// to a whole page of 8192 bytes (roundupsize of runtime/msize.go), and a size
+// within a page of 2^31 rounds to one no int holds, on which Go panics.
+func (r *Reader) mostGrown() uint64 {
+	most := r.mostMake(types.Typ[types.Uint8])
+	if r.word == 32 {
+		most -= 8192 - 1
+	}
+	return most
 }
 
 // isBufferName reports whether goType is a pointer to a buffer.

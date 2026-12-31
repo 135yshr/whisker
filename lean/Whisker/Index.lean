@@ -24,6 +24,16 @@ theorem i64_sub (a b : Int64) (lo : -2^63 ≤ a.toInt - b.toInt) (hi : a.toInt -
     (a - b).toInt = a.toInt - b.toInt := by
   rw [Int64.toInt_sub]; exact Int.bmod_eq_of_le (by omega) (by omega)
 
+/-- One past an index is the next one. -/
+theorem i64_succ (k : Nat) : Int64.ofNat k + 1 = Int64.ofNat (k + 1) := by
+  rw [Int64.ofNat_add]; rfl
+
+/-- A comparison of a list's `len` with an Int64, as one of its length. -/
+theorem i64_len_eq {α : Type} (l : List α) (h : l.length < 2^63) (k : Int64) :
+    (Int64.ofNat l.length == k) = decide ((l.length : Int) = k.toInt) := by
+  rw [Bool.eq_iff_iff]
+  simp only [beq_iff_eq, decide_eq_true_eq, ← Int64.toInt_inj, Int64.toInt_ofNat_of_lt (show l.length < 2^63 by omega)]
+
 /-- The check of a slice bound, `0 ≤ i ≤ n`, passes. -/
 theorem slice_ok (i n : Int) (h0 : 0 ≤ i) (h1 : i ≤ n) : (decide (i < 0) || decide (i > n)) = false := by
   simp; omega

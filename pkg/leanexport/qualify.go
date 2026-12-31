@@ -30,7 +30,7 @@ var leanRenamed = map[string]bool{}
 
 func init() {
 	for w := range strings.FieldsSeq(`true false some none True False decide Result Float Char String omega all_goals
-		partial_fixpoint`) {
+		partial_fixpoint rfl`) {
 		leanRenamed[w] = true
 	}
 }

@@ -125,10 +125,10 @@ theorem count_ends (s : Bytes) (hs : s.length < 2^63) :
   exact Run.Ends.pure h
 
 ### proof count_ensures_1
-exact Run.Ends.mono (count_ends s s_lt) (fun r h => h.1)
+exact Run.Ends.mono (count_ends s (by omega)) (fun r h => h.1)
 
 ### proof count_ensures_2
-exact Run.Ends.mono (count_ends s s_lt) (fun r h => h.2)
+exact Run.Ends.mono (count_ends s (by omega)) (fun r h => h.2)
 `
 
 // A Go function with a loop in a loop, both of only a condition, is proved

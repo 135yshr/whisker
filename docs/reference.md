@@ -728,7 +728,9 @@ assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
 `Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
 UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
 and assumes each string parameter is shorter than 2^63 bytes, as a Go string
-is, and each list shorter than 2^63 elements, as a Go slice is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`.
+is, and each list shorter than 2^63 elements, as a Go slice is (2^31 where a Go `len` in the module gives a 32-bit `int`).
+A theorem that reaches Go code with a loop or a `make` assumes lengths below 2^47, which no process has 128 TiB to pass; a proof file
+of such a theorem written by an older version is written again with `whisker prove -o`. A literal is the list of its UTF-8 bytes, and `len("é")` is `2`.
 `len`, `map`, `parMap`, `filter` and `fold` of a list are `List.length`, `List.map`, `List.filter` and
 `List.foldl` (`List.mapM`, `List.filterM` and `List.foldlM` where the function handed to them can stop),
 a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,

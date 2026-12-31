@@ -39,6 +39,15 @@ AI's answer that uses it, or `mutual`, is turned away. How much stack or time a
 program takes is not part of the statement: a recursion that returns in Lean
 may run out of stack compiled.
 
+A theorem of Lean assumes what a Go program can hold: each integer in its
+width, and each string and list shorter than 2^63. One that reaches Go code
+with a loop or a `make` assumes each string, and each list whose elements take
+memory, shorter than 2^47: it rests on no process having 128 TiB. Memory that
+runs out before that is not in the model, nor is a string or a list built longer
+than Go can allocate (2^48 bytes on a 64-bit target), whether Go ends or
+panics, but for the lengths a program asks for by number (`make`, `Grow`,
+`Repeat`), which are checked.
+
 The person who approves a contract is trusted too: a proof says the body meets
 it, not that it is what was wanted.
 
