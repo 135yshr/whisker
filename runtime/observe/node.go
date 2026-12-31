@@ -44,6 +44,8 @@ const (
 	Unplaced = "@"
 	// Direct asks nothing after the call but what it gave.
 	Direct = "-"
+	// Drop, before and after the name of a method, has it asked no more.
+	Drop = "!"
 )
 
 // LongTimes is how many times the steps of an input a Long call has, and
@@ -71,9 +73,10 @@ type Obs struct {
 	Running bool `json:"r,omitempty"`
 	// Placed says that an address was left out (see Unplaced).
 	Placed bool `json:"p,omitempty"`
-	// Spoiled says that a method asked after the call did not end or left a
-	// goroutine running: the program is not to be called again.
-	Spoiled bool `json:"x,omitempty"`
+	// Spoiled are the methods asked after the call that did not end or left a
+	// goroutine running: the program is not to be called again, and they are
+	// not to be asked again (see Drop).
+	Spoiled []string `json:"x,omitempty"`
 }
 
 // The sorts of Node.

@@ -93,14 +93,30 @@ func TestAMethodThatCannotBeBelievedDecidesNothing(t *testing.T) {
 		serve(strings.NewReader(name+"\n"), &out, nil, own, targets)
 		return parsed(t, out.String())
 	}
-	if o := ask(Say + "shaky"); o.Spoiled || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Len" {
+	if o := ask(Say + "shaky"); o.Spoiled != nil || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Len" {
 		t.Errorf("shaky: %+v", o)
 	}
 	o := ask(Say + "stuck")
-	if o.Kind != OK || !o.Spoiled || o.Running || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Val" {
+	if o.Kind != OK || len(o.Spoiled) != 1 || o.Running || len(o.Values[0].Seen) != 1 || o.Values[0].Seen[0].Of != "Val" {
 		t.Errorf("stuck: %+v", o)
 	}
-	if o := ask(Direct + Say + "stuck"); o.Spoiled || o.Values[0].Seen != nil {
+	drop := Drop + o.Spoiled[0] + Drop
+	if o := ask(drop + Say + "stuck"); o.Spoiled != nil || len(o.Values[0].Seen) != 1 {
+		t.Errorf("dropped: %+v", o)
+	}
+	if o := ask(Direct + Say + "stuck"); o.Spoiled != nil || o.Values[0].Seen != nil {
 		t.Errorf("direct: %+v", o)
+	}
+}
+
+// What was asked of values is no part of the digest of a result too large.
+func TestBoundedDigestsWhatTheCallGave(t *testing.T) {
+	long := strings.Repeat("x", maxWritten)
+	asked := func(said string) Obs {
+		return bounded(Obs{Kind: OK, Values: []Node{{Kind: Held, Value: "#1", Seen: []Node{{Value: said, Of: "Len"}}}}})
+	}
+	a, b := asked(long+"a"), asked(long+"b")
+	if len(a.Values) != 1 || a.Values[0].Kind != Held || a.Values[0].Value != b.Values[0].Value || len(a.Values[0].Seen) != 0 {
+		t.Errorf("got %+v", a.Values)
 	}
 }

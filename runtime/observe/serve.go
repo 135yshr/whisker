@@ -125,6 +125,9 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 			parts[0], asked = name, true
 		} else if name, un := strings.CutPrefix(parts[0], Unplaced); un {
 			parts[0], bare = name, true
+		} else if rest, drop := strings.CutPrefix(parts[0], Drop); drop {
+			key, name, _ := strings.Cut(rest, Drop)
+			parts[0], a.bad[key] = name, true
 		} else if name, only := strings.CutPrefix(parts[0], Direct); only {
 			parts[0], direct = name, true
 		} else {
@@ -156,7 +159,7 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 		if recv.IsValid() {
 			reads = t.Reads
 		}
-		a.spoiled = false
+		a.spoiled = nil
 		e.see(&o, a, reads, recv)
 		o.Spoiled = a.spoiled
 	}

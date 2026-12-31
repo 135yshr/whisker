@@ -40,10 +40,7 @@ func (c comparison) how() string {
 	if c.f.Keeps != "" {
 		how = observe.Unplaced
 	}
-	if *c.direct {
-		how += observe.Direct
-	}
-	return how
+	return how + c.dropped.how()
 }
 
 // maxAlone is how many of the inputs that differ in one way are called alone,

@@ -351,12 +351,21 @@ func floatText(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
-// bounded is o, with results too large to write out as a digest of them.
+// bounded is o, with results too large to write out as a digest of them. What
+// was asked of values is left out of one too large first: how much of it there
+// is depends on what was not dropped, and a digest is of what the call gave.
 func bounded(o Obs) Obs {
 	if after, err := json.Marshal(o.After); err == nil && len(after) > maxWritten {
-		o.After = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(after), sha256.Sum256(after))[:40]}}
+		o.After = direct(slices.DeleteFunc(o.After, func(n Node) bool { return n.Of != "" || n.More }))
+		if after, err = json.Marshal(o.After); err == nil && len(after) > maxWritten {
+			o.After = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(after), sha256.Sum256(after))[:40]}}
+		}
 	}
 	text, err := json.Marshal(o.Values)
+	if err == nil && len(text) > maxWritten {
+		o.Values = direct(o.Values)
+		text, err = json.Marshal(o.Values)
+	}
 	if err != nil {
 		return Obs{Kind: Broken, Text: err.Error(), Steps: o.Steps}
 	}
@@ -367,4 +376,12 @@ func bounded(o Obs) Obs {
 		o.Text = o.Text[:maxWritten]
 	}
 	return o
+}
+
+// direct are nodes without what was asked of the values in them.
+func direct(nodes []Node) []Node {
+	for i := range nodes {
+		nodes[i].Said, nodes[i].Seen, nodes[i].Parts = nil, nil, direct(nodes[i].Parts)
+	}
+	return nodes
 }

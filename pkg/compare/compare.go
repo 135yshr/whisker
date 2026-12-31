@@ -254,9 +254,8 @@ type past struct {
 type comparison struct {
 	f            Func
 	older, newer Side
-	// direct says that nothing is asked besides what a call gives, once
-	// asking has not ended.
-	direct *bool
+	// dropped are the methods that are asked no more.
+	dropped *notAsked
 }
 
 // Run compares the two sides of f.
@@ -271,7 +270,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer, new(bool)}
+	c := comparison{f, older, newer, &notAsked{}}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -293,9 +292,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		tokens := encode(args)
 		before := calls
 		calls = append(calls, tokens)
-		direct := *c.direct
+		gone := len(c.dropped.methods)
 		a, b, steps := c.both(tokens)
-		if *c.direct != direct {
+		if len(c.dropped.methods) != gone {
 			// Both programs were started again for the call.
 			restarted, calls = true, [][]string{tokens}
 		}
@@ -432,11 +431,13 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 			a, b = x, y
 		}
 	}
-	if a.Spoiled || b.Spoiled {
-		// Asking did not end, or left something running: nothing is asked any
-		// more, in programs that did not.
+	if len(a.Spoiled) > 0 || len(b.Spoiled) > 0 {
+		// Asking a method did not end, or left something running: it is not
+		// asked again, in programs where none did.
 		c.restart()
-		*c.direct = true
+		both := slices.Concat(a.Spoiled, b.Spoiled)
+		slices.Sort(both)
+		c.dropped.add(slices.Compact(both))
 		return c.both(tokens)
 	}
 	a, b = matched(a, b)
@@ -652,4 +653,37 @@ func encode(args []rt.Value) []string {
 		out[i] = rttesting.EncodeValue(a)
 	}
 	return out
+}
+
+// notAsked are the methods of one function's comparison that are asked no more.
+type notAsked struct {
+	methods []string
+	// all says that nothing is asked any more, there having been too many.
+	all bool
+}
+
+// maxDropped is how many methods are dropped one by one, each of which costs a
+// new program and the time until it was found out.
+const maxDropped = 8
+
+func (d *notAsked) add(methods []string) {
+	for _, m := range methods {
+		if slices.Contains(d.methods, m) {
+			d.all = true // it was asked though dropped: nothing more is
+		} else {
+			d.methods = append(d.methods, m)
+		}
+	}
+	d.all = d.all || len(d.methods) > maxDropped
+}
+
+// how is how a call is told what is not to be asked.
+func (d *notAsked) how() (how string) {
+	if d.all {
+		return observe.Direct
+	}
+	for _, m := range d.methods {
+		how += observe.Drop + m + observe.Drop
+	}
+	return how
 }

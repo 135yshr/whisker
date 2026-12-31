@@ -43,15 +43,15 @@ type pending struct {
 type asking struct {
 	// bad are the methods that are asked no more, by their type and name.
 	bad map[string]bool
-	// spoiled says that a method did not end or left a goroutine running, so
-	// that the program is no longer to be called.
-	spoiled bool
+	// spoiled are the methods that did not end or left a goroutine running,
+	// after which the program is no longer to be called.
+	spoiled []string
 }
 
 // tried is what ask gives of the method key of the value recv, and false where
 // it is not to be believed. ask runs in a goroutine of its own.
 func (a *asking) tried(key string, recv reflect.Value, ask func() []Node) (out []Node, ok bool) {
-	if a.bad[key] || a.spoiled {
+	if a.bad[key] || len(a.spoiled) > 0 {
 		return nil, false
 	}
 	left := steps.Left()
@@ -64,7 +64,7 @@ func (a *asking) tried(key string, recv reflect.Value, ask func() []Node) (out [
 	before := runtime.NumGoroutine()
 	held := digest(recv)
 	start := time.Now()
-	out, ok = a.once(ask)
+	out, ok = a.once(key, ask)
 	if !ok {
 		return nil, false
 	}
@@ -76,21 +76,21 @@ func (a *asking) tried(key string, recv reflect.Value, ask func() []Node) (out [
 			return nil, false
 		}
 		for i := 1; i < lookAgain && (i < lookFew || time.Since(start) < lookLong); i++ {
-			again, ran := a.once(ask)
+			again, ran := a.once(key, ask)
 			if text, err := json.Marshal(again); !ran || err != nil || string(text) != string(first) {
 				return nil, false
 			}
 		}
 	}
 	if !settled(before) {
-		a.spoiled = true
+		a.spoiled = append(a.spoiled, key)
 		return nil, false
 	}
 	return out, true
 }
 
 // once runs ask with the steps of a look, and false where it did not end.
-func (a *asking) once(ask func() []Node) (out []Node, ok bool) {
+func (a *asking) once(key string, ask func() []Node) (out []Node, ok bool) {
 	steps.Give(lookSteps)
 	done := make(chan []Node, 1)
 	go func() { done <- ask() }()
@@ -99,12 +99,12 @@ func (a *asking) once(ask func() []Node) (out []Node, ok bool) {
 	select {
 	case out = <-done:
 	case <-timer.C:
-		a.spoiled = true
+		a.spoiled = append(a.spoiled, key)
 		return nil, false
 	}
 	// A method stopped for its steps may hold a lock it has not given back.
 	if steps.Spent() {
-		a.spoiled = true
+		a.spoiled = append(a.spoiled, key)
 		return nil, false
 	}
 	return out, true
