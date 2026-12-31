@@ -1,0 +1,375 @@
+// Package compare tells where two builds of a Go function give different
+// results for the same inputs. It knows nothing of where the two come from: a
+// Side is given a call and says what it did.
+package compare
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/suggest"
+	"github.com/135yshr/whisker/runtime/observe"
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// Side is one of the two builds.
+type Side interface {
+	// Call makes the call of the function key with the values written in
+	// tokens (see observe.Serve).
+	Call(key string, tokens []string) observe.Obs
+}
+
+// Operand is what one parameter of a function is given: a value written in the
+// call, or one the function Maker makes of N of them.
+type Operand struct {
+	Maker string
+	N     int
+}
+
+// Func is a function both sides have, as it is called.
+type Func struct {
+	// Key is its name, and T.M for a method.
+	Key string
+	// Method says that the first operand is what it is called on.
+	Method   bool
+	Operands []Operand
+	// Params are the types of the values of a call, in order.
+	Params []suggest.Type
+	// Values are what inputs are built on.
+	Values rttesting.TrialValues
+}
+
+// Options are what a comparison is made with.
+type Options struct {
+	Seed uint64
+	// Count is how many inputs a function is run on.
+	Count int
+}
+
+// Status is what a comparison of one function came to.
+type Status int
+
+// The statuses.
+const (
+	Differs Status = iota + 1
+	Same
+	// SameCode is a function whose code is the same on both sides, which is not
+	// run.
+	SameCode
+	NotCompared
+)
+
+// Result is what a comparison of one function came to.
+type Result struct {
+	Key    string
+	Status Status
+	// Why says why it was not compared.
+	Why string
+	// Compared is how many inputs gave a result on both sides to compare,
+	// Differing how many of them differ, and TextOnly how many differ in
+	// nothing but what an error says.
+	Compared, Differing, TextOnly int
+	// Undecided is how many inputs ran into a limit, so that nothing is said of
+	// them.
+	Undecided int
+	// Kinds are the ways the two differ, a few, the first being the one most
+	// looked for.
+	Kinds []Kind
+	// MoreKinds is how many ways there are besides.
+	MoreKinds int
+	// Notes are what else is to be said of the function.
+	Notes []string
+}
+
+// Kind is one way the two sides differ, with the smallest input found that
+// shows it.
+type Kind struct {
+	// Old and New are how the call ends on each side (see observe.OK).
+	Old, New string
+	Count    int
+	// Call is the call, as it is written, and OldGave and NewGave what each
+	// side did.
+	Call             string
+	OldGave, NewGave string
+}
+
+const (
+	// maxKinds is how many ways of differing are shown.
+	maxKinds = 3
+	// maxEnded is how many inputs may end a program, or run into a limit that
+	// ends it, before the function is run no more.
+	maxEnded = 20
+	// rerun is how many inputs are run again, to see that each side gives the
+	// same each time, and confirm how many times a differing input is.
+	rerun, confirm = 100, 3
+	// attempts is how many inputs are made at most for each one that is run.
+	attempts = 10
+)
+
+type kindKey struct{ older, newer string }
+
+type found struct {
+	count int
+	args  []rt.Value
+	size  int
+}
+
+type past struct {
+	args             []rt.Value
+	tokens           []string
+	oldSaid, newSaid string
+}
+
+// comparison is the running of one function.
+type comparison struct {
+	f            Func
+	older, newer Side
+}
+
+// Run compares the two sides of f.
+func Run(f Func, older, newer Side, opt Options) Result {
+	out := Result{Key: f.Key}
+	types := make([]string, len(f.Params))
+	for i, p := range f.Params {
+		types[i] = typeName(p)
+	}
+	in, err := rttesting.NewInputs(types, f.Values, opt.Seed)
+	if err != nil {
+		out.Status, out.Why = NotCompared, strings.TrimPrefix(err.Error(), "error: ")
+		return out
+	}
+	count := max(opt.Count, 1)
+	if len(types) == 0 {
+		count = 1 // there is one input
+	}
+	c := comparison{f, older, newer}
+	kinds := map[kindKey]*found{}
+	var kept []past
+	var oldSteps, newSteps int64
+	notes := map[string]bool{}
+	ended, broken := 0, ""
+	// An input no value could be made of on either side is not one of those
+	// asked for.
+	for run, made := 0, 0; run < count && made < count*attempts && ended < maxEnded; made++ {
+		args := in.Next()
+		if !f.fits(args) {
+			continue
+		}
+		run++
+		tokens := encode(args)
+		a, b := older.Call(f.Key, tokens), newer.Call(f.Key, tokens)
+		oldSteps, newSteps = oldSteps+a.Steps, newSteps+b.Steps
+		if ends(a.Kind) || ends(b.Kind) {
+			ended++
+		}
+		if a.Kind == observe.Broken || b.Kind == observe.Broken {
+			broken = a.Text + b.Text
+		}
+		verdict, said := judge(a, b)
+		for _, n := range said {
+			notes[n] = true
+		}
+		switch verdict {
+		case undecided:
+			out.Undecided++
+		case dropped:
+			run--
+		case same:
+			out.Compared++
+		case textOnly:
+			out.Compared++
+			out.TextOnly++
+		case differs:
+			out.Compared++
+			out.Differing++
+			key := kindKey{a.Kind, b.Kind}
+			size := len(f.written(args))
+			if at := kinds[key]; at == nil {
+				kinds[key] = &found{count: 1, args: args, size: size}
+			} else {
+				at.count++
+				if size < at.size {
+					at.args, at.size = args, size
+				}
+			}
+		}
+		if len(kept) < rerun && !ends(a.Kind) && !ends(b.Kind) {
+			kept = append(kept, past{args, tokens, outcome(a), outcome(b)})
+		}
+		// Each side has the steps a trial has.
+		if oldSteps >= rttesting.TrialSteps || newSteps >= rttesting.TrialSteps {
+			break
+		}
+	}
+	if ended >= maxEnded {
+		out.Notes = append(out.Notes, fmt.Sprintf("it is run no more once %d inputs ended the program or ran into a limit", maxEnded))
+	}
+	if why := c.unsteady(kept); why != "" {
+		return Result{Key: f.Key, Status: NotCompared, Why: why}
+	}
+	out.Kinds, out.MoreKinds = c.show(kinds, in.Gens())
+	if out.Differing > 0 && len(out.Kinds) == 0 {
+		return Result{Key: f.Key, Status: NotCompared, Why: "it does not give the same each time: no difference showed again"}
+	}
+	for n := range notes {
+		out.Notes = append(out.Notes, n)
+	}
+	slices.Sort(out.Notes)
+	switch {
+	case out.Differing > 0:
+		out.Status = Differs
+	case out.Compared > 0:
+		out.Status = Same
+	default:
+		out.Status, out.Why = NotCompared, "no input gave a result on both sides to compare"
+		if broken != "" {
+			out.Why = "it could not be called: " + broken
+		}
+	}
+	return out
+}
+
+// ends reports whether a call that ends this way ends the program too.
+func ends(kind string) bool {
+	return kind == observe.Crashed || kind == observe.TooMuch || kind == observe.Stopped
+}
+
+// outcome is what a call did, to tell whether it does it again: what an error or
+// a panic says is left out, which may name an address.
+func outcome(o observe.Obs) string {
+	o.Steps, o.Text = 0, ""
+	text, _ := json.Marshal(o)
+	return string(text)
+}
+
+// unsteady makes the calls kept again, and says how one side came to something
+// else, or "".
+func (c comparison) unsteady(kept []past) string {
+	for _, p := range kept {
+		a, b := c.older.Call(c.f.Key, p.tokens), c.newer.Call(c.f.Key, p.tokens)
+		for _, again := range []struct {
+			o    observe.Obs
+			said string
+		}{{a, p.oldSaid}, {b, p.newSaid}} {
+			// A limit on the memory of the program or on its time may end
+			// any call: that tells nothing of what the function gives.
+			if outcome(again.o) != again.said && !ends(again.o.Kind) {
+				return "it does not give the same each time, on " + c.f.written(p.args)
+			}
+		}
+	}
+	return ""
+}
+
+// show makes the input of each of a few kinds small, and sees that the two
+// sides differ on it each time it is run.
+func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int) {
+	keys := make([]kindKey, 0, len(kinds))
+	for k := range kinds {
+		keys = append(keys, k)
+	}
+	// Results that differ come first, then the commonest ways.
+	slices.SortFunc(keys, func(x, y kindKey) int {
+		values := func(k kindKey) int {
+			if k.older == observe.OK && k.newer == observe.OK {
+				return 0
+			}
+			return 1
+		}
+		if d := values(x) - values(y); d != 0 {
+			return d
+		}
+		if d := kinds[y].count - kinds[x].count; d != 0 {
+			return d
+		}
+		return strings.Compare(x.older+" "+x.newer, y.older+" "+y.newer)
+	})
+	for _, key := range keys {
+		if len(out) == maxKinds {
+			return out, len(keys) - maxKinds
+		}
+		still := func(args []rt.Value) (observe.Obs, observe.Obs, bool) {
+			tokens := encode(args)
+			a, b := c.older.Call(c.f.Key, tokens), c.newer.Call(c.f.Key, tokens)
+			verdict, _ := judge(a, b)
+			return a, b, verdict == differs && a.Kind == key.older && b.Kind == key.newer
+		}
+		at := kinds[key]
+		small := at.args
+		// One that ends the program is not made small: each step would start
+		// the program again.
+		if !ends(key.older) && !ends(key.newer) && key.older != observe.Slow && key.newer != observe.Slow {
+			failure := &rttesting.Failure{Kind: rttesting.FailAssert}
+			small, _, _ = rttesting.Shrink(func(args []rt.Value) *rttesting.Failure {
+				if !c.f.fits(args) {
+					return nil
+				}
+				if _, _, ok := still(args); ok {
+					return failure
+				}
+				return nil
+			}, gens, at.args, failure)
+		}
+		steady := func(args []rt.Value) (a, b observe.Obs, ok bool) {
+			var first string
+			for i := range confirm {
+				a, b, ok = still(args)
+				if !ok || i > 0 && outcome(a)+outcome(b) != first {
+					return a, b, false
+				}
+				first = outcome(a) + outcome(b)
+			}
+			return a, b, true
+		}
+		a, b, ok := steady(small)
+		if !ok {
+			small = at.args
+			if a, b, ok = steady(small); !ok {
+				continue
+			}
+		}
+		oldGave, newGave := given(a, b)
+		out = append(out, Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave})
+	}
+	return out, 0
+}
+
+// fits reports whether each value of args is one the Go parameter it is for
+// can hold.
+func (f Func) fits(args []rt.Value) bool {
+	for i, p := range f.Params {
+		n, ok := args[i].(*rt.Int)
+		if !ok || p.Bits == 0 {
+			continue
+		}
+		low, high := int64(-1)<<(p.Bits-1), int64(1)<<(p.Bits-1)-1
+		if p.Unsigned {
+			low, high = 0, int64(1)<<p.Bits-1
+		}
+		if n.Val < low || n.Val > high {
+			return false
+		}
+	}
+	return true
+}
+
+// typeName is the name of the generator of a value of type t.
+func typeName(t suggest.Type) string {
+	names := map[suggest.Kind]string{suggest.String: "string", suggest.Int: "int", suggest.UInt: "uint",
+		suggest.Float: "float", suggest.Bool: "bool", suggest.Rune: "rune"}
+	if t.Kind == suggest.List {
+		return "list[" + names[t.Elem] + "]"
+	}
+	return names[t.Kind]
+}
+
+func encode(args []rt.Value) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = rttesting.EncodeValue(a)
+	}
+	return out
+}

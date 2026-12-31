@@ -1,0 +1,144 @@
+package compare
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/135yshr/whisker/runtime/observe"
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// written is the call of f on args, as it is shown: a value a function makes is
+// written as the call of it.
+func (f Func) written(args []rt.Value) string {
+	var operands []string
+	next := 0
+	values := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = rttesting.Shown(args[next])
+			next++
+		}
+		return out
+	}
+	for _, o := range f.Operands {
+		if o.Maker == "" {
+			operands = append(operands, values(1)...)
+		} else {
+			operands = append(operands, o.Maker+"("+strings.Join(values(o.N), ", ")+")")
+		}
+	}
+	name := f.Key
+	if f.Method && len(operands) > 0 {
+		_, method, _ := strings.Cut(f.Key, ".")
+		name, operands = operands[0]+"."+method, operands[1:]
+	}
+	return name + "(" + strings.Join(operands, ", ") + ")"
+}
+
+// maxShown is how many bytes of what a call did are shown.
+const maxShown = 200
+
+// given is what each side did, as it is shown. Where both are long, each is
+// shown from a little before where they part.
+func given(a, b observe.Obs) (olderGave, newerGave string) {
+	x, y := did(a, false), did(b, false)
+	// Two that are written alike differ in their types.
+	if x == y {
+		x, y = did(a, true), did(b, true)
+	}
+	if len(x) <= maxShown && len(y) <= maxShown {
+		return x, y
+	}
+	at := 0
+	for at < len(x) && at < len(y) && x[at] == y[at] {
+		at++
+	}
+	from := max(at-maxShown/4, 0)
+	cut := func(s string) string {
+		start := min(from, len(s))
+		for start > 0 && start < len(s) && !utf8.RuneStart(s[start]) {
+			start--
+		}
+		end := min(start+maxShown, len(s))
+		for end < len(s) && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		out := s[start:end]
+		if start > 0 {
+			out = "…" + out
+		}
+		if end < len(s) {
+			out += "…"
+		}
+		return out
+	}
+	return cut(x), cut(y)
+}
+
+// did is what a call did. typed has each part named by its type.
+func did(o observe.Obs, typed bool) string {
+	switch o.Kind {
+	case observe.OK:
+		parts := make([]string, len(o.Values))
+		for i, n := range o.Values {
+			parts[i] = node(n, typed)
+		}
+		return strings.Join(parts, ", ")
+	case observe.Failed:
+		return "the error " + quoted(o.Text)
+	case observe.Panicked:
+		return "a panic: " + strings.ReplaceAll(o.Text, "\n", " ")
+	case observe.Slow:
+		return "no end within the steps a run has"
+	case observe.Crashed:
+		return "the end of the program"
+	case observe.Unmade:
+		return "no value to call it with: making one gives " + map[string]string{"error": "an error", "panic": "a panic", "nil": "nil"}[o.Text]
+	}
+	return o.Kind
+}
+
+func node(n observe.Node, typed bool) string {
+	if typed && n.Type != "" {
+		bare := n
+		bare.Type = ""
+		return "a " + n.Type + " " + node(bare, typed)
+	}
+	list := func(open, closing string, parts []string) string {
+		return open + strings.Join(parts, ", ") + closing
+	}
+	switch n.Kind {
+	case observe.Nil:
+		return "nil"
+	case observe.List:
+		parts := make([]string, len(n.Parts))
+		for i, p := range n.Parts {
+			parts[i] = node(p, typed)
+		}
+		return list("[", "]", parts)
+	case observe.Map:
+		parts := make([]string, len(n.Parts))
+		for i, p := range n.Parts {
+			parts[i] = node(p.Parts[0], typed) + ": " + node(p.Parts[1], typed)
+		}
+		return list("map[", "]", parts)
+	case observe.Struct:
+		parts := make([]string, len(n.Parts))
+		for i, p := range n.Parts {
+			parts[i] = n.Names[i] + ": " + node(p, typed)
+		}
+		return n.Type + list("{", "}", parts)
+	case observe.Error:
+		return "an error"
+	case observe.Held:
+		if n.Said != nil {
+			return n.Type + " that says " + quoted(*n.Said)
+		}
+		return "<" + n.Type + " " + n.Value + ">"
+	case observe.Opaque:
+		return "<" + n.Type + ">"
+	}
+	return n.Value
+}
