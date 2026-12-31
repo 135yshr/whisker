@@ -74,7 +74,10 @@ func (r Report) write(w io.Writer, x Result) {
 		}
 		fmt.Fprintf(w, "%s: differs on %d of %s%s\n", x.Key, x.Differing, inputs(x.Compared), undecided)
 		for _, k := range x.Kinds {
-			fmt.Fprintf(w, "  %s, on %d:\n    %s\n      %s: %s\n      %s: %s\n", r.way(k), k.Count, k.Call, r.Old, k.OldGave, r.New, k.NewGave)
+			fmt.Fprintf(w, "  %s, on %d:\n", r.way(k), k.Count)
+			for _, e := range append([]Example{{k.Call, k.OldGave, k.NewGave}}, k.More...) {
+				fmt.Fprintf(w, "    %s\n      %s: %s\n      %s: %s\n", e.Call, r.Old, e.OldGave, r.New, e.NewGave)
+			}
 		}
 		if x.MoreKinds > 0 {
 			fmt.Fprintf(w, "  and in %d more ways\n", x.MoreKinds)

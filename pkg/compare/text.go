@@ -19,7 +19,11 @@ func (f Func) written(args []rt.Value) string {
 	values := func(n int) []string {
 		out := make([]string, n)
 		for i := range out {
-			out[i] = rttesting.Shown(args[next])
+			if s := f.shape(next); s != nil {
+				out[i] = s.written(args[next])
+			} else {
+				out[i] = rttesting.Shown(args[next])
+			}
 			next++
 		}
 		return out
@@ -46,9 +50,14 @@ const maxShown = 200
 // shown from a little before where they part.
 func given(a, b observe.Obs) (olderGave, newerGave string) {
 	x, y := did(a, false), did(b, false)
+	// What they leave of what they were given is shown where that differs, or
+	// is all that does.
+	if left, right := leaving(a, false), leaving(b, false); left != right {
+		x, y = x+left, y+right
+	}
 	// Two that are written alike differ in their types.
 	if x == y {
-		x, y = did(a, true), did(b, true)
+		x, y = did(a, true)+leaving(a, true), did(b, true)+leaving(b, true)
 	}
 	if len(x) <= maxShown && len(y) <= maxShown {
 		return x, y
@@ -77,6 +86,18 @@ func given(a, b observe.Obs) (olderGave, newerGave string) {
 		return out
 	}
 	return cut(x), cut(y)
+}
+
+// leaving is what o left of what it was given that it may change.
+func leaving(o observe.Obs, typed bool) string {
+	if len(o.After) == 0 {
+		return ""
+	}
+	parts := make([]string, len(o.After))
+	for i, n := range o.After {
+		parts[i] = node(n, typed)
+	}
+	return ", leaving what it was given as " + strings.Join(parts, ", ")
 }
 
 // address is an address as fmt writes one.

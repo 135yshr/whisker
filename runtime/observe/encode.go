@@ -273,6 +273,9 @@ func floatText(f float64) string {
 
 // bounded is o, with results too large to write out as a digest of them.
 func bounded(o Obs) Obs {
+	if after, err := json.Marshal(o.After); err == nil && len(after) > maxWritten {
+		o.After = []Node{{Kind: Big, Value: fmt.Sprintf("%d bytes written, #%x", len(after), sha256.Sum256(after))[:40]}}
+	}
 	text, err := json.Marshal(o.Values)
 	if err != nil {
 		return Obs{Kind: Broken, Text: err.Error(), Steps: o.Steps}

@@ -29,6 +29,8 @@ type Target struct {
 	// Operands says what each of Fn's parameters is made from, a
 	// context.Context and the one that repeats of a variadic function apart.
 	Operands []Operand
+	// Makers are the functions a recipe names, by the names it gives them.
+	Makers map[string]any
 }
 
 // Operand is what one parameter is given.
@@ -38,6 +40,9 @@ type Operand struct {
 	Maker any
 	// N is how many values Maker is given.
 	N int
+	// Recipe says that the value is written as a recipe, which may name a
+	// function of the Target's Makers.
+	Recipe bool
 }
 
 // values is how many values a call of t is written with.
@@ -120,7 +125,7 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	rest := t.Operands
 	for i := range ft.NumIn() {
 		pt := ft.In(i)
-		if pt == contextType && len(operands) <= 1 {
+		if pt == contextType {
 			in = append(in, reflect.ValueOf(context.Background()))
 			continue
 		}
@@ -130,13 +135,21 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 		operand := rest[0]
 		rest = rest[1:]
 		var v reflect.Value
-		if operand.Maker == nil {
+		switch {
+		case operand.Recipe:
+			made, why := build(tokens[0], pt, t.Makers)
+			if why != nil {
+				return *why
+			}
+			v = made
+			tokens = tokens[1:]
+		case operand.Maker == nil:
 			var err error
 			if v, err = value(tokens[0], pt); err != nil {
 				return Obs{Kind: Broken, Text: err.Error()}
 			}
 			tokens = tokens[1:]
-		} else {
+		default:
 			made, why := makeOperand(operand.Maker, tokens[:operand.N], pt)
 			if why != nil {
 				return *why
@@ -173,11 +186,28 @@ func call(t Target, tokens []string, e *encoder) (o Obs) {
 	// given: that is its result.
 	if len(results) == 0 {
 		results = operands
+	} else {
+		for _, v := range operands {
+			if mayChange(v) {
+				o.After = append(o.After, e.encode(v))
+			}
+		}
 	}
 	for _, r := range results {
 		o.Values = append(o.Values, e.encode(r))
 	}
 	return o
+}
+
+// mayChange reports whether a call may change what v leads to.
+func mayChange(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		return !v.IsNil()
+	case reflect.Interface:
+		return !v.IsNil() && mayChange(v.Elem())
+	}
+	return false
 }
 
 var contextType = reflect.TypeFor[context.Context]()

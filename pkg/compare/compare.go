@@ -39,6 +39,9 @@ type Func struct {
 	Operands []Operand
 	// Params are the types of the values of a call, in order.
 	Params []suggest.Type
+	// Shapes, where it is not nil, is as long as Params, and says for each of
+	// them that is not nil that the value is a recipe of it.
+	Shapes []*Shape
 	// Values are what inputs are built on.
 	Values rttesting.TrialValues
 }
@@ -48,6 +51,9 @@ type Options struct {
 	Seed uint64
 	// Count is how many inputs a function is run on.
 	Count int
+	// Show is how many inputs are shown for each way of differing, 1 where it
+	// is 0.
+	Show int
 }
 
 // Status is what a comparison of one function came to.
@@ -95,6 +101,14 @@ type Kind struct {
 	// side did.
 	Call             string
 	OldGave, NewGave string
+	// More are further inputs that differ this way.
+	More []Example
+}
+
+// Example is a call and what each side did with it.
+type Example struct {
+	Call             string
+	OldGave, NewGave string
 }
 
 const (
@@ -117,6 +131,8 @@ type found struct {
 	count int
 	args  []rt.Value
 	size  int
+	// more are other inputs of the kind, the first found.
+	more [][]rt.Value
 }
 
 type past struct {
@@ -134,17 +150,13 @@ type comparison struct {
 // Run compares the two sides of f.
 func Run(f Func, older, newer Side, opt Options) Result {
 	out := Result{Key: f.Key}
-	types := make([]string, len(f.Params))
-	for i, p := range f.Params {
-		types[i] = typeName(p)
-	}
-	in, err := rttesting.NewInputs(types, f.Values, opt.Seed)
+	in, err := rttesting.NewInputsOf(f.gens, f.Values, opt.Seed)
 	if err != nil {
 		out.Status, out.Why = NotCompared, strings.TrimPrefix(err.Error(), "error: ")
 		return out
 	}
 	count := max(opt.Count, 1)
-	if len(types) == 0 {
+	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
 	c := comparison{f, older, newer}
@@ -196,6 +208,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 				kinds[key] = &found{count: 1, args: args, size: size}
 			} else {
 				at.count++
+				if len(at.more) < opt.Show-1 {
+					at.more = append(at.more, args)
+				}
 				if size < at.size {
 					at.args, at.size = args, size
 				}
@@ -270,7 +285,7 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 // a panic says is left out, which may name an address.
 func outcome(o observe.Obs) string {
 	o.Steps, o.Text = 0, ""
-	o.Values = unhidden(o.Values)
+	o.Values, o.After = unhidden(o.Values), unhidden(o.After)
 	text, _ := json.Marshal(o)
 	return string(text)
 }
@@ -371,7 +386,15 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 			}
 		}
 		oldGave, newGave := given(a, b)
-		out = append(out, Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave})
+		k := Kind{Old: key.older, New: key.newer, Count: at.count, Call: c.f.written(small), OldGave: oldGave, NewGave: newGave}
+		for _, args := range at.more {
+			a, b, ok := steady(args)
+			if call := c.f.written(args); ok && call != k.Call {
+				oldGave, newGave := given(a, b)
+				k.More = append(k.More, Example{call, oldGave, newGave})
+			}
+		}
+		out = append(out, k)
 	}
 	return out, 0
 }
@@ -381,7 +404,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 func (f Func) fits(args []rt.Value) bool {
 	for i, p := range f.Params {
 		n, ok := args[i].(*rt.Int)
-		if !ok || p.Bits == 0 {
+		if !ok || p.Bits == 0 || f.shape(i) != nil {
 			continue
 		}
 		low, high := int64(-1)<<(p.Bits-1), int64(1)<<(p.Bits-1)-1
@@ -393,6 +416,31 @@ func (f Func) fits(args []rt.Value) bool {
 		}
 	}
 	return true
+}
+
+// shape is the shape of the i-th value of a call, or nil.
+func (f Func) shape(i int) *Shape {
+	if i < len(f.Shapes) {
+		return f.Shapes[i]
+	}
+	return nil
+}
+
+// gens are the generators of the values of a call.
+func (f Func) gens() ([]rttesting.Gen, error) {
+	out := make([]rttesting.Gen, len(f.Params))
+	for i, p := range f.Params {
+		if s := f.shape(i); s != nil {
+			out[i] = s.gen()
+			continue
+		}
+		g, ok := rttesting.GenFor(typeName(p))
+		if !ok {
+			return nil, fmt.Errorf("error: cannot generate a value of type %s", typeName(p))
+		}
+		out[i] = g
+	}
+	return out, nil
 }
 
 // typeName is the name of the generator of a value of type t.

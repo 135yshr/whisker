@@ -55,6 +55,18 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 	for i := range a.Values {
 		n.compare(a.Values[i], b.Values[i])
 	}
+	if !n.differ && len(a.After) == len(b.After) {
+		// What a call leaves of what it was given is compared where it can be:
+		// a part that cannot says nothing of the results.
+		after := &nodes{}
+		for i := range a.After {
+			after.compare(a.After[i], b.After[i])
+		}
+		n.differ = after.differ
+		for _, note := range after.notes {
+			n.note(note)
+		}
+	}
 	switch {
 	case n.differ:
 		return differs, n.notes
@@ -86,7 +98,7 @@ func sayWanted(a, b observe.Obs) bool {
 		}
 		return false
 	}
-	return wanted(a.Values, b.Values)
+	return wanted(a.Values, b.Values) || wanted(a.After, b.After)
 }
 
 // alike reports whether two held values are laid out alike and hold the same.
