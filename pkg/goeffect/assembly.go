@@ -92,7 +92,7 @@ func (a *Analyzer) assembly(p *pkg) *assembly {
 	if arch == "386" {
 		arch = "amd64"
 	}
-	r := &asmReader{assembly: p.asm, p: p, arch: arch, labels: map[string]bool{}, defined: map[string]bool{}, macros: map[string]bool{}}
+	r := &asmReader{assembly: p.asm, p: p, arch: arch, wide: a.cfg.GOARCH == "amd64", labels: map[string]bool{}, defined: map[string]bool{}, macros: map[string]bool{}}
 	if leaving[arch] == nil {
 		r.refuse(info.Assembly[0], 1, "is assembly of %s, which is not read", a.cfg.GOARCH)
 		return p.asm
@@ -165,6 +165,8 @@ type asmReader struct {
 	labels, defined map[string]bool
 	// macros are the names the preprocessor puts something else for.
 	macros map[string]bool
+	// wide says that it is code of 64 bits, where that is not told by arch.
+	wide bool
 	// raw are the bytes of an instruction that is written as numbers.
 	raw []byte
 }
@@ -400,7 +402,7 @@ func (r *asmReader) number(file string, at int, line string) {
 func (r *asmReader) flush(file string, at int) {
 	raw := r.raw
 	r.raw = nil
-	if len(raw) > 0 && (r.arch == "arm64" && armLeaves(raw) || r.arch == "amd64" && x86Leaves(raw)) {
+	if len(raw) > 0 && (r.arch == "arm64" && armLeaves(raw) || r.arch == "amd64" && x86Leaves(raw, r.wide)) {
 		r.refuse(file, at, "has an instruction written as numbers that may be a call, or one of the system, %s", unknownReach)
 	}
 }
@@ -418,8 +420,10 @@ func armLeaves(raw []byte) bool {
 
 // x86Leaves reports whether raw may hold, at any place, an instruction that
 // calls, or that leaving names, or the start of one that what follows ends.
-func x86Leaves(raw []byte) bool {
-	if last := raw[len(raw)-1]; !x86Whole(raw) && (last == 0x0F || last == 0xFF || len(raw) > 1 && last == 0xC7 && raw[len(raw)-2] == 0x0F) {
+// wide says that it is code of 64 bits.
+func x86Leaves(raw []byte, wide bool) bool {
+	whole := x86Whole(raw) || wide && vexWhole(raw)
+	if last := raw[len(raw)-1]; !whole && (last == 0x0F || last == 0xFF || len(raw) > 1 && last == 0xC7 && raw[len(raw)-2] == 0x0F) {
 		return true
 	}
 	for i, b := range raw {
@@ -459,4 +463,47 @@ func x86Whole(raw []byte) bool {
 	}
 	op := raw[1]
 	return op >= 0x10 && op <= 0x17 || op >= 0x28 && op <= 0x2F || op >= 0x50 && op <= 0x6F || op >= 0xD0 && op <= 0xFE
+}
+
+// vexWhole reports whether raw is one or more instructions of the AVX extensions
+// with nothing to follow the last, in code of 64 bits: in other code what one
+// starts with is an instruction of its own.
+func vexWhole(raw []byte) bool {
+	for len(raw) > 0 {
+		table := byte(1)
+		switch {
+		case len(raw) > 2 && raw[0] == 0xC5:
+			raw = raw[2:]
+		case len(raw) > 3 && raw[0] == 0xC4:
+			table, raw = raw[1]&31, raw[3:]
+		default:
+			return false
+		}
+		op := raw[0]
+		if table < 1 || table > 3 || len(raw) < 2 {
+			return false
+		}
+		form := raw[1]
+		size, mod, rm := 2, form>>6, form&7
+		if mod != 3 && rm == 4 {
+			if len(raw) < 3 {
+				return false
+			}
+			size, rm = 3, raw[2]&7
+		}
+		switch {
+		case mod == 1:
+			size++
+		case mod == 2, mod == 0 && rm == 5:
+			size += 4
+		}
+		if table == 3 || table == 1 && (op >= 0x70 && op <= 0x73 || op == 0xC2 || op >= 0xC4 && op <= 0xC6) {
+			size++ // a number at its end
+		}
+		if table == 1 && op == 0x77 || size > len(raw) {
+			return false
+		}
+		raw = raw[size:]
+	}
+	return true
 }
