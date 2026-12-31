@@ -88,16 +88,77 @@ func TestWhereTheClockEndsCallsNoCountIsTold(t *testing.T) {
 	}
 }
 
-func TestACallTheClockEndsOnceIsNotToldOf(t *testing.T) {
+// halting is what the report says of the function that newer makes, and an older that
+// gives 1, and its result.
+func halting(newer Side) (string, Result) {
+	got := Run(textFunc(), always(number(1)), newer, opt)
+	var out bytes.Buffer
+	Report{What: "p", Old: "v1", New: "v2", Results: []Result{got}}.Write(&out)
+	return out.String(), got
+}
+
+func TestACallTheClockEndsOnceIsNotTheSame(t *testing.T) {
 	calls := 0
-	got := Run(textFunc(), always(gives(scalar("1"))), side(func([]string) observe.Obs {
+	text, got := halting(side(func([]string) observe.Obs {
 		calls++
 		if calls == 5 {
 			return observe.Obs{Kind: observe.Stopped}
 		}
-		return gives(scalar("1"))
-	}), opt)
-	if got.Status != Same || len(got.Halts) != 0 || !got.Clocked {
-		t.Errorf("%+v", got)
+		return number(1)
+	}))
+	if len(got.Halts) != 1 || !got.Halts[0].Once || !got.Clocked || !strings.Contains(text, ", which ended when it was called again") {
+		t.Errorf("%s%+v", text, got)
 	}
+}
+
+// A lock that one call leaves locked is waited for by the next.
+func TestACallThatDoesNotEndForTheOneBeforeIsTold(t *testing.T) {
+	text, got := halting(&keeping{call: func(state map[string]int, s string) observe.Obs {
+		if state["locked"] > 0 {
+			return observe.Obs{Kind: observe.Stopped}
+		}
+		if strings.Contains(s, "a") {
+			state["locked"]++
+		}
+		return number(1)
+	}})
+	if len(got.Halts) != 1 || !got.Halts[0].After || !strings.Contains(text, "v2 alone did not end within the time a call has") || !strings.Contains(text, "F: same on some inputs where both ended; ") || !strings.Contains(text, ", called after others") {
+		t.Errorf("%s%+v", text, got)
+	}
+}
+
+// One that runs out of its steps, and then of memory before it runs out of more of
+// them, does not end.
+func TestACallThatDoesNotEndMayAskForTooMuch(t *testing.T) {
+	for _, first := range []string{observe.Slow, observe.Crashed} {
+		starts := 0
+		newer := &keeping{}
+		newer.call = func(state map[string]int, _ string) observe.Obs {
+			if state["gone"] > 0 {
+				t.Error("a program that ended is called")
+			}
+			return observe.Obs{Kind: first}
+		}
+		text, got := halting(longer{newer, func() observe.Obs {
+			starts++
+			newer.state["gone"]++
+			return observe.Obs{Kind: observe.TooMuch}
+		}})
+		if starts == 0 || got.Status != Differs || len(got.Halts) != 0 || len(got.Kinds) != 1 || got.Kinds[0].New != first {
+			t.Errorf("%s%+v", text, got)
+		}
+	}
+}
+
+// longer is a side that does something else with more steps.
+type longer struct {
+	*keeping
+	more func() observe.Obs
+}
+
+func (l longer) Call(how, key string, tokens []string) observe.Obs {
+	if strings.Contains(how, observe.Long) {
+		return l.more()
+	}
+	return l.keeping.Call(how, key, tokens)
 }

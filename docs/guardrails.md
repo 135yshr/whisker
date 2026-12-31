@@ -617,7 +617,9 @@ run on 10,000 of them (`-prop-count`), and the same command gives the same
 output (`-seed` makes other inputs). A function has the steps a trial of
 `suggest` has, so one that takes long is run on fewer. A call that runs out of
 them, or of stack, in one version alone is made again with 20 times as many
-steps and 8 times the stack: a slower function is not one that does not end.
+steps, 8 times the stack and 4 times the memory: a slower function is not one that
+does not end, and one that asks for more memory than that before it is out of
+steps is said not to end within them.
 One that neither version ends is made again with 20 times the steps too, up to 3
 that still do not end, and counts where both end then.
 Only the Go of the library counts steps: what goes on elsewhere for 10 seconds is
@@ -625,8 +627,9 @@ left aside, and so is a call that asks for more than 2 GiB of memory in all, be 
 that it lets go of most of it at once: that is the same on every machine, as how much
 it holds at a time is not. The 10 seconds are not, so where they ended a call the
 report gives no counts (`differs on some inputs`), shows no input that differed
-only after it unless there is none before, and says that one version alone did not
-end in time only where it does not when called again. Near that limit the answer can
+only after it unless there is none before, and calls the first that
+one version alone did not end again, alone and after the calls before it: the report
+says where it did not end only after those, or ended this time. Near that limit the answer can
 still differ from one machine to another. A function is run no more once 3 calls took
 those 10 seconds, and once a minute went by so in all, a call has 1 second. An interrupt removes what the command made.
 

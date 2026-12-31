@@ -93,7 +93,11 @@ func (r Report) write(w io.Writer, x Result) {
 	case NotCompared:
 		fmt.Fprintf(w, "%s: not compared: %s\n", x.Key, x.Why)
 	case Same:
-		fmt.Fprintf(w, "%s: same on %s%s\n", x.Key, on(x.Compared), undecided)
+		where := ""
+		if len(x.Halts) > 0 {
+			where = " where both ended"
+		}
+		fmt.Fprintf(w, "%s: same on %s%s%s\n", x.Key, on(x.Compared), where, undecided)
 	case Differs:
 		if x.Why != "" {
 			fmt.Fprintf(w, "%s: differs: %s\n", x.Key, x.Why)
@@ -144,7 +148,13 @@ func (r Report) write(w io.Writer, x Result) {
 		if h.Kind == observe.TooMuch {
 			how = "asked for more memory than a call may"
 		}
-		fmt.Fprintf(w, "  %s alone %s on %s, so nothing is said of them, as %s\n", side, how, on(h.Count), h.Call)
+		when := ""
+		if h.After {
+			when = ", called after others"
+		} else if h.Once {
+			when = ", which ended when it was called again"
+		}
+		fmt.Fprintf(w, "  %s alone %s on %s, so nothing is said of them, as %s%s\n", side, how, on(h.Count), h.Call, when)
 	}
 	if x.TextOnly > 0 {
 		fmt.Fprintf(w, "  on %s the two errors say different things, which is not counted as a difference\n", on(x.TextOnly))

@@ -138,10 +138,10 @@ func ownLine(w io.Writer, mark string, text []byte) bool {
 func answer(line string, said map[string]bool, own Own, targets map[string]Target, a *asking) Obs {
 	parts := strings.Split(line, "\t")
 	given, asked, bare, direct := int64(rttesting.TrialInputSteps), false, false, false
-	stack := rttesting.CallStack
+	stack, memory := rttesting.CallStack, uint64(1)
 	for {
 		if name, long := strings.CutPrefix(parts[0], Long); long {
-			parts[0], given, stack = name, given*LongTimes, LongStack
+			parts[0], given, stack, memory = name, given*LongTimes, LongStack, LongMemory
 		} else if name, say := strings.CutPrefix(parts[0], Say); say {
 			parts[0], asked = name, true
 		} else if name, un := strings.CutPrefix(parts[0], Unplaced); un {
@@ -166,7 +166,7 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	steps.Give(given)
 	before := runtime.NumGoroutine()
 	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks, errs: own}
-	a.meter.start()
+	a.meter.start(memory)
 	o, recv := call(t, parts[1:], e)
 	a.meter.end()
 	o.Running = !settled(before)

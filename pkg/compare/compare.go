@@ -135,12 +135,16 @@ type Halt struct {
 	Count int
 	// Call is the first of them.
 	Call string
-	args []rt.Value
+	// After says that it did not only after the calls made before it, and Once
+	// that it did when it was called again.
+	After, Once bool
+	args        []rt.Value
+	before      [][]string
 }
 
 // halted adds the input args to Halts, where one side of it alone was ended for
 // its time or its memory.
-func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value) {
+func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value, before [][]string) {
 	halts := func(kind string) bool { return kind == observe.Stopped || kind == observe.TooMuch }
 	if halts(a.Kind) == halts(b.Kind) {
 		return
@@ -155,7 +159,7 @@ func (r *Result) halted(f Func, a, b observe.Obs, args []rt.Value) {
 			return
 		}
 	}
-	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args), args: args})
+	r.Halts = append(r.Halts, Halt{Newer: newer, Kind: kind, Count: 1, Call: f.written(args), args: args, before: before})
 }
 
 // Kind is one way the two sides differ, with the smallest input found that
@@ -280,6 +284,9 @@ type comparison struct {
 	dropped *notAsked
 	// patience is what was found of the inputs that no side is done with.
 	patience *patience
+	// gone says that a call that is told as one that ran out of steps ended its
+	// program, which starts anew.
+	gone *bool
 }
 
 // Run compares the two sides of f.
@@ -294,7 +301,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}}
+	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}, new(bool)}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -320,7 +327,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		a, b, steps := c.both(tokens)
 		if len(c.dropped.methods) != gone {
 			// Both programs were started again for the call.
-			restarted, calls = true, [][]string{tokens}
+			restarted, before, calls = true, nil, [][]string{tokens}
 		}
 		oldSteps, newSteps = oldSteps+steps[0], newSteps+steps[1]
 		if why := running(a, b); why != "" {
@@ -334,7 +341,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			broken = a.Text + b.Text
 		}
 		if !c.chancy() {
-			out.halted(f, a, b, args)
+			out.halted(f, a, b, args, before)
 		}
 		verdict, said := c.judge(a, b)
 		anew := false // whether the next call is the first of a program
@@ -384,7 +391,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 				}
 			}
 		}
-		if ends(a.Kind) || ends(b.Kind) {
+		if ends(a.Kind) || ends(b.Kind) || *c.gone {
+			*c.gone = false
 			ended++
 			restarted, calls = true, nil
 			c.restart() // both forget the calls before
@@ -483,9 +491,9 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 			}
 		}
 	case out(a) && !out(b):
-		a, more = c.older.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
+		a, more = c.longer(c.older, a, b, tokens), observe.Long
 	case out(b) && !out(a):
-		b, more = c.newer.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
+		b, more = c.longer(c.newer, b, a, tokens), observe.Long
 	}
 	if sayWanted(a, b) {
 		// What the calls gave stands where asking fails.
@@ -513,6 +521,18 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		}
 	}
 	return a, b, steps
+}
+
+// longer calls side again with more, where it ran out of steps or of stack, as o
+// tells, and the other did not. One that asks for more memory than such a call may
+// before it runs out again does not end either, where the other did.
+func (c comparison) longer(side Side, o, other observe.Obs, tokens []string) observe.Obs {
+	again := side.Call(observe.Long+c.how(), c.f.Key, tokens)
+	if again.Kind != observe.TooMuch || ends(other.Kind) {
+		return again
+	}
+	*c.gone = true
+	return o
 }
 
 // maxPatience is how many inputs both sides may fail to end on with the steps of a

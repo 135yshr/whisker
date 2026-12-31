@@ -44,9 +44,9 @@ func TestACallOneSideAloneDoesNotFinishIsTold(t *testing.T) {
 	var r Result
 	stopped, ok := observe.Obs{Kind: observe.Stopped}, observe.Obs{Kind: observe.OK}
 	r.Key, r.Status, r.Compared = "F", Same, 3
-	r.halted(Func{Key: "F"}, ok, stopped, nil)
-	r.halted(Func{Key: "F"}, ok, stopped, nil)
-	r.halted(Func{Key: "F"}, stopped, stopped, nil)
+	r.halted(Func{Key: "F"}, ok, stopped, nil, nil)
+	r.halted(Func{Key: "F"}, ok, stopped, nil, nil)
+	r.halted(Func{Key: "F"}, stopped, stopped, nil, nil)
 	var out strings.Builder
 	report := Report{What: "lib", Old: "v1", New: "v2", Results: []Result{r}}
 	report.Write(&out)

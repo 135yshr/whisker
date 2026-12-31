@@ -1,8 +1,6 @@
 package compare
 
 import (
-	"slices"
-
 	"github.com/135yshr/whisker/runtime/observe"
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -112,20 +110,32 @@ func running(a, b observe.Obs) string {
 	return ""
 }
 
-// settleHalts leaves out of the Halts those of the clock whose first call, made
-// again alone, ends in time, or does not on either side.
+// settleHalts makes the first call of each of the Halts of the clock again, alone
+// and then after the calls that were made before it, and tells how it did not end.
+// One that ends both times is kept, since nothing is known of it.
 func (c comparison) settleHalts(r *Result) {
-	r.Halts = slices.DeleteFunc(r.Halts, func(h Halt) bool {
+	for i := range r.Halts {
+		h := &r.Halts[i]
 		if h.Kind != observe.Stopped {
-			return false
+			continue // what a call asks for does not depend on the machine
 		}
-		c.restart()
-		a, b, _ := c.both(encode(h.args))
-		c.restart()
-		here, there := a.Kind, b.Kind
-		if h.Newer {
-			here, there = there, here
+		halts := func(before [][]string) bool {
+			c.restart()
+			for _, tokens := range before {
+				c.both(tokens)
+			}
+			a, b, _ := c.both(encode(h.args))
+			if h.Newer {
+				a, b = b, a
+			}
+			return a.Kind == observe.Stopped && !ends(b.Kind)
 		}
-		return here != observe.Stopped || ends(there)
-	})
+		if halts(nil) {
+			continue
+		}
+		h.After = len(h.before) > 0 && halts(h.before)
+		h.Once = !h.After
+	}
+	c.restart()
+	*c.gone = false
 }

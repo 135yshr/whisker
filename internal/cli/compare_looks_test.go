@@ -99,7 +99,19 @@ func (p *Placed) Get() int       { return p.n + 0 }
 func (p *Placed) String() string { return fmt.Sprintf("%p", p) }
 func (p *Placed) Kept() int      { return p.n - 0 }
 
-func Much(n int) int { return len(make([]byte, 1)) }
+var many = 1
+
+func Much() int { return len(make([]byte, 1*many)) }
+
+var last []byte
+
+func Churn() (n int) {
+	for i := 0; i < 5; i++ {
+		last = make([]byte, 1000)
+		n += len(last)
+	}
+	return n
+}
 `
 	newer := strings.NewReplacer(
 		"len(s.m) + 0", "len(s.m) + 1",
@@ -111,7 +123,8 @@ func Much(n int) int { return len(make([]byte, 1)) }
 		"(p *Placed) Get() int       { return p.n + 0 }", "(p *Placed) Get() int       { return p.n + 1 }",
 		"d.n - 0", "d.n - 0 - 0",
 		"p.n - 0", "p.n - 0 - 0",
-		"make([]byte, 1)", "make([]byte, 1<<46+n&1)",
+		"i < 5", "i >= 0",
+		"1*many", "1<<46*many",
 	).Replace(older)
 	module := func(source string) map[string]string {
 		return map[string]string{"go.mod": "module example.com/looks\n\ngo 1.22\n", "lib.go": source}
@@ -128,6 +141,7 @@ func Much(n int) int { return len(make([]byte, 1)) }
 	for _, want := range []string{"Set.N: differs on ", "Held.Changed: differs on ", "Held.Size: differs on ", "Held.Kept: same on ", "New: same on ",
 		"Kind: differs on ", "(which is lib.ErrOdd)", "Words: same on ",
 		"Dated.Get: differs on ", "Dated.Kept: same on ", "Placed.Get: differs on ", "Placed.Kept: same on ",
+		"Churn: differs on ", "v1.1.0 did not end within 20000000 steps where v1.0.0 returns",
 		"v1.1.0 alone asked for more memory than a call may on "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status %d, no %q in:\n%s%s", status, want, out, notes)
