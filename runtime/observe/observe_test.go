@@ -178,6 +178,18 @@ func TestTheAddressOfAVariableIsLeftOutWhereItIsAsked(t *testing.T) {
 	if got.Values[0].Value != `"at 0x…, 0xdeadbeefdeadbeef, 0x12"` || !got.Placed {
 		t.Errorf("%+v", got)
 	}
+	for s, want := range map[string]string{
+		"goroutine 1 [running]:\nmain.main()":           "goroutine …",
+		"a goroutine 1 of 2":                            "a goroutine 1 of 2",
+		"at /tmp/x/_counted/in/f.go:12: no":             "at in/f.go:…: no",
+		`{"file":"/tmp/x/_counted/f.go","line":3}`:      `{"file":"f.go","line":3}`,
+		"/a/_counted/f.go:1 and (/a/_counted/g.go:2:3)": "f.go:… and (g.go:…:3)",
+		"src/f.go:12": "src/f.go:12",
+	} {
+		if got, _ := unplaced(s); got != want {
+			t.Errorf("%q: got %q", s, got)
+		}
+	}
 	if got := observed(t, targets, nil, "place"); !strings.Contains(got.Values[0].Value, place) || got.Placed {
 		t.Errorf("%+v", got)
 	}

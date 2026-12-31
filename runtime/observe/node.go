@@ -38,8 +38,8 @@ const (
 	// where it is known to have no side effect. It may cost much more than
 	// the call, so it is asked only where the digests of two differ.
 	Say = "?"
-	// Unplaced leaves the addresses of variables and functions out of the texts
-	// the call gives, for a function that may name one: a program built from
+	// Unplaced leaves the addresses of variables and functions, and the places of
+	// the code, out of the texts the call gives, for a function that may name one: a program built from
 	// another version has others.
 	Unplaced = "@"
 )
