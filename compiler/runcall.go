@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
@@ -336,11 +337,11 @@ type noRunDir struct{ error }
 func runAlone(bin string, env []string, stdout, stderr *bytes.Buffer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), runTime)
 	defer cancel()
-	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
+	home, remove, err := cleanup.MkdirTemp("whisker-confirm-run-*")
 	if err != nil {
 		return &noRunDir{fmt.Errorf("error: Cannot create a directory to run in: %w", err)}
 	}
-	defer os.RemoveAll(home)
+	defer remove()
 	run := exec.CommandContext(ctx, bin)
 	run.Dir, run.Env = home, append(append(goreader.RunEnv(home), rt.EnvLabels+"=1"), env...)
 	run.Stdout, run.Stderr = stdout, stderr

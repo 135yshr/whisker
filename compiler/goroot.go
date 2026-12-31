@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/135yshr/whisker/internal/cleanup"
 )
 
 // GoRoot answers the GOROOT of the Go toolchain that builds a program: asked
@@ -14,11 +16,11 @@ import (
 // environment, so that a toolchain the build switches to is the one named,
 // not the one on PATH.
 func (c *Compiler) GoRoot() (string, error) {
-	dir, err := os.MkdirTemp("", "whisker-goroot-*")
+	dir, remove, err := cleanup.MkdirTemp("whisker-goroot-*")
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	mod := fmt.Sprintf("module %s\n\ngo %s\n", buildModuleName, goVersionFor(c.findModuleRoot()))
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
 		return "", err

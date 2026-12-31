@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -84,7 +85,9 @@ func startsPlainly(effects *goeffect.Analyzer, path string) bool {
 
 // newBuildSite makes a temporary build directory.
 func newBuildSite(pattern, srcPath string) (*buildSite, error) {
-	dir, err := os.MkdirTemp("", pattern)
+	// The one who releases the site removes it; an interrupt does where none
+	// gets to.
+	dir, _, err := cleanup.MkdirTemp(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
@@ -396,11 +399,11 @@ func (c *Compiler) pinnedReplaces(um *userModule, modRoot string) ([]string, err
 	}
 	slices.Sort(specs)
 	slices.Sort(paths)
-	dir, err := os.MkdirTemp("", "whisker-pins-*")
+	dir, remove, err := cleanup.MkdirTemp("whisker-pins-*")
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	var content strings.Builder
 	fmt.Fprintf(&content, "module whisker_pins\n\ngo %s\n", goVersionFor(modRoot))
 	um.writeReplaces(&content, could)

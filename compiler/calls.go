@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -180,11 +181,11 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		}
 		in.WriteString("\n")
 	}
-	home, err := os.MkdirTemp("", "whisker-calls-run-*")
+	home, remove, err := cleanup.MkdirTemp("whisker-calls-run-*")
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create a directory to run in: %w", err)
 	}
-	defer os.RemoveAll(home)
+	defer remove()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cs.bin)
