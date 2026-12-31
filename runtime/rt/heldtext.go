@@ -243,6 +243,8 @@ func (r *heldReader) pointer(rv reflect.Value) {
 			return
 		}
 		defer leave()
+		// A pointer to nil is not nil: that there is one is said, not where.
+		r.put("to", "")
 	}
 	r.read(rv.Elem())
 }

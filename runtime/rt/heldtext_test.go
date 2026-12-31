@@ -141,8 +141,8 @@ func TestTheTextOfAHeldValueTellsItFromAnother(t *testing.T) {
 func TestTheDigestIsTheSameOnEverySystem(t *testing.T) {
 	t.Parallel()
 	for want, v := range map[string]any{
-		"<rt_test.amount #6e221744a862228f>":   amount{new(big.Int).Lsh(big.NewInt(3), 70), 1},
-		"<rt_test.fraction #fd076fd0a66204fb>": fraction{big.NewFloat(1.5)},
+		"<rt_test.amount #d16c739912b43f31>":   amount{new(big.Int).Lsh(big.NewInt(3), 70), 1},
+		"<rt_test.fraction #41f96f0de41c4fb4>": fraction{big.NewFloat(1.5)},
 	} {
 		if got := text(v); got != want {
 			t.Errorf("%s, want %s", got, want)
@@ -309,5 +309,18 @@ func TestAHeldValueWhoseReadingPanicsIsShownByItsType(t *testing.T) {
 	}{nil, 3, 3}
 	if got := text(&listing{*(*[]int)(unsafe.Pointer(&torn))}); got != "<*rt_test.listing>" {
 		t.Errorf("shown as %s", got)
+	}
+}
+
+type twice struct{ p **int }
+
+func (twice) Do() {}
+
+// A pointer to nil is not nil.
+func TestTheTextOfAHeldValueTellsAPointerToNilFromNil(t *testing.T) {
+	t.Parallel()
+	var p *int
+	if a, b := text(twice{nil}), text(twice{&p}); a == b {
+		t.Errorf("both read %s", a)
 	}
 }

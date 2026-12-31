@@ -29,7 +29,7 @@ func TestInterpreterReadsPointersToNumbers(t *testing.T) {
 		want string
 	}{
 		{"nil", "import go \"ptrs\"\n\nprint(ptrs.none() == ())\nprint(ptrs.some() == ())\n", "true\nfalse\n"},
-		{"shows a digest", "import go \"ptrs\"\nprint(ptrs.some())\nprint(toString(ptrs.some()))\n", "<*int #f487350360a9832c>\n<*int #f487350360a9832c>\n"},
+		{"shows a digest", "import go \"ptrs\"\nprint(ptrs.some())\nprint(toString(ptrs.some()))\n", "<*int #4ef287e9ee41185a>\n<*int #4ef287e9ee41185a>\n"},
 		{"deref reads again", "import go \"ptrs\"\n\np := ptrs.some()\nprint(p.deref())\nptrs.set(9)\nprint(p.deref())\n", "3\n9\n"},
 	}
 	for _, tt := range tests {
