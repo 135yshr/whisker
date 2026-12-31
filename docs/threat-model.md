@@ -83,7 +83,10 @@ it, not that it is what was wanted.
   struct of the standard library, such as the `R` of an `io.LimitedReader` or
   the `Err` of a `url.Error`, by a struct with no name that is given to one
   included, is taken to be handed to the standard library,
-  which may call it. One put there by code that is not gone over, or through
+  which may call it. A method called through an interface is taken to be that
+  of any type of the module, or of a library, that fits it, and of each type of
+  the standard library that the code gone over uses a value of: one of those that
+  is not known to have no side effects refuses the function. One put there by code that is not gone over, or through
   `reflect` or `unsafe`, is not seen. A package variable is taken to hold what
   it was given at the start when no function of its own package may change it or
   what it leads to: a package that the function does not reach, and that assigns

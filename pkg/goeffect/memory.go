@@ -215,7 +215,7 @@ func (in *within) methodsOf(d dynamic) *callees {
 	}
 	c := &callees{of: d}
 	add := func(t types.Type) {
-		if in.mayBe(t, d.iface) {
+		if d.maybe(t) {
 			c.fns = append(c.fns, methodsNamed(t, d.names)...)
 		}
 	}
@@ -237,36 +237,6 @@ func methodsNamed(t types.Type, names []string) (fns []*types.Func) {
 		}
 	}
 	return fns
-}
-
-// mayBe reports whether a value of iface may be a t or a pointer to one. Where a
-// type is not told, as in a generic function, the names of the methods decide.
-func (in *within) mayBe(t types.Type, iface *types.Interface) bool {
-	named, _ := t.(*types.Named)
-	open := named != nil && named.TypeParams().Len() > 0
-	for m := range iface.Methods() {
-		walkTypes(m.Type(), func(t types.Type) bool {
-			_, isParam := types.Unalias(t).(*types.TypeParam)
-			open = open || isParam
-			return !open
-		})
-	}
-	for e := range iface.EmbeddedTypes() {
-		walkTypes(e, func(t types.Type) bool {
-			_, isParam := types.Unalias(t).(*types.TypeParam)
-			open = open || isParam
-			return !open
-		})
-	}
-	if !open {
-		return types.Implements(t, iface) || types.Implements(types.NewPointer(t), iface)
-	}
-	for m := range iface.Methods() {
-		if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, m.Pkg(), m.Name()); obj == nil {
-			return false
-		}
-	}
-	return true
 }
 
 // walkTypes gives each type t is written with to visit, until that answers false

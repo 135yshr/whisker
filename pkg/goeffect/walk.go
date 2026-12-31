@@ -48,8 +48,12 @@ type walk struct {
 	vars      map[*types.Var]bool
 	inits     map[*pkg]bool
 	dynamics  []dynamic
-	writes    []write
-	roots     memory
+	// stds are the types of the standard library that a value is used of, and
+	// stdsSeen the types that were looked through for them.
+	stds     []stdUsed
+	stdsSeen map[types.Type]bool
+	writes   []write
+	roots    memory
 	// opaque is where a method of an unknown type of the standard library is
 	// called that may change what it is called on.
 	opaque *Effect
@@ -373,7 +377,8 @@ func (w *walk) follow() {
 			return
 		}
 		if done == len(w.dynamics) {
-			break
+			w.behind()
+			return
 		}
 		for ; done < len(w.dynamics); done++ {
 			d := w.dynamics[done]
@@ -383,7 +388,7 @@ func (w *walk) follow() {
 				}
 			}
 			for _, t := range unnamed {
-				if d.maybeStruct(t) {
+				if d.maybe(t) {
 					w.reachMethods(t, d.names)
 				}
 			}
@@ -408,11 +413,17 @@ func (w *walk) changesOf(m *memory) *Effect {
 			}
 		}
 		for _, t := range w.unnamedTypes() {
-			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybeStruct(t) {
+			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(t) {
 				if holds(t, isFuncOrChan) || holds(t, isOpenInterface) {
 					return &Effect{What: fmt.Sprintf("it uses an error that outlives the call, which may be a %s, and what that holds is not told by its type", name(t))}
 				}
 				m.add(types.NewPointer(t))
+			}
+		}
+		// To change one of the standard library, it has to be asserted to be one.
+		for _, s := range w.stds {
+			if (dynamic{iface: errorType.Underlying().(*types.Interface)}).maybe(s.t) {
+				m.add(types.NewPointer(s.t))
 			}
 		}
 	}
@@ -453,19 +464,6 @@ func (w *walk) mayCall(iface *types.Interface, names []string) {
 	}
 }
 
-// maybe reports whether a value of d may be of the type t, or a pointer to it.
-func (d dynamic) maybe(t *types.Named) bool {
-	if t.TypeParams().Len() > 0 {
-		for m := range d.iface.Methods() {
-			if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, m.Pkg(), m.Name()); obj == nil {
-				return false
-			}
-		}
-		return true
-	}
-	return types.Implements(t, d.iface) || types.Implements(types.NewPointer(t), d.iface)
-}
-
 // reachMethods walks the methods of t named in names, or all of them.
 func (w *walk) reachMethods(t types.Type, names []string) {
 	set := types.NewMethodSet(types.NewPointer(t))
@@ -502,6 +500,7 @@ func (w *walk) visit(it *item) {
 				w.fail(p.at(n.Pos()), "it uses unsafe")
 				return false
 			}
+			w.usesStd(p, e)
 		}
 		if e, ok := n.(ast.Expr); ok && len(parents) > 0 && copies(p, e, parents[len(parents)-1]) {
 			if shared := copied(typeOf(p, e)); shared != nil {
