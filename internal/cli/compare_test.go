@@ -180,7 +180,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		"the two errors say different things, which is not counted as a difference",
 		"v1.1.0 panics where v1.0.0 returns, on ",
 		`Head("")`,
-		"v1.1.0 did not end within 20000000 steps where v1.0.0 returns, on ",
+		"v1.1.0 did not end within 20000000 steps and the memory of a call where v1.0.0 returns, on ",
 		"Count(7)",
 		"Say: differs: it may reach outside the program in v1.1.0 alone, so it is not run: example.com/lib/lib.go:50: Say uses os.Hostname, which is not known to stay in the memory of the program\n",
 		"Width: not compared: its type changed, from func(int) int to func(string) int\n",

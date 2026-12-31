@@ -63,15 +63,15 @@ func inUse() (asked, held uint64) {
 	return s[0].Value.Uint64(), s[1].Value.Uint64()
 }
 
-// start has the count start for a call that may ask for times as much as others.
-func (m *meter) start(times uint64) {
+// start has the count start for a call.
+func (m *meter) start() {
 	if m.most == 0 {
 		return
 	}
 	if _, held := inUse(); held > littering {
 		runtime.GC()
 	}
-	m.until.Store(asked() + times*m.most)
+	m.until.Store(asked() + m.most)
 }
 
 // end ends the program where the call that was made asked for too much and was

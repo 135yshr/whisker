@@ -186,7 +186,7 @@ func (r Report) way(k Kind) string {
 	}
 	does := map[string]string{
 		observe.OK: "returns", observe.Failed: "gives an error", observe.Panicked: "panics",
-		observe.Slow: fmt.Sprintf("did not end within %d steps", observe.LongTimes*rttesting.TrialInputSteps), observe.Unmade: "cannot be called", observe.Crashed: "ends the program",
+		observe.Slow: fmt.Sprintf("did not end within %d steps and the memory of a call", observe.LongTimes*rttesting.TrialInputSteps), observe.Unmade: "cannot be called", observe.Crashed: "ends the program",
 	}
 	return fmt.Sprintf("%s %s where %s %s", r.New, does[k.New], r.Old, does[k.Old])
 }

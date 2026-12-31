@@ -49,12 +49,10 @@ const (
 )
 
 // LongTimes is how many times the steps of an input a Long call has, and
-// LongStack the most stack it may use. LongMemory is how many times the memory of
-// another it may ask for.
+// LongStack the most stack it may use.
 const (
-	LongTimes  = 20
-	LongStack  = 512 << 20
-	LongMemory = 4
+	LongTimes = 20
+	LongStack = 512 << 20
 )
 
 // Obs is what one call did.

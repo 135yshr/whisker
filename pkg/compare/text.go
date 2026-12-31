@@ -232,7 +232,7 @@ func did(o observe.Obs, typed bool) string {
 	case observe.Panicked:
 		return "a panic: " + strings.ReplaceAll(unaddressed(o.Text), "\n", " ")
 	case observe.Slow:
-		return fmt.Sprintf("no end within %d steps", observe.LongTimes*rttesting.TrialInputSteps)
+		return fmt.Sprintf("no end within %d steps and the memory of a call", observe.LongTimes*rttesting.TrialInputSteps)
 	case observe.Crashed:
 		return "the end of the program"
 	case observe.Unmade:

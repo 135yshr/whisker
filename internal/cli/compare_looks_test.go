@@ -141,7 +141,7 @@ func Churn() (n int) {
 	for _, want := range []string{"Set.N: differs on ", "Held.Changed: differs on ", "Held.Size: differs on ", "Held.Kept: same on ", "New: same on ",
 		"Kind: differs on ", "(which is lib.ErrOdd)", "Words: same on ",
 		"Dated.Get: differs on ", "Dated.Kept: same on ", "Placed.Get: differs on ", "Placed.Kept: same on ",
-		"Churn: differs on ", "v1.1.0 did not end within 20000000 steps where v1.0.0 returns",
+		"Churn: differs on ", "v1.1.0 did not end within 20000000 steps and the memory of a call where v1.0.0 returns",
 		"v1.1.0 alone asked for more memory than a call may on "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status %d, no %q in:\n%s%s", status, want, out, notes)

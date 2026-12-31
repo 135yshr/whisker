@@ -201,7 +201,7 @@ func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
 	}
 	var out bytes.Buffer
 	Report{Old: "v1", New: "v2", Results: []Result{Run(textFunc(), always(gives()), always(observe.Obs{Kind: observe.Slow}), opt)}}.Write(&out)
-	if want := "v2 did not end within 20000000 steps where v1 returns"; !strings.Contains(out.String(), want) {
+	if want := "v2 did not end within 20000000 steps and the memory of a call where v1 returns"; !strings.Contains(out.String(), want) {
 		t.Errorf("no %q in:\n%s", want, out.String())
 	}
 }

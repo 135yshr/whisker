@@ -617,9 +617,10 @@ run on 10,000 of them (`-prop-count`), and the same command gives the same
 output (`-seed` makes other inputs). A function has the steps a trial of
 `suggest` has, so one that takes long is run on fewer. A call that runs out of
 them, or of stack, in one version alone is made again with 20 times as many
-steps, 8 times the stack and 4 times the memory: a slower function is not one that
-does not end, and one that asks for more memory than that before it is out of
-steps is said not to end within them.
+steps and 8 times the stack: a slower function is not one that does not end. One that
+asks for more memory than a call may before it is out of these is told as one that
+does not end within them, as a loop without end that makes values is, though
+a much slower one could too.
 One that neither version ends is made again with 20 times the steps too, up to 3
 that still do not end, and counts where both end then.
 Only the Go of the library counts steps: what goes on elsewhere for 10 seconds is
