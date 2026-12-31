@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -565,6 +566,9 @@ func (in *within) of(p *pkg, node ast.Node, start bool) *facts {
 		}
 		return s.effect == nil
 	})
+	if s.effect == nil {
+		s.boxes(node)
+	}
 	f.strings, f.runes = lits.strings, lits.runes
 	if len(ints) <= maxInts {
 		f.ints = ints
@@ -1035,7 +1039,25 @@ func (in *within) keeps() []stdUsed {
 		return in.kept
 	}
 	in.keptAsked = true
+	// used are the types of the standard library that are known, and where each
+	// is first used.
+	used := map[*types.Named]string{}
+	use := func(n *types.Named, at string) {
+		if was, ok := used[n]; !ok || at < was {
+			used[n] = at
+		}
+	}
 	for _, p := range in.types.reachedPackages() {
+		for e, tv := range p.info.Types {
+			if tv.Type != nil {
+				walkTypes(tv.Type, func(t types.Type) bool {
+					if n, ok := types.Unalias(t).(*types.Named); ok && in.types.isStd(n.Obj().Pkg()) && containedType(n) {
+						use(n, p.at(e.Pos()))
+					}
+					return true
+				})
+			}
+		}
 		for _, n := range p.wrote().named {
 			walkTypes(n.Underlying(), func(t types.Type) bool {
 				if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
@@ -1044,9 +1066,20 @@ func (in *within) keeps() []stdUsed {
 				held, ok := types.Unalias(t).(*types.Named)
 				if ok && in.types.isStd(held.Obj().Pkg()) && !containedType(held) {
 					in.kept = append(in.kept, stdUsed{at: p.at(n.Obj().Pos()), t: held})
+				} else if ok && in.types.isStd(held.Obj().Pkg()) {
+					use(held, p.at(n.Obj().Pos()))
 				}
 				return true
 			})
+		}
+	}
+	// reflect gives a hold too of what an exported field of a type that is
+	// known holds.
+	for _, n := range slices.SortedFunc(maps.Keys(used), func(a, b *types.Named) int {
+		return cmp.Compare(types.TypeString(a, (*types.Package).Path), types.TypeString(b, (*types.Package).Path))
+	}) {
+		for _, part := range in.partsOf(n)[1:] {
+			in.kept = append(in.kept, stdUsed{at: used[n], t: part})
 		}
 	}
 	return in.kept

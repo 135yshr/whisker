@@ -146,7 +146,9 @@ it, not that it is what was wanted.
   the program is refused, and so is what is not known: a function of the
   standard library not on a list, a method not on it of one of its types that
   may be called, a method found by name with `reflect`, and a finalizer. A
-  template that runs counts as calling every method. That list is trusted, and
+  template that runs counts as calling every method, so one that may be given a
+  template, whose `ParseFiles` reads files, is refused; and `reflect` is taken to
+  reach the types of the exported fields of what is used. That list is trusted, and
   what is on it reads little from outside: the settings of Go itself
   (`GODEBUG`), which the program does not get, how many processors there are and
   how large a page is. What only depends on how the program runs is on it: the

@@ -173,6 +173,10 @@ func (w *walk) converts(it *item, call *ast.CallExpr) {
 // where one of the standard library with the same fields is asked for with no
 // conversion written, in each place that a value is given to something.
 func (w *walk) gives(p *pkg, pos token.Pos, to, from types.Type) {
+	if w.given != nil {
+		w.given(p, pos, to, from)
+		return
+	}
 	if to == nil || from == nil || types.Identical(to, from) || len(structsOf(from)) == 0 {
 		return
 	}
