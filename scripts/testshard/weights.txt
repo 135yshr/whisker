@@ -153,6 +153,8 @@ github.com/135yshr/whisker/internal/cli TestCheckSinceProvesATheoremAgainWhenOnl
 github.com/135yshr/whisker/internal/cli TestCheckTriesAPropertyOverGoThatIsOnlyRun 10.2
 github.com/135yshr/whisker/internal/cli TestCheckTriesBesideAGenericGoType 2.8
 github.com/135yshr/whisker/internal/cli TestCheckTriesNoFewerInputsThanItSays 1.2
+github.com/135yshr/whisker/internal/cli TestCompareSaysWhatItCannotCompare 25.0
+github.com/135yshr/whisker/internal/cli TestCompareShowsWhereTwoVersionsDiffer 30.0
 github.com/135yshr/whisker/internal/cli TestExportGoPackageIsImportedByAGoModule 1.4
 github.com/135yshr/whisker/internal/cli TestExportSaysTheSameEveryRun 42.7
 github.com/135yshr/whisker/internal/cli TestFmtWriteRewritesGoFieldIndexThenRuns 1.3
