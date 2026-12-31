@@ -72,6 +72,8 @@ func F(s string) string { var b strings.Builder; page.Execute(&b, s); return b.S
 		"a template given a struct": `import ("strings"; "text/template")
 var page = template.Must(template.New("p").Parse("{{.N}}"))
 func F(n int) string { var b strings.Builder; page.Execute(&b, struct{ N int }{n}); return b.String() }`,
+		"a request that is made": `import "net/http"
+func F(u string) string { r, err := http.NewRequest("GET", u, nil); if err != nil { return "" }; return r.URL.Host }`,
 		"the status of a response": `import "net/http"
 func F(r *http.Response) int { return r.StatusCode }`,
 		"pictures": `import ("bytes"; "image"; "image/png")
