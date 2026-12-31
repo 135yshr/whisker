@@ -23,8 +23,8 @@ import (
 // Double is the same in both.
 func Double(n int) int { return n * 2 }
 
-// Clip counts bytes in the older version and characters in the newer.
-func Clip(s string, n int) string {
+// Shorten counts bytes in the older version and characters in the newer.
+func Shorten(s string, n int) string {
 	if n < 0 || n >= len(s) {
 		return s
 	}
@@ -160,7 +160,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Double: the same code on both sides, so it is not run\n",
-		"Clip: differs on ",
+		"Shorten: differs on ",
 		"Ratio: same on 500 inputs\n",
 		"the two errors say different things, which is not counted as a difference",
 		"v1.1.0 panics where v1.0.0 returns, on ",
@@ -189,7 +189,7 @@ func TestCompareShowsWhereTwoVersionsDiffer(t *testing.T) {
 		t.Errorf("another run says otherwise:\n%s\nand before:\n%s", again, out)
 	}
 
-	out, notes, status = runCompare("-prop-count", "200", "example.com/lib", "v1.0.0", "v1.0.0", "Clip", "Double", "Name.Upper")
+	out, notes, status = runCompare("-prop-count", "200", "example.com/lib", "v1.0.0", "v1.0.0", "Shorten", "Double", "Name.Upper")
 	if status != compareSame || strings.Contains(out, "differs on") {
 		t.Errorf("one version against itself: status %d\n%s%s", status, out, notes)
 	}
