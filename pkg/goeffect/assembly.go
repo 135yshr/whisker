@@ -16,7 +16,9 @@ import (
 // the clock or of a random number, and a call or a jump to other code. So what
 // Reach asks of the assembly of a package is that it has none of those: every
 // file of it is gone over word by word, the macros it defines included, and all
-// is refused for one that is found, or for what is not understood. It is read
+// is refused for one that is found, or for what is not plainly read: no macro is
+// expanded, so a name of one of these, of a register or of an instruction of
+// numbers has to stand where the assembler takes it as it is written. It is read
 // for amd64, 386 and arm64, and refused for any other. What an instruction
 // computes is not looked at.
 
@@ -47,13 +49,20 @@ var (
 	// asmSymbol is a name of the program's, with what is before the (SB).
 	asmSymbol = regexp.MustCompile(`([\pL\pN_·∕.%/"~]*)(<[^>]*>)?([+-][^()\s,]*)?\(SB\)`)
 	asmLabel  = regexp.MustCompile(`(?:^|;)\s*([A-Za-z_]\w*):`)
-	asmRaw    = regexp.MustCompile(`\b(BYTE|WORD|LONG|QUAD|DWORD)\s+(.*)$`)
+	asmRaw    = regexp.MustCompile(`(?:^|[:\s)])(BYTE|WORD|LONG|QUAD|DWORD)\b\s*(.*)$`)
+	// asmHash is what the preprocessor is told.
+	asmHash = regexp.MustCompile(`^#\s*(\w*)(.*)$`)
+	// asmMacro is a macro that is defined, with its parameters.
+	asmMacro  = regexp.MustCompile(`^#\s*define\s+([\pL\pN_·∕]+)(?:\(([^)]*)\))?`)
+	asmQuoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
 	asmJump   = map[string]*regexp.Regexp{
 		"amd64": regexp.MustCompile(`(?:^|[;:\s])(?:CALL|JMP)\s+([^\s;\\]+)`),
 		"arm64": regexp.MustCompile(`(?:^|[;:\s])(?:CALL|JMP|BL|BLR|BR|B)\s+([^\s;\\]+)`),
 	}
-	asmNear = regexp.MustCompile(`^-?\d+\(PC\)$`)
-	asmMRS  = regexp.MustCompile(`\bMRS\s+(\S+)`)
+	asmB          = regexp.MustCompile(`(\.?)\bB\b`)
+	asmLabelAlone = regexp.MustCompile(`^(?:[A-Za-z_]\w*\s*:\s*)+$`)
+	asmNear       = regexp.MustCompile(`^-?\d+\(PC\)$`)
+	asmMRS        = regexp.MustCompile(`\bMRS\s+(\S+)`)
 )
 
 // asmHeaders are the headers of the toolchain.
@@ -83,7 +92,7 @@ func (a *Analyzer) assembly(p *pkg) *assembly {
 	if arch == "386" {
 		arch = "amd64"
 	}
-	r := &asmReader{assembly: p.asm, p: p, arch: arch, labels: map[string]bool{}, defined: map[string]bool{}}
+	r := &asmReader{assembly: p.asm, p: p, arch: arch, labels: map[string]bool{}, defined: map[string]bool{}, macros: map[string]bool{}}
 	if leaving[arch] == nil {
 		r.refuse(info.Assembly[0], 1, "is assembly of %s, which is not read", a.cfg.GOARCH)
 		return p.asm
@@ -96,8 +105,13 @@ func (a *Analyzer) assembly(p *pkg) *assembly {
 			r.refuse(name, 1, "is not read: %v", err)
 			return p.asm
 		}
-		texts[name] = asmLines(string(text))
-		r.declares(texts[name])
+		lines, at := asmLines(string(text))
+		if at > 0 {
+			r.refuse(name, at, "has a text that is not plainly read, %s", unknownReach)
+			return p.asm
+		}
+		texts[name] = lines
+		r.declares(lines)
 	}
 	for _, name := range names {
 		r.read(name, texts[name], info.Headers)
@@ -105,8 +119,10 @@ func (a *Analyzer) assembly(p *pkg) *assembly {
 	return p.asm
 }
 
-// asmLines are the lines of text without its comments.
-func asmLines(text string) []string {
+// asmLines are the lines of text without its comments, and the line of a text in
+// quotes that holds what could be taken for the start of one, or for its own
+// end, and 0 where there is none.
+func asmLines(text string) (lines []string, unclear int) {
 	var b strings.Builder
 	for i := 0; i < len(text); i++ {
 		switch rest := text[i:]; {
@@ -124,11 +140,19 @@ func asmLines(text string) []string {
 			b.WriteByte(' ')
 			b.WriteString(strings.Repeat("\n", strings.Count(rest[:end+4], "\n")))
 			i += end + 3
+		case text[i] == '"' || text[i] == '\'' || text[i] == '`':
+			quoted := asmQuoted.FindString(rest)
+			if !strings.HasPrefix(rest, quoted) || quoted == "" || strings.Contains(quoted, "\n") ||
+				strings.ContainsAny(quoted[1:len(quoted)-1], "\"'`") || strings.Contains(quoted, "//") || strings.Contains(quoted, "/*") {
+				return nil, strings.Count(text[:i], "\n") + 1
+			}
+			b.WriteString(quoted)
+			i += len(quoted) - 1
 		default:
 			b.WriteByte(text[i])
 		}
 	}
-	return strings.Split(b.String(), "\n")
+	return strings.Split(b.String(), "\n"), 0
 }
 
 // asmReader goes over the files of the assembly of p.
@@ -139,6 +163,8 @@ type asmReader struct {
 	// labels are the places in the files a jump may name, and defined the
 	// symbols that are written there.
 	labels, defined map[string]bool
+	// macros are the names the preprocessor puts something else for.
+	macros map[string]bool
 	// raw are the bytes of an instruction that is written as numbers.
 	raw []byte
 }
@@ -169,6 +195,12 @@ func (r *asmReader) asmName(name string) (string, bool) {
 // declares notes what lines define.
 func (r *asmReader) declares(lines []string) {
 	for _, line := range lines {
+		if m := asmMacro.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			r.macros[m[1]] = true
+			for _, param := range strings.Split(m[2], ",") {
+				r.macros[strings.TrimSpace(param)] = true
+			}
+		}
 		for _, m := range asmLabel.FindAllStringSubmatch(line, -1) {
 			r.labels[m[1]] = true
 		}
@@ -196,12 +228,18 @@ func (r *asmReader) declares(lines []string) {
 func (r *asmReader) read(file string, lines, headers []string) {
 	for i, line := range lines {
 		at := i + 1
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "#include"); ok {
-			name := strings.Trim(strings.TrimSpace(rest), `"<>`)
-			if !slices.Contains(asmHeaders, name) && !slices.Contains(headers, name) {
-				r.refuse(file, at, "includes %s, which is not read", name)
+		if m := asmHash.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			switch m[1] {
+			case "include":
+				name := strings.Trim(strings.TrimSpace(m[2]), `"<>`)
+				if !slices.Contains(asmHeaders, name) && !slices.Contains(headers, name) {
+					r.refuse(file, at, "includes %s, which is not read", name)
+				}
+				continue
+			case "define", "undef", "ifdef", "ifndef", "else", "endif":
+			default:
+				r.refuse(file, at, "has the directive #%s, which is not known", m[1])
 			}
-			continue
 		}
 		for _, word := range asmWord.FindAllString(line, -1) {
 			if slices.Contains(leaving[r.arch], word) {
@@ -218,6 +256,9 @@ func (r *asmReader) read(file string, lines, headers []string) {
 		}
 		for _, m := range asmJump[r.arch].FindAllStringSubmatch(line, -1) {
 			to := m[1]
+			if asmWord.FindString(m[0]) == "B" && r.macros["B"] {
+				continue // it stands for something else, as a register
+			}
 			if !strings.HasSuffix(to, "(SB)") && !asmNear.MatchString(to) && !r.labels[to] {
 				r.refuse(file, at, "goes to %s, and where that is is not told", to)
 			}
@@ -225,11 +266,77 @@ func (r *asmReader) read(file string, lines, headers []string) {
 		for _, m := range asmSymbol.FindAllStringSubmatch(line, -1) {
 			r.symbol(file, at, m[1], m[2] != "")
 		}
+		r.plain(file, at, line)
 		for _, one := range strings.Split(line, ";") {
 			r.number(file, at, strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(one), "\\")))
 		}
 	}
 	r.flush(file, len(lines))
+}
+
+// plain refuses a line where a name that read looks for stands where it does not
+// see what the name is used with: as what a macro stands for, or is given.
+func (r *asmReader) plain(file string, at int, line string) {
+	line = asmQuoted.ReplaceAllString(line, `""`)
+	count := func(names ...string) (n int) {
+		for _, word := range asmWord.FindAllString(line, -1) {
+			if slices.Contains(names, word) {
+				n++
+			}
+		}
+		return n
+	}
+	jumps := []string{"CALL", "JMP"}
+	if r.arch == "arm64" {
+		jumps = append(jumps, "BL", "BLR", "BR")
+	}
+	seen := 0
+	for _, m := range asmJump[r.arch].FindAllString(line, -1) {
+		if word := asmWord.FindString(m); slices.Contains(jumps, word) {
+			seen++
+		}
+	}
+	unclear := func(what string) {
+		r.refuse(file, at, "has %s where what it is used with is not told, %s", what, unknownReach)
+	}
+	if count(jumps...) != seen {
+		unclear("a call or a jump")
+	}
+	if r.arch == "arm64" {
+		if count("MRS") != len(asmMRS.FindAllString(line, -1)) {
+			unclear("a read of a register of the system")
+		}
+		// B is a name of its own too, of a size after a dot and of what a macro
+		// defines.
+		if !r.macros["B"] {
+			alone := 0
+			for _, m := range asmB.FindAllStringSubmatch(line, -1) {
+				if m[1] == "" {
+					alone++
+				}
+			}
+			for _, m := range asmJump[r.arch].FindAllString(line, -1) {
+				if asmWord.FindString(m) == "B" {
+					alone--
+				}
+			}
+			if alone > 0 {
+				unclear("a jump")
+			}
+		}
+	}
+	if count("SB") != len(asmSymbol.FindAllString(line, -1)) {
+		unclear("a name of the program")
+	}
+	raw := 0
+	for _, one := range strings.Split(line, ";") {
+		if asmRaw.MatchString(one) {
+			raw++
+		}
+	}
+	if count("BYTE", "WORD", "LONG", "QUAD", "DWORD") != raw {
+		unclear("an instruction written as numbers")
+	}
 }
 
 // symbol looks at a name that the assembly uses.
@@ -263,18 +370,17 @@ func (r *asmReader) symbol(file string, at int, written string, static bool) {
 // number looks at an instruction that is written as numbers, over one or more
 // lines, for want of a name in the assembler.
 func (r *asmReader) number(file string, at int, line string) {
-	where := asmRaw.FindStringSubmatchIndex(line)
-	if where == nil {
-		if line != "" {
+	m := asmRaw.FindStringSubmatch(line)
+	if m == nil {
+		// A label comes between two bytes of one instruction and is none.
+		if line != "" && !asmLabelAlone.MatchString(line) {
 			r.flush(file, at)
 		}
 		return
 	}
-	if where[0] > 0 {
-		// In a macro what comes before it is the name, and elsewhere a label.
+	if strings.HasPrefix(line, "#") {
 		r.flush(file, at)
 	}
-	m := asmRaw.FindStringSubmatch(line)
 	size := map[string]int{"BYTE": 1, "WORD": 2, "LONG": 4, "QUAD": 8, "DWORD": 8}[m[1]]
 	if r.arch == "arm64" && m[1] == "WORD" {
 		size = 4
@@ -311,8 +417,11 @@ func armLeaves(raw []byte) bool {
 }
 
 // x86Leaves reports whether raw may hold, at any place, an instruction that
-// calls, or that leaving names.
+// calls, or that leaving names, or the start of one that what follows ends.
 func x86Leaves(raw []byte) bool {
+	if last := raw[len(raw)-1]; !x86Whole(raw) && (last == 0x0F || last == 0xFF || len(raw) > 1 && last == 0xC7 && raw[len(raw)-2] == 0x0F) {
+		return true
+	}
 	for i, b := range raw {
 		next := byte(0)
 		if i+1 < len(raw) {
@@ -337,4 +446,17 @@ func x86Leaves(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+// x86Whole reports whether raw is one instruction on two registers of the SSE
+// extensions, with nothing to follow it.
+func x86Whole(raw []byte) bool {
+	if len(raw) == 4 && (raw[0] == 0xF2 || raw[0] == 0xF3 || raw[0] == 0x66) {
+		raw = raw[1:]
+	}
+	if len(raw) != 3 || raw[0] != 0x0F || raw[2] < 0xC0 {
+		return false
+	}
+	op := raw[1]
+	return op >= 0x10 && op <= 0x17 || op >= 0x28 && op <= 0x2F || op >= 0x50 && op <= 0x6F || op >= 0xD0 && op <= 0xFE
 }

@@ -188,7 +188,10 @@ it, not that it is what was wanted.
   thread, calls or jumps to what a register or memory holds, or names what is of
   another package, but for a few functions of the runtime that move, clear and
   compare memory. An instruction written as numbers is refused where its bytes
-  could be one of those. A function of the package that the assembly names is
+  could be one of those, or could be the start of one that goes on in what follows.
+  What is not plainly read is refused and not followed: a directive that is not
+  known, a quoted text that holds a quote or the start of a comment, and another
+  name given to an instruction that jumps or to a register the assembler has. A function of the package that the assembly names is
   followed. Only amd64, 386 and arm64 are read. What an instruction does to memory
   is not looked at, as with `unsafe`, and code that makes up an address to go to
   by other means than a call or a jump, as by the stack, is not found: this too
