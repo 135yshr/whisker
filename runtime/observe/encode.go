@@ -41,6 +41,7 @@ type encoder struct {
 	// the call was given.
 	own   string
 	looks map[string][]string
+	errs  Own
 	args  []reflect.Value
 	// pending are the held values still to be asked about.
 	pending []pending

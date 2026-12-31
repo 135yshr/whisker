@@ -14,6 +14,11 @@ func TestCompareIsNotSpoiledByTheMethodsItAsks(t *testing.T) {
 	short.Skip(t)
 	const older = `package lib
 
+import (
+	"errors"
+	"fmt"
+)
+
 type Set struct{ m map[string]bool }
 
 func NewSet(xs []string) *Set {
@@ -55,11 +60,31 @@ func (h *Held) Wait() int {
 }
 
 func (h *Held) Size() int { return h.n + 0 }
+
+var (
+	ErrShort = errors.New("short")
+	ErrOdd   = errors.New("odd")
+)
+
+type Bad struct{ N int }
+
+func (b *Bad) Error() string { return "bad" }
+
+func Kind(n int) error {
+	if n%2 == 0 {
+		return fmt.Errorf("kind %d: %w", n, ErrShort)
+	}
+	return &Bad{n}
+}
+
+func Words(n int) error { return fmt.Errorf("first %d", n) }
 `
 	newer := strings.NewReplacer(
 		"len(s.m) + 0", "len(s.m) + 1",
 		"func (h *Held) Changed() int { return h.n + 0 }", "func (h *Held) Changed() int { return h.n + 1 }",
 		"func (h *Held) Size() int { return h.n + 0 }", "func (h *Held) Size() int { return h.n + 2 }",
+		"n, ErrShort)", "n, ErrOdd)",
+		"first %d", "second %d",
 	).Replace(older)
 	module := func(source string) map[string]string {
 		return map[string]string{"go.mod": "module example.com/looks\n\ngo 1.22\n", "lib.go": source}
@@ -73,7 +98,8 @@ func (h *Held) Size() int { return h.n + 0 }
 	t.Setenv("GOMODCACHE", t.TempDir())
 
 	out, notes, status := runCompare("-prop-count", "100", "example.com/looks", "v1.0.0", "v1.1.0")
-	for _, want := range []string{"Set.N: differs on ", "Held.Changed: differs on ", "Held.Size: differs on ", "Held.Kept: same on ", "New: same on "} {
+	for _, want := range []string{"Set.N: differs on ", "Held.Changed: differs on ", "Held.Size: differs on ", "Held.Kept: same on ", "New: same on ",
+		"Kind: differs on ", "(which is lib.ErrOdd)", "Words: same on "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status %d, no %q in:\n%s%s", status, want, out, notes)
 		}

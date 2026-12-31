@@ -81,6 +81,8 @@ type Own struct {
 	// may be called to see what a value of it holds: they give something, and
 	// stay in the memory of the program.
 	Looks map[string][]string
+	// Errors are what is asked of the error a call gives.
+	Errors Errors
 }
 
 // Serve answers the calls of standard input, a line each, until it ends. A call
@@ -144,7 +146,7 @@ func answer(line string, said map[string]bool, own Own, targets map[string]Targe
 	debug.SetMaxStack(stack)
 	steps.Give(given)
 	before := runtime.NumGoroutine()
-	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks}
+	e := &encoder{said: said, say: asked, unplaced: bare, path: map[uintptr]bool{}, own: own.Module, looks: own.Looks, errs: own}
 	o, recv := call(t, parts[1:], e)
 	o.Running = !settled(before)
 	if steps.Spent() {
@@ -255,7 +257,8 @@ func call(t Target, tokens []string, e *encoder) (o Obs, recv reflect.Value) {
 	if n := len(results); n > 0 && ft.Out(n-1) == errorType {
 		if last := results[n-1]; !isNil(last) {
 			// What is given beside it is compared too.
-			o = Obs{Kind: Failed, Text: errorText(last.Interface().(error))}
+			err := last.Interface().(error)
+			o = Obs{Kind: Failed, Text: errorText(err), Is: which(err, e.errs)}
 		}
 		results = results[:n-1]
 		if o.Kind == Failed {

@@ -197,6 +197,9 @@ func did(o observe.Obs, typed bool) string {
 		return strings.Join(parts, ", ")
 	case observe.Failed:
 		said := "the error " + quoted(unaddressed(o.Text))
+		if len(o.Is) > 0 {
+			said += " (which is " + strings.Join(o.Is, ", ") + ")"
+		}
 		if len(o.Values) == 0 {
 			return said
 		}

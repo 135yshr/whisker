@@ -410,13 +410,13 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 	}
 	newShown := newer.Shown(keys)
 	said := slices.DeleteFunc(older.Shown(keys), func(t string) bool { return !slices.Contains(newShown, t) })
-	looks := compiler.Looks(older, newer)
-	olderRun, err := buildSide(older, observed, said, looks)
+	looks, errs := compiler.Looks(older, newer), compiler.SharedErrors(older, newer)
+	olderRun, err := buildSide(older, observed, said, looks, errs)
 	if err != nil {
 		return nil, err
 	}
 	defer olderRun.Close()
-	newerRun, err := buildSide(newer, observed, said, looks)
+	newerRun, err := buildSide(newer, observed, said, looks, errs)
 	if err != nil {
 		return nil, err
 	}
@@ -431,8 +431,8 @@ func runCompared(older, newer *compiler.GoVersion, run []compared, opt compare.O
 }
 
 // buildSide builds the program of the version v and runs it.
-func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string, looks map[string][]string) (*compiler.Observer, error) {
-	bin, err := v.Build(fns, said, looks)
+func buildSide(v *compiler.GoVersion, fns []compiler.Observed, said []string, looks map[string][]string, errs compiler.ErrorNames) (*compiler.Observer, error) {
+	bin, err := v.Build(fns, said, looks, errs)
 	if code, ok := errors.AsType[*goreader.InitCode](err); ok {
 		return nil, fmt.Errorf("error: %s (%s) has initialization code that may reach outside the program, so nothing of it is run: %s", code.Pkg, code.At, cmp.Or(code.Why, "what it does is not known"))
 	}

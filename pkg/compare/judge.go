@@ -71,7 +71,7 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 		}
 	}
 	switch {
-	case n.differ:
+	case n.differ, a.Kind == observe.Failed && !slices.Equal(a.Is, b.Is):
 		return differs, n.notes
 	case a.Kind == observe.Failed && a.Text != b.Text:
 		return textOnly, n.notes

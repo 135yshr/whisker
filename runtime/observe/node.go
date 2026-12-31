@@ -63,6 +63,9 @@ type Obs struct {
 	// among them, as they are once it has returned.
 	After []Node `json:"w,omitempty"`
 	Text  string `json:"t,omitempty"`
+	// Is names the sentinels and the types of Own.Errors that the error of a
+	// call that Failed is.
+	Is []string `json:"e,omitempty"`
 	// Nothing says that the function gives nothing: Values are what it was
 	// given, as they are once it has returned.
 	Nothing bool `json:"g,omitempty"`

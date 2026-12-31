@@ -480,9 +480,12 @@ each time as the only call of a new program of each version.
 Values are compared, not their text: a number that is not a number is the same
 as itself, and the exported fields of a struct are compared one by one (a field
 that one version alone has is noted and left out). Of what a function gives as
-an `error` only that there is one is compared, and what it gives beside the
-error is compared too; a type of the library that has an `Error` method is a
-value like any other. What a value keeps to itself is not
+an `error` it is compared that there is one, and which of the exported error
+variables `errors.Is` says it is, and which exported error types are in its
+chain. Those asked of are the ones both versions have, of the package and of
+what it imports. An error that says other words and is the same in this is not a
+difference. What a function gives beside the error is compared too; a type of
+the library that has an `Error` method is a value like any other. What a value keeps to itself is not
 compared for its own sake: where two values of a type of the library hold
 different things inside, the exported methods of the type that give something
 and take nothing, or plain values, are called on both (those that may be run and

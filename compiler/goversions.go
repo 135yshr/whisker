@@ -311,10 +311,10 @@ type Used struct {
 }
 
 // observer writes the program that calls fns.
-func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string) string {
+func (v *GoVersion) observer(fns []Observed, said []string, looks map[string][]string, errs ErrorNames) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v}, map[string]observe.Target{\n",
-		v.Package.Path, observePackage, said, v.Module, looks)
+	fmt.Fprintf(&b, "package main\n\nimport (\n\tlib %q\n\t%q\n%s)\n\nfunc main() {\n\tobserve.Serve(%#v, observe.Own{Module: %q, Looks: %#v, Errors: %s}, map[string]observe.Target{\n",
+		v.Package.Path, observePackage, errs.imports(), said, v.Module, looks, errs.expr())
 	for _, f := range fns {
 		fmt.Fprintf(&b, "\t\t%q: {Fn: %s, Operands: []observe.Operand{", f.Key, f.Expr)
 		for i, maker := range f.Makers {
@@ -358,9 +358,9 @@ const observePackage = whiskerModulePath + "/runtime/observe"
 // steps in it, so that a call that does not end is stopped at the same point on
 // every machine. It is a *goreader.InitCode where a package it links may reach
 // outside the memory of the program when it starts.
-func (v *GoVersion) Build(fns []Observed, said []string, looks map[string][]string) (string, error) {
+func (v *GoVersion) Build(fns []Observed, said []string, looks map[string][]string, errs ErrorNames) (string, error) {
 	c, site := v.c, v.site
-	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said, looks)}); err != nil {
+	if err := c.finishBuildDir(site, buildFile{"main.go", v.observer(fns, said, looks, errs)}); err != nil {
 		return "", err
 	}
 	if err := c.refuseInitCodeBut(site, func(path string) *goeffect.Effect { return v.g.effects.StartReach(v.Package.Path, path) }); err != nil {
