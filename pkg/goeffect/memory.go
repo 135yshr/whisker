@@ -15,16 +15,24 @@ import (
 // a program it throws away. A function that writes a package variable, keeps a
 // cache, takes a lock or starts a goroutine is answered for, and nothing that
 // reads or changes a file, the network, a process, the environment, a standard
-// stream, the clock or a random number, that uses unsafe, or that is not known.
+// stream, the clock or a random number, or that is not known.
 //
 // The answer holds for the program and not only for one call, since what a call
 // leaves behind may be used by the next: every call the program makes, and all
 // that its packages do when it starts, is to be answered for. It then rests on
 // this. A function value is made by code that names the function, so all that a
 // function names is taken to be called; a method called through an interface may
-// be that of any type the packages declare (see types, and reached.go); and a
-// type of the standard library whose methods are not known is refused where a
-// value of it is used.
+// be that of any type the packages declare (see types, and reached.go), or of
+// one of the standard library that a value is used of, which is refused where the
+// method is not known. A value of such a type that nothing calls is no reason to
+// refuse.
+//
+// Package unsafe can break each of these. What it is used for by libraries that
+// are written in good faith, to read or make a value of memory another way, does
+// not: the types it makes a value of are those the packages write. What would
+// make a function of something else is refused, and so are linkname, assembly and
+// C, which no source here tells of. It is a guard against accidents (see
+// docs/threat-model.md).
 
 // Extent is how far what a function does may reach.
 type Extent int
@@ -60,15 +68,16 @@ func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 		return Outside, nil, &Effect{What: err.Error()}
 	}
 	// What it gives is asked for its text where it is an error.
-	run, keeps := a.within(r).follow(nil, []*types.Func{fn}, []dynamic{{errorType.Underlying().(*types.Interface), []string{"Error"}}})
-	if run.effect != nil {
-		return Outside, nil, run.effect
+	in := a.within(r)
+	run := in.follow(nil, []*types.Func{fn}, []dynamic{asksError})
+	if effect := cmp.Or(run.effect, in.behindAny(run)); effect != nil {
+		return Outside, nil, effect
 	}
 	j, narrow := a.Generic(path, name)
 	if narrow == nil {
 		return NoEffect, j, nil
 	}
-	return MemoryOnly, &Judgment{Strings: sortedKeys(run.strings), Runes: sortedKeys(run.runes), Ints: sortedKeys(run.ints)}, cmp.Or(keeps, narrow)
+	return MemoryOnly, &Judgment{Strings: sortedKeys(run.strings), Runes: sortedKeys(run.runes), Ints: sortedKeys(run.ints), Unsafe: run.unsafe}, cmp.Or(run.keeps, narrow)
 }
 
 // StartReach is Reach of what the package path does when a program that links it
@@ -81,37 +90,8 @@ func (a *Analyzer) StartReach(root, path string) *Effect {
 		}
 	}
 	in := a.within(r)
-	var starts []*facts
-	for _, f := range p.files {
-		for _, d := range f.Decls {
-			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
-				starts = append(starts, in.of(p, g, true))
-			}
-		}
-	}
-	for _, d := range p.inits {
-		starts = append(starts, in.of(p, d, false))
-	}
-	run, _ := in.follow(starts, nil, nil)
-	return run.effect
-}
-
-// facts are what a function, or the value of a package variable, names.
-type facts struct {
-	effect *Effect
-	// keeps is the first change of a package variable.
-	keeps   *Effect
-	funcs   []*types.Func
-	vars    []*types.Var
-	calls   []dynamic
-	strings map[string]bool
-	runes   map[rune]bool
-	ints    map[int64]bool
-}
-
-type factsKey struct {
-	node  ast.Node
-	start bool
+	run := in.follow(in.starts(p), nil, nil)
+	return cmp.Or(run.effect, in.behind(run.asked, in.started().stds))
 }
 
 // within are the packages a root and what it imports are, and what was found of
@@ -123,10 +103,16 @@ type within struct {
 	facts map[factsKey]*facts
 	// callees are what methodsOf answered, by what the interface is written as.
 	callees map[string][]*callees
-	// kept is a field that holds a type of the standard library that is not
-	// known, which a value may be made of without naming it.
-	kept      *Effect
+	// kept are the types of the standard library that are not known which the
+	// fields of the types of the packages hold: a value may be made of one
+	// without naming it.
+	kept      []stdUsed
 	keptAsked bool
+	// begun is what started answered, and every what everyCall did.
+	begun *run
+	every []*callees
+	// parts are what partsOf answered.
+	parts map[*types.Named][]*types.Named
 }
 
 // callees are the methods a call through an interface may be of.
@@ -135,13 +121,126 @@ type callees struct {
 	fns []*types.Func
 }
 
+// asksError is a call of the Error of any error.
+var asksError = dynamic{errorType.Underlying().(*types.Interface), []string{"Error"}}
+
+// starts are what p does as a program starts.
+func (in *within) starts(p *pkg) []*facts {
+	var starts []*facts
+	for _, f := range p.files {
+		for _, d := range f.Decls {
+			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
+				starts = append(starts, in.of(p, g, true))
+			}
+		}
+	}
+	for _, d := range p.inits {
+		starts = append(starts, in.of(p, d, false))
+	}
+	return starts
+}
+
+// started is what all the packages do as the program starts. Where that has an
+// effect the program is not run.
+func (in *within) started() *run {
+	if in.begun == nil {
+		var starts []*facts
+		for _, p := range in.types.reachedPackages() {
+			starts = append(starts, in.starts(p)...)
+		}
+		in.begun = in.follow(starts, nil, nil)
+	}
+	return in.begun
+}
+
+// everyCall are the methods that any code of the packages may call through an
+// interface.
+func (in *within) everyCall() []*callees {
+	if in.every == nil {
+		in.every = []*callees{in.methodsOf(asksError)}
+		note := func(f *facts) {
+			for _, d := range f.calls {
+				if c := in.methodsOf(d); !slices.Contains(in.every, c) {
+					in.every = append(in.every, c)
+				}
+			}
+		}
+		for _, p := range in.types.reachedPackages() {
+			for _, file := range p.files {
+				for _, d := range file.Decls {
+					switch d := d.(type) {
+					case *ast.FuncDecl:
+						if d.Body != nil {
+							note(in.of(p, d, false))
+						}
+					case *ast.GenDecl:
+						if d.Tok == token.VAR {
+							note(in.of(p, d, false))
+						}
+					}
+				}
+			}
+		}
+	}
+	return in.every
+}
+
+// behindAny is behind of a function: what it calls may be of a value the program
+// was started with, and what it makes a value of may be kept, and called by
+// another.
+func (in *within) behindAny(r *run) *Effect {
+	begun := in.started().stds
+	if effect := in.behind(r.asked, slices.Concat(r.stds, begun)); effect != nil {
+		return effect
+	}
+	made := slices.DeleteFunc(slices.Clone(r.stds), func(s stdUsed) bool {
+		return slices.ContainsFunc(begun, func(b stdUsed) bool { return b.t == s.t })
+	})
+	if len(made) == 0 {
+		return nil
+	}
+	return in.behind(in.everyCall(), made)
+}
+
+// run is what follow found.
+type run struct {
+	*walk
+	// keeps is the first change of a package variable.
+	keeps *Effect
+	asked []*callees
+	stds  []stdUsed
+}
+
+// facts are what a function, or the value of a package variable, names.
+type facts struct {
+	effect *Effect
+	// keeps is the first change of a package variable.
+	keeps *Effect
+	funcs []*types.Func
+	vars  []*types.Var
+	calls []dynamic
+	// stds are the types of the standard library that are not known of which a
+	// value is used.
+	stds []stdUsed
+	// unsafe is the first use of package unsafe.
+	unsafe  *Effect
+	strings map[string]bool
+	runes   map[rune]bool
+	ints    map[int64]bool
+}
+
+type factsKey struct {
+	node  ast.Node
+	start bool
+}
+
 func (a *Analyzer) within(root *pkg) *within {
 	if a.roots == nil {
 		a.roots = map[*pkg]*within{}
 	}
 	in := a.roots[root]
 	if in == nil {
-		in = &within{a: a, types: newWalk(a, root), facts: map[factsKey]*facts{}, callees: map[string][]*callees{}}
+		in = &within{a: a, types: newWalk(a, root), facts: map[factsKey]*facts{}, callees: map[string][]*callees{}, parts: map[*types.Named][]*types.Named{}}
 		a.roots[root] = in
 	}
 	return in
@@ -149,8 +248,8 @@ func (a *Analyzer) within(root *pkg) *within {
 
 // follow goes over starts and fns, and all that they may lead to, until one has
 // an effect outside the memory.
-func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) (out *walk, keeps *Effect) {
-	out = newWalk(in.a, in.types.p)
+func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) *run {
+	out := &run{walk: newWalk(in.a, in.types.p)}
 	work := slices.Clone(starts)
 	reach := func(fns []*types.Func) {
 		for _, fn := range fns {
@@ -162,24 +261,24 @@ func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) (o
 		}
 	}
 	reach(fns)
-	asked := map[*callees]bool{}
 	call := func(calls []dynamic) {
 		for _, d := range calls {
-			if c := in.methodsOf(d); !asked[c] {
-				asked[c] = true
+			if c := in.methodsOf(d); !slices.Contains(out.asked, c) {
+				out.asked = append(out.asked, c)
 				reach(c.fns)
 			}
 		}
 	}
+	seen := map[types.Type]bool{}
 	call(calls)
 	for len(work) > 0 {
 		f := work[0]
 		work = work[1:]
 		if f.effect != nil {
 			out.effect = f.effect
-			return out, nil
+			return out
 		}
-		keeps = cmp.Or(keeps, f.keeps)
+		out.keeps = cmp.Or(out.keeps, f.keeps)
 		for s := range f.strings {
 			out.strings[s] = true
 		}
@@ -188,6 +287,13 @@ func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) (o
 		}
 		for i := range f.ints {
 			out.ints[i] = true
+		}
+		out.unsafe = cmp.Or(out.unsafe, f.unsafe)
+		for _, s := range f.stds {
+			if !seen[s.t] {
+				seen[s.t] = true
+				out.stds = append(out.stds, s)
+			}
 		}
 		reach(f.funcs)
 		call(f.calls)
@@ -202,7 +308,93 @@ func (in *within) follow(starts []*facts, fns []*types.Func, calls []dynamic) (o
 			}
 		}
 	}
-	return out, keeps
+	return out
+}
+
+// behind is a method that is not known of one of stds, or of a part of it, that
+// one of the calls asked may be of, or nil.
+func (in *within) behind(asked []*callees, stds []stdUsed) *Effect {
+	for _, s := range stds {
+		for _, n := range in.partsOf(s.t) {
+			for _, c := range asked {
+				if fn := unknownOf(n, c.of); fn != nil {
+					return &Effect{At: s.at, What: fmt.Sprintf("uses %s, whose method %s may be called through an interface and is not known to stay in the memory of the program",
+						s.name(), fn.Name())}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// unknownOf is a method of n that is not known and that d may be a call of.
+func unknownOf(n *types.Named, d dynamic) *types.Func {
+	if iface, ok := n.Underlying().(*types.Interface); ok {
+		// The type of a variable of the standard library that has no other
+		// methods than these (see hiddenVars).
+		for m := range d.iface.Methods() {
+			if !slices.ContainsFunc(slices.Collect(iface.Methods()), func(of *types.Func) bool { return of.Name() == m.Name() }) {
+				return nil
+			}
+		}
+		for m := range iface.Methods() {
+			if names(d.names, m) {
+				return m
+			}
+		}
+		return nil
+	}
+	for _, fn := range methodsNamed(n, d.names) {
+		if fn.Pkg() != nil && !containedFunc(fn) && d.maybe(n) {
+			return fn
+		}
+	}
+	return nil
+}
+
+// partsOf are n, of the standard library, and the types that its exported
+// fields lead to, which what reads a value by package reflect finds.
+func (in *within) partsOf(n *types.Named) []*types.Named {
+	if out := in.parts[n]; out != nil {
+		return out
+	}
+	var out []*types.Named
+	var add func(n *types.Named)
+	add = func(n *types.Named) {
+		if slices.Contains(out, n) {
+			return
+		}
+		out = append(out, n)
+		st, ok := n.Underlying().(*types.Struct)
+		if !ok {
+			return
+		}
+		for f := range st.Fields() {
+			if !f.Exported() {
+				continue
+			}
+			walkTypes(f.Type(), func(t types.Type) bool {
+				if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
+					return false
+				}
+				if held, ok := types.Unalias(t).(*types.Named); ok && !containedType(held) {
+					add(held)
+				}
+				return true
+			})
+		}
+	}
+	add(n)
+	in.parts[n] = out
+	return out
+}
+
+// anyMethod stands for all the exported methods of a type, as a template calls.
+const anyMethod = "*"
+
+// names reports whether names has the method fn.
+func names(names []string, fn *types.Func) bool {
+	return slices.Contains(names, fn.Name()) || fn.Exported() && slices.Contains(names, anyMethod)
 }
 
 // methodsOf are the methods a call of d may be of.
@@ -215,7 +407,7 @@ func (in *within) methodsOf(d dynamic) *callees {
 	}
 	c := &callees{of: d}
 	add := func(t types.Type) {
-		if in.mayBe(t, d.iface) {
+		if d.maybe(t) {
 			c.fns = append(c.fns, methodsNamed(t, d.names)...)
 		}
 	}
@@ -230,43 +422,13 @@ func (in *within) methodsOf(d dynamic) *callees {
 }
 
 // methodsNamed are the methods of t, or of a pointer to it, that are named so.
-func methodsNamed(t types.Type, names []string) (fns []*types.Func) {
+func methodsNamed(t types.Type, named []string) (fns []*types.Func) {
 	for sel := range types.NewMethodSet(types.NewPointer(t)).Methods() {
-		if fn := sel.Obj().(*types.Func); slices.Contains(names, fn.Name()) {
+		if fn := sel.Obj().(*types.Func); names(named, fn) {
 			fns = append(fns, fn)
 		}
 	}
 	return fns
-}
-
-// mayBe reports whether a value of iface may be a t or a pointer to one. Where a
-// type is not told, as in a generic function, the names of the methods decide.
-func (in *within) mayBe(t types.Type, iface *types.Interface) bool {
-	named, _ := t.(*types.Named)
-	open := named != nil && named.TypeParams().Len() > 0
-	for m := range iface.Methods() {
-		walkTypes(m.Type(), func(t types.Type) bool {
-			_, isParam := types.Unalias(t).(*types.TypeParam)
-			open = open || isParam
-			return !open
-		})
-	}
-	for e := range iface.EmbeddedTypes() {
-		walkTypes(e, func(t types.Type) bool {
-			_, isParam := types.Unalias(t).(*types.TypeParam)
-			open = open || isParam
-			return !open
-		})
-	}
-	if !open {
-		return types.Implements(t, iface) || types.Implements(types.NewPointer(t), iface)
-	}
-	for m := range iface.Methods() {
-		if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, m.Pkg(), m.Name()); obj == nil {
-			return false
-		}
-	}
-	return true
 }
 
 // walkTypes gives each type t is written with to visit, until that answers false
@@ -362,6 +524,8 @@ type scan struct {
 	p  *pkg
 	// name is what the code is a part of.
 	name string
+	// seen are the types value has looked at.
+	seen map[types.Type]bool
 }
 
 // of reads node, of p, once. At the start, the functions that the value of a
@@ -374,7 +538,7 @@ func (in *within) of(p *pkg, node ast.Node, start bool) *facts {
 	}
 	f := &facts{strings: map[string]bool{}, runes: map[rune]bool{}, ints: map[int64]bool{}}
 	in.facts[key] = f
-	s := &scan{facts: f, in: in, p: p, name: "the start of " + p.types.Name()}
+	s := &scan{facts: f, in: in, p: p, name: "the start of " + p.types.Name(), seen: map[types.Type]bool{}}
 	if d, ok := node.(*ast.FuncDecl); ok && (d.Recv != nil || d.Name.Name != "init") {
 		if fn, ok := p.info.Defs[d.Name].(*types.Func); ok {
 			s.name = shownFunc(fn)
@@ -521,62 +685,77 @@ func (s *scan) writes(e ast.Expr) {
 	}
 }
 
-// value looks at the type of a value that is used: one of the standard library
-// must be known, and what an interface in a struct of it holds may be called
-// by its methods.
+// value looks at the type of a value that is used, which may be put in an
+// interface: what one of the standard library that is not known has is asked once
+// all calls are known (see behind), and what an interface in a struct of one that
+// is known holds may be called by its methods.
 func (s *scan) value(e ast.Expr, t types.Type) {
-	if tuple, ok := t.(*types.Tuple); ok {
-		for v := range tuple.Variables() {
-			s.value(e, v.Type())
-		}
+	if t == nil || s.seen[t] {
 		return
 	}
-	for t != nil {
-		if b, ok := t.Underlying().(*types.Basic); ok && b.Kind() == types.UnsafePointer {
-			s.refuse(e, "uses unsafe")
-			return
+	s.seen[t] = true
+	walkTypes(t, func(t types.Type) bool {
+		if _, isFunc := t.(*types.Signature); isFunc || types.IsInterface(t) {
+			return false
 		}
-		if n, ok := types.Unalias(t).(*types.Named); ok {
-			for arg := range n.TypeArgs().Types() {
-				s.value(e, arg)
-			}
-			if n.Obj().Pkg() == nil || !s.in.types.isStd(n.Obj().Pkg()) {
-				return
-			}
-			if !containedType(n) {
-				s.refuse(e, "uses a %s, %s", types.TypeString(n, (*types.Package).Name), unknownReach)
-				return
-			}
-			if st, ok := n.Underlying().(*types.Struct); ok {
-				for f := range st.Fields() {
-					if iface, ok := f.Type().Underlying().(*types.Interface); ok && f.Exported() {
-						s.asks(iface, askedBy(pkgPath(n)))
-					}
+		n, ok := types.Unalias(t).(*types.Named)
+		if !ok || !s.in.types.isStd(n.Obj().Pkg()) {
+			return true
+		}
+		if !containedType(n) {
+			s.stds = append(s.stds, stdUsed{at: s.p.at(e.Pos()), t: n})
+			return true
+		}
+		if st, ok := n.Underlying().(*types.Struct); ok {
+			for f := range st.Fields() {
+				if iface, ok := f.Type().Underlying().(*types.Interface); ok && f.Exported() {
+					s.asks(iface, askedBy(pkgPath(n)))
 				}
 			}
 		}
-		switch u := t.Underlying().(type) {
-		case *types.Pointer:
-			t = u.Elem()
-		case *types.Slice:
-			t = u.Elem()
-		case *types.Array:
-			t = u.Elem()
-		case *types.Chan:
-			t = u.Elem()
-		case *types.Map:
-			s.value(e, u.Key())
-			t = u.Elem()
-		case *types.Struct:
-			if _, isNamed := types.Unalias(t).(*types.Named); !isNamed {
-				for f := range u.Fields() {
-					s.value(e, f.Type())
-				}
-			}
-			return
-		default:
-			return
-		}
+		return true
+	})
+}
+
+// usesUnsafe notes a use of package unsafe at n. What reads a value as one of
+// another type may give one of a type that is not named there.
+func (s *scan) usesUnsafe(n ast.Node) {
+	if s.unsafe == nil {
+		s.unsafe = &Effect{At: s.p.at(n.Pos()), What: s.name + " uses unsafe"}
+		s.stds = append(s.stds, s.in.keeps()...)
+	}
+}
+
+// leadsToFunc reports whether t is a pointer to a function, or to what is one
+// after another, or a struct with no name, of them.
+func leadsToFunc(t types.Type) bool {
+	ptr, ok := t.Underlying().(*types.Pointer)
+	if !ok {
+		return false
+	}
+	found := false
+	walkTypes(ptr.Elem(), func(t types.Type) bool {
+		_, isFunc := t.Underlying().(*types.Signature)
+		found = found || isFunc
+		_, isNamed := types.Unalias(t).(*types.Named)
+		return !found && !isNamed && !types.IsInterface(t)
+	})
+	return found
+}
+
+// unsafely refuses a conversion by which a function would be made of what is
+// none, or be written over: which one is then called is told by nothing here.
+func (s *scan) unsafely(n *ast.CallExpr, to types.Type) {
+	if len(n.Args) != 1 {
+		return
+	}
+	from := typeOf(s.p, n.Args[0])
+	isUnsafe := func(t types.Type) bool {
+		b, ok := t.Underlying().(*types.Basic)
+		return ok && b.Kind() == types.UnsafePointer
+	}
+	if isUnsafe(from) && leadsToFunc(to) || isUnsafe(to) && leadsToFunc(from) {
+		s.refuse(n, "reads or writes a function through unsafe")
 	}
 }
 
@@ -591,7 +770,7 @@ func (s *scan) ident(id *ast.Ident) {
 		case !isPackageVar(obj):
 		case !s.in.types.isStd(obj.Pkg()):
 			s.vars = append(s.vars, obj)
-		case !containedPackages[obj.Pkg().Path()].knows(obj.Name()):
+		case !containedPackages[obj.Pkg().Path()].knows(obj.Name()) && !s.held(id, obj):
 			s.refuse(id, "uses %s.%s, %s", obj.Pkg().Name(), obj.Name(), unknownReach)
 		}
 	case *types.Func:
@@ -602,12 +781,36 @@ func (s *scan) ident(id *ast.Ident) {
 		switch name := obj.Name(); {
 		case obj.Pkg() == types.Unsafe:
 			if name != "Sizeof" && name != "Alignof" && name != "Offsetof" {
-				s.refuse(id, "uses unsafe")
+				s.usesUnsafe(id)
 			}
 		case name == "print" || name == "println":
 			s.refuse(id, "prints")
 		}
+	case *types.TypeName:
+		if obj.Pkg() == types.Unsafe {
+			s.usesUnsafe(id)
+		}
 	}
+}
+
+// held reports whether v, a variable of the standard library that is not known,
+// only holds a value of a type that is told, which is then looked at as any other
+// value of it.
+func (s *scan) held(id *ast.Ident, v *types.Var) bool {
+	if ptr, ok := v.Type().(*types.Pointer); ok {
+		n, ok := ptr.Elem().(*types.Named)
+		return ok && s.in.types.isStd(n.Obj().Pkg()) // value looks at it
+	}
+	of, ok := hiddenVars[v.Pkg().Path()+"."+v.Name()]
+	if !ok {
+		return false
+	}
+	t := v.Type()
+	if of != "" {
+		t = v.Pkg().Scope().Lookup(of).Type()
+	}
+	s.stds = append(s.stds, stdUsed{at: s.p.at(id.Pos()), t: t.(*types.Named), of: v.Pkg().Name() + "." + v.Name()})
+	return true
 }
 
 // function notes that fn is named, and refuses one of the standard library that
@@ -627,10 +830,14 @@ func (s *scan) function(n ast.Node, fn *types.Func) {
 	}
 	path := fn.Pkg().Path()
 	if slices.Contains(containedPackages[path].gives, name) {
-		if kept := s.in.keeps(); kept != nil {
-			s.refuse(n, "uses %s, which may give a value of a type that is not named, and %s %s", shown, kept.At, kept.What)
-			return
-		}
+		// It may give a value of a type that is not named.
+		s.stds = append(s.stds, s.in.keeps()...)
+	}
+	switch {
+	case path == "reflect" && name == "NewAt":
+		s.usesUnsafe(n)
+	case executes(fn):
+		s.calls = append(s.calls, dynamic{anyInterface, []string{anyMethod}})
 	}
 	// What it is given may be used later, or by another function of the package,
 	// so this is asked where it is named and not only where it is called.
@@ -677,7 +884,14 @@ func (s *scan) selector(x *ast.SelectorExpr) {
 		s.refuse(x.Sel, "finds a method or a type through reflect (%s)", fn.Name())
 		return
 	}
+	if barred(fn) {
+		s.refuse(x.Sel, "calls %s of an interface, which may be a method of the standard library %s", fn.Name(), unknownReach)
+		return
+	}
 	s.calls = append(s.calls, dynamic{iface, []string{fn.Name()}})
+	if executes(fn) {
+		s.calls = append(s.calls, dynamic{anyInterface, []string{anyMethod}})
+	}
 	// A value of the standard library may be behind the interface, which asks
 	// more of what it is given.
 	for v := range fn.Signature().Params().Variables() {
@@ -692,7 +906,7 @@ func (s *scan) selector(x *ast.SelectorExpr) {
 func (s *scan) call(n *ast.CallExpr) {
 	written := []string{"Error", "Format", "GoString", "String"}
 	if s.p.builtin(n) == "panic" {
-		s.hands(typeOf(s.p, n.Args[0]), written)
+		s.hands(n, typeOf(s.p, n.Args[0]), written)
 		return
 	}
 	var id *ast.Ident
@@ -709,10 +923,14 @@ func (s *scan) call(n *ast.CallExpr) {
 	case *ast.SelectorExpr:
 		id = x.Sel
 	}
+	if tv := s.p.info.Types[n.Fun]; tv.IsType() {
+		s.unsafely(n, tv.Type)
+		return
+	}
 	names := asked
 	sig, _ := typeOf(s.p, n.Fun).Underlying().(*types.Signature)
 	if sig == nil {
-		return // a conversion or a builtin
+		return // a builtin
 	}
 	if fn, ok := s.p.info.Uses[id].(*types.Func); id != nil && ok && fn.Pkg() != nil {
 		sig = fn.Signature()
@@ -737,7 +955,7 @@ func (s *scan) call(n *ast.CallExpr) {
 			param = sl.Elem()
 		}
 		if isOpen(param) {
-			s.hands(t, names)
+			s.hands(n, t, names)
 		}
 	}
 }
@@ -751,7 +969,7 @@ func isOpen(t types.Type) bool {
 
 // hands notes that the methods names of a value of type t, and of what it holds,
 // may be called.
-func (s *scan) hands(t types.Type, names []string) {
+func (s *scan) hands(at ast.Node, t types.Type, names []string) {
 	seen := map[types.Type]bool{}
 	var hand func(t types.Type)
 	hand = func(t types.Type) {
@@ -773,11 +991,20 @@ func (s *scan) hands(t types.Type, names []string) {
 		}
 		if isNamed && n.Obj().Pkg() != nil {
 			if s.in.types.isStd(n.Obj().Pkg()) {
-				// What it holds was handed to it, or is in a field that is
-				// looked at where it is used.
-				return
+				if containedType(n) {
+					// What it holds was handed to it, or is in a field that is
+					// looked at where it is used.
+					return
+				}
+				for _, part := range s.in.partsOf(n) {
+					if fn := unknownOf(part, dynamic{anyInterface, names}); fn != nil {
+						s.refuse(at, "gives a %s to what may call its method %s, %s", types.TypeString(n, (*types.Package).Name), fn.Name(), unknownReach)
+						return
+					}
+				}
+			} else {
+				s.funcs = append(s.funcs, methodsNamed(n, names)...)
 			}
-			s.funcs = append(s.funcs, methodsNamed(n, names)...)
 		}
 		switch u := t.Underlying().(type) {
 		case *types.Pointer:
@@ -801,10 +1028,9 @@ func (s *scan) hands(t types.Type, names []string) {
 	hand(t)
 }
 
-// keeps is a type a package declares that holds one of the standard library
-// that is not known and has methods: package reflect gives a hold of it that
-// nothing names.
-func (in *within) keeps() *Effect {
+// keeps are the types of the standard library that are not known which a type a
+// package declares holds: package reflect gives a hold of one that nothing names.
+func (in *within) keeps() []stdUsed {
 	if in.keptAsked {
 		return in.kept
 	}
@@ -816,11 +1042,10 @@ func (in *within) keeps() *Effect {
 					return false
 				}
 				held, ok := types.Unalias(t).(*types.Named)
-				if ok && in.kept == nil && in.types.isStd(held.Obj().Pkg()) && !containedType(held) &&
-					types.NewMethodSet(types.NewPointer(held)).Len() > 0 {
-					in.kept = &Effect{At: p.at(n.Obj().Pos()), What: fmt.Sprintf("holds a %s, %s", types.TypeString(held, (*types.Package).Name), unknownReach)}
+				if ok && in.types.isStd(held.Obj().Pkg()) && !containedType(held) {
+					in.kept = append(in.kept, stdUsed{at: p.at(n.Obj().Pos()), t: held})
 				}
-				return in.kept == nil
+				return true
 			})
 		}
 	}

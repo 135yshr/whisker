@@ -177,7 +177,7 @@ func (w *walk) boxed(iface *types.Interface, seen map[types.Type]bool) {
 		return
 	}
 	for _, t := range w.unnamedTypes() {
-		if d.maybeStruct(t) {
+		if d.maybe(t) {
 			w.read(t, seen)
 		}
 	}
@@ -210,7 +210,109 @@ func (w *walk) anyKey() {
 	}
 }
 
-// maybeStruct is maybe of a struct with no name.
-func (d dynamic) maybeStruct(t *types.Struct) bool {
-	return types.Implements(t, d.iface) || types.Implements(types.NewPointer(t), d.iface)
+// maybe reports whether a value of d may be of the type t, or a pointer to it.
+// Within a generic function, or a type declared in one, a method is written with
+// type parameters that stand for what is not told there, so its name decides.
+func (d dynamic) maybe(t types.Type) bool {
+	named, _ := t.(*types.Named)
+	open := named != nil && named.TypeParams().Len() > 0
+	for m := range d.iface.Methods() {
+		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, m.Pkg(), m.Name())
+		fn, ok := obj.(*types.Func)
+		if !ok {
+			return false
+		}
+		open = open || namesParam(m.Type()) || namesParam(fn.Type())
+	}
+	for e := range d.iface.EmbeddedTypes() {
+		open = open || namesParam(e)
+	}
+	return open || types.Implements(t, d.iface) || types.Implements(types.NewPointer(t), d.iface)
+}
+
+// namesParam reports whether t is written with a type parameter.
+func namesParam(t types.Type) bool {
+	found := false
+	walkTypes(t, func(t types.Type) bool {
+		_, isParam := types.Unalias(t).(*types.TypeParam)
+		found = found || isParam
+		return !found
+	})
+	return found
+}
+
+// stdUsed is a type of the standard library, and where a value of it is used.
+type stdUsed struct {
+	at string
+	t  *types.Named
+	// of is the variable of the standard library that holds it, where the type
+	// is not written.
+	of string
+}
+
+// name is how it is shown.
+func (s stdUsed) name() string {
+	if s.of != "" {
+		return s.of
+	}
+	return "a " + types.TypeString(s.t, (*types.Package).Name)
+}
+
+// usesStd notes the types of the standard library that e is a value of, or leads
+// to, or gives a generic function or type: to put a value in an interface it has
+// to be written, or to be what a type parameter stands for.
+func (w *walk) usesStd(p *pkg, e ast.Expr) {
+	if id, ok := e.(*ast.Ident); ok {
+		for arg := range p.info.Instances[id].TypeArgs.Types() {
+			w.stdsOf(p, e, arg)
+		}
+	}
+	if tv, ok := p.info.Types[e]; ok && tv.IsValue() {
+		w.stdsOf(p, e, tv.Type)
+	}
+}
+
+func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
+	if t == nil || w.stdsSeen[t] {
+		return
+	}
+	if w.stdsSeen == nil {
+		w.stdsSeen = map[types.Type]bool{}
+	}
+	w.stdsSeen[t] = true
+	walkTypes(t, func(t types.Type) bool {
+		if _, isFunc := t.(*types.Signature); isFunc {
+			return false // what it gives is a value where it is called
+		}
+		if types.IsInterface(t) {
+			return true
+		}
+		if n, ok := types.Unalias(t).(*types.Named); ok && w.isStd(n.Obj().Pkg()) &&
+			!slices.ContainsFunc(w.stds, func(s stdUsed) bool { return types.Identical(s.t, n) }) {
+			w.stds = append(w.stds, stdUsed{at: p.at(e.Pos()), t: n})
+		}
+		return true
+	})
+}
+
+// behind looks at the methods that a call through an interface may be of, where
+// what is in it is a value of the standard library, which is not read.
+func (w *walk) behind() {
+	for _, d := range w.dynamics {
+		for _, s := range w.stds {
+			if !d.maybe(s.t) {
+				continue
+			}
+			for sel := range types.NewMethodSet(types.NewPointer(s.t)).Methods() {
+				fn := sel.Obj().(*types.Func)
+				if d.names != nil && !slices.Contains(d.names, fn.Name()) || fn.Pkg() == nil {
+					continue
+				}
+				if _, shown := stdName(fn); !stdKnown(fn) {
+					w.odd(s.at, "it may call %s through an interface, which is not known to have no side effects", shown)
+					return
+				}
+			}
+		}
+	}
 }

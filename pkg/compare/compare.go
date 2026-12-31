@@ -59,6 +59,9 @@ type Func struct {
 	// Keeps is what it may leave in the memory of the program for a later call,
 	// and where, and "" where it is known to leave nothing.
 	Keeps string
+	// Unsafe is where it uses package unsafe, and how, and "" where neither side
+	// does.
+	Unsafe string
 }
 
 // Options are what a comparison is made with.
@@ -300,7 +303,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			broken = a.Text + b.Text
 		}
 		out.halted(f, a, b, args)
-		verdict, said := judge(a, b)
+		verdict, said := c.judge(a, b)
 		for _, n := range said {
 			notes[n] = true
 		}
@@ -411,12 +414,15 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
 	switch {
 	case out(a) && !out(b):
-		a, more = c.older.Call(observe.Long, c.f.Key, tokens), observe.Long
+		a, more = c.older.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	case out(b) && !out(a):
-		b, more = c.newer.Call(observe.Long, c.f.Key, tokens), observe.Long
+		b, more = c.newer.Call(observe.Long+c.how(), c.f.Key, tokens), observe.Long
 	}
 	if sayWanted(a, b) {
 		a, b = c.each(more+observe.Say, tokens)
+	}
+	if c.f.Keeps != "" {
+		a.Text, b.Text = unaddressed(a.Text), unaddressed(b.Text)
 	}
 	return a, b, steps
 }
@@ -504,7 +510,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
-			verdict, _ := judge(a, b)
+			verdict, _ := c.judge(a, b)
 			return verdict == differs && a.Kind == key.older && b.Kind == key.newer && shapeOf(a, b) == key.shape
 		}
 		at := kinds[key]

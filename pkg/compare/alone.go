@@ -25,10 +25,21 @@ func (c comparison) restart() {
 
 // each makes one call on both sides at once.
 func (c comparison) each(how string, tokens []string) (a, b observe.Obs) {
+	how += c.how()
 	done := make(chan observe.Obs, 1)
 	go func() { done <- c.older.Call(how, c.f.Key, tokens) }()
 	b = c.newer.Call(how, c.f.Key, tokens)
 	return <-done, b
+}
+
+// how is how every call is made. Only a function that uses what lasts in the
+// memory of the program can say where it is: of any other, a text that looks as
+// an address does is one it worked out.
+func (c comparison) how() string {
+	if c.f.Keeps != "" {
+		return observe.Unplaced
+	}
+	return ""
 }
 
 // maxAlone is how many of the inputs that differ in one way are called alone,
@@ -43,7 +54,7 @@ func (c comparison) alone(key kindKey, args []rt.Value, times int) (a, b observe
 	for i := range times {
 		c.restart()
 		a, b, _ = c.both(tokens)
-		if verdict, _ := judge(a, b); verdict != differs || a.Kind != key.older || b.Kind != key.newer {
+		if verdict, _ := c.judge(a, b); verdict != differs || a.Kind != key.older || b.Kind != key.newer {
 			return a, b, false
 		}
 		gave := outcome(a) + outcome(b)

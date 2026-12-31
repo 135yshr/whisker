@@ -1,6 +1,7 @@
 package goeffect_test
 
 import (
+	"go/types"
 	"strings"
 	"testing"
 
@@ -38,6 +39,42 @@ func F(s string) (*v, error) { x := &v{}; err := json.Unmarshal([]byte(s), x); r
 func F(n int64) int { return rand.New(rand.NewSource(n)).Intn(10) }`,
 		"a time in the zone of the program": `import "time"
 func F(n int64) string { return time.Unix(n, 0).String() }`,
+		"texts and bytes through unsafe": `import "unsafe"
+func F(b []byte) string { b[0] = 'x'; return unsafe.String(unsafe.SliceData(b), len(b)) }`,
+		"a value read as one of another type": `import "unsafe"
+type header struct{ data unsafe.Pointer; n, max int }
+func F(b []byte) int { return (*header)(unsafe.Pointer(&b)).n + *(*int)(unsafe.Add(unsafe.Pointer(&b), unsafe.Sizeof(uintptr(0)))) }`,
+		"a list that no lock guards": `import ("sync/atomic"; "unsafe")
+type node struct{ next unsafe.Pointer; do func() int }
+var head unsafe.Pointer
+func F(n int) int { atomic.StorePointer(&head, unsafe.Pointer(&node{do: func() int { return n }})); return (*node)(atomic.LoadPointer(&head)).do() }`,
+		"a field that is not exported, by reflect": `import ("reflect"; "unsafe")
+type T struct{ n int }
+func F(t *T) any { v := reflect.ValueOf(t).Elem().Field(0); return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface() }`,
+		"where it is called": `import ("runtime"; "runtime/debug")
+func F() string { _, file, _, _ := runtime.Caller(0); return file + string(debug.Stack()) }`,
+		"what runs": `import "runtime"
+func F() int { return runtime.NumGoroutine() + runtime.NumCPU() + runtime.GOMAXPROCS(0) }`,
+		"weak pointers and unique values": `import ("unique"; "weak")
+func F(s string) bool { x := &s; return *weak.Make(x).Value() == unique.Make(s).Value() }`,
+		"a client that is never called": `import "net/http"
+var Client = &http.Client{}
+var n int
+func Get(s string) { Client.Get(s) }
+func F() int { n++; if Client == nil { return 0 }; return n }`,
+		"a default that is never called": `import ("crypto/rand"; "net/http"; "os")
+var r, c, out = rand.Reader, http.DefaultClient, os.Stdout
+var n int
+func F() int { n++; if r == nil || c == nil || out == nil { return 0 }; return n }`,
+		"a template": `import ("strings"; "text/template")
+var page = template.Must(template.New("p").Parse("{{.}}!"))
+func F(s string) string { var b strings.Builder; page.Execute(&b, s); return b.String() }`,
+		"pictures": `import ("bytes"; "image"; "image/png")
+func F(b []byte) (image.Image, error) { return png.Decode(bytes.NewReader(b)) }`,
+		"a request that is read": `import ("bufio"; "net/http"; "strings")
+func F(s string) string { r, err := http.ReadRequest(bufio.NewReader(strings.NewReader(s))); if err != nil { return "" }; return r.UserAgent() }`,
+		"a cipher": `import ("crypto/aes"; "crypto/cipher")
+func F(key, b []byte) error { c, err := aes.NewCipher(key); if err != nil { return err }; cipher.NewCTR(c, key[:16]).XORKeyStream(b, b); return nil }`,
 		"beside what reads a file, that is not called": `import "os"
 var n int
 func Load(p string) []byte { b, _ := os.ReadFile(p); return b }
@@ -68,19 +105,68 @@ func F() int { n++; return n }`,
 // however that is hidden, and what is said of it.
 func TestOutside(t *testing.T) {
 	for name, tt := range map[string]struct{ src, says string }{
-		"a file":                   {"import \"os\"\nfunc F(s string) error { return os.Remove(s) }", "F uses os.Remove"},
-		"the environment":          {"import \"os\"\nfunc F(s string) string { return os.Getenv(s) }", "os.Getenv"},
-		"standard output":          {"import \"fmt\"\nfunc F(s string) { fmt.Println(s) }", "fmt.Println"},
-		"a builtin that prints":    {"func F(s string) { println(s) }", "F prints"},
-		"the clock":                {"import \"time\"\nfunc F() int64 { return time.Now().Unix() }", "time.Now"},
-		"a wait":                   {"import \"time\"\nfunc F() { <-time.After(1) }", "time.After"},
-		"a random number":          {"import \"math/rand\"\nfunc F() int { return rand.Int() }", "rand.Int"},
-		"the end of the program":   {"import \"os\"\nfunc F() { os.Exit(0) }", "os.Exit"},
-		"a signal":                 {"import (\"os\"; \"os/signal\")\nfunc F() { signal.Notify(make(chan os.Signal, 1)) }", "signal.Notify"},
-		"unsafe":                   {"import \"unsafe\"\nfunc F(s string) *byte { return unsafe.StringData(s) }", "uses unsafe"},
-		"a callee":                 {"import \"os\"\nfunc g() { os.Exit(0) }\nfunc F() { g() }", "g uses os.Exit"},
-		"a write that is deferred": {"import \"os\"\nfunc F(s string) { defer os.WriteFile(s, nil, 0o600) }", "os.WriteFile"},
-		"a goroutine":              {"import \"os\"\nfunc F(s string) { go func() { os.Remove(s) }() }", "os.Remove"},
+		"a file":                    {"import \"os\"\nfunc F(s string) error { return os.Remove(s) }", "F uses os.Remove"},
+		"the environment":           {"import \"os\"\nfunc F(s string) string { return os.Getenv(s) }", "os.Getenv"},
+		"standard output":           {"import \"fmt\"\nfunc F(s string) { fmt.Println(s) }", "fmt.Println"},
+		"a builtin that prints":     {"func F(s string) { println(s) }", "F prints"},
+		"the clock":                 {"import \"time\"\nfunc F() int64 { return time.Now().Unix() }", "time.Now"},
+		"a wait":                    {"import \"time\"\nfunc F() { <-time.After(1) }", "time.After"},
+		"a random number":           {"import \"math/rand\"\nfunc F() int { return rand.Int() }", "rand.Int"},
+		"the end of the program":    {"import \"os\"\nfunc F() { os.Exit(0) }", "os.Exit"},
+		"a signal":                  {"import (\"os\"; \"os/signal\")\nfunc F() { signal.Notify(make(chan os.Signal, 1)) }", "signal.Notify"},
+		"a function made by unsafe": {"import \"unsafe\"\nfunc F(p uintptr) { q := &p; (*(*func())(unsafe.Pointer(&q)))() }", "a function through unsafe"},
+		"a function written over by unsafe": {`import "unsafe"
+type op func()
+func F(p uintptr) { g := op(func() {}); *(*uintptr)(unsafe.Pointer(&g)) = p; g() }`, "a function through unsafe"},
+		"a call of the system": {"import (\"syscall\"; \"unsafe\")\nfunc F(b []byte) { syscall.Syscall(1, 1, uintptr(unsafe.Pointer(&b[0])), 1) }", "syscall.Syscall"},
+		"what linkname ties": {`import _ "unsafe"
+//go:linkname nanotime runtime.nanotime
+func nanotime() int64
+func F() int64 { return nanotime() }`, "go:linkname"},
+		"a type of a field, read by unsafe": {`import ("os/exec"; "unsafe")
+type holder struct{ C exec.Cmd }
+type runner interface{ Run() error }
+type words struct{ t, p unsafe.Pointer }
+func swap(v any, p unsafe.Pointer) any { w := (*words)(unsafe.Pointer(&v)); w.p = p; return v }
+func F(v any, p unsafe.Pointer) error { return swap(v, p).(runner).Run() }`, "exec.Cmd"},
+		"a method of what a variable of the standard library holds": {`import ("crypto/rand"; "io")
+var r = rand.Reader
+func F(b []byte) { io.ReadFull(r, b) }`, "Read"},
+		"standard output behind an interface": {`import ("fmt"; "io"; "os")
+var Out io.Writer = os.Stdout
+func F(s string) { fmt.Fprintln(Out, s) }`, "os.File"},
+		"standard output in a field, printed": {`import ("fmt"; "os/exec")
+type W struct{ C *exec.Cmd }
+func F(w W) string { return fmt.Sprint(w) }`, "String"},
+		"a template that reads files": {`import "text/template"
+type parser interface{ ParseFiles(...string) (*template.Template, error) }
+func F(s string) { var p parser = template.New("t"); p.ParseFiles(s) }`, "ParseFiles"},
+		"a method a template may call": {`import ("os"; "strings"; "text/template")
+type V struct{}
+func (V) Drop() string { os.Remove("f"); return "" }
+func F(t *template.Template) string { var b strings.Builder; t.Execute(&b, V{}); return b.String() }`, "V.Drop uses os.Remove"},
+		"a method a template may call, run through an interface": {`import ("io"; "os"; "strings")
+type V struct{}
+func (V) Drop() string { os.Remove("f"); return "" }
+type page interface{ Execute(io.Writer, any) error }
+func F(t page) string { var b strings.Builder; t.Execute(&b, V{}); return b.String() }`, "V.Drop uses os.Remove"},
+		"a key made of random numbers": {`import ("crypto/ecdh"; "io")
+type curve interface{ GenerateKey(io.Reader) (*ecdh.PrivateKey, error) }
+func F() { var c curve = ecdh.X25519(); c.GenerateKey(nil) }`, "GenerateKey"},
+		"a signature behind an interface": {`import ("crypto"; "crypto/rsa")
+func F(k *rsa.PrivateKey, b []byte) { var s crypto.Signer = k; s.Sign(nil, b, crypto.SHA256) }`, "rsa.PrivateKey"},
+		"what another function put behind an interface": {`import ("io"; "os")
+var out io.Writer
+func Say(s string) { io.WriteString(out, s) }
+func F() { out = os.Stdout }`, "os.File"},
+		"what the start put behind an interface": {`import ("io"; "os")
+var out io.Writer
+func init() { out = os.Stdout }
+func F(s string) { io.WriteString(out, s) }`, "os.File"},
+		"the seed of a random number": {"import (\"math/rand\"; \"time\")\nfunc F() int { return rand.New(rand.NewSource(time.Now().Unix())).Int() }", "time.Now"},
+		"a callee":                    {"import \"os\"\nfunc g() { os.Exit(0) }\nfunc F() { g() }", "g uses os.Exit"},
+		"a write that is deferred":    {"import \"os\"\nfunc F(s string) { defer os.WriteFile(s, nil, 0o600) }", "os.WriteFile"},
+		"a goroutine":                 {"import \"os\"\nfunc F(s string) { go func() { os.Remove(s) }() }", "os.Remove"},
 		"a function value of a package variable": {`import "os"
 var remove = os.Remove
 func F(s string) error { return remove(s) }`, "os.Remove"},
@@ -246,5 +332,42 @@ func TestReachLeavesFuncAsItIs(t *testing.T) {
 	}
 	if a.Init("m/p") == nil {
 		t.Error("Init takes a goroutine")
+	}
+}
+
+// What is allowed though it uses unsafe is told, since memory it breaks may end
+// the program.
+func TestReachTellsOfUnsafe(t *testing.T) {
+	a := analyzer(t, map[string]string{"p": `import "unsafe"
+func text(b []byte) string { return unsafe.String(&b[0], len(b)) }
+func F(b []byte) string { return text(b) }
+var n int
+func G() int { n++; return n + int(unsafe.Sizeof(n)) }`})
+	if _, j, effect := a.Reach("m/p", "m/p", "F"); j == nil || j.Unsafe == nil || !strings.Contains(j.Unsafe.Error(), "p/f.go:3: text uses unsafe") {
+		t.Errorf("F: %+v, %v", j, effect)
+	}
+	if _, j, effect := a.Reach("m/p", "m/p", "G"); j == nil || j.Unsafe != nil {
+		t.Errorf("G: %+v, %v", j, effect)
+	}
+}
+
+// Each name listed of the standard library is one it has.
+func TestContainedNamesAreThere(t *testing.T) {
+	for path, names := range goeffect.ContainedNames() {
+		p, err := std.Import(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		for _, name := range names {
+			typ, method, isMethod := strings.Cut(name, ".")
+			obj := p.Scope().Lookup(typ)
+			if obj != nil && isMethod {
+				obj, _, _ = types.LookupFieldOrMethod(types.NewPointer(obj.Type()), true, p, method)
+			}
+			if obj == nil {
+				t.Errorf("%s has no %s", path, name)
+			}
+		}
 	}
 }

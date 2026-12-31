@@ -10,7 +10,8 @@ import (
 // the memory of the program (see Extent).
 type contained struct {
 	// only are the functions and variables that do, and nil stands for all but
-	// those of not.
+	// those of not; and the methods ("Type.Method") that do of a type that
+	// is not of types.
 	only, not []string
 	// types are the types whose methods do, all of them, and nil stands for
 	// all but those of notTypes. A value of any other type is refused.
@@ -37,104 +38,205 @@ func (c *contained) knowsType(name string) bool {
 //
 // A function that gives a value of a type its package does not list here behind
 // an interface is not to be listed: the type is what tells that a value is safe
-// to call.
+// to call. No more is a type of which one method is not known, since it may be
+// called through an interface, unless every such call is refused (see barred).
+//
+// Each package of the standard library was gone over, and those with nothing
+// listed are not here: those that are for what they reach outside (net/smtp,
+// os/user, plugin, …), and expvar, flag and text/scanner, which may write to
+// standard error, crypto/hpke, and testing/quick, which makes random values.
 var containedPackages = map[string]*contained{
-	"archive/zip":      {not: []string{"OpenReader"}, notTypes: []string{"ReadCloser"}},
-	"bufio":            {},
-	"bytes":            {},
-	"cmp":              {},
-	"compress/bzip2":   {},
-	"compress/flate":   {},
-	"compress/gzip":    {},
-	"compress/lzw":     {},
-	"compress/zlib":    {},
-	"container/heap":   {},
-	"container/list":   {},
-	"container/ring":   {},
-	"context":          {only: []string{"Background", "TODO", "WithCancel", "WithCancelCause", "WithValue", "WithoutCancel", "Cause", "Canceled", "DeadlineExceeded"}},
-	"crypto/ed25519":   {only: []string{"NewKeyFromSeed", "Sign", "Verify", "VerifyWithOptions"}},
-	"crypto/hmac":      {},
-	"crypto/md5":       {},
-	"crypto/sha1":      {},
-	"crypto/sha256":    {},
-	"crypto/sha3":      {},
-	"crypto/sha512":    {},
-	"crypto/subtle":    {},
-	"embed":            {},
-	"encoding":         {},
-	"encoding/ascii85": {},
-	"encoding/asn1":    {},
-	"encoding/base32":  {},
-	"encoding/base64":  {},
-	"encoding/binary":  {},
-	"encoding/csv":     {},
-	"encoding/hex":     {},
-	"encoding/json":    {},
-	"encoding/pem":     {},
-	"encoding/xml":     {},
-	"errors":           {},
+	// FileInfoHeader looks up the names of users.
+	"archive/tar":    {not: []string{"FileInfoHeader"}},
+	"archive/zip":    {not: []string{"OpenReader"}, notTypes: []string{"ReadCloser"}},
+	"bufio":          {},
+	"bytes":          {},
+	"cmp":            {},
+	"compress/bzip2": {},
+	"compress/flate": {},
+	"compress/gzip":  {},
+	"compress/lzw":   {},
+	"compress/zlib":  {},
+	"container/heap": {},
+	"container/list": {},
+	"container/ring": {},
+	"context":        {only: []string{"AfterFunc", "Background", "TODO", "WithCancel", "WithCancelCause", "WithValue", "WithoutCancel", "Cause", "Canceled", "DeadlineExceeded"}},
+	"crypto":         {only: []string{"RegisterHash"}, types: []string{"Hash"}},
+	"crypto/aes":     {},
+	"crypto/cipher":  {not: []string{"NewGCMWithRandomNonce"}},
+	"crypto/des":     {},
+	"crypto/dsa":     {only: []string{"Verify", "ErrInvalidPublicKey"}},
+	"crypto/ecdsa":   {only: []string{"ParseRawPrivateKey", "ParseUncompressedPublicKey", "Verify", "VerifyASN1", "PrivateKey.Bytes", "PrivateKey.ECDH", "PrivateKey.Equal", "PrivateKey.Public"}, types: []string{"PublicKey"}},
+	// What GenerateKey of a Curve gives is refused (see barred).
+	"crypto/ecdh":     {},
+	"crypto/ed25519":  {only: []string{"NewKeyFromSeed", "Sign", "Verify", "VerifyWithOptions"}},
+	"crypto/elliptic": {not: []string{"GenerateKey"}},
+	"crypto/fips140":  {},
+	"crypto/hkdf":     {},
+	"crypto/hmac":     {},
+	"crypto/md5":      {},
+	"crypto/mldsa":    {only: []string{"MLDSA44", "MLDSA65", "MLDSA87", "NewPrivateKey", "NewPublicKey", "Verify", "PrivateKey.Bytes", "PrivateKey.Equal", "PrivateKey.Public", "PrivateKey.PublicKey", "PrivateKey.SignDeterministic"}, types: []string{"Options", "Parameters", "PublicKey"}},
+	"crypto/mlkem": {only: []string{"NewDecapsulationKey1024", "NewDecapsulationKey768", "NewEncapsulationKey1024", "NewEncapsulationKey768",
+		"DecapsulationKey1024.Bytes", "DecapsulationKey1024.Decapsulate", "DecapsulationKey1024.EncapsulationKey", "DecapsulationKey768.Bytes", "DecapsulationKey768.Decapsulate", "DecapsulationKey768.EncapsulationKey",
+		"EncapsulationKey1024.Bytes", "EncapsulationKey768.Bytes"}, types: []string{}},
+	"crypto/pbkdf2": {},
+	"crypto/rc4":    {},
+	// Those of its functions that are listed and take a source of random numbers
+	// leave it.
+	"crypto/rsa": {only: []string{"DecryptOAEP", "DecryptPKCS1v15", "ErrDecryption", "ErrMessageTooLong", "ErrVerification", "SignPKCS1v15", "VerifyPKCS1v15", "VerifyPSS",
+		"PrivateKey.Equal", "PrivateKey.Precompute", "PrivateKey.Public", "PrivateKey.Validate"}, types: []string{"OAEPOptions", "PKCS1v15DecryptOptions", "PSSOptions", "PublicKey"}},
+	"crypto/sha1":   {},
+	"crypto/sha256": {},
+	"crypto/sha3":   {},
+	"crypto/sha512": {},
+	"crypto/subtle": {},
+	// Certificate.Verify reads the certificates of the machine, and the clock.
+	"crypto/x509": {only: []string{"DecryptPEMBlock", "IsEncryptedPEMBlock", "MarshalECPrivateKey", "MarshalPKCS1PrivateKey", "MarshalPKCS1PublicKey", "MarshalPKCS8PrivateKey", "MarshalPKIXPublicKey",
+		"NewCertPool", "OIDFromASN1OID", "OIDFromInts", "ParseCRL", "ParseCertificate", "ParseCertificateRequest", "ParseCertificates", "ParseDERCRL", "ParseECPrivateKey", "ParseOID", "ParsePKCS1PrivateKey",
+		"ParsePKCS1PublicKey", "ParsePKIXPublicKey", "ParseRevocationList", "ErrUnsupportedAlgorithm", "IncorrectPasswordError",
+		"Certificate.CheckCRLSignature", "Certificate.CheckSignature", "Certificate.CheckSignatureFrom", "Certificate.Equal", "Certificate.VerifyHostname"},
+		types: []string{"CertPool", "CertificateInvalidError", "CertificateRequest", "ConstraintViolationError", "ExtKeyUsage", "HostnameError", "InsecureAlgorithmError", "InvalidReason", "KeyUsage", "OID", "PEMCipher",
+			"PolicyMapping", "PublicKeyAlgorithm", "RevocationList", "RevocationListEntry", "SignatureAlgorithm", "SystemRootsError", "UnhandledCriticalExtension", "UnknownAuthorityError", "VerifyOptions"}},
+	"crypto/x509/pkix":       {},
+	"debug/buildinfo":        {only: []string{"Read"}},
+	"debug/dwarf":            {},
+	"debug/elf":              {not: []string{"Open"}},
+	"debug/gosym":            {},
+	"debug/macho":            {not: []string{"Open", "OpenFat"}},
+	"debug/pe":               {not: []string{"Open"}},
+	"debug/plan9obj":         {not: []string{"Open"}},
+	"embed":                  {},
+	"encoding":               {},
+	"encoding/ascii85":       {},
+	"encoding/asn1":          {},
+	"encoding/base32":        {},
+	"encoding/base64":        {},
+	"encoding/binary":        {},
+	"encoding/csv":           {},
+	"encoding/gob":           {},
+	"encoding/hex":           {},
+	"encoding/json":          {},
+	"encoding/json/jsontext": {},
+	"encoding/json/v2":       {},
+	"encoding/pem":           {},
+	"encoding/xml":           {},
+	"errors":                 {},
 	// The others read standard input or write to standard output.
 	"fmt": {not: []string{"Print", "Printf", "Println", "Scan", "Scanf", "Scanln"}},
-	"database/sql": {only: []string{"ErrNoRows", "ErrTxDone", "ErrConnDone"}, types: []string{"NullBool", "NullByte", "NullFloat64",
+	"database/sql": {only: []string{"ConvertAssign", "ErrNoRows", "ErrTxDone", "ErrConnDone", "Named"}, types: []string{"IsolationLevel", "TxOptions", "NullBool", "NullByte", "NullFloat64",
 		"NullInt16", "NullInt32", "NullInt64", "NullString", "NullTime", "Null", "RawBytes", "NamedArg", "Out"}},
 	"database/sql/driver": {},
-	"go/version":          {},
-	"hash":                {},
-	"hash/adler32":        {},
-	"hash/crc32":          {},
-	"hash/crc64":          {},
-	"hash/fnv":            {},
+	"go/ast":              {not: []string{"Print"}},
+	"go/build/constraint": {},
+	"go/constant":         {},
+	"go/doc":              {},
+	"go/doc/comment":      {},
+	"go/format":           {},
+	// The others read the file named when they are given no source.
+	"go/parser":    {only: []string{"ParseExpr"}},
+	"go/printer":   {},
+	"go/scanner":   {},
+	"go/token":     {},
+	"go/types":     {},
+	"go/version":   {},
+	"hash":         {},
+	"hash/adler32": {},
+	"hash/crc32":   {},
+	"hash/crc64":   {},
+	"hash/fnv":     {},
+	// Its seeds are chosen as the order of a map is: what depends on one is told
+	// by a call that gives something else in another program.
+	"hash/maphash":        {},
 	"html":                {},
-	"html/template": {only: []string{"HTMLEscape", "HTMLEscapeString", "HTMLEscaper", "JSEscape", "JSEscapeString", "JSEscaper", "URLQueryEscaper"},
-		types: []string{"CSS", "HTML", "HTMLAttr", "JS", "JSStr", "Srcset", "URL"}},
-	"image":             {},
-	"image/color":       {},
-	"index/suffixarray": {},
-	"io":                {},
-	"io/fs":             {},
-	"io/ioutil":         {only: []string{"Discard", "NopCloser", "ReadAll"}},
-	"iter":              {},
-	"maps":              {},
-	"math":              {},
-	"math/big":          {},
-	"math/bits":         {},
-	"math/cmplx":        {},
+	"html/template":       {not: []string{"ParseFiles", "ParseGlob", "Template.ParseFiles", "Template.ParseGlob"}, gives: []string{"Template.Execute", "Template.ExecuteTemplate"}},
+	"image":               {},
+	"image/color":         {},
+	"image/color/palette": {},
+	"image/draw":          {},
+	"image/gif":           {},
+	"image/jpeg":          {},
+	"image/png":           {},
+	"index/suffixarray":   {},
+	"io":                  {},
+	"io/fs":               {},
+	"io/ioutil":           {only: []string{"Discard", "NopCloser", "ReadAll"}},
+	"iter":                {},
+	// A Logger that writes tells the time first.
+	"log": {only: []string{"New", "Logger.Flags", "Logger.Prefix", "Logger.SetFlags", "Logger.SetOutput", "Logger.SetPrefix", "Logger.Writer"}, types: []string{}},
+	"log/slog": {only: []string{"Any", "AnyValue", "Bool", "BoolValue", "DiscardHandler", "Duration", "DurationValue", "Float64", "Float64Value", "Group", "GroupAttrs", "GroupValue",
+		"Int", "Int64", "Int64Value", "IntValue", "New", "NewJSONHandler", "NewMultiHandler", "NewRecord", "NewTextHandler", "String", "StringValue", "Time", "TimeValue", "Uint64", "Uint64Value",
+		"Logger.Enabled", "Logger.Handler", "Logger.With", "Logger.WithGroup"},
+		types: []string{"Attr", "HandlerOptions", "JSONHandler", "Kind", "Level", "LevelVar", "MultiHandler", "Record", "Source", "TextHandler", "Value"}},
+	"maps":       {},
+	"math":       {},
+	"math/big":   {},
+	"math/bits":  {},
+	"math/cmplx": {},
 	// The functions of the packages themselves use a source that is seeded
 	// anew each time the program starts.
 	"math/rand":            {only: []string{"New", "NewSource", "NewZipf"}},
 	"math/rand/v2":         {only: []string{"New", "NewPCG", "NewChaCha8", "NewZipf"}},
 	"mime":                 {only: []string{"ErrInvalidMediaParameter", "FormatMediaType", "ParseMediaType", "BEncoding", "QEncoding"}},
+	"mime/multipart":       {only: []string{"ErrMessageTooLarge", "FileContentDisposition", "NewReader", "Reader.NextPart", "Reader.NextRawPart"}, types: []string{"Part"}},
 	"mime/quotedprintable": {},
-	"net": {only: []string{"CIDRMask", "IPv4", "IPv4Mask", "IPv4bcast", "IPv4allsys", "IPv4allrouter", "IPv4zero", "IPv6zero", "IPv6unspecified",
+	"net": {only: []string{"ErrClosed", "ErrWriteToConnected", "TCPAddrFromAddrPort", "UDPAddrFromAddrPort", "CIDRMask", "IPv4", "IPv4Mask", "IPv4bcast", "IPv4allsys", "IPv4allrouter", "IPv4zero", "IPv6zero", "IPv6unspecified",
 		"IPv6loopback", "IPv6interfacelocalallnodes", "IPv6linklocalallnodes", "IPv6linklocalallrouters",
 		"JoinHostPort", "ParseCIDR", "ParseIP", "ParseMAC", "SplitHostPort"},
-		types: []string{"AddrError", "HardwareAddr", "IP", "IPMask", "IPNet", "ParseError"}},
-	"net/http":      {only: []string{"CanonicalHeaderKey", "DetectContentType", "ParseHTTPVersion", "StatusText"}, types: []string{"Header"}},
-	"net/mail":      {},
-	"net/netip":     {},
-	"net/textproto": {only: []string{"CanonicalMIMEHeaderKey", "TrimBytes", "TrimString"}, types: []string{"MIMEHeader", "ProtocolError", "Error"}},
-	"net/url":       {},
+		types: []string{"AddrError", "Buffers", "DNSConfigError", "DNSError", "Flags", "HardwareAddr", "IP", "IPAddr", "IPMask", "IPNet", "InvalidAddrError", "MX", "NS", "OpError",
+			"ParseError", "SRV", "TCPAddr", "UDPAddr", "UnixAddr", "UnknownNetworkError"}},
+	"net/http": {only: []string{"CanonicalHeaderKey", "DetectContentType", "Error", "ParseCookie", "ParseHTTPVersion", "ParseSetCookie", "ParseTime", "SetCookie", "StatusText",
+		"MaxBytesHandler", "MaxBytesReader", "NewRequest", "NewRequestWithContext", "NewServeMux", "NoBody", "NotFound", "NotFoundHandler", "ReadRequest", "ReadResponse", "Redirect", "RedirectHandler", "StripPrefix",
+		// The others may keep the parts of a form in files.
+		"Request.AddCookie", "Request.BasicAuth", "Request.Clone", "Request.Context", "Request.Cookie", "Request.Cookies", "Request.CookiesNamed", "Request.MultipartReader", "Request.ParseForm", "Request.PathValue",
+		"Request.ProtoAtLeast", "Request.Referer", "Request.SetBasicAuth", "Request.SetPathValue", "Request.UserAgent", "Request.WithContext", "Request.Write", "Request.WriteProxy",
+		"ErrAbortHandler", "ErrBodyNotAllowed", "ErrBodyReadAfterClose", "ErrContentLength", "ErrHandlerTimeout", "ErrHeaderTooLong", "ErrHijacked", "ErrLineTooLong",
+		"ErrMissingBoundary", "ErrMissingContentLength", "ErrMissingFile", "ErrNoCookie", "ErrNoLocation", "ErrNotMultipart", "ErrNotSupported", "ErrSchemeMismatch",
+		"ErrServerClosed", "ErrShortBody", "ErrSkipAltProtocol", "ErrUnexpectedTrailer", "ErrUseLastResponse", "ErrWriteAfterFlush", "LocalAddrContextKey", "ServerContextKey"},
+		types: []string{"ConnState", "Cookie", "HandlerFunc", "Header", "MaxBytesError", "ProtocolError", "Response", "SameSite", "ServeMux"}},
+	"net/http/httptest": {only: []string{"NewRecorder", "NewRequest", "NewRequestWithContext"}, types: []string{"ResponseRecorder"}},
+	"net/http/httputil": {only: []string{"DumpRequest", "DumpResponse", "ErrLineTooLong", "NewChunkedReader", "NewChunkedWriter"}, types: []string{}},
+	"net/mail":          {},
+	"net/netip":         {},
+	"net/textproto":     {not: []string{"Dial"}},
+	"net/url":           {},
 	// Args is a variable: a program of compare has no arguments, and one name.
-	"os":            {only: []string{"Args", "ErrClosed", "ErrExist", "ErrInvalid", "ErrNotExist", "ErrPermission", "IsExist", "IsNotExist", "IsPathSeparator", "IsPermission"}, types: []string{}},
+	"os": {only: []string{"Args", "ErrClosed", "ErrDeadlineExceeded", "ErrExist", "ErrInvalid", "ErrNoDeadline", "ErrNoHandle", "ErrNotExist", "ErrPermission", "ErrProcessDone",
+		"Expand", "Getpagesize", "IsExist", "IsNotExist", "IsPathSeparator", "IsPermission", "IsTimeout", "NewSyscallError"}, types: []string{"LinkError", "SyscallError"}},
+	"os/exec":       {only: []string{"ErrDot", "ErrNotFound", "ErrWaitDelay"}, types: []string{"Error"}},
 	"path":          {},
 	"path/filepath": {not: []string{"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"}},
 	// Method and what else finds a method by its number or its name could call
 	// one that nothing here sees, and what a function takes and gives names
 	// types that nothing else does.
-	"reflect": {not: []string{"NewAt", "Value.Method", "Value.MethodByName", "Value.Methods"}, notTypes: []string{"Method"},
-		gives: []string{"Append", "AppendSlice", "Copy", "MakeFunc", "TypeAssert", "Value.Call", "Value.CallSlice", "Value.Interface", "Value.Send", "Value.Set",
+	"reflect": {not: []string{"Value.Method", "Value.MethodByName", "Value.Methods"}, notTypes: []string{"Method"},
+		gives: []string{"Append", "AppendSlice", "Copy", "MakeFunc", "NewAt", "TypeAssert", "Value.Call", "Value.CallSlice", "Value.Interface", "Value.Send", "Value.Set",
 			"Value.SetIterKey", "Value.SetIterValue", "Value.SetMapIndex", "Value.TrySend"}},
-	"regexp":         {},
-	"regexp/syntax":  {},
-	"runtime":        {only: []string{"KeepAlive"}, types: []string{"TypeAssertionError", "PanicNilError"}},
-	"slices":         {},
-	"sort":           {},
-	"strconv":        {},
-	"strings":        {},
-	"structs":        {},
-	"sync":           {},
-	"sync/atomic":    {},
-	"text/tabwriter": {},
+	"regexp":        {},
+	"regexp/syntax": {},
+	// What runs, and how it is laid out, is in the memory of the program. A
+	// finalizer and a cleanup run at a time that nothing tells.
+	"runtime": {only: []string{"Caller", "Callers", "CallersFrames", "FuncForPC", "GC", "GOMAXPROCS", "Gosched", "KeepAlive", "LockOSThread", "NumCPU", "NumCgoCall", "NumGoroutine",
+		"ReadMemStats", "Stack", "UnlockOSThread", "Version"},
+		types: []string{"BlockProfileRecord", "Frame", "Frames", "Func", "MemProfileRecord", "MemStats", "PanicNilError", "Pinner", "StackRecord", "TypeAssertionError"}},
+	// SetMaxStack and SetMaxThreads would undo the limits compare sets.
+	"runtime/debug": {only: []string{"FreeOSMemory", "ParseBuildInfo", "ReadBuildInfo", "ReadGCStats", "SetGCPercent", "SetMemoryLimit", "SetPanicOnFault", "Stack"},
+		types: []string{"BuildInfo", "BuildSetting", "GCStats", "Module"}},
+	"runtime/metrics":     {},
+	"runtime/trace":       {only: []string{"IsEnabled", "Log", "Logf", "NewTask", "StartRegion", "WithRegion"}, types: []string{"Region", "Task"}},
+	"slices":              {},
+	"sort":                {},
+	"strconv":             {},
+	"strings":             {},
+	"structs":             {},
+	"sync":                {},
+	"sync/atomic":         {},
+	"syscall":             {only: []string{}, types: []string{"Errno", "Signal"}},
+	"testing":             {only: []string{"Testing"}, types: []string{}},
+	"testing/fstest":      {},
+	"testing/iotest":      {not: []string{"NewReadLogger", "NewWriteLogger"}},
+	"text/tabwriter":      {},
+	"text/template":       {not: []string{"ParseFiles", "ParseGlob", "Template.ParseFiles", "Template.ParseGlob"}, gives: []string{"Template.Execute", "Template.ExecuteTemplate"}},
+	"text/template/parse": {},
 	// A program of compare has UTC for its own time zone, so that Local is
 	// read from no file. What tells the time, or waits, is not here.
 	"time": {only: []string{"Date", "FixedZone", "LoadLocationFromTZData", "Local", "Parse", "ParseDuration", "ParseInLocation", "UTC", "Unix", "UnixMicro", "UnixMilli"},
@@ -143,7 +245,45 @@ var containedPackages = map[string]*contained{
 	"unicode/utf16": {},
 	"unicode/utf8":  {},
 	"unique":        {},
+	"uuid":          {only: []string{"Max", "MustParse", "Nil", "Parse"}},
+	// Whether what one points at is still there is told by a call that gives
+	// something else in another program, as the order of a map is.
+	"weak": {},
 }
+
+// barred reports whether fn, a method called through an interface, may be one that
+// is not known of a type that is listed whole: of a template, one that reads
+// files, and of a curve, the one that makes a key of random numbers.
+func barred(fn *types.Func) bool {
+	switch fn.Name() {
+	case "ParseFiles", "ParseGlob":
+		return true
+	case "GenerateKey":
+		found := false
+		walkTypes(fn.Signature().Results(), func(t types.Type) bool {
+			n, ok := types.Unalias(t).(*types.Named)
+			found = found || ok && pkgPath(n) == "crypto/ecdh"
+			return !found
+		})
+		return found
+	}
+	return false
+}
+
+// executes reports whether fn is a method that runs a template, which may call
+// any method of what it is given, and of what that gives.
+func executes(fn *types.Func) bool {
+	if fn.Name() != "Execute" && fn.Name() != "ExecuteTemplate" || fn.Signature().Recv() == nil {
+		return false
+	}
+	path := fn.Pkg().Path()
+	return path == "text/template" || path == "html/template" || types.IsInterface(fn.Signature().Recv().Type())
+}
+
+// hiddenVars are variables of the standard library whose type is an interface,
+// and the type of what is in them, or "" for one that has the methods of the
+// interface alone.
+var hiddenVars = map[string]string{"crypto/rand.Reader": "", "net/http.DefaultTransport": "Transport"}
 
 // asked are the methods that functions of the standard library may call of a
 // value they are given in an interface, besides those of the interface itself.
@@ -153,6 +293,11 @@ var asked = []string{
 	"Read", "ReadAt", "ReadByte", "ReadDir", "ReadFile", "ReadFrom", "ReadLink", "ReadRune", "Reset", "Scan", "Seek", "Size", "Stat", "String", "Sub", "Sum", "Swap",
 	"Temporary", "Timeout", "Token", "Unlock", "UnmarshalBinary", "UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr",
 	"UnreadByte", "UnreadRune", "Unwrap", "Value", "Write", "WriteAt", "WriteByte", "WriteRune", "WriteString", "WriteTo",
+	// Of what a package asks for alone: tar, cipher, macho, gob, flag, go/types, image, slog.
+	"Gname", "Uname", "NewCBCDecrypter", "NewCBCEncrypter", "NewCTR", "NewGCM", "Raw", "GobDecode", "GobEncode",
+	"IsBoolFlag", "Set", "Import", "ImportFrom", "At", "Bounds", "ColorIndexAt", "ColorModel", "Opaque", "RGBA64At", "SetRGBA64", "LogValue",
+	// Of what database/sql/driver converts, and what net/http writes to.
+	"Compose", "Decompose", "FlushError", "RuntimeError",
 	// Of a context.Context, and of the source of a rand.Rand.
 	"Deadline", "Done", "Err", "AfterFunc", "Int63", "Uint64", "Seed", "Glob", "Lstat", "IsDir", "ModTime", "Sys", "Type",
 }
@@ -206,7 +351,7 @@ func containedFunc(fn *types.Func) bool {
 		// What it is called on was made by something that is known.
 		return !findsMethod(fn)
 	default:
-		return isMethod && c.knowsType(typ) && !slices.Contains(c.not, name)
+		return isMethod && (c.knowsType(typ) && !slices.Contains(c.not, name) || c != nil && slices.Contains(c.only, name))
 	}
 }
 

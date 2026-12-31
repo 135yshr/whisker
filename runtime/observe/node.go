@@ -38,6 +38,10 @@ const (
 	// where it is known to have no side effect. It may cost much more than
 	// the call, so it is asked only where the digests of two differ.
 	Say = "?"
+	// Unplaced leaves the addresses of variables and functions, and the places of
+	// the code, out of the texts the call gives, for a function that may name one: a program built from
+	// another version has others.
+	Unplaced = "@"
 )
 
 // LongTimes is how many times the steps of an input a Long call has, and
@@ -63,6 +67,8 @@ type Obs struct {
 	// Running says that a goroutine the call started was still running after
 	// it, so that what later calls give may depend on it.
 	Running bool `json:"r,omitempty"`
+	// Placed says that an address was left out (see Unplaced).
+	Placed bool `json:"p,omitempty"`
 }
 
 // The sorts of Node.

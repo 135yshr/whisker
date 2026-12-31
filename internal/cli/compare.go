@@ -309,9 +309,10 @@ func prepare(older, newer comparedSide, key string) (compared, *compare.Result) 
 	if same {
 		return compared{}, &compare.Result{Key: key, Status: compare.SameCode}
 	}
-	// What a call made first leaves behind is left behind by the whole.
+	// What a call made first leaves behind, or breaks, the whole does.
 	for _, k := range c.runs() {
-		c.f.Keeps = cmp.Or(c.f.Keeps, newer.version.Function(k).Keeps, older.version.Function(k).Keeps)
+		x, y := newer.version.Function(k), older.version.Function(k)
+		c.f.Keeps, c.f.Unsafe = cmp.Or(c.f.Keeps, x.Keeps, y.Keeps), cmp.Or(c.f.Unsafe, x.Unsafe, y.Unsafe)
 	}
 	slices.Sort(named.Strings)
 	slices.Sort(named.Runes)
