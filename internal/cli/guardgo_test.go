@@ -641,3 +641,74 @@ func TestGuardLendsTheDirectoryOfTheLongestModule(t *testing.T) {
 		t.Errorf("the revision was not read with the directory: %v", err)
 	}
 }
+
+// Packages of one module below the go.mod's own, one of which names a version
+// with an @, are read at that version from a revision that had no go.mod: the
+// latest is not required beside it.
+func TestGuardRequiresOneVersionOfAModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	sub := map[string]string{
+		"go.mod":     "module example.com/app/sub\n\ngo 1.21\n",
+		"alpha/a.go": "package alpha\n\nfunc One() int { return 1 }\n",
+		"beta/b.go":  "package beta\n\nfunc Two() int { return 2 }\n",
+	}
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": sub,
+		"example.com/app/sub@v1.2.0": sub,
+	}, "example.com/app/sub v1.0.0",
+		"import go \"example.com/app/sub/alpha@<v1.2.0\"\nimport go \"example.com/app/sub/beta\"\nimport go \"example.com/app/calc\"\n\nprint(alpha.one() + beta.two() + calc.two())\n",
+		"example.com/app/sub v1.0.0")
+}
+
+// A package that names a version is read at it, though it is of a module below
+// the go.mod's own.
+func TestGuardReadsAPinnedModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	sub := map[string]string{
+		"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+		"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+	}
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": sub,
+		"example.com/app/sub@v1.2.0": sub,
+	}, "example.com/app/sub v1.2.0",
+		"import go \"example.com/app/sub@v1.0.0\"\nimport go \"example.com/app/calc\"\n\nprint(sub.one() + calc.two())\n",
+		"example.com/app/sub v1.0.0")
+}
+
+// readAt reads the old side of a program of imports from a revision that had no
+// go.mod, where the one there is now requires required, and looks for want
+// among the modules read.
+func readAt(t *testing.T, modules map[string]map[string]string, required, imports, want string) {
+	t.Helper()
+	t.Setenv("GOPROXY", goproxytest.Serve(t, modules))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"calc/c.go": "package calc\n\nfunc Two() int { return 2 }\n",
+		"main.wsk":  "print(1)\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire "+required+"\n")
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { g.release() }()
+	defer g.letGo()
+	prog, errs := whisker.Parse(imports, "main.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	gp, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, m := range compiler.GoModulesRead(gp) {
+		said = append(said, m.Path+" "+m.Version)
+	}
+	if !slices.Contains(said, want) {
+		t.Errorf("read %q, want %q", said, want)
+	}
+}

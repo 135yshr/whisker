@@ -89,7 +89,7 @@ func (g *goSince) goSides(rel, path string) goSides {
 		at := path
 		c := compiler.New(nil)
 		if old {
-			tree, err := g.lendGoMod(rel, path, guardGoImports(prog))
+			tree, err := g.lendGoMod(rel, path, guardGoSpecs(prog))
 			if err != nil {
 				return nil, err
 			}
@@ -403,22 +403,26 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 	if json.Unmarshal(out, &now) != nil || now.Module.Path == "" || !slices.ContainsFunc(imports, own) {
 		return tree, nil
 	}
-	// Where a go.mod is lent, such a module is said to be one still: at the
-	// version the revision read, the one an @ names or the latest, and not the
-	// one required now.
-	var others []string
+	// Where a go.mod is lent, such a module is said to be one still, and not at
+	// the version required now: a package that names one with an @ has it
+	// fetched, which finds the module that has it, and any other is of the
+	// module at the latest, one for all its packages.
+	var pins, latest []string
 	for _, spec := range imports {
-		if module := elsewhere(spec); module != "" {
-			_, query, pinned := strings.Cut(spec, "@")
-			if !pinned {
-				query = "latest"
-			}
-			others = append(others, module+"@"+query)
+		module := elsewhere(spec)
+		switch {
+		case module == "":
+		case strings.Contains(spec, "@"):
+			pins = append(pins, spec)
+		default:
+			latest = append(latest, module)
 		}
 	}
-	slices.Sort(others)
-	others = slices.Compact(others)
-	key := strings.Join(append([]string{at}, others...), "\n")
+	slices.Sort(pins)
+	pins = slices.Compact(pins)
+	slices.Sort(latest)
+	latest = slices.Compact(latest)
+	key := strings.Join(slices.Concat([]string{at}, pins, []string{""}, latest), "\n")
 	if lent, ok := g.lent[key]; ok {
 		return lent, nil
 	}
@@ -444,22 +448,61 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		}
 		edits = append(edits, "-replace="+from+"="+r.New.Path)
 	}
-	for _, other := range others {
-		cmd := exec.Command("go", "list", "-m", "-f", "{{.Path}}@{{.Version}}", other)
+	edit := func(edits []string) error {
+		if len(edits) == 0 {
+			return nil
+		}
+		if out, err := exec.Command("go", append(append([]string{"mod", "edit"}, edits...), to)...).CombinedOutput(); err != nil {
+			return fmt.Errorf("cannot write the go.mod of %s at %s: %v: %s", now.Module.Path, g.since, err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	if err := edit(edits); err != nil {
+		return "", err
+	}
+	// ask runs the go command in the directory of the go.mod lent.
+	ask := func(what string, args ...string) (string, error) {
+		cmd := exec.Command("go", args...)
 		cmd.Dir = filepath.Dir(to)
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		var said bytes.Buffer
 		cmd.Stderr = &said
 		out, err := cmd.Output()
 		if err != nil {
-			return "", fmt.Errorf("cannot tell which version of %s was read at %s: %v: %s", other, g.since, err, strings.TrimSpace(said.String()))
+			return "", fmt.Errorf("cannot tell which version of %s was read at %s: %v: %s", what, g.since, err, strings.TrimSpace(said.String()))
 		}
-		edits = append(edits, "-require="+strings.TrimSpace(string(out)))
+		return strings.TrimSpace(string(out)), nil
 	}
-	if len(edits) > 0 {
-		if out, err := exec.Command("go", append(append([]string{"mod", "edit"}, edits...), to)...).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("cannot write the go.mod of %s at %s: %v: %s", now.Module.Path, g.since, err, strings.TrimSpace(string(out)))
+	required := map[string]bool{}
+	if len(pins) > 0 {
+		if _, err := ask(strings.Join(pins, " "), append([]string{"get"}, pins...)...); err != nil {
+			return "", err
 		}
+		text, err := ask(strings.Join(pins, " "), "mod", "edit", "-json")
+		if err != nil {
+			return "", err
+		}
+		var got struct{ Require []struct{ Path string } }
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			return "", fmt.Errorf("cannot read the go.mod of %s at %s: %v", now.Module.Path, g.since, err)
+		}
+		for _, r := range got.Require {
+			required[r.Path] = true
+		}
+	}
+	var requires []string
+	for _, module := range latest {
+		if required[module] {
+			continue // the version a package names is that of the others
+		}
+		found, err := ask(module+"@latest", "list", "-m", "-f", "{{.Path}}@{{.Version}}", module+"@latest")
+		if err != nil {
+			return "", err
+		}
+		requires = append(requires, "-require="+found)
+	}
+	if err := edit(requires); err != nil {
+		return "", err
 	}
 	if err := g.keepOutsideReplaces(lent); err != nil {
 		return "", err
@@ -646,7 +689,7 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	if len(guardGoImports(all)) == 0 {
 		return nil, nil
 	}
-	tree, err := g.lendGoMod(f.rel, f.path, guardGoImports(all))
+	tree, err := g.lendGoMod(f.rel, f.path, guardGoSpecs(all))
 	if err != nil {
 		return nil, err
 	}
