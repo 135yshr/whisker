@@ -193,6 +193,20 @@ func (w *walk) boxed(iface *types.Interface, seen map[types.Type]bool) {
 	}
 }
 
+// typeArgs are the types that the packages reached give type parameters, one of
+// which any type parameter stands for.
+func (w *walk) typeArgs() []types.Type {
+	var out []types.Type
+	for _, p := range w.reachedPackages() {
+		for _, t := range p.wrote().args {
+			if _, isParam := types.Unalias(t).(*types.TypeParam); !isParam {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
 // anyKey notes that what names the entries of any map the packages reached write
 // may be run.
 func (w *walk) anyKey() {
@@ -334,6 +348,51 @@ func (w *walk) behind() {
 			}
 		}
 	}
+	for at := range w.sites {
+		w.givenHidden(at)
+	}
+}
+
+// givenHidden looks, once, at what the call at the place at in w.sites gives a
+// method that nothing is known of, which may call what it is given. What the
+// standard library puts in an interface may be of a type that is told nowhere and
+// has more methods than the interface says, as io.Discard is, so any call may be of
+// one.
+func (w *walk) givenHidden(at int) {
+	if !w.first(siteOf{nil, at}) {
+		return
+	}
+	s := w.sites[at]
+	sig := s.fn.Type().(*types.Signature)
+	shown := s.fn.Name() + " of an interface"
+	if s.call == nil {
+		for v := range sig.Params().Variables() {
+			if holds(v.Type(), func(t types.Type) bool { return types.IsInterface(t) || isFuncOrChan(t) }) {
+				w.odd(s.at, "it uses %s as a value, and what it is given is not known", shown)
+				return
+			}
+		}
+		return
+	}
+	for i, arg := range s.call.Args {
+		t := typeOf(s.it.p, arg)
+		param := sig.Params().At(min(i, sig.Params().Len()-1)).Type()
+		if _, isTuple := t.(*types.Tuple); isTuple {
+			if holds(sig.Params(), types.IsInterface) {
+				w.fail(s.at, "it gives %s the results of a call", shown)
+			}
+			return
+		}
+		switch _, isParam := types.Unalias(t).(*types.TypeParam); {
+		case !holds(param, types.IsInterface):
+		case isParam:
+			for _, of := range w.typeArgs() {
+				w.handed(s.at, shown, of, nil)
+			}
+		default:
+			w.handed(s.at, shown, t, nil)
+		}
+	}
 }
 
 // sitesOf are the places in w.sites of the calls that may be of the dynamic at i:
@@ -356,17 +415,24 @@ func (w *walk) sitesOf(i int) []int {
 	return out
 }
 
-// givenBehind looks, once, at what the call at the place at in w.sites gives fn, a
-// known method of the standard library.
-func (w *walk) givenBehind(fn *types.Func, at int) {
-	key := siteOf{fn, at}
+// first reports whether key was not asked of before.
+func (w *walk) first(key siteOf) bool {
 	if w.asked[key] {
-		return
+		return false
 	}
 	if w.asked == nil {
 		w.asked = map[siteOf]bool{}
 	}
 	w.asked[key] = true
+	return true
+}
+
+// givenBehind looks, once, at what the call at the place at in w.sites gives fn, a
+// known method of the standard library.
+func (w *walk) givenBehind(fn *types.Func, at int) {
+	if !w.first(siteOf{fn, at}) {
+		return
+	}
 	if s := w.sites[at]; s.call != nil {
 		w.stdGiven(s.it, fn, s.call)
 	} else {

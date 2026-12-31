@@ -88,6 +88,9 @@ it, not that it is what was wanted.
   the standard library that the code gone over uses a value of: one of those that
   is not known to have no side effects refuses the function, and one that is
   known is taken to call what the call gives it, as it does called by its name.
+  What the standard library puts in an interface, as `io.Discard`, may be of a
+  type no program can name, with methods beyond those of the interface: every
+  call through an interface is taken to call what it is given.
   A value put there by code that is not gone over, or through `reflect` or
   `unsafe`, is not seen. A package variable is taken to hold what
   it was given at the start when no function of its own package may change it or
