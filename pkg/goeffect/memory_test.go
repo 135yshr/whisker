@@ -157,6 +157,15 @@ func F(xs []int) { sort.Sort(v(xs)) }`, "v.Less uses os.Exit"},
 type v struct{}
 func (v) String() string { return os.Getenv("X") }
 func F() string { say := fmt.Sprint; return say(v{}) }`, "v.String uses os.Getenv"},
+		"a method fmt calls of an element of a value behind an interface": {`import ("fmt"; "os")
+type v struct{}
+func (v) String() string { return os.Getenv("X") }
+type list []v
+func (l list) Len() int { return len(l) }
+type sized interface{ Len() int }
+func F() string { var s sized = list{{}}; return fmt.Sprint(s) }`, "v.String uses os.Getenv"},
+		"a type of the standard library in a struct with no name": {`import ("os/exec"; "reflect")
+func F() any { h := struct{ C exec.Cmd }{}; return reflect.ValueOf(&h).Elem().Field(0).Addr().Interface() }`, "exec.Cmd"},
 		"a method of the text of a panic": {`import "os"
 type v struct{}
 func (v) Error() string { return os.Getenv("X") }

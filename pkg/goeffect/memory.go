@@ -567,6 +567,13 @@ func (s *scan) value(e ast.Expr, t types.Type) {
 		case *types.Map:
 			s.value(e, u.Key())
 			t = u.Elem()
+		case *types.Struct:
+			if _, isNamed := types.Unalias(t).(*types.Named); !isNamed {
+				for f := range u.Fields() {
+					s.value(e, f.Type())
+				}
+			}
+			return
 		default:
 			return
 		}
@@ -759,7 +766,9 @@ func (s *scan) hands(t types.Type, names []string) {
 			}
 		}
 		if iface, ok := t.Underlying().(*types.Interface); ok {
-			s.asks(iface, names)
+			// What is in it may be a list or a struct, of values of any type.
+			s.asks(iface, nil)
+			s.asks(anyInterface, names)
 			return
 		}
 		if isNamed && n.Obj().Pkg() != nil {
