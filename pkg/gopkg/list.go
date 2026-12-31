@@ -53,6 +53,8 @@ type listed struct {
 	Dir             string
 	GoFiles         []string
 	CgoFiles        []string
+	SFiles          []string
+	HFiles          []string
 	CompiledGoFiles []string
 	Export          string
 	ImportMap       map[string]string
@@ -84,6 +86,8 @@ func Load(lister Lister, paths ...string) (map[string]Info, error) {
 			Dir:             l.Dir,
 			GoFiles:         append(append([]string(nil), l.GoFiles...), l.CgoFiles...),
 			Cgo:             len(l.CgoFiles) > 0,
+			Assembly:        l.SFiles,
+			Headers:         l.HFiles,
 			Export:          l.Export,
 			ImportMap:       l.ImportMap,
 			CompiledGoFiles: l.CompiledGoFiles,

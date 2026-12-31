@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -9,7 +10,7 @@ import (
 )
 
 // compareOutward holds functions that read the environment, the clock or a random
-// number, or write to the standard streams.
+// number, write to the standard streams, or are written in assembly.
 const compareOutward = `package lib
 
 import (
@@ -82,12 +83,21 @@ func TestCompareRunsWhatReachesTheEdge(t *testing.T) {
 		"lib starts", "lib starts, newer",
 		"return rand.Intn(2)", "return rand.Intn(2) * 1",
 	).Replace(compareOutward)
-	module := func(source string) map[string]string {
-		return map[string]string{"go.mod": "module example.com/edge\n\ngo 1.25\n", "lib.go": source}
+	const declared = "//go:build amd64 || arm64\n\npackage lib\n\nfunc Add(a, b int64) int64\n"
+	const assembly = "#include \"textflag.h\"\n\nTEXT ·Add(SB), NOSPLIT, $0-24\n\tMOVx a+0(FP), R8\n\tMOVx b+8(FP), R9\n\tADDx R9, R8\n\tMOVx R8, ret+16(FP)\n\tRET\n"
+	module := func(source, add string) map[string]string {
+		more := func(suffix string) string { return strings.ReplaceAll(add, "x ", suffix+" ") }
+		return map[string]string{
+			"go.mod": "module example.com/edge\n\ngo 1.25\n", "lib.go": source,
+			"asm/add.go":    declared,
+			"asm/f_amd64.s": more("Q"),
+			"asm/f_arm64.s": strings.ReplaceAll(more("D"), "ADDD", "ADD"),
+			"asm/other.go":  "package lib\n",
+		}
 	}
 	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{
-		"example.com/edge@v1.0.0": module(compareOutward),
-		"example.com/edge@v1.1.0": module(newer),
+		"example.com/edge@v1.0.0": module(compareOutward, assembly),
+		"example.com/edge@v1.1.0": module(newer, strings.Replace(assembly, "\tADDx R9, R8\n", "\tADDx R9, R8\n\tADDx R9, R8\n", 1)),
 	}))
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
@@ -134,4 +144,7 @@ func TestCompareRunsWhatReachesTheEdge(t *testing.T) {
 		"Name: not compared: it may reach outside the program, so it is not run: example.com/edge/lib.go:57: Name uses os.Hostname, ",
 		"Functions: 4 differ, ",
 	)
+	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
+		check("example.com/edge/asm", "Add: differs on ", "Functions: 1 differ, 0 the same")
+	}
 }

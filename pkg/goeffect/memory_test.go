@@ -118,10 +118,6 @@ func TestOutside(t *testing.T) {
 type op func()
 func F(p uintptr) { g := op(func() {}); *(*uintptr)(unsafe.Pointer(&g)) = p; g() }`, "a function through unsafe"},
 		"a call of the system": {"import (\"syscall\"; \"unsafe\")\nfunc F(b []byte) { syscall.Syscall(1, 1, uintptr(unsafe.Pointer(&b[0])), 1) }", "syscall.Syscall"},
-		"what linkname ties": {`import _ "unsafe"
-//go:linkname nanotime runtime.nanotime
-func nanotime() int64
-func F() int64 { return nanotime() }`, "go:linkname"},
 		"a type of a field, read by unsafe": {`import ("os/exec"; "unsafe")
 type holder struct{ C exec.Cmd }
 type runner interface{ Run() error }

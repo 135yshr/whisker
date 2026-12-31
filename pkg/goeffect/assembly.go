@@ -1,0 +1,340 @@
+package goeffect
+
+import (
+	"fmt"
+	"go/types"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Assembly is written by libraries to compute faster, and what of it leaves the
+// memory of the program is a few instructions: a call of the system, a read of
+// the clock or of a random number, and a call or a jump to other code. So what
+// Reach asks of the assembly of a package is that it has none of those: every
+// file of it is gone over word by word, the macros it defines included, and all
+// is refused for one that is found, or for what is not understood. It is read
+// for amd64, 386 and arm64, and refused for any other. What an instruction
+// computes is not looked at.
+
+// assembly is what the assembly of a package does.
+type assembly struct {
+	effect *Effect
+	// texts are the functions it holds.
+	texts map[string]bool
+	// funcs and vars are those of the package's Go that it names.
+	funcs []*types.Func
+	vars  []*types.Var
+}
+
+// leaving are the instructions of each architecture that reach outside the
+// memory, or end the program.
+var leaving = map[string][]string{
+	"amd64": {
+		"SYSCALL", "SYSENTER", "SYSEXIT", "SYSRET", "INT", "INTO", "IRETW", "IRETL", "IRETQ", "HLT", "SWAPGS", "MONITOR", "MWAIT",
+		"INB", "INW", "INL", "INSB", "INSW", "INSL", "OUTB", "OUTW", "OUTL", "OUTSB", "OUTSW", "OUTSL",
+		"RDTSC", "RDTSCP", "RDPMC", "RDMSR", "WRMSR", "RDRANDW", "RDRANDL", "RDRANDQ", "RDSEEDW", "RDSEEDL", "RDSEEDQ",
+		"WRFSBASEL", "WRFSBASEQ", "WRGSBASEL", "WRGSBASEQ", "TLS",
+	},
+	"arm64": {"SVC", "HVC", "SMC", "HLT", "BRK", "DCPS1", "DCPS2", "DCPS3", "ERET", "DRPS", "MSR", "SYS", "SYSL", "WFE", "WFI"},
+}
+
+var (
+	asmWord = regexp.MustCompile(`[A-Za-z_]\w*`)
+	// asmSymbol is a name of the program's, with what is before the (SB).
+	asmSymbol = regexp.MustCompile(`([\pL\pN_·∕.%/"~]*)(<[^>]*>)?([+-][^()\s,]*)?\(SB\)`)
+	asmLabel  = regexp.MustCompile(`(?:^|;)\s*([A-Za-z_]\w*):`)
+	asmRaw    = regexp.MustCompile(`\b(BYTE|WORD|LONG|QUAD|DWORD)\s+(.*)$`)
+	asmJump   = map[string]*regexp.Regexp{
+		"amd64": regexp.MustCompile(`(?:^|[;:\s])(?:CALL|JMP)\s+([^\s;\\]+)`),
+		"arm64": regexp.MustCompile(`(?:^|[;:\s])(?:CALL|JMP|BL|BLR|BR|B)\s+([^\s;\\]+)`),
+	}
+	asmNear = regexp.MustCompile(`^-?\d+\(PC\)$`)
+	asmMRS  = regexp.MustCompile(`\bMRS\s+(\S+)`)
+)
+
+// asmHeaders are the headers of the toolchain.
+var asmHeaders = []string{"textflag.h", "funcdata.h", "go_asm.h"}
+
+// asmKnown reports whether assembly may name name, of another package: what copies,
+// clears or compares memory, and what says what the processor has.
+func asmKnown(name string) bool {
+	switch name {
+	case "runtime.memmove", "runtime.memclrNoHeapPointers", "runtime.memequal", "internal/cpu.X86", "internal/cpu.ARM64":
+		return true
+	}
+	return strings.HasPrefix(name, "runtime.x86Has") || strings.HasPrefix(name, "runtime.arm64Has")
+}
+
+// assembly reads the assembly of p, once.
+func (a *Analyzer) assembly(p *pkg) *assembly {
+	if p.asm != nil {
+		return p.asm
+	}
+	p.asm = &assembly{texts: map[string]bool{}}
+	info := a.listed[p.path]
+	if len(info.Assembly) == 0 {
+		return p.asm
+	}
+	arch := a.cfg.GOARCH
+	if arch == "386" {
+		arch = "amd64"
+	}
+	r := &asmReader{assembly: p.asm, p: p, arch: arch, labels: map[string]bool{}, defined: map[string]bool{}}
+	if leaving[arch] == nil {
+		r.refuse(info.Assembly[0], 1, "is assembly of %s, which is not read", a.cfg.GOARCH)
+		return p.asm
+	}
+	texts := map[string][]string{}
+	names := slices.Concat(info.Assembly, info.Headers)
+	for _, name := range names {
+		text, err := os.ReadFile(filepath.Join(info.Dir, name))
+		if err != nil {
+			r.refuse(name, 1, "is not read: %v", err)
+			return p.asm
+		}
+		texts[name] = asmLines(string(text))
+		r.declares(texts[name])
+	}
+	for _, name := range names {
+		r.read(name, texts[name], info.Headers)
+	}
+	return p.asm
+}
+
+// asmLines are the lines of text without its comments.
+func asmLines(text string) []string {
+	var b strings.Builder
+	for i := 0; i < len(text); i++ {
+		switch rest := text[i:]; {
+		case strings.HasPrefix(rest, "//"):
+			end := strings.IndexByte(rest, '\n')
+			if end < 0 {
+				end = len(rest)
+			}
+			i += end - 1
+		case strings.HasPrefix(rest, "/*"):
+			end := strings.Index(rest[2:], "*/")
+			if end < 0 {
+				end = len(rest) - 4
+			}
+			b.WriteByte(' ')
+			b.WriteString(strings.Repeat("\n", strings.Count(rest[:end+4], "\n")))
+			i += end + 3
+		default:
+			b.WriteByte(text[i])
+		}
+	}
+	return strings.Split(b.String(), "\n")
+}
+
+// asmReader goes over the files of the assembly of p.
+type asmReader struct {
+	*assembly
+	p    *pkg
+	arch string
+	// labels are the places in the files a jump may name, and defined the
+	// symbols that are written there.
+	labels, defined map[string]bool
+	// raw are the bytes of an instruction that is written as numbers.
+	raw []byte
+}
+
+func (r *asmReader) refuse(file string, line int, format string, args ...any) {
+	if r.effect == nil {
+		at := file
+		if r.p.shown != "" && r.p.shown != "." {
+			at = r.p.shown + "/" + file
+		}
+		r.effect = &Effect{At: fmt.Sprintf("%s:%d", at, line), What: "the assembly " + fmt.Sprintf(format, args...)}
+	}
+}
+
+// asmName is name, of a symbol, as Go writes it, and whether it is of p.
+func (r *asmReader) asmName(name string) (string, bool) {
+	name = strings.TrimPrefix(name, `""`)
+	name = strings.NewReplacer("∕", "/", "·", ".").Replace(name)
+	if own, ok := strings.CutPrefix(name, r.p.path+"."); ok {
+		return own, true
+	}
+	if own, ok := strings.CutPrefix(name, "."); ok {
+		return own, true
+	}
+	return name, false
+}
+
+// declares notes what lines define.
+func (r *asmReader) declares(lines []string) {
+	for _, line := range lines {
+		for _, m := range asmLabel.FindAllStringSubmatch(line, -1) {
+			r.labels[m[1]] = true
+		}
+		for _, word := range []string{"TEXT", "GLOBL", "DATA"} {
+			rest, ok := strings.CutPrefix(strings.TrimSpace(line), word)
+			if !ok || rest == "" || rest[0] != ' ' && rest[0] != '\t' {
+				continue
+			}
+			m := asmSymbol.FindStringSubmatch(rest)
+			if m == nil {
+				continue
+			}
+			name, own := r.asmName(m[1])
+			if !own && strings.Contains(name, ".") {
+				continue // of another package, which is refused where it is read
+			}
+			r.defined[name] = true
+			if word == "TEXT" && own {
+				r.texts[name] = true
+			}
+		}
+	}
+}
+
+func (r *asmReader) read(file string, lines, headers []string) {
+	for i, line := range lines {
+		at := i + 1
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "#include"); ok {
+			name := strings.Trim(strings.TrimSpace(rest), `"<>`)
+			if !slices.Contains(asmHeaders, name) && !slices.Contains(headers, name) {
+				r.refuse(file, at, "includes %s, which is not read", name)
+			}
+			continue
+		}
+		for _, word := range asmWord.FindAllString(line, -1) {
+			if slices.Contains(leaving[r.arch], word) {
+				r.refuse(file, at, "has the instruction %s, %s", word, unknownReach)
+			}
+		}
+		if r.arch == "arm64" {
+			for _, m := range asmMRS.FindAllStringSubmatch(line, -1) {
+				// The other registers of the system tell the time, or a random number.
+				if !strings.HasPrefix(m[1], "ID_") {
+					r.refuse(file, at, "reads the register %s, %s", m[1], unknownReach)
+				}
+			}
+		}
+		for _, m := range asmJump[r.arch].FindAllStringSubmatch(line, -1) {
+			to := m[1]
+			if !strings.HasSuffix(to, "(SB)") && !asmNear.MatchString(to) && !r.labels[to] {
+				r.refuse(file, at, "goes to %s, and where that is is not told", to)
+			}
+		}
+		for _, m := range asmSymbol.FindAllStringSubmatch(line, -1) {
+			r.symbol(file, at, m[1], m[2] != "")
+		}
+		for _, one := range strings.Split(line, ";") {
+			r.number(file, at, strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(one), "\\")))
+		}
+	}
+	r.flush(file, len(lines))
+}
+
+// symbol looks at a name that the assembly uses.
+func (r *asmReader) symbol(file string, at int, written string, static bool) {
+	if static && !strings.Contains(written, "·") {
+		return // of this file
+	}
+	name, own := r.asmName(written)
+	switch {
+	case own:
+		switch obj := r.p.types.Scope().Lookup(name).(type) {
+		case *types.Func:
+			if !slices.Contains(r.funcs, obj) && !r.texts[name] {
+				r.funcs = append(r.funcs, obj)
+			}
+			return
+		case *types.Var:
+			if !slices.Contains(r.vars, obj) {
+				r.vars = append(r.vars, obj)
+			}
+			return
+		}
+		if !r.defined[name] {
+			r.refuse(file, at, "names %s, which is not found", name)
+		}
+	case !r.defined[name] && !asmKnown(name):
+		r.refuse(file, at, "names %s, %s", name, unknownReach)
+	}
+}
+
+// number looks at an instruction that is written as numbers, over one or more
+// lines, for want of a name in the assembler.
+func (r *asmReader) number(file string, at int, line string) {
+	where := asmRaw.FindStringSubmatchIndex(line)
+	if where == nil {
+		if line != "" {
+			r.flush(file, at)
+		}
+		return
+	}
+	if where[0] > 0 {
+		// In a macro what comes before it is the name, and elsewhere a label.
+		r.flush(file, at)
+	}
+	m := asmRaw.FindStringSubmatch(line)
+	size := map[string]int{"BYTE": 1, "WORD": 2, "LONG": 4, "QUAD": 8, "DWORD": 8}[m[1]]
+	if r.arch == "arm64" && m[1] == "WORD" {
+		size = 4
+	}
+	n, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(m[2]), "$"), 0, 64)
+	if err != nil {
+		r.refuse(file, at, "has an instruction written as numbers that are worked out, %s", unknownReach)
+		return
+	}
+	for range size {
+		r.raw = append(r.raw, byte(n))
+		n >>= 8
+	}
+}
+
+// flush looks at the bytes gathered.
+func (r *asmReader) flush(file string, at int) {
+	raw := r.raw
+	r.raw = nil
+	if len(raw) > 0 && (r.arch == "arm64" && armLeaves(raw) || r.arch == "amd64" && x86Leaves(raw)) {
+		r.refuse(file, at, "has an instruction written as numbers that may be a call, or one of the system, %s", unknownReach)
+	}
+}
+
+// armLeaves reports whether raw has an instruction of the class of branches,
+// exceptions and the system.
+func armLeaves(raw []byte) bool {
+	for i := 0; i+4 <= len(raw); i += 4 {
+		if raw[i+3]>>2&7 == 5 {
+			return true
+		}
+	}
+	return len(raw)%4 != 0
+}
+
+// x86Leaves reports whether raw may hold, at any place, an instruction that
+// calls, or that leaving names.
+func x86Leaves(raw []byte) bool {
+	for i, b := range raw {
+		next := byte(0)
+		if i+1 < len(raw) {
+			next = raw[i+1]
+		}
+		switch b {
+		case 0x0F:
+			switch next {
+			case 0x01, 0x05, 0x07, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35:
+				return true
+			case 0xC7:
+				if i+2 < len(raw) && raw[i+2]>>3&7 >= 6 {
+					return true
+				}
+			}
+		case 0xCD, 0xE8, 0xE9:
+			return true
+		case 0xFF:
+			if reg := next >> 3 & 7; reg >= 2 && reg <= 5 {
+				return true
+			}
+		}
+	}
+	return false
+}

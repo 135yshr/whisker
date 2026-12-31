@@ -40,6 +40,9 @@ type Package struct {
 	// Std says that the package is of the standard library, and Cgo that some
 	// of Files import C.
 	Std, Cgo bool
+	// Assembly and Headers are the names of the assembly files the build
+	// assembles, and of the C headers beside them.
+	Assembly, Headers []string
 	// GoVersion is the version of Go the package's module says it is written
 	// in, as "1.21", and "" where it says none.
 	GoVersion string
@@ -103,6 +106,10 @@ type Analyzer struct {
 	judged map[string]result
 	// roots are what Reach found of the packages it was asked about.
 	roots map[*pkg]*within
+	// tied says that a package read has a linkname, for which loose, whose
+	// tying is set, is asked instead (see wide).
+	tied, tying bool
+	loose       *Analyzer
 }
 
 type result struct {
@@ -142,7 +149,13 @@ type pkg struct {
 	typed *typesWritten
 	// changed is what changedBy answered of each variable.
 	changed map[*types.Var]*Effect
-	err     error
+	// tied is its first linkname, and links what each that names another
+	// ties to.
+	tied  *Effect
+	links map[types.Object]string
+	// asm is what assembly answered.
+	asm *assembly
+	err error
 }
 
 func (p *pkg) at(pos token.Pos) string {
@@ -241,7 +254,8 @@ func (a *Analyzer) read(p *pkg) error {
 	p.decls, p.values = map[*types.Func]*ast.FuncDecl{}, map[*types.Var]*ast.ValueSpec{}
 	p.written, p.byInit = map[*types.Var]*Effect{}, map[*types.Var]bool{}
 	for _, f := range p.files {
-		if at, ok := linked(f); ok {
+		if at, ok := linked(f); ok && !a.tying {
+			a.tied = true
 			return fmt.Errorf("%s: a //go:linkname ties it to code that is not read", p.at(at))
 		}
 		// Which variable a directive is of may be some lines below it.
@@ -278,6 +292,9 @@ func (a *Analyzer) read(p *pkg) error {
 				}
 			}
 		}
+	}
+	if a.tying {
+		return p.ties()
 	}
 	return nil
 }

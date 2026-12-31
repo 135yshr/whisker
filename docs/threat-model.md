@@ -141,8 +141,8 @@ it, not that it is what was wanted.
   called, a call through an interface as one of every type of the packages
   linked that fits it and of each type of the standard library a value is used
   of, and what the standard library may call of a value it is given as called.
-  What reaches a file, the network, a process, standard input, `go:linkname`,
-  assembly, C or the end of the program is refused, and so is what is not known: a function of the
+  What reaches a file, the network, a process, standard input, C or the end of
+  the program is refused, and so is what is not known: a function of the
   standard library not on a list, a method not on it of one of its types that
   may be called, a method found by name with `reflect`, and a finalizer. A
   template that runs counts as calling every method. That list is trusted, and
@@ -166,11 +166,26 @@ it, not that it is what was wanted.
   accidents and not against a library that means harm: libraries use it to read
   a text as bytes, or a value as one of another type, and that stays in memory.
   Refused are the ways it would reach further by design: a function read or
-  written through it, `go:linkname`, assembly, C and the calls of package `syscall`. What it
+  written through it, C and the calls of package `syscall`. What it
   breaks is the memory of a program that is thrown away. Such a program may end
   for no reason of the function that was called, so its end on one side alone is
   noted and not counted as a difference. `check`, `verify`, `suggest` and
   `guard` run no function that uses `unsafe`.
+- **Assembly and `go:linkname` in what `compare` runs.** All the assembly of a
+  package is gone over, its macros and headers included, and refused for one
+  instruction that calls the system, reads the clock, a random number or the
+  thread, calls or jumps to what a register or memory holds, or names what is of
+  another package, but for a few functions of the runtime that move, clear and
+  compare memory. An instruction written as numbers is refused where its bytes
+  could be one of those. A function of the package that the assembly names is
+  followed. Only amd64, 386 and arm64 are read. What an instruction does to memory
+  is not looked at, as with `unsafe`, and code that makes up an address to go to
+  by other means than a call or a jump, as by the stack, is not found: this too
+  guards against accidents. A `go:linkname` is followed to a short list of
+  functions of the runtime and `reflect` that stay in memory; any other function
+  or variable tied by one is refused where it is used, and a package that gives
+  its own code to another by one is refused whole. `check`, `verify`, `suggest`
+  and `guard` refuse all of these as before.
 - **A hole in Lean, or in the rules a proof is held to.** Lean is not a sandbox:
   it can run code while it reads a file. The rules refuse the words that do, and
   a test compares them with every keyword of the Lean versions supported. Lean

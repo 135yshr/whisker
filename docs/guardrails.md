@@ -482,7 +482,9 @@ Some of what a function reaches is given to it, or taken from it, by `compare`:
   tells how long it took, in units coarse enough to be the same each time, differs
   where one version is slower.
 
-A function that uses `unsafe` to read or make a value is
+Assembly for amd64, 386 and arm64 is run where nothing in it calls the system or
+other code, and a function tied by `go:linkname` where it is one of the runtime
+known to stay in memory. A function that uses `unsafe` to read or make a value is
 run too (see [what that risks](threat-model.md#what-compare-runs)). Where the
 program then ends in one version alone, that is noted and not counted as a
 difference.

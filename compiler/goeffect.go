@@ -34,7 +34,7 @@ func newEffects(module string, paths []string, target goTarget, lister gopkg.Lis
 				if info.Module == module && module != "" {
 					shown = strings.TrimPrefix(strings.TrimPrefix(path, module), "/")
 				}
-				pkgs[path] = goeffect.Package{Dir: info.Dir, Files: info.GoFiles, Std: info.Module == "", Cgo: info.Cgo, Shown: shown, Err: info.Err, GoVersion: info.GoVersion}
+				pkgs[path] = goeffect.Package{Dir: info.Dir, Files: info.GoFiles, Std: info.Module == "", Cgo: info.Cgo, Assembly: info.Assembly, Headers: info.Headers, Shown: shown, Err: info.Err, GoVersion: info.GoVersion}
 			}
 			return pkgs, nil
 		},

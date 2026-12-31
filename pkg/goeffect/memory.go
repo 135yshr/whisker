@@ -32,8 +32,8 @@ import (
 // Package unsafe can break each of these. What it is used for by libraries that
 // are written in good faith, to read or make a value of memory another way, does
 // not: the types it makes a value of are those the packages write. What would
-// make a function of something else is refused, and so are linkname, assembly and
-// C, which no source here tells of. It is a guard against accidents (see
+// make a function of something else is refused, and so is C, and a linkname or
+// assembly that is not known to stay in memory (see linkname.go, assembly.go). It is a guard against accidents (see
 // docs/threat-model.md).
 
 // Extent is how far what a function does may reach.
@@ -59,6 +59,7 @@ const (
 // Generic alone is not enough to answer NoEffect: other calls the program makes may
 // have changed what it takes to stay as it is.
 func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
+	a = a.wide(root)
 	r, p := a.load(root), a.load(path)
 	for _, x := range []*pkg{r, p} {
 		if x.err != nil {
@@ -78,9 +79,12 @@ func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 	seeded := in.started().varies
 	j, narrow := a.Generic(path, name)
 	if narrow == nil {
-		known := *j
-		known.Seeded = seeded
-		return NoEffect, &known, nil
+		// Generic knows nothing of what is tied.
+		if narrow = in.tie(); narrow == nil {
+			known := *j
+			known.Seeded = seeded
+			return NoEffect, &known, nil
+		}
 	}
 	return MemoryOnly, &Judgment{Strings: sortedKeys(run.strings), Runes: sortedKeys(run.runes), Ints: sortedKeys(run.ints),
 		Unsafe: run.unsafe, Varies: run.varies, Seeded: seeded, Prints: run.prints}, cmp.Or(run.keeps, narrow)
@@ -89,6 +93,7 @@ func (a *Analyzer) Reach(root, path, name string) (Extent, *Judgment, *Effect) {
 // StartReach is Reach of what the package path does when a program that links it
 // and the package root starts, root being the one that imports it.
 func (a *Analyzer) StartReach(root, path string) *Effect {
+	a = a.wide(root)
 	r, p := a.load(root), a.load(path)
 	for _, x := range []*pkg{r, p} {
 		if x.err != nil {
@@ -532,7 +537,7 @@ func (in *within) ofFunc(fn *types.Func) *facts {
 	case d == nil:
 		return refuse(p.at(fn.Pos()), "%s has no body that is read", fn.Name())
 	case d.Body == nil:
-		return refuse(p.at(fn.Pos()), "%s is not written in Go", fn.Name())
+		return in.noBody(p, fn, d)
 	}
 	return in.of(p, d, false)
 }
@@ -792,6 +797,9 @@ func (s *scan) ident(id *ast.Ident) {
 		switch {
 		case !isPackageVar(obj):
 		case !s.in.types.isStd(obj.Pkg()):
+			if target, ok := s.in.a.pkgs[obj.Pkg().Path()].links[obj]; ok {
+				s.refuse(id, "uses %s, tied by go:linkname to %s, %s", obj.Name(), target, unknownReach)
+			}
 			s.vars = append(s.vars, obj)
 		case !containedPackages[obj.Pkg().Path()].knows(obj.Name()) && !s.held(id, obj):
 			s.refuse(id, "uses %s.%s, %s", obj.Pkg().Name(), obj.Name(), unknownReach)
