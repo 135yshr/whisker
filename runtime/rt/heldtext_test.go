@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"net/netip"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -321,6 +322,26 @@ func TestTheTextOfAHeldValueTellsAPointerToNilFromNil(t *testing.T) {
 	t.Parallel()
 	var p *int
 	if a, b := text(twice{nil}), text(twice{&p}); a == b {
+		t.Errorf("both read %s", a)
+	}
+}
+
+// Of a number with more words than are read, only those that are read are
+// copied.
+func TestALargeHeldNumberIsNotCopiedWhole(t *testing.T) {
+	one := new(big.Int).Lsh(big.NewInt(1), 16<<23)
+	other := new(big.Int).Lsh(big.NewInt(3), 16<<23-1)
+	long := new(big.Float).SetPrec(16 << 23).SetInt(new(big.Int).Sub(one, big.NewInt(1)))
+	for _, v := range []any{amount{one, 1}, fraction{long}} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		got := text(v)
+		runtime.ReadMemStats(&after)
+		if copied := after.TotalAlloc - before.TotalAlloc; copied > 8<<20 {
+			t.Errorf("%s: %d bytes were taken", got, copied)
+		}
+	}
+	if a, b := text(amount{one, 1}), text(amount{other, 1}); a == b {
 		t.Errorf("both read %s", a)
 	}
 }
