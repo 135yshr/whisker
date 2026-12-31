@@ -553,6 +553,10 @@ methods that take nothing and give something (`after which Len() gives 1`), of
 those whose code is the same in both. A method whose code changed is compared by
 itself, with what it leaves in its receiver.
 
+A run of a whole package is bounded: once 10 minutes have passed (or what
+`-timeout` says), no further function is run, and each one left is told as not
+compared. An interrupt writes what was found before it.
+
 How much state is reached by earlier calls is limited. Each function starts in a
 program that has called nothing and is called there with its inputs one after
 another, so what a package keeps in a variable builds up over them; a receiver
