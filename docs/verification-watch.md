@@ -37,9 +37,11 @@ watch by hand on the branch.
   Without Lean, `-prove=false` keeps the answers of `prove` as they are.
 - **`whisker` became slower for a good reason:** put a newer commit of `main` in
   `testdata/verifywatch/reference`.
-- **A slow test became slower for a good reason:** take the `took` lines of the
-  `tests` job's log into `testdata/verifywatch/tests.txt`, without the word
-  `took`.
+- **A slow test became slower for a good reason:** put in
+  `testdata/verifywatch/tests.txt` the median of the `took` lines of the `tests`
+  job's log of several runs, without the word `took`. One runner can be twice as
+  fast as another, so the times of a single run, or of a fast runner, set a
+  limit that a slow one goes over.
 - **A new slow test:** the log does not name it. Download the `go-test-report`
   artifact and run
   `go run ./scripts/verifywatch tests -update -report report.json`, which times
