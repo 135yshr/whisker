@@ -82,6 +82,10 @@ async function main() {
     page.on('response', (response) => {
       if (response.status() >= 400 && response.request().resourceType() === 'stylesheet') missing.push(response.url());
     });
+    // A stylesheet from elsewhere is aborted, so it gets no response.
+    page.on('requestfailed', (request) => {
+      if (request.resourceType() === 'stylesheet') missing.push(request.url());
+    });
     for (const name of all) {
       missing = [];
       await page.goto(base + name, { waitUntil: 'load' });
