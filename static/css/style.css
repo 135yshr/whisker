@@ -1091,6 +1091,16 @@ pre code {
     flex-direction: column;
   }
 
+  /* A wide system font must still fit a 320px screen. */
+  .nav-container {
+    gap: 1rem;
+  }
+
+  .footer-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 2rem 1.5rem;
+  }
+
   .example-tabs {
     flex-wrap: wrap;
   }
