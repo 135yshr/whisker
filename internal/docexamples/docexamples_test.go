@@ -61,6 +61,7 @@ var pages = []string{
 	"docs/proving-loops.md",
 	"content/learn/getting-started.md",
 	"content/learn/tour.md",
+	"content/learn/tools.md",
 }
 
 func firstLine(s string) string {
@@ -104,20 +105,27 @@ func TestExamplesParse(t *testing.T) {
 
 // Each example a newcomer is led through is a whole program, and compiles. One
 // that declares a test, or names itself one on its first
-// line, is a test file.
+// line, is a test file. One whose first line says it is "beside" a file is
+// compiled with the block before it, which holds that file.
 func TestLearningExamplesCompile(t *testing.T) {
 	t.Parallel()
-	for _, page := range []string{"README.md", "content/learn/getting-started.md", "content/learn/tour.md"} {
+	for _, page := range []string{"README.md", "content/learn/getting-started.md", "content/learn/tour.md", "content/learn/tools.md"} {
+		before := ""
 		for _, b := range blocks(t, filepath.Join("..", "..", page)) {
+			first, _, _ := strings.Cut(b.source, "\n")
+			source := b.source
+			if strings.Contains(first, "_test.wsk, beside ") {
+				source = before + "\n" + source
+			}
+			before = b.source
 			t.Run(fmt.Sprintf("%s:%d", page, b.line), func(t *testing.T) {
 				t.Parallel()
 				c := compiler.New(slog.New(slog.DiscardHandler))
 				var err error
-				first, _, _ := strings.Cut(b.source, "\n")
 				if strings.Contains(b.source, "test(\"") || strings.HasSuffix(first, "_test.wsk") {
-					_, err = c.CompileTestToGo(b.source, "main_test.wsk")
+					_, err = c.CompileTestToGo(source, "main_test.wsk")
 				} else {
-					_, err = c.CompileToGo(b.source, "main.wsk")
+					_, err = c.CompileToGo(source, "main.wsk")
 				}
 				if err != nil {
 					t.Error(err)
