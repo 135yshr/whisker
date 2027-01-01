@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/diag"
@@ -79,12 +78,21 @@ func Main(b BuildInfo) {
 
 	switch args[0] {
 	case "help":
-		if len(args) >= 2 {
-			printSubcommandHelp(args[1])
-		} else {
+		topic, err := helpTopic(args[1:])
+		if err != nil {
+			report(errOut, err)
+			os.Exit(1)
+		}
+		if topic == "" {
 			printUsage()
+		} else {
+			printSubcommandHelp(topic)
 		}
 	case "version":
+		if len(args) > 1 {
+			fmt.Fprintf(errOut, "error: version takes no argument, got %q\n", args[1])
+			os.Exit(1)
+		}
 		built, _ := debug.ReadBuildInfo()
 		v := described(BuildInfo{Version: version, Commit: commit, Date: date}, built)
 		fmt.Printf("%s version %s (commit: %s, built: %s)\n", dialect.Whisker.Name, v.Version, v.Commit, v.Date)
@@ -93,32 +101,34 @@ func Main(b BuildInfo) {
 			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
 			os.Exit(1)
 		}
-		runProgram(c, args[1])
-	case "build":
-		if len(args) < 2 {
-			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
+		if strings.HasPrefix(args[1], "-") {
+			fmt.Fprintf(errOut, "error: Unknown flag for run: %s\n", args[1])
 			os.Exit(1)
 		}
-		output := ""
-		if len(args) >= 4 && args[2] == "-o" {
-			output = args[3]
+		runProgram(c, args[1])
+	case "build":
+		file, output, err := parseBuildArgs(args[1:])
+		if err != nil {
+			report(errOut, err)
+			os.Exit(1)
 		}
-		if err := c.Build(args[1], output); err != nil {
+		if err := c.Build(file, output); err != nil {
 			report(errOut, err)
 			os.Exit(1)
 		}
 		fmt.Fprintln(outOut, "Build complete!")
 	case "transpile":
-		if len(args) < 2 {
-			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
-			os.Exit(1)
-		}
-		source, err := os.ReadFile(args[1])
+		file, err := parseFileArg("transpile", args[1:])
 		if err != nil {
-			cannotRead(errOut, args[1], err)
+			report(errOut, err)
 			os.Exit(1)
 		}
-		code, err := c.CompileToGo(string(source), args[1])
+		source, err := os.ReadFile(file)
+		if err != nil {
+			cannotRead(errOut, file, err)
+			os.Exit(1)
+		}
+		code, err := c.CompileToGo(string(source), file)
 		if err != nil {
 			report(errOut, err)
 			os.Exit(1)
@@ -202,83 +212,25 @@ func splitAtRunTarget(args []string) (ours, theirs []string) {
 }
 
 func runTestCommand(c *compiler.Compiler, args []string) {
-	var files []string
-	fuzz := false
-	fuzzTime := ""
-	mutate := false
-	cover := false
-	coverProfile := ""
-	propSeed, propCount := "", ""
-	seedGiven, countGiven := false, false
-
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "-seed" || args[i] == "-prop-count":
-			if i+1 >= len(args) {
-				fmt.Fprintf(errOut, "error: %s needs a value\n", args[i])
-				os.Exit(1)
-			}
-			i++
-			if args[i-1] == "-seed" {
-				propSeed, seedGiven = args[i], true
-			} else {
-				propCount, countGiven = args[i], true
-			}
-		case strings.HasPrefix(args[i], "-seed="):
-			propSeed, seedGiven = strings.TrimPrefix(args[i], "-seed="), true
-		case strings.HasPrefix(args[i], "-prop-count="):
-			propCount, countGiven = strings.TrimPrefix(args[i], "-prop-count="), true
-		case args[i] == "-fuzz":
-			fuzz = true
-		case args[i] == "-fuzztime":
-			if i+1 < len(args) {
-				i++
-				fuzzTime = args[i]
-			}
-		case args[i] == "-mutate":
-			mutate = true
-		case args[i] == "-cover":
-			cover = true
-		case strings.HasPrefix(args[i], "-coverprofile="):
-			coverProfile = strings.TrimPrefix(args[i], "-coverprofile=")
-			cover = true
-		case args[i] == "-coverprofile":
-			if i+1 < len(args) {
-				i++
-				coverProfile = args[i]
-				cover = true
-			}
-		default:
-			if args[i] != "" && args[i][0] != '-' {
-				files = append(files, args[i])
-			}
-		}
+	parsed, err := parseTestArgs(args)
+	if err != nil {
+		report(errOut, err)
+		os.Exit(1)
 	}
-
-	if cover {
+	files, coverProfile := parsed.files, parsed.coverProfile
+	if parsed.cover {
 		c.EnableCoverage(coverProfile)
 	}
-
-	if countGiven {
-		n, err := strconv.Atoi(propCount)
-		if err != nil || n < 1 {
-			fmt.Fprintf(errOut, "error: -prop-count must be 1 or more, got %q\n", propCount)
-			os.Exit(1)
-		}
-		c.SetPropCount(n)
+	if parsed.count != nil {
+		c.SetPropCount(*parsed.count)
 	}
-	if seedGiven {
-		n, err := strconv.ParseUint(propSeed, 10, 64)
-		if err != nil {
-			fmt.Fprintf(errOut, "error: -seed must be a non-negative whole number, got %q\n", propSeed)
-			os.Exit(1)
-		}
-		c.SetPropSeed(n)
+	if parsed.seed != nil {
+		c.SetPropSeed(*parsed.seed)
 	}
 
 	var modules moduleNotes
 	c.OnGoModules(func(read []compiler.GoModule) { modules.say(errOut, read) })
-	if fuzz {
+	if parsed.fuzz {
 		if len(files) == 0 {
 			var err error
 			files, err = discoverFuzzFiles(".")
@@ -300,7 +252,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 		for _, f := range files {
 			fmt.Fprintf(os.Stdout, "=== Fuzzing %s ===\n", f)
-			if err := c.RunFuzz(f, fuzzTime); err != nil {
+			if err := c.RunFuzz(f, parsed.fuzzTime); err != nil {
 				report(errOut, err)
 				os.Exit(1)
 			}
@@ -308,7 +260,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		return
 	}
 
-	if mutate {
+	if parsed.mutate {
 		runMutateCommand(c, files)
 		return
 	}

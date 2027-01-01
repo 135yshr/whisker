@@ -36,32 +36,18 @@ type suggestArgs struct {
 
 func parseSuggestArgs(args []string) (suggestArgs, error) {
 	out := suggestArgs{}
-	value := func(i *int, name string) (string, bool, error) {
-		a := args[*i]
-		if v, ok := strings.CutPrefix(a, name+"="); ok {
-			return v, true, nil
-		}
-		if a != name {
-			return "", false, nil
-		}
-		if *i+1 >= len(args) {
-			return "", false, fmt.Errorf("error: %s needs a value", name)
-		}
-		*i++
-		return args[*i], true, nil
-	}
 	for i := 0; i < len(args); i++ {
 		if args[i] == "-code" {
 			out.code = true
 			continue
 		}
-		if v, ok, err := value(&i, "-write"); err != nil {
+		if v, ok, err := flagValue(args, &i, "-write"); err != nil {
 			return out, err
 		} else if ok {
 			out.write = v
 			continue
 		}
-		if v, ok, err := value(&i, "-seed"); err != nil {
+		if v, ok, err := flagValue(args, &i, "-seed"); err != nil {
 			return out, err
 		} else if ok {
 			n, err := strconv.ParseUint(v, 10, 64)
@@ -71,7 +57,7 @@ func parseSuggestArgs(args []string) (suggestArgs, error) {
 			out.seed = &n
 			continue
 		}
-		if v, ok, err := value(&i, "-prop-count"); err != nil {
+		if v, ok, err := flagValue(args, &i, "-prop-count"); err != nil {
 			return out, err
 		} else if ok {
 			n, err := strconv.Atoi(v)
