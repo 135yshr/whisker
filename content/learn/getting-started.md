@@ -21,6 +21,8 @@ With Go:
 go install github.com/135yshr/whisker/cmd/whisker@latest
 ```
 
+Or download an archive from the [releases page](https://github.com/135yshr/whisker/releases/latest), unpack it and put `whisker` on your `PATH`. There is one for Linux and macOS (`amd64` and `arm64`, `.tar.gz`) and one for Windows (`amd64`, `.zip`), with a file of checksums beside them. Go is still needed, as above.
+
 Check the install with:
 
 ```sh
@@ -118,6 +120,8 @@ fn propUpperIsIdempotent(s String) {
 whisker fmt -w hello.wsk
 whisker lint ./...
 ```
+
+[Tools](/learn/tools/) lists what `whisker lint` warns about, and covers mutation testing, coverage, editor colors and calling Whisker from Go.
 
 ## Next steps
 

@@ -332,6 +332,18 @@ written without parentheses, and calling one is a compile error.
 | `decodeFail(msg)` | `String -> Decoder[T]` | always fail, with `msg` and the place |
 | `decodeOneOf(ds)` | `List[Decoder[T]] -> Decoder[T]` | the first decoder that reads; when none does, every failure, in order |
 
+`decodeSucceed` and `decodeFail` are for `decodeAndThen`, to choose what comes
+after a value has been read, such as a version number that is not known:
+
+```whisker
+fn versionName(n Int) Decoder[String] {
+  if n == 1 { decodeSucceed("v1") } else { decodeFail("unknown version " + toString(n)) }
+}
+
+version := decodeAndThen(versionName, asInt)
+print(decodeSucceed(7) |> decode("anything"))
+```
+
 When `decodeOneOf` finds no decoder to read a value, its message lists each
 failure: `none of 2 decoders matched: (1) at .id: expected Int, found String;
 (2) at .id: expected String, found Float`. An empty list gives `none of 0
