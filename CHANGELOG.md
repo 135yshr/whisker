@@ -1,3 +1,8 @@
+# [v0.158.9](https://github.com/135yshr/whisker/compare/v0.158.8...v0.158.9) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`9b619ae`](https://github.com/135yshr/whisker/commit/9b619ae)  fix: guard reports a Go type that changes under an unchanged contract (#380) (Issues: [`#380`](https://github.com/135yshr/whisker/issues/380) [`#354`](https://github.com/135yshr/whisker/issues/354))
+
 # [v0.158.8](https://github.com/135yshr/whisker/compare/v0.158.7...v0.158.8) (2027-01-01)
 
 ## 🐛 Bug Fixes
