@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -36,6 +38,26 @@ func TestACallThatAsksForTooMuchEndsTheProgram(t *testing.T) {
 		if ended := exit != nil && exit.ExitCode() == rttesting.MemoryStatus; ended != ends || err != nil && !ended {
 			t.Errorf("%q: %v: %s", calls, err, out)
 		}
+	}
+}
+
+// A block of a size no machine has ends the program soon, where the system gives
+// the room for it, and where it refuses it: no clock has to end the call.
+func TestACallThatAsksForMoreThanThereIsEndsSoon(t *testing.T) {
+	const inner = "WHISKER_TEST_BLOCK"
+	if os.Getenv(inner) != "" {
+		Serve(nil, Own{}, map[string]Target{"F": {Fn: func(n int) int { return len(make([]byte, 1<<46*n)) }, Operands: []Operand{{}}}})
+		os.Exit(0)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	run := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestACallThatAsksForMoreThanThereIsEndsSoon$")
+	run.Env = append(os.Environ(), inner+"=1", rttesting.EnvTrialMemory+"=1024")
+	run.Stdin = strings.NewReader(mark + "\nF\t1\n")
+	said, err := run.CombinedOutput()
+	exit, _ := errors.AsType[*exec.ExitError](err)
+	if exit == nil || exit.ExitCode() != rttesting.MemoryStatus && !strings.Contains(string(said), "out of memory") {
+		t.Errorf("%v: %.300s", err, said)
 	}
 }
 

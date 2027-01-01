@@ -49,7 +49,7 @@ func newMeter() *meter {
 		// Seen while the call runs, since what it holds then is what the
 		// machine has to have.
 		for range time.Tick(5 * time.Millisecond) {
-			if asked, held := inUse(); asked > m.until.Load() || held > m.most+beside {
+			if m.passed(inUse()) {
 				os.Exit(rttesting.MemoryStatus)
 			}
 		}
@@ -57,17 +57,29 @@ func newMeter() *meter {
 	return m
 }
 
-// inUse is what the program asked for since it started, or a little less, and what
-// it holds.
-func inUse() (asked, held uint64) {
-	s := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/memory/classes/heap/objects:bytes"}}
+// usage is what the program asked for since it started, or a little less, what it
+// holds, and what it was given by the system and holds nothing in.
+type usage struct{ asked, held, spare uint64 }
+
+func inUse() usage {
+	s := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"}, {Name: "/memory/classes/heap/free:bytes"}}
 	metrics.Read(s)
-	return s[0].Value.Uint64(), s[1].Value.Uint64()
+	return usage{s[0].Value.Uint64(), s[1].Value.Uint64(), s[2].Value.Uint64() + s[3].Value.Uint64()}
+}
+
+// passed reports whether the program is to end. One block of a size that no
+// machine has is counted as asked for only once it is made, which takes longer
+// than a call may where the system gives the room for it, as macOS does, and is
+// refused at once where it does not: what the heap has room for tells it before.
+func (m *meter) passed(u usage) bool {
+	return u.asked > m.until.Load() || u.held > m.most+beside ||
+		u.spare > 4*(m.most+beside) // more than is left of all it may have held
 }
 
 // start has the count start for a call.
 func (m *meter) start() {
-	if _, held := inUse(); held > littering {
+	if inUse().held > littering {
 		runtime.GC()
 	}
 	m.from = asked()
