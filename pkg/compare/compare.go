@@ -210,9 +210,13 @@ var timeStep = 1100 * time.Millisecond
 // sort of thing it gives where they differ.
 type kindKey struct{ older, newer, shape string }
 
+// leaves starts the shape of a difference in what a call leaves of what it was
+// given alone.
+const leaves = "left "
+
 // shapeOf is the sort of the difference between a and b.
 func shapeOf(a, b observe.Obs) string {
-	if a.Kind != observe.OK || b.Kind != observe.OK {
+	if a.Kind != b.Kind || a.Kind != observe.OK && a.Kind != observe.Failed {
 		return ""
 	}
 	sort := func(n observe.Node) string {
@@ -232,12 +236,12 @@ func shapeOf(a, b observe.Obs) string {
 		}
 		return "number"
 	}
-	for _, both := range [][2][]observe.Node{{a.Values, b.Values}, {a.After, b.After}} {
+	for n, both := range [][2][]observe.Node{{a.Values, b.Values}, {a.After, b.After}} {
 		for i := range min(len(both[0]), len(both[1])) {
-			n := &nodes{}
-			n.compare(both[0][i], both[1][i])
-			if n.differ {
-				return strconv.Itoa(i) + " " + sort(both[0][i]) + " " + sort(both[1][i])
+			at := &nodes{}
+			at.compare(both[0][i], both[1][i])
+			if at.differ {
+				return []string{"", leaves}[n] + strconv.Itoa(i) + " " + sort(both[0][i]) + " " + sort(both[1][i])
 			}
 		}
 	}
@@ -695,10 +699,14 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 	for k := range kinds {
 		keys = append(keys, k)
 	}
-	// Results that differ come first, then the commonest ways.
+	// Results that differ come first, then the commonest ways, and last what
+	// differs only in what it was given, which one change may do to every call.
 	slices.SortFunc(keys, func(x, y kindKey) int {
 		values := func(k kindKey) int {
-			if k.older == observe.OK && k.newer == observe.OK {
+			switch {
+			case strings.HasPrefix(k.shape, leaves):
+				return 2
+			case k.older == observe.OK && k.newer == observe.OK:
 				return 0
 			}
 			return 1

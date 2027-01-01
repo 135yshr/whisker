@@ -569,7 +569,8 @@ call, one that returned an error as well, and what is left in it is compared too
 A method that differs only in that its receiver cannot be made in one version is
 told under the function that makes it. `-show 3` shows up to 3 inputs for each
 way of differing; kinds are told apart also by the shape of the input and of the
-result, so that the ones shown first differ from one another.
+result, so that the ones shown first differ from one another. Where only what a
+call leaves in what it was given differs, that is shown last.
 
 A method of a pointer may be called after up to 3 calls of other methods of its
 receiver that change it, the same calls in both versions and only of methods

@@ -114,3 +114,24 @@ func TestADifferenceThatIsNotSeenEachTimeIsNotCounted(t *testing.T) {
 		t.Errorf("%d of %d differ, %d undecided, where the kind shown has %d", got.Differing, got.Compared, got.Undecided, got.Kinds[0].Count)
 	}
 }
+
+// What a call gives is shown before what it only leaves in what it was given,
+// though that differs more often, and where both give an error too.
+func TestWhatIsGivenIsShownBeforeWhatIsLeft(t *testing.T) {
+	sides := func(given, left string) side {
+		return func(tokens []string) observe.Obs {
+			o := gives(scalar("1"))
+			if strings.Contains(tokens[0], "a") {
+				o.Kind, o.Text = observe.Failed, "no"
+			} else if strings.Contains(tokens[0], " ") {
+				o.Values[0].Value = given
+			}
+			o.After = []observe.Node{scalar(left)}
+			return o
+		}
+	}
+	got := Run(textFunc(), sides("1", `"x"`), sides("3", `"y"`), opt)
+	if len(got.Kinds) != 3 || got.Kinds[0].NewGave != `3, leaving what it was given as "y"` || got.Kinds[1].Old != observe.Failed || got.Kinds[2].Count < got.Kinds[0].Count {
+		t.Errorf("%+v", got.Kinds)
+	}
+}
