@@ -1,13 +1,13 @@
 package leantest
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
@@ -29,9 +29,7 @@ func TestALeanTheLibraryIsNotBuiltWithIsNoLeanToTheTests(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "lean"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exectest.Write(t, filepath.Join(dir, "lean"), script)
 			t.Setenv("PATH", dir)
 			t.Cleanup(func() { unusable = nil })
 			lib, cleanup, err := Library()
@@ -62,9 +60,7 @@ func TestALeanThatIsRequiredIsAnErrorWhenItIsMissingOrUnusable(t *testing.T) {
 		t.Errorf("not required, missing: answered %q, %v", lib, err)
 	}
 	bin := filepath.Join(t.TempDir(), "lean")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, Release)'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, bin, "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, Release)'\n")
 	t.Cleanup(func() { unusable = nil })
 	found := func(string) (string, error) { return bin, nil }
 	if _, _, err := library(true, found); err == nil || !strings.Contains(err.Error(), "4.36.0") {

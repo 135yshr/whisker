@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -9,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -16,14 +16,12 @@ import (
 // A comparison program that does not answer in time is stopped, and the
 // comparison is an error, which leaves the proof undecided.
 func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	// Not parallel: it waits on solvers against a limit of time.
 	if runtime.GOOS == "windows" {
 		t.Skip("the program that does not answer is a shell script")
 	}
 	bin := filepath.Join(t.TempDir(), "compare")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, bin, "#!/bin/sh\nexec sleep 30\n")
 	r := &GoRunner{bins: map[string]string{"example.com/app/calc": bin}, timeout: 200 * time.Millisecond}
 	f := &goreader.Func{Pkg: "example.com/app/calc", Name: "Max", Qualified: "calc.Max"}
 	start := time.Now()

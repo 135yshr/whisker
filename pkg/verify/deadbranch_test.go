@@ -1,11 +1,11 @@
 package verify_test
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -40,9 +40,7 @@ func TestDeadBranchesNotDecided(t *testing.T) {
 	for _, answer := range []string{"unknown", "unknown; echo '(:rlimit 4000000000)'"} {
 		z3 := filepath.Join(t.TempDir(), "z3")
 		script := "#!/bin/sh\ncat >/dev/null\necho " + answer + "\n"
-		if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exectest.Write(t, z3, script)
 		dead, err := v.DeadBranches(z3, verify.Limit{}, true)
 		if err != nil || len(dead) != 0 {
 			t.Errorf("%s: got %v, %v, want no dead branch", answer, dead, err)
@@ -53,9 +51,7 @@ func TestDeadBranchesNotDecided(t *testing.T) {
 	z3 := filepath.Join(t.TempDir(), "z3")
 	calls := filepath.Join(filepath.Dir(z3), "calls")
 	script := "#!/bin/sh\ncat >/dev/null\necho x >> '" + calls + "'\nif [ $(wc -l < '" + calls + "') -gt 2 ]; then echo 'ASSERTION VIOLATION'; exit 1; fi\necho unsat\n"
-	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, script)
 	if dead, err := v.DeadBranches(z3, verify.Limit{}, true); err != nil || len(dead) != 0 {
 		t.Errorf("a crash at the end: got %v, %v, want no dead branch", dead, err)
 	}

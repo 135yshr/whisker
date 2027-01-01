@@ -98,7 +98,7 @@ fn total(price Int, qty Int) Int
 }
 ```
 
-Write the package, and add the module its code imports, at the same version as your `whisker`. `whisker version` prints it (put `v` in front if it is not there); a `whisker` built with `go install` prints `dev`, so give the version you installed, such as `latest`.
+Write the package, and add the module its code imports, at the same version as your `whisker`. `whisker version` prints it (put `v` in front if it is not there).
 
 ```sh
 whisker export go order.wsk -o internal/order

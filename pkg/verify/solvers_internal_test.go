@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/goreader"
 )
 
@@ -78,9 +79,7 @@ func countingSolver(t *testing.T, body string) (path string, runs func() int) {
 	log := filepath.Join(dir, "runs")
 	path = filepath.Join(dir, "z3")
 	script := "#!/bin/sh\ncat >/dev/null\necho run >> " + log + "\nrun=$(grep -c . " + log + ")\n" + body + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, path, script)
 	return path, func() int {
 		data, _ := os.ReadFile(log)
 		return strings.Count(string(data), "run")
@@ -214,9 +213,7 @@ func standIn(t *testing.T, script string) string {
 		t.Skip("the solver stood in is a shell script")
 	}
 	z3 := filepath.Join(t.TempDir(), "z3")
-	if err := os.WriteFile(z3, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, "#!/bin/sh\n"+script+"\n")
 	return z3
 }
 

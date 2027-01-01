@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
@@ -107,14 +108,12 @@ func countingSolver(t *testing.T, z3 string) (counting, log string) {
 	}
 	dir := t.TempDir()
 	counting, log = filepath.Join(dir, "z3"), filepath.Join(dir, "starts")
-	if err := os.WriteFile(counting, fmt.Appendf(nil, "#!/bin/sh\necho start >>'%s'\nexec '%s' \"$@\"\n", log, z3), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, counting, fmt.Sprintf("#!/bin/sh\necho start >>'%s'\nexec '%s' \"$@\"\n", log, z3))
 	return counting, log
 }
 
 func TestOneSolverEvaluatesManyInputs(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": togetherGo}, "lib.Encode")
 	counting, log := countingSolver(t, z3)
 	if m, err := verify.DiffGo(funcs[0], run, counting, 1, 100); m != nil || err != nil {

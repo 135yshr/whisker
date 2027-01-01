@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // .githooks/pre-push asks for Lean when the push changes what the tests with
@@ -70,7 +72,7 @@ func hookRepo(t *testing.T, goExit string) hook {
 		"go":   "exit " + goExit,
 		"make": `echo "make ran, required=$WHISKER_REQUIRE_LEAN"`,
 	} {
-		writeFile(t, filepath.Join(bin, tool), "#!/bin/sh\n"+script+"\n", 0o755)
+		exectest.Write(t, filepath.Join(bin, tool), "#!/bin/sh\n"+script+"\n")
 	}
 	r := hook{t: t, path: path, dir: t.TempDir(),
 		env: append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "WHISKER_REQUIRE_LEAN=")}

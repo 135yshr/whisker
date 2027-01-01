@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
@@ -27,9 +28,7 @@ func killedOn(t *testing.T, word string) {
 		"script=$(cat; echo .)\nscript=${script%.}\n" +
 		"case \"$script\" in *'" + word + "'*) kill -9 $$ ;; esac\n" +
 		"printf %s \"$script\" | '" + z3 + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "z3"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, filepath.Join(dir, "z3"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -73,9 +72,7 @@ func TestAFunctionInterruptedAtFirstIsAskedAgain(t *testing.T) {
 	}
 	dir := t.TempDir()
 	script := "#!/bin/sh\ncase \"$*\" in *rlimit=1000000\\ *) kill -9 $$ ;; esac\nexec '" + z3 + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "z3"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, filepath.Join(dir, "z3"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	src := "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n"
 	if out, code := verifyFile(t, dialect.Whisker, src, "-steps", "5M"); code != 0 || !strings.Contains(out, "proved: f\n") {
