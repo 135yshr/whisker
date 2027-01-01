@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks that no page of the built site is cut off or scrolls sideways on a
-// phone: every element ends within the screen, unless a box around it scrolls.
+// phone: the page is no wider than the screen, and every element ends within
+// it, unless a box around it scrolls.
 //
 //   hugo && node scripts/check-layout.js
 //
@@ -25,7 +26,9 @@ function pages(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return pages(full);
-    return entry.name === 'index.html' ? ['/' + path.relative(root, dir).split(path.sep).join('/')] : [];
+    if (!entry.name.endsWith('.html')) return [];
+    const name = '/' + path.relative(root, full).split(path.sep).join('/');
+    return [name.replace(/index\.html$/, '')];
   });
 }
 
@@ -40,7 +43,9 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
-// Runs in the page. Returns the elements that reach past the right edge.
+// Runs in the page. Returns what reaches past the right edge: the page itself,
+// as when a long word in plain text sticks out of its box, and the elements,
+// as when a box that hides its overflow cuts them off.
 function tooWide() {
   const width = document.documentElement.clientWidth;
   const scrolls = (e) => {
@@ -49,13 +54,15 @@ function tooWide() {
     }
     return false;
   };
-  return [...document.querySelectorAll('body *')]
+  const pageWidth = document.documentElement.scrollWidth;
+  const found = pageWidth > width ? [`the page is ${pageWidth}px wide`] : [];
+  return found.concat([...document.querySelectorAll('body *')]
     .filter((e) => {
       const box = e.getBoundingClientRect();
       return box.width > 0 && box.right > width + 1 && !scrolls(e);
     })
     .slice(0, 5)
-    .map((e) => `${e.tagName.toLowerCase()}.${e.className} ends at ${Math.round(e.getBoundingClientRect().right)}px: ${e.textContent.trim().slice(0, 60)}`);
+    .map((e) => `${e.tagName.toLowerCase()}.${e.className} ends at ${Math.round(e.getBoundingClientRect().right)}px: ${e.textContent.trim().slice(0, 60)}`));
 }
 
 async function main() {
@@ -70,9 +77,16 @@ async function main() {
     // Only the build is checked; nothing is fetched from elsewhere.
     await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
     const page = await context.newPage();
+    // Without its stylesheet a page mostly fits, so a missing one fails.
+    let missing = [];
+    page.on('response', (response) => {
+      if (response.status() >= 400 && response.request().resourceType() === 'stylesheet') missing.push(response.url());
+    });
     for (const name of all) {
-      await page.goto(base + (name === '/' ? '/' : name + '/'), { waitUntil: 'load' });
-      const found = await page.evaluate(tooWide);
+      missing = [];
+      await page.goto(base + name, { waitUntil: 'load' });
+      if ((await page.evaluate(() => document.styleSheets.length)) === 0) missing.push('no stylesheet');
+      const found = missing.map((url) => `stylesheet not loaded: ${url}`).concat(await page.evaluate(tooWide));
       if (found.length > 0) {
         failed++;
         console.error(`${name} at ${width}px:\n  ${found.join('\n  ')}`);
@@ -82,7 +96,7 @@ async function main() {
   }
   await browser.close();
   server.close();
-  console.log(`checked ${all.length} pages at ${widths.join(' and ')}px: ${failed} too wide`);
+  console.log(`checked ${all.length} pages at ${widths.join(' and ')}px: ${failed} failed`);
   process.exitCode = failed > 0 ? 1 : 0;
 }
 
