@@ -83,7 +83,7 @@ func Keys(n int8) string {
 	return strings.Join(keys, "")
 }
 
-var order = strings.Split(Keys(0), "")
+var order = []string{Keys(0), Keys(0), Keys(0), Keys(0), Keys(0), Keys(0), Keys(0), Keys(0)}
 
 // First gives the same as long as one program runs.
 func First(n int8) string { return strings.Join(order, "") }
