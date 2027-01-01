@@ -510,6 +510,64 @@ func TestGuardWritesNoGoModThroughALinkOfTheRevision(t *testing.T) {
 	}
 }
 
+// pinnedFrom is what reading the old side of a program that imports a pinned
+// module says, where dir's revision had no go.mod and now has one with mod.
+func pinnedFrom(t *testing.T, dir, mod string) error {
+	t.Helper()
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{"example.com/app/sub@v1.0.0": {
+		"go.mod": "module example.com/app/sub\n\ngo 1.21\n\nrequire example.com/out v1.0.0\n",
+		"s.go":   "package sub\n\nimport \"example.com/out\"\n\nfunc One() int { return out.One() }\n",
+	}, "example.com/out@v1.0.0": {
+		"go.mod": "module example.com/out\n\ngo 1.21\n",
+		"o.go":   "package out\n\nfunc One() int { return 1 }\n",
+	}}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n"+mod)
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { g.release() }()
+	_, err = g.lendGoMod("main.wsk", filepath.Join(dir, "main.wsk"), []string{"example.com/app/calc", "example.com/app/sub@v1.0.0"})
+	return err
+}
+
+// What is fetched for a go.mod lent is not written to a go.sum that the
+// revision holds as a symbolic link: it may lead out of the tree.
+func TestGuardWritesNoGoSumThroughALinkOfTheRevision(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	outside := t.TempDir()
+	writeGuardFile(t, outside, "sums", "")
+	dir := guardRepo(t, map[string]string{"calc/c.go": "package calc\n"})
+	if err := os.Symlink(filepath.Join(outside, "sums"), filepath.Join(dir, "go.sum")); err != nil {
+		t.Skip("no symbolic link: ", err)
+	}
+	gitRun(t, dir, "add", "go.sum")
+	gitRun(t, dir, "commit", "-q", "-m", "a link")
+	err := pinnedFrom(t, dir, "\nrequire example.com/app/sub v1.0.0\n")
+	if err == nil || !strings.Contains(err.Error(), "go.sum is a symbolic link") {
+		t.Errorf("error %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "sums")); err != nil || len(got) > 0 {
+		t.Errorf("written outside the tree: %q, %v", got, err)
+	}
+}
+
+// A replace by a directory outside the repository is found while the version of
+// a pinned module is asked for, not only after.
+func TestGuardFetchesAPinnedModuleBesideAReplaceOutside(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	dir := guardRepo(t, map[string]string{"calc/c.go": "package calc\n"})
+	out := filepath.Join(filepath.Dir(dir), "out")
+	writeGuardFile(t, out, "go.mod", "module example.com/out\n\ngo 1.21\n")
+	writeGuardFile(t, out, "o.go", "package out\n\nfunc One() int { return 2 }\n")
+	if err := pinnedFrom(t, dir, "\nrequire example.com/app/sub v1.0.0\n\nreplace example.com/out => ../out\n"); err != nil {
+		t.Error(err)
+	}
+}
+
 // A module below the go.mod's own, required by it, is not the copy: a revision
 // that had no go.mod read its latest version, and still does, with a go.mod
 // lent for the copy or without.

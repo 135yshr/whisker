@@ -434,6 +434,11 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		return "", fmt.Errorf("cannot write the go.mod of %s at %s: %v", now.Module.Path, g.since, err)
 	}
 	to := filepath.Join(lent, at, "go.mod")
+	// What the go command fetches it writes to go.sum, through a symbolic link
+	// too, which may lead out of the tree.
+	if info, err := os.Lstat(filepath.Join(lent, at, "go.sum")); err == nil && !info.Mode().IsRegular() {
+		return "", fmt.Errorf("cannot write the go.sum of %s at %s: go.sum is a symbolic link in the revision", now.Module.Path, g.since)
+	}
 	var edits []string
 	if now.Go != "" {
 		edits = append(edits, "-go="+now.Go)
@@ -458,6 +463,11 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		return nil
 	}
 	if err := edit(edits); err != nil {
+		return "", err
+	}
+	// Before the go command reads the go.mod: it finds no directory of a
+	// replace that is not there.
+	if err := g.keepOutsideReplaces(lent); err != nil {
 		return "", err
 	}
 	// ask runs the go command in the directory of the go.mod lent.
@@ -502,9 +512,6 @@ func (g *goSince) lendGoMod(rel, path string, imports []string) (string, error) 
 		requires = append(requires, "-require="+found)
 	}
 	if err := edit(requires); err != nil {
-		return "", err
-	}
-	if err := g.keepOutsideReplaces(lent); err != nil {
 		return "", err
 	}
 	if g.lent == nil {
