@@ -43,11 +43,12 @@ watch by hand on the branch.
   fast as another, so the times of a single run, or of a fast runner, set a
   limit that a slow one goes over.
 - **A new slow test:** the log does not name it. Download the `go-test-report`
-  artifact and run
-  `go run ./scripts/verifywatch tests -update -report report.json`, which times
-  the slow ones on your machine. Times of another machine than a GitHub runner
-  move the limits. An update never drops a test: take the line of one that was
-  removed out by hand.
+  artifact, run
+  `go run ./scripts/verifywatch tests -update -report report.json` and keep only
+  the new test's line of what it wrote: it times again, on your machine, every
+  test the file names. Times of another machine than a GitHub runner move the
+  limits. An update never drops a test: take the line of one that was removed
+  out by hand.
 
 ## What it does not see
 
