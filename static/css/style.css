@@ -93,6 +93,11 @@ pre {
   overflow-x: auto;
 }
 
+/* A long name or command in running text breaks rather than widen the page. */
+:not(pre) > code {
+  overflow-wrap: break-word;
+}
+
 pre code {
   background: none;
   padding: 0;
@@ -1008,7 +1013,7 @@ pre code {
 /* ── Responsive ── */
 @media (max-width: 900px) {
   .hero-content {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .hero {
@@ -1033,7 +1038,7 @@ pre code {
   }
 
   .doc-container {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar,
@@ -1084,6 +1089,16 @@ pre code {
 
   .hero-actions {
     flex-direction: column;
+  }
+
+  /* A wide system font must still fit a 320px screen. */
+  .nav-container {
+    gap: 1rem;
+  }
+
+  .footer-grid {
+    grid-template-columns: repeat(auto-fit, minmax(max(9rem, 40%), 1fr));
+    gap: 2rem 1.5rem;
   }
 
   .example-tabs {
