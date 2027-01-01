@@ -3,6 +3,8 @@ package compiler
 import (
 	"fmt"
 	gotypes "go/types"
+	"maps"
+	"slices"
 
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -15,8 +17,10 @@ import (
 // added is no change, as a field added to a type of Whisker's is none, and int
 // and int64, and uint and uint64, are the same, as a program reads them.
 // Whatever else differs is one, since whether a promise about the values is
-// weaker for it cannot be told.
-func GoTypeDiff(oldGP, newGP types.GoPackages, path, written string) string {
+// weaker for it cannot be told. With input, a promise is asked of the values
+// of the type, and a method added to an interface is a change too: fewer
+// values are of it.
+func GoTypeDiff(oldGP, newGP types.GoPackages, path, written string, input bool) string {
 	was, ok1 := oldGP.(*goPackages)
 	now, ok2 := newGP.(*goPackages)
 	if !ok1 || !ok2 {
@@ -30,7 +34,7 @@ func GoTypeDiff(oldGP, newGP types.GoPackages, path, written string) string {
 	if b == nil {
 		return "it is no longer there"
 	}
-	c := &goTypeCompare{seen: map[[2]*gotypes.Named]bool{}}
+	c := &goTypeCompare{seen: map[[2]*gotypes.Named]bool{}, input: input}
 	d := c.diff(a, b)
 	if c.in != "" {
 		return c.in + ": " + d
@@ -65,6 +69,8 @@ type goTypeCompare struct {
 	// in is the named type nearest the difference found, "" when it is in
 	// none. Those around it are not said: a type can be many deep.
 	in string
+	// input is GoTypeDiff's.
+	input bool
 }
 
 // diff says the first difference between was and now, "" when there is none.
@@ -144,16 +150,29 @@ func (c *goTypeCompare) diff(was, now gotypes.Type) string {
 }
 
 // structDiff reports a field of was that now is gone, moved before one it came
-// after, or of another type: == compares the fields.
+// after, or of another type: == compares the fields. A field that is not
+// exported is no name a program writes, so one renamed is the same field.
 func (c *goTypeCompare) structDiff(was, now *gotypes.Struct) string {
 	at := map[string]int{}
 	for i := range now.NumFields() {
 		at[now.Field(i).Name()] = i
 	}
-	last := 0
+	had := map[string]bool{}
+	for i := range was.NumFields() {
+		had[was.Field(i).Name()] = true
+	}
+	last := -1
 	for i := range was.NumFields() {
 		f := was.Field(i)
 		j, ok := at[f.Name()]
+		if !ok && !f.Exported() {
+			// The next one there that is new.
+			for k := last + 1; k < now.NumFields() && !ok; k++ {
+				if g := now.Field(k); !g.Exported() && !had[g.Name()] {
+					j, ok = k, true
+				}
+			}
+		}
 		switch {
 		case !ok:
 			return fmt.Sprintf("field %s is removed", f.Name())
@@ -171,7 +190,8 @@ func (c *goTypeCompare) structDiff(was, now *gotypes.Struct) string {
 	return ""
 }
 
-// interfaceDiff reports a method of was that now is gone or of another type.
+// interfaceDiff reports a method of was that now is gone or of another type,
+// and, of an input, one added.
 func (c *goTypeCompare) interfaceDiff(was, now *gotypes.Interface) string {
 	methods := map[string]gotypes.Type{}
 	for i := range now.NumMethods() {
@@ -186,6 +206,10 @@ func (c *goTypeCompare) interfaceDiff(was, now *gotypes.Interface) string {
 		if d := c.diff(m.Type(), after); d != "" {
 			return fmt.Sprintf("method %s: %s", m.Name(), d)
 		}
+		delete(methods, m.Name())
+	}
+	if c.input && len(methods) > 0 {
+		return fmt.Sprintf("method %s is added", slices.Sorted(maps.Keys(methods))[0])
 	}
 	return ""
 }
