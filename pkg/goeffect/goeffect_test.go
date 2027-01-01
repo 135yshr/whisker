@@ -782,8 +782,17 @@ func Own(v Asks) int { return v.Ask() }
 func Send(c chan int) int { return len(c) }
 func Gives(f func() Asks) int { return f().Ask() }
 func Prints[T any](v T) { println(v) }
+type List []List
+type Dict map[string]Dict
+type Link *Link
+type Tree[T any] []Tree[T]
+func Lists(v List) int { return len(v) }
+func Dicts(v Dict) int { return len(v) }
+func Links(v Link) bool { return v == nil }
+func Trees[T any](v Tree[T]) int { return len(v) }
+func Nested(v [][]any) int { return len(v) }
 `})
-	for _, name := range []string{"Last", "Box.Has", "Count", "Kind", "Read"} {
+	for _, name := range []string{"Last", "Box.Has", "Count", "Kind", "Read", "Nested", "Lists", "Dicts", "Links", "Trees"} {
 		if _, effect := a.Generic("m/p", name); effect != nil {
 			t.Errorf("%s: %s", name, effect.Error())
 		}

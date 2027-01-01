@@ -64,6 +64,9 @@ type T struct{ n int }
 func F(t *T) any { v := reflect.ValueOf(t).Elem().Field(0); return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface() }`,
 		"where it is called": `import ("runtime"; "runtime/debug")
 func F() string { _, file, _, _ := runtime.Caller(0); return file + string(debug.Stack()) }`,
+		"a range that gives a field": `type T struct{ N int; V any; M map[string]int }
+var n int
+func F(s []int) int { n++; var t T; for _, t.N = range s {}; for t.N, t.V = range s {}; for _, t.M["x"] = range s {}; return t.N }`,
 		"what runs": `import "runtime"
 func F() int { return runtime.NumGoroutine() + runtime.NumCPU() + runtime.GOMAXPROCS(0) }`,
 		"weak pointers and unique values": `import ("unique"; "weak")

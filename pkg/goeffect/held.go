@@ -114,6 +114,11 @@ func (w *walk) rangeHands(it *item, n *ast.RangeStmt) {
 			w.put(it, lhs.Pos(), v, v.Type())
 		}
 	}
+	w.rangeValues(it, n)
+}
+
+// rangeValues is gives of the keys and the values of a range.
+func (w *walk) rangeValues(it *item, n *ast.RangeStmt) {
 	key, value := rangeGives(typeOf(it.p, n.X))
 	if n.Key != nil {
 		w.gives(it.p, n.Key.Pos(), it.p.info.TypeOf(n.Key), key)

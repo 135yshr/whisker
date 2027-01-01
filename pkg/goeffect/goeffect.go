@@ -591,8 +591,12 @@ func askForNoMethod(params *types.TypeParamList) bool {
 
 // madeHarmless reports whether what a caller of Generic makes for a parameter
 // of the type t has no effect, whatever is done with it. It is so of the
-// slices, arrays, maps and pointers of such a value too.
-func madeHarmless(t types.Type) bool {
+// slices, arrays, maps and pointers of such a value too, and not of a type made
+// of itself: what that holds at last is not told.
+func madeHarmless(t types.Type) bool { return harmless(t, map[string]bool{}) }
+
+// harmless is madeHarmless inside the types seen, by how each is written.
+func harmless(t types.Type, seen map[string]bool) bool {
 	switch n := types.Unalias(t).(type) {
 	case *types.TypeParam:
 		return true
@@ -600,6 +604,11 @@ func madeHarmless(t types.Type) bool {
 		if n.Obj().Pkg() == nil {
 			return true // error
 		}
+		written := types.TypeString(n, nil)
+		if seen[written] {
+			return false
+		}
+		seen[written] = true
 		switch n.Obj().Pkg().Path() + "." + n.Obj().Name() {
 		case "context.Context", "io.Reader", "io.Writer", "io.ByteReader", "io.ByteWriter", "io.RuneReader",
 			"io.RuneScanner", "io.ByteScanner", "io.ReadSeeker", "io.ReaderAt", "io.StringWriter", "fmt.Stringer":
@@ -617,14 +626,14 @@ func madeHarmless(t types.Type) bool {
 		}
 		return true
 	case *types.Slice:
-		return madeHarmless(u.Elem())
+		return harmless(u.Elem(), seen)
 	case *types.Array:
-		return madeHarmless(u.Elem())
+		return harmless(u.Elem(), seen)
 	case *types.Pointer:
-		return madeHarmless(u.Elem())
+		return harmless(u.Elem(), seen)
 	case *types.Map:
 		_, key := u.Key().Underlying().(*types.Basic)
-		return key && madeHarmless(u.Elem())
+		return key && harmless(u.Elem(), seen)
 	}
 	return false
 }

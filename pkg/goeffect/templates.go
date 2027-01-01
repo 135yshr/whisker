@@ -59,6 +59,7 @@ func (s *scan) boxes(node ast.Node) {
 			s.stds = append(s.stds, stdUsed{at: s.p.at(pos), t: t})
 		}
 	}
+	// It has no analyzer: only what tells given is asked of it.
 	w := &walk{given: func(_ *pkg, pos token.Pos, to, from types.Type) {
 		if to != nil && from != nil && types.IsInterface(to) && !types.IsInterface(from) {
 			box(pos, from)
@@ -90,7 +91,7 @@ func (s *scan) boxes(node ast.Node) {
 		case *ast.CompositeLit:
 			w.literalGives(it, x)
 		case *ast.RangeStmt:
-			w.rangeHands(it, x)
+			w.rangeValues(it, x)
 		case *ast.AssignStmt:
 			if len(x.Lhs) > 0 && !slices.ContainsFunc(x.Lhs, func(e ast.Expr) bool { return s.p.info.TypeOf(e) == nil }) {
 				w.givesEach(it, func(i int) types.Type { return s.p.info.TypeOf(x.Lhs[i]) }, x.Rhs)
