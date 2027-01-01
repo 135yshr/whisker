@@ -447,7 +447,7 @@ fn describe(r Result[Int, ParseError]) String {
 }
 ```
 
-**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, error]`: its `Err` holds the Go error, which reads as its text, `err.Error()`, wherever a `String` goes (see [Errors held from Go](#errors-held-from-go)); a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
+**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, error]`: its `Err` holds the Go error, which reads as its text, `err.error()`, wherever a `String` goes (see [Errors held from Go](#errors-held-from-go)); a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
 
 **The `?` forms.** `?` takes the value out of a success and ends the function on a failure (see [Try](#try)). What it may be applied to depends on what the enclosing function returns:
 
@@ -705,8 +705,7 @@ a tab typed as it is and `\t` spell the same key.
 
 `()` is the unit value: what a call with nothing to say answers with (`print`, `each`, a function with no result type, a block that ends in a binding, an `if` without an `else`). It is the only value of the type `Unit`. There is no `nil`: writing it is a compile error that points at `None` (an `Option`, for a missing value) and `()`.
 
-`print(())` prints `()`, and an error prints its message, such as
-`error: division by zero`. A struct prints as `Point{x: 1, y: 2}`, a new type
+`print(())` prints `()`, and an error held from Go prints as its text. A struct prints as `Point{x: 1, y: 2}`, a new type
 as `UserId{value: 42}`, and a variant of a sum type the way it is written,
 `Circle(1.5)`.
 
@@ -1130,8 +1129,8 @@ match found {
 A `{` after `=>` opens a block, unless what follows it is a dict literal: `{}`,
 or a string and a colon, `{ "a": 1 }`. Those two shapes are dicts, so a dict in
 an arm stays possible; a [record update](#record-update) in an arm is written in
-parentheses, `=> ({ u | age: 2 })`. A dict's keys are string literals, here as
-everywhere.
+parentheses, `=> ({ u | age: 2 })`. The keys of a dict literal are string literals,
+here as everywhere.
 
 When a `match` is the last expression of a function body (or of a branch of an
 `if` that is), each arm is in tail position: a call an arm ends in to the
@@ -5336,7 +5335,7 @@ file.
 
 A Go function whose last result is an `error` gives a `Result[T, error]`. Its
 `Err` holds the Go error itself, of the type written `error`, which is read as
-its message, `err.Error()`: it goes wherever a `String` goes, so `"failed: " +
+its message, `err.error()`: it goes wherever a `String` goes, so `"failed: " +
 e`, `print(e)` and a function that takes a `String` all take it as its text.
 What `+` makes of it is a `String`, text with no Go error behind it.
 A sentinel error of your module, `pkg.errX` (see [Sentinel errors and what
@@ -7494,7 +7493,7 @@ There is no built-in type of error. An error is a value of a type the program, o
 
 A type of the program's own is the usual `e`: a type with a variant for each way the call can fail, each carrying what a handler needs to know. A message is a `String`.
 
-What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, error]` whose `Err` is the Go error, read as `err.Error()` (a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
+What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, error]` whose `Err` is the Go error, read as `err.error()` (a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
 
 ### Declaring errors
 
@@ -7591,8 +7590,8 @@ the type is not known until the program runs, the defect above).
 ## Program Structure
 
 A Whisker program is a `.wsk` file, with the files it
-[imports](#importing-another-file), each holding a sequence of top-level
-statements: imports, type declarations, functions, bindings,
+[imports](#importing-another-file), the first of which holds a sequence of top-level
+statements (an imported file only declares): imports, type declarations, functions, bindings,
 expression statements, [models of Go interfaces](#a-model-of-a-go-interface) and
 [invariants of Go loops](#an-invariant-of-a-go-loop), which say something to
 `whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements

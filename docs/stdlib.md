@@ -234,7 +234,7 @@ print(toInt(7u), toInt(18446744073709551615u))   // Some(7) None
 | `assert(cond [, msg])` | Fails unless `cond` holds |
 | `assertEq(got, want [, msg])` | Fails unless `got` and `want` print the same (it compares printed forms, so `assertEq([1], "[1]")` holds) |
 | `assertNot(cond [, msg])` | Fails if `cond` holds |
-| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` runs to the end or fails with an ordinary error |
+| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` returns without breaking a contract, even when what it returns is an `Err` |
 | `seed(values...)` | One entry of a fuzz corpus, or one example of a `prop` function |
 | `test(name, body)` | A test, in a test file (see [Tests as values](#tests-as-values)) |
 | `describe(name, tests)` | A group of tests, in a test file |

@@ -32,7 +32,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 
 | Command | What it checks | Refuses |
 |---|---|---|
-| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved (but for one over [Go that is only run](spec.md#go-that-is-only-run), which is tried on generated inputs and reported as `not proved`); a pure function that calls a value of unknown type or a method of a Go value that is not read |
+| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved (but for one over [Go that is only run](spec.md#go-that-is-only-run) or some [read Go it cannot prove](spec.md#go-that-is-only-run), which is tried on generated inputs and reported as `not proved`); a pure function that calls a value of unknown type or a method of a Go value that is not read |
 | `whisker guard -since <rev> [-steps n] [-timeout d] [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a `requires` added to a function that had a contract, unless z3 proves it asks no more; something a clause uses changed (a function, a binding, a type, a Go function), or the order or types of the parameters it is about (see [What a promise rests on](spec.md#what-a-promise-rests-on)); a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
 | `whisker check [-since <rev>] [-steps n] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
 
@@ -148,12 +148,14 @@ A pure function may call a Go function of the program's own module when Whisker
 reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes or an exported one that holds a slice, a map or a pointer, calls
 outside the module or a dot import, a `strings.Builder` or `bytes.Buffer` used as anything but the function's own, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). A contract over
-such a function is proved. A Go function that is not read, of this module or of
+such a function is proved where verify can (some of what is read is tried on
+generated inputs instead, as the spec says). A Go function that is not read, of this module or of
 any other, may still be called from a pure `fn` when it is shown to [do nothing
 but give a result](spec.md#go-that-is-only-run): its contracts are tried on
 generated inputs and reported as `not proved`, and `check` passes them, counting
 them in its last line. That is a guardrail on the Go too. A change that gives
-such a function a side effect, by assigning a table it looks up for example,
+such a function a side effect, by assigning a table it looks up for example
+(ranging over a map counts as one, since its order differs from run to run),
 makes the Whisker that calls it from a pure `fn` fail to compile, and the error
 shows the Go file, the line and the reason. A change that only makes it
 unreadable, by using floating point for example, turns `proved` into `not
