@@ -22,8 +22,8 @@ import (
 //
 // A type is declared ahead of the definitions when a definition or a theorem
 // written uses it, after the types it holds. A type that contains itself is not
-// written yet, nor one that holds a Float (whose == Lean cannot decide), a
-// Rune or a function: a function that uses one is left out, with a
+// written yet, nor one that holds a Float (whose == Lean cannot decide) or a
+// function: a function that uses one is left out, with a
 // reason that names the type and the field. A type that holds a dict is written
 // (see dict.go), and derives no DecidableEq.
 

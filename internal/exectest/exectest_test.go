@@ -65,6 +65,7 @@ func TestEveryTestWritesItsProgramsWithWrite(t *testing.T) {
 		}
 		checked++
 		script, helped := token.NoPos, false
+		var chmods []token.Pos
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.BasicLit:
@@ -76,6 +77,9 @@ func TestEveryTestWritesItsProgramsWithWrite(t *testing.T) {
 					helped = true
 				}
 			case *ast.CallExpr:
+				if makesExecutable(n) {
+					chmods = append(chmods, n.Pos())
+				}
 				if writesAProgram(n) {
 					t.Errorf("%s: write a program a test runs with exectest.Write", fset.Position(n.Pos()))
 				}
@@ -84,6 +88,13 @@ func TestEveryTestWritesItsProgramsWithWrite(t *testing.T) {
 		})
 		if script.IsValid() && !helped {
 			t.Errorf("%s: this script is not written with exectest.Write", fset.Position(script))
+		}
+		// A script written some other way and then made executable, beside
+		// one that was written with Write.
+		if script.IsValid() {
+			for _, at := range chmods {
+				t.Errorf("%s: write a program a test runs with exectest.Write, not Chmod", fset.Position(at))
+			}
 		}
 		return nil
 	})
@@ -95,13 +106,24 @@ func TestEveryTestWritesItsProgramsWithWrite(t *testing.T) {
 	}
 }
 
+// makesExecutable says whether call is os.Chmod with an executable mode.
+func makesExecutable(call *ast.CallExpr) bool {
+	return hasExecutableMode(call, "Chmod", 2)
+}
+
 // writesAProgram says whether call is os.WriteFile with an executable mode.
 func writesAProgram(call *ast.CallExpr) bool {
+	return hasExecutableMode(call, "WriteFile", 3)
+}
+
+// hasExecutableMode says whether call is to name, with n arguments of which the
+// last is a mode written with an execute bit.
+func hasExecutableMode(call *ast.CallExpr, name string, n int) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "WriteFile" || len(call.Args) != 3 {
+	if !ok || sel.Sel.Name != name || len(call.Args) != n {
 		return false
 	}
-	lit, ok := call.Args[2].(*ast.BasicLit)
+	lit, ok := call.Args[n-1].(*ast.BasicLit)
 	if !ok {
 		return false
 	}
