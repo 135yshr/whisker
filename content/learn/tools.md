@@ -13,7 +13,7 @@ Beyond running, testing and proving a program, the `whisker` command finds weak 
 
 | Rule | Warns about |
 |------|-------------|
-| `unused-var` | a binding that is never used |
+| `unused-var` | a binding that is never used. Parameters, names bound by a pattern, and top-level bindings of a file that only declares things are not reported |
 | `empty-block` | a function or an `if` with an empty body |
 | `unreachable-arm` | a `match` arm that the arms before it already cover |
 | `shadows-builtin` | a binding, a parameter or a function that takes the name of a builtin, or of a constructor the program declares |
@@ -23,7 +23,7 @@ Beyond running, testing and proving a program, the `whisker` command finds weak 
 
 `whisker test -mutate` asks whether the tests would notice a mistake. It changes the code of `foo.wsk` in one place at a time, a *mutant*, and runs the tests of `foo_test.wsk` on each. A test that fails *kills* the mutant; one that all tests pass on *survives*, and shows something no test looks at. Name the two files, or a pattern such as `./...` to find the pairs.
 
-The changes are: `+` and `-` swapped, `*` and `/`, `==` and `!=`, `<` and `<=`, `>` and `>=`, `&&` and `||`; a `-` or `!` removed; `true` and `false` flipped; a number made 0, and 0 made 1; a string made empty, and an empty one not; an `if` condition negated; a function's value replaced with `()`; a pipe step removed; and a list pattern made to match other lengths.
+The changes are: `+` and `-` swapped, `*` and `/`, `==` and `!=`, `<` and `<=`, `>` and `>=`, `&&` and `||`; a `-` or `!` removed; `true` and `false` flipped; an `Int` or `UInt` literal made 0, and 0 made 1 (`Float` literals are left as written); a string made empty, and an empty one not; an `if` condition negated; a function's value replaced with `()`; a pipe step removed; and a list pattern made to match other lengths.
 
 With `price.wsk`:
 
@@ -98,7 +98,7 @@ fn total(price Int, qty Int) Int
 }
 ```
 
-Write the package, and add the module its code imports, at the same version as your `whisker`. `whisker version` prints it; a `whisker` built with `go install` prints `dev`, so give the version you installed, such as `latest`.
+Write the package, and add the module its code imports, at the same version as your `whisker`. `whisker version` prints it (put `v` in front if it is not there); a `whisker` built with `go install` prints `dev`, so give the version you installed, such as `latest`.
 
 ```sh
 whisker export go order.wsk -o internal/order
@@ -121,7 +121,7 @@ func main() {
 }
 ```
 
-An `effect fn` is left out. The [specification](/doc/spec/#a-go-package) and `whisker help export` say how each type crosses to Go.
+An `effect fn` and a generic function are left out. The [specification](/doc/spec/#a-go-package) and `whisker help export` say how each type crosses to Go.
 
 ## Editor support
 

@@ -341,7 +341,9 @@ fn versionName(n Int) Decoder[String] {
 }
 
 version := decodeAndThen(versionName, asInt)
-print(decodeSucceed(7) |> decode("anything"))
+print(decode(version, 1))                   // Ok(v1)
+print(decode(version, 2))                   // Err(at the top: unknown version 2)
+print(decodeSucceed(7) |> decode("anything")) // Ok(7)
 ```
 
 When `decodeOneOf` finds no decoder to read a value, its message lists each
