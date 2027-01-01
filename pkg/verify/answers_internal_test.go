@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // countingZ3 is a z3 that writes each time it is started to a file, and then
@@ -28,9 +30,7 @@ case "$(cat)" in
 *cut*) printf 'sat\n((x' ;;
 esac
 `
-	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, script)
 	return z3, func() int {
 		b, err := os.ReadFile(count)
 		if err != nil {

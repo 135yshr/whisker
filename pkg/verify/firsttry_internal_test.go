@@ -13,7 +13,7 @@ import (
 // so the try with all of them does not put them again. Those of a pattern wait
 // until then.
 func TestAFirstTryPutsTheShortStringsOnce(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	head := byteAtDecl + "\n(declare-const s String)\n"
 	o := Obligation{head: head, goal: "true", Script: finish(head, "true")}
 	all := Limit{Steps: 70_000}
@@ -73,7 +73,7 @@ esac`)
 // A z3 that ends without an answer on a short string leaves a first try as it
 // would be without it: all of it is asked again.
 func TestAFirstTryOutlivesAFailureOnAShortString(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	head := byteAtDecl + "\n(declare-const s String)\n"
 	o := Obligation{head: head, goal: "true", Script: finish(head, "true")}
 	for _, signal := range []string{"SEGV", "KILL"} {
@@ -95,7 +95,7 @@ esac`)
 // A script with lemmas has a larger part of the steps in a first try than the
 // same without them, and no more than all of them ever.
 func TestLemmasHaveMoreStepsInAFirstTry(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	log := filepath.Join(t.TempDir(), "asked")
 	z3 := fakeSolver(t, `case "$script" in
 *lemma*) echo "lemmas $1" >>'`+log+`' ;;

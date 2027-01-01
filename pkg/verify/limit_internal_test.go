@@ -77,7 +77,7 @@ func TestTheSolverGivesUpAtTheSameStep(t *testing.T) {
 // A z3 stopped by the clock, or ended by the system, decided nothing: that is
 // neither its unknown nor an error of the script.
 func TestAnInterruptedSolverDecidesNothing(t *testing.T) {
-	// Not parallel: it runs scripts it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	// Not parallel: it waits on solvers against a limit of time.
 	for name, tc := range map[string]struct{ body, why string }{
 		"still running": {"exec sleep 30", "z3 was still running after 1s"},
 		"killed":        {"kill -9 $$", "z3 was ended before it had answered (signal: killed)"},
@@ -97,7 +97,7 @@ func TestAnInterruptedSolverDecidesNothing(t *testing.T) {
 // which is no failure of the run. An answer it wrote before an assertion of its
 // own failed is not taken.
 func TestACrashOfTheSolverIsAnUnknownAnswer(t *testing.T) {
-	// Not parallel: it runs scripts it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	// Not parallel: it waits on solvers against a limit of time.
 	const assertion = "echo 'ASSERTION VIOLATION'; echo 'File: theory_bv.cpp'; "
 	for _, c := range []struct{ body, why string }{
 		{"kill -SEGV $$", "signal: "},
@@ -191,7 +191,7 @@ func TestAScriptTheSolverWillNotReadStaysAnError(t *testing.T) {
 
 // What was asked beside a z3 that was interrupted may still settle a question.
 func TestAnUnsatBesideAnInterruptedSolverStands(t *testing.T) {
-	// Not parallel: it runs scripts it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	// Not parallel: it waits on solvers against a limit of time.
 	const script = "(assert true) ; lemma\n(check-sat)\n"
 	z3 := fakeSolver(t, `case "$script" in
 *"; lemma"*) kill -9 $$ ;;

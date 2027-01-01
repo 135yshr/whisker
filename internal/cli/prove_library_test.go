@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
@@ -149,10 +150,7 @@ func TestProveRefusesALeanOutsideTheLibrarysRange(t *testing.T) {
 	}
 	// Not parallel: replaces leanCache, which every prove that sets Lean up reads.
 	bin := filepath.Join(t.TempDir(), "lean")
-	writeGuardFile(t, filepath.Dir(bin), "lean", "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 0, Release)'\n")
-	if err := os.Chmod(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, bin, "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 0, Release)'\n")
 	saved := leanCache
 	t.Cleanup(func() { leanCache = saved })
 	leanCache = t.TempDir()

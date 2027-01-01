@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -21,9 +22,7 @@ func loggingSolver(t *testing.T) (z3 string, work func() []uint64) {
 	dir := t.TempDir()
 	z3, log := filepath.Join(dir, "z3"), filepath.Join(dir, "asked")
 	script := "#!/bin/sh\ncat >/dev/null\necho \"$1\" >>'" + log + "'\necho unsat\n"
-	if err := os.WriteFile(z3, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, script)
 	return z3, func() []uint64 {
 		lines, err := os.ReadFile(log)
 		if err != nil {

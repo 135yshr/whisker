@@ -2,12 +2,13 @@ package leanprove
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // unreadFile is a proof file with the texts given in its places.
@@ -116,9 +117,7 @@ func stoppedLean(t *testing.T, bin, how string) string {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "lean")
 	text := "#!/bin/sh\nif [ \"$1\" = --run ]; then exec '" + bin + "' \"$@\"; fi\n'" + bin + "' \"$1\" | grep -v -e 'depends on' -e '^end [A-Z0-9]*$' -e error\n" + how + "\n"
-	if err := os.WriteFile(script, []byte(text), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, script, text)
 	return script
 }
 

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // fakeGoOnPath answers a compiler with a go on its PATH that leaves a mark
@@ -18,7 +20,7 @@ func fakeGoOnPath(t *testing.T) (c *Compiler, mark string) {
 	}
 	bin := t.TempDir()
 	mark = filepath.Join(bin, "go-was-run")
-	writeScript(t, filepath.Join(bin, "go"), "#!/bin/sh\npwd >> "+mark+"\nexit 1\n")
+	exectest.Write(t, filepath.Join(bin, "go"), "#!/bin/sh\npwd >> "+mark+"\nexit 1\n")
 	c = whiskerCompiler()
 	c.SetEnv(withEnv("PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")))
 	return c, mark

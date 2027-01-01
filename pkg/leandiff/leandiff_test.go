@@ -3,7 +3,6 @@ package leandiff
 import (
 	"context"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -382,9 +382,7 @@ func fakeLean(t *testing.T, script string) string {
 		t.Skip("sh is not installed")
 	}
 	bin := filepath.Join(t.TempDir(), "lean")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, bin, "#!/bin/sh\n"+script)
 	return bin
 }
 

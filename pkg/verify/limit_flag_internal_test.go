@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -9,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/internal/short"
 )
 
@@ -44,9 +44,7 @@ func TestAnInputThatDoesNotAgreeHidesNoStepsRunOut(t *testing.T) {
 	z3 := filepath.Join(t.TempDir(), "z3")
 	const fake = "#!/bin/sh\ncase \"$(cat)\" in\n*'(define-fun byte_at'*) printf 'sat\\n((s \"a\"))\\n((x y))\\n(:rlimit 10)\\n' ;;\n" +
 		"*) printf 'unknown\\n(error \"no model\")\\n(:rlimit 999999999)\\n' ;;\nesac\n"
-	if err := os.WriteFile(z3, []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, fake)
 	head := byteAtDecl + "\n(declare-const s String)\n(define-fun b () (List Int) (bytes_of s))\n"
 	v := &Verification{Params: []Param{{Sym: "s", Sort: "String"}}, bytesArgs: []string{"s"}}
 	var ranOut atomic.Bool
@@ -66,9 +64,7 @@ func TestAnInterruptedQuestionHidesNoStepsRunOut(t *testing.T) {
 	}
 	z3 := filepath.Join(t.TempDir(), "z3")
 	const fake = "#!/bin/sh\ncase \"$(cat)\" in\n*'; lemma'*) exec sleep 60 ;;\n*) printf 'unknown\\n(:rlimit 999999999)\\n' ;;\nesac\n"
-	if err := os.WriteFile(z3, []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, fake)
 	var ranOut atomic.Bool
 	_, _, err := askLemmas(t.Context(), z3, "(assert true)"+lemmaMark+"\n(check-sat)\n", Limit{Steps: 5000, Time: 5 * time.Second, short: &ranOut})
 	if interrupted(err) == nil || !ranOut.Load() {

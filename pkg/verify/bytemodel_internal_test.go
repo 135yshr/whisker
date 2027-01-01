@@ -2,12 +2,13 @@ package verify
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // fakeSolver writes a shell script that stands for z3 and answers what the
@@ -18,9 +19,7 @@ func fakeSolver(t *testing.T, body string) string {
 		t.Skip("the solver that stands in is a shell script")
 	}
 	bin := filepath.Join(t.TempDir(), "z3")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nscript=$(cat)\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, bin, "#!/bin/sh\nscript=$(cat)\n"+body+"\n")
 	return bin
 }
 
@@ -33,7 +32,7 @@ func byteScript() *Verification {
 // A solver that cannot read a script that reads bytes is an error, as it is
 // for any other script, not an unknown answer.
 func TestASolverErrorOnAScriptThatReadsBytesIsAnError(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	z3 := fakeSolver(t, "echo '(error \"line 1 column 1: boom\")'\nexit 1")
 	rep, err := Run(byteScript(), z3, Limit{})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
@@ -50,7 +49,7 @@ func intParam() *Verification {
 // One script that cannot be broken proves the obligation at once, while the
 // model of the other one is still being put again.
 func TestAnUnsatScriptStopsTheInputPutAgain(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
+	// Not parallel: it asserts on time.
 	z3 := fakeSolver(t, `case "$script" in
 *"(assert (= n "*) exec sleep 5 ;;
 *"(str.at "*) sleep 0.3; echo unsat; exit 0 ;;
@@ -70,7 +69,7 @@ echo '((n #x0000000000000001))'`)
 // Where both scripts give an input that breaks the obligation, the same one is
 // the counterexample whichever comes first.
 func TestTheInputOfAScriptThatReadsBytesIsTheSameEachTime(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	for _, late := range []string{"whole", "loose"} {
 		z3 := fakeSolver(t, fmt.Sprintf(`case "$script" in
 *"(assert (= n #x0000000000000001))"*) n=1 ;;

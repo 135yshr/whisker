@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -131,7 +132,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the solver that stands in is a shell script")
 	}
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -154,9 +155,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 	}
 	killed := filepath.Join(t.TempDir(), "z3")
 	script := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n*'decreases b'*) kill -9 $$;;\nesac\nprintf '%s\\n' \"$in\" | '" + z3 + "' \"$@\"\n"
-	if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, killed, script)
 	for path, want := range map[string]Status{z3: Proved, killed: Undecided} {
 		reps, err := RunGroup(group(src), path, Limit{})
 		if err != nil {
@@ -175,9 +174,7 @@ func TestAnInterruptedGroupIsUndecided(t *testing.T) {
 	broken := strings.Replace(src, "{ a }", "{ a + 1 }", 1)
 	for _, end := range []string{"kill -9 $$", "echo unknown; exit 0"} {
 		script = "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n'; f: the call g(b, a % b)\n'*) echo >'" + looking + "';;\n'; f: a + 1 does not overflow'*) if [ -s '" + looking + "' ]; then " + end + "; fi;;\nesac\nprintf '%s\\n' \"$in\" | '" + z3 + "' \"$@\"\n"
-		if err := os.WriteFile(killed, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exectest.Write(t, killed, script)
 		if err := os.WriteFile(looking, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}

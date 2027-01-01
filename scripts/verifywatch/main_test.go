@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // The tests run this package's binary as whisker too: FAKE says what the fake
@@ -122,10 +124,7 @@ func TestTiming(t *testing.T) {
 	self := repo(t)
 	t.Setenv("FAKE", "good")
 	slow := filepath.Join(t.TempDir(), "slow")
-	write(t, slow, "#!/bin/sh\nsleep 1\necho 'proved: f'\n")
-	if err := os.Chmod(slow, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, slow, "#!/bin/sh\nsleep 1\necho 'proved: f'\n")
 	ask := func(whisker string) (string, error) {
 		var out strings.Builder
 		err := run([]string{"time", "-whisker", whisker, "-ref", self, "-reps", "2"}, &out)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/internal/short"
 )
@@ -152,9 +153,7 @@ func TestProveAndCheckALoopInALoopOverAString(t *testing.T) {
 	writeGuardFile(t, dir, "answer.txt", nestedAnswer)
 	// The script keeps the prompt it was given, and answers.
 	ai := filepath.Join(dir, "ai.sh")
-	if err := os.WriteFile(ai, []byte("#!/bin/sh\ncat > '"+dir+"/prompt.txt'\ncat '"+dir+"/answer.txt'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, ai, "#!/bin/sh\ncat > '"+dir+"/prompt.txt'\ncat '"+dir+"/answer.txt'\n")
 	run := func(args ...string) (string, int) {
 		var errOut bytes.Buffer
 		code := runProve(envOf(t), args, io.Discard, &errOut)
