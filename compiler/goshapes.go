@@ -228,6 +228,7 @@ func (p *planner) operand(out *GoCall, t gotypes.Type, receiver bool) string {
 	if ptr, ok := gotypes.Unalias(t).(*gotypes.Pointer); ok && receiver {
 		t = ptr.Elem()
 	}
+	before := maps.Clone(p.used)
 	shape, why := p.shape(t, 0)
 	if shape == nil {
 		return why
@@ -235,6 +236,10 @@ func (p *planner) operand(out *GoCall, t gotypes.Type, receiver bool) string {
 	// One function that takes plain values alone, where nothing else makes the
 	// type, is called by the program as it is.
 	if maker, params, ok := p.onlyMaker(shape); ok {
+		// The recipes of the operands before may name it.
+		if _, named := before[maker]; !named {
+			delete(p.used, maker)
+		}
 		out.Operands = append(out.Operands, compare.Operand{Maker: maker, N: len(params)})
 		out.Observed.Makers = append(out.Observed.Makers, maker)
 		out.Observed.MakerValues = append(out.Observed.MakerValues, len(params))
@@ -409,7 +414,6 @@ func (p *planner) onlyMaker(s *compare.Shape) (string, []suggest.Type, bool) {
 	if fn.Signature().Variadic() {
 		return "", nil, false
 	}
-	delete(p.used, maker.Name)
 	return maker.Name, params, true
 }
 
@@ -555,7 +559,7 @@ func (p *planner) ofNamed(n *gotypes.Named, depth int) (made *compare.Shape, why
 	case *gotypes.Struct:
 		if n.Obj().Exported() {
 			// A caller can write the zero value of any type it can name.
-			out.Zero = !p.fields(out, u, depth) && n.TypeArgs().Len() == 0
+			out.Zero = !p.fields(out, u, depth)
 		}
 	default:
 		if n.Obj().Exported() {

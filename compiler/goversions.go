@@ -165,54 +165,6 @@ func (v *GoVersion) Function(key string) GoFunction {
 	return out
 }
 
-// signatureOf is the types of what fn takes and gives, without the names of its
-// parameters and results, and with its type parameters named by their place:
-// two that are written so alike are called alike.
-func signatureOf(fn *gotypes.Func) string {
-	sig := fn.Signature()
-	path := func(p *gotypes.Package) string { return p.Path() }
-	var names []string
-	var params strings.Builder
-	for _, list := range []*gotypes.TypeParamList{sig.RecvTypeParams(), sig.TypeParams()} {
-		for tp := range list.TypeParams() {
-			names = append(names, tp.Obj().Name())
-			params.WriteString(" $" + strconv.Itoa(len(names)-1) + " " + gotypes.TypeString(tp.Constraint(), path) + ";")
-		}
-	}
-	list := func(vars *gotypes.Tuple, repeats bool) []string {
-		var out []string
-		for v := range vars.Variables() {
-			out = append(out, gotypes.TypeString(v.Type(), path))
-		}
-		if repeats {
-			out[len(out)-1] = "..." + strings.TrimPrefix(out[len(out)-1], "[]")
-		}
-		return out
-	}
-	out := "func(" + strings.Join(list(sig.Params(), sig.Variadic()), ", ") + ")"
-	switch results := list(sig.Results(), false); len(results) {
-	case 0:
-	case 1:
-		out += " " + results[0]
-	default:
-		out += " (" + strings.Join(results, ", ") + ")"
-	}
-	if recv := sig.Recv(); recv != nil {
-		if _, pointer := gotypes.Unalias(recv.Type()).(*gotypes.Pointer); pointer {
-			out = "(*) " + out
-		}
-	}
-	if len(names) == 0 {
-		return out
-	}
-	out = "[" + params.String() + "] " + out
-	for i, name := range names {
-		word := regexp.MustCompile(`(^|[^\w./$])` + regexp.QuoteMeta(name) + `\b`)
-		out = word.ReplaceAllString(out, "${1}$$"+strconv.Itoa(i))
-	}
-	return out
-}
-
 // Shown are the types held by what the functions keys give whose String is
 // judged to have no side effect.
 func (v *GoVersion) Shown(keys []string) []string {
@@ -271,7 +223,7 @@ func Looks(older, newer *GoVersion) map[string][]string {
 			key := name + "." + fn.Name()
 			if !plain || fn.Signature().Variadic() || newer.object(key) == nil ||
 				older.Function(key).Signature != newer.Function(key).Signature || !older.shows(key) || !newer.shows(key) ||
-				!lookedThrough(older, newer, fn) {
+				!lookedThrough(older, newer, key, fn) {
 				continue
 			}
 			out[older.Package.Path+"."+name] = append(out[older.Package.Path+"."+name], fn.Name())
@@ -282,10 +234,15 @@ func Looks(older, newer *GoVersion) map[string][]string {
 
 // lookedThrough reports whether the method m of the older version does in both
 // what it does in the older one, and waits for nothing. A method of another
-// package that a type embeds is kept where it is of the standard library.
-func lookedThrough(older, newer *GoVersion, m *gotypes.Func) bool {
+// package that the type embeds, as key names it, is kept where it is of the
+// standard library, and of another module where all it runs is the same in both.
+func lookedThrough(older, newer *GoVersion, key string, m *gotypes.Func) bool {
 	if m.Pkg() != older.types {
-		return !strings.HasPrefix(m.Pkg().Path()+"/", older.Module+"/")
+		if older.g.effects.IsStd(m.Pkg().Path()) {
+			return true
+		}
+		runs := older.Function(key).Source
+		return !strings.HasPrefix(m.Pkg().Path()+"/", older.Module+"/") && runs != "" && runs == newer.Function(key).Source
 	}
 	recv := gotypes.Unalias(m.Signature().Recv().Type())
 	if p, ok := recv.(*gotypes.Pointer); ok {
@@ -295,7 +252,7 @@ func lookedThrough(older, newer *GoVersion, m *gotypes.Func) bool {
 	if !ok {
 		return false
 	}
-	key := n.Obj().Name() + "." + m.Name()
+	key = n.Obj().Name() + "." + m.Name()
 	does := older.does(key)
 	return does != "" && does == newer.does(key) && !older.waits(key)
 }
@@ -590,8 +547,10 @@ func (o *Observer) Call(how, key string, tokens []string) observe.Obs {
 		}
 	}
 	line := strings.Join(append([]string{how + key}, tokens...), "\t") + "\n"
-	// A write that fails is a program that ended, which the read tells.
-	_, _ = io.WriteString(o.in, line)
+	// A program that is not done starting reads none of it, and the line may be
+	// longer than what waits for it to. Ending the program ends the write, and one
+	// that fails is a program that ended, which the read tells.
+	go func(in io.Writer) { _, _ = io.WriteString(in, line) }(o.in)
 	limit := callTime
 	if o.stopped >= stoppedTime {
 		limit = laterCallTime

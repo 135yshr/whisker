@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/printer"
 	gotoken "go/token"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,6 +46,20 @@ func (v *GoVersion) declarations() *declared {
 		return d
 	}
 	fset := gotoken.NewFileSet()
+	// A constant is what it comes to too: what it is written with may be that of
+	// the one before it, and where it stands.
+	constant := func(names []string, group *goast.GenDecl) {
+		for _, name := range names {
+			if c, ok := v.types.Scope().Lookup(name).(*gotypes.Const); ok {
+				d.written[name] += "= " + c.Val().ExactString() + "\n"
+				continue
+			}
+			var b strings.Builder
+			if printer.Fprint(&b, fset, group) == nil {
+				d.written[name] += b.String() + "\n"
+			}
+		}
+	}
 	add := func(name string, n goast.Node) {
 		var b strings.Builder
 		if printer.Fprint(&b, fset, n) != nil {
@@ -101,8 +116,13 @@ func (v *GoVersion) declarations() *declared {
 				for _, spec := range x.Specs {
 					switch s := spec.(type) {
 					case *goast.ValueSpec:
+						var names []string
 						for _, n := range s.Names {
 							add(n.Name, s)
+							names = append(names, n.Name)
+						}
+						if x.Tok == gotoken.CONST {
+							constant(names, x)
 						}
 					case *goast.TypeSpec:
 						d.types[s.Name.Name] = true
