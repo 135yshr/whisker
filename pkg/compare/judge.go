@@ -3,6 +3,7 @@ package compare
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/135yshr/whisker/runtime/observe"
 )
@@ -90,6 +91,21 @@ func judge(a, b observe.Obs) (said verdict, notes []string) {
 // break memory, which then ends the program on one side, or not, for how each was
 // built: that says nothing of what the function gives.
 func (c comparison) judge(a, b observe.Obs) (said verdict, notes []string) {
+	said, notes = c.judged(a, b)
+	if c.chancy() {
+		// Whether what two values keep to themselves differs is by chance then.
+		notes = slices.DeleteFunc(notes, func(n string) bool { return strings.Contains(n, holdsElse) || strings.Contains(n, keepsElse) })
+	}
+	return said, notes
+}
+
+// holdsElse and keepsElse are in the notes of what differs only inside.
+const (
+	holdsElse = " holds something else"
+	keepsElse = " keeps to itself differ,"
+)
+
+func (c comparison) judged(a, b observe.Obs) (said verdict, notes []string) {
 	if c.f.Unsafe == "" || (a.Kind == observe.Crashed) == (b.Kind == observe.Crashed) {
 		return judge(a, b)
 	}
@@ -102,12 +118,13 @@ func (c comparison) judge(a, b observe.Obs) (said verdict, notes []string) {
 
 // sayWanted reports whether the two hold values that keep their state to
 // themselves whose digests do not show them equal, and whose String may be
-// asked.
-func sayWanted(a, b observe.Obs) bool {
+// asked. Of what may hold a time or a random number they may be equal by chance, and
+// each is asked.
+func sayWanted(a, b observe.Obs, chancy bool) bool {
 	var wanted func(l, r observe.Node) bool
 	wanted = func(l, r observe.Node) bool {
 		if l.Kind == observe.Held && r.Kind == observe.Held {
-			return l.Sayable && r.Sayable && l.Said == nil && l.Seen == nil && !alike(l, r)
+			return l.Sayable && r.Sayable && l.Said == nil && l.Seen == nil && (chancy || !alike(l, r))
 		}
 		return slices.ContainsFunc(partners(l, r), func(at [2]int) bool { return wanted(l.Parts[at[0]], r.Parts[at[1]]) })
 	}
@@ -180,7 +197,7 @@ func (n *nodes) compare(a, b observe.Node) {
 			if len(shownBy(a, b)) > 0 || a.Said != nil && b.Said != nil && *a.Said != *b.Said {
 				n.differ = true
 			} else if !alike(a, b) {
-				n.note("on some inputs a " + a.Type + " it gives holds something else inside, which none of its methods shows, and which is not counted as a difference")
+				n.note("on some inputs a " + a.Type + " it gives" + holdsElse + " inside, which none of its methods shows, and which is not counted as a difference")
 			}
 		case alike(a, b):
 			n.known = true
@@ -188,11 +205,11 @@ func (n *nodes) compare(a, b observe.Node) {
 			n.known = true
 			n.differ = n.differ || *a.Said != *b.Said
 			if *a.Said == *b.Said && a.Layout == b.Layout && a.Value != b.Value {
-				n.note("on some inputs a " + a.Type + " it gives says the same on both sides and holds something else")
+				n.note("on some inputs a " + a.Type + " it gives says the same on both sides and" + holdsElse)
 			}
 		case a.Own && b.Own && a.Layout == b.Layout:
 			n.known = true
-			n.note("on some inputs a " + a.Type + " it gives holds something else inside, which no method that may be called shows, and which is not counted as a difference")
+			n.note("on some inputs a " + a.Type + " it gives" + holdsElse + " inside, which no method that may be called shows, and which is not counted as a difference")
 		case a.Sayable && b.Sayable:
 			n.cannot("on some inputs a " + a.Type + " it gives holds something else, and was not asked what it says")
 		case a.Layout == b.Layout && a.Value != "" && b.Value != "":
@@ -203,7 +220,7 @@ func (n *nodes) compare(a, b observe.Node) {
 		}
 	case observe.Struct:
 		if a.Layout == b.Layout && a.Hidden != b.Hidden {
-			n.note("on some inputs the fields a " + a.Type + " keeps to itself differ, which is not counted as a difference")
+			n.note("on some inputs the fields a " + a.Type + keepsElse + " which is not counted as a difference")
 		}
 		for i, name := range a.Names {
 			if j := slices.Index(b.Names, name); j >= 0 {

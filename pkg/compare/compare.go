@@ -4,7 +4,6 @@
 package compare
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -201,10 +200,11 @@ const (
 	// which may differ by chance: of one that gives a value by the toss of a
 	// coin, the two sides differ the same way so many times once in 4^20.
 	steady = 20
-	// timeStep is waited before such a function is run again: a time is most
-	// often told in seconds, and gives itself away by the next.
-	timeStep = 1100 * time.Millisecond
 )
+
+// timeStep is waited before such a function is run again: a time is most often
+// told in seconds, and gives itself away by the next.
+var timeStep = 1100 * time.Millisecond
 
 // kindKey tells the ways of differing apart: how each side ends, and what
 // sort of thing it gives where they differ.
@@ -234,9 +234,9 @@ func shapeOf(a, b observe.Obs) string {
 	}
 	for _, both := range [][2][]observe.Node{{a.Values, b.Values}, {a.After, b.After}} {
 		for i := range min(len(both[0]), len(both[1])) {
-			x, _ := json.Marshal(both[0][i])
-			y, _ := json.Marshal(both[1][i])
-			if !bytes.Equal(x, y) {
+			n := &nodes{}
+			n.compare(both[0][i], both[1][i])
+			if n.differ {
 				return strconv.Itoa(i) + " " + sort(both[0][i]) + " " + sort(both[1][i])
 			}
 		}
@@ -546,7 +546,7 @@ func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	case out(b) && !out(a):
 		b, more = c.longer(c.newer, b, a, tokens), observe.Long
 	}
-	if sayWanted(a, b) {
+	if sayWanted(a, b, c.chancy()) {
 		// What the calls gave stands where asking fails.
 		said := func() (x, y observe.Obs, ok bool) {
 			x, y = c.each(more+observe.Say, tokens)

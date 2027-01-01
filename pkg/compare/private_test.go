@@ -15,7 +15,7 @@ func TestWhatAValueKeepsToItselfDiffersOnlyWhereAMethodShowsIt(t *testing.T) {
 		}
 		return observe.Obs{Kind: observe.OK, Values: []observe.Node{n}}
 	}
-	if !sayWanted(held("#1", ""), held("#2", "")) {
+	if !sayWanted(held("#1", ""), held("#2", ""), false) {
 		t.Error("its methods are not asked")
 	}
 	for name, tt := range map[string]struct {

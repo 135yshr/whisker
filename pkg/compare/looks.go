@@ -186,7 +186,7 @@ func (c comparison) vet(tokens []string) bool {
 func unasked(nodes []observe.Node) []observe.Node {
 	out := slices.Clone(nodes)
 	for i := range out {
-		out[i].Seen, out[i].Said, out[i].Parts = nil, nil, unasked(out[i].Parts)
+		out[i].Seen, out[i].Said, out[i].Asked, out[i].Parts = nil, nil, "", unasked(out[i].Parts)
 	}
 	return out
 }

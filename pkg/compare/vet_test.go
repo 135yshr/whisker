@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/runtime/observe"
 )
@@ -15,6 +16,10 @@ type dated struct {
 	started int
 	at      *int
 	n       string
+	// tells is the time a start tells, the start itself where it is nil.
+	tells func(start int) int
+	// beside is a number that is given too, where it is not "".
+	beside string
 }
 
 func (m *dated) Restart() { m.started = 0 }
@@ -24,9 +29,14 @@ func (m *dated) Call(how, _ string, _ []string) observe.Obs {
 		*m.at++
 		m.started = *m.at
 	}
-	at := strconv.Itoa(m.started)
-	v := observe.Node{Kind: observe.Held, Type: "*lib.T", Value: "#" + at, Layout: "l", Own: true, Sayable: true, Asked: "lib.T"}
+	tells := m.started
+	if m.tells != nil {
+		tells = m.tells(tells)
+	}
+	at := strconv.Itoa(tells)
+	v := observe.Node{Kind: observe.Held, Type: "*lib.T", Value: "#" + at + m.n, Layout: "l", Own: true, Sayable: true}
 	if strings.Contains(how, observe.Say) {
+		v.Asked = "lib.T"
 		if !strings.Contains(how, "lib.T.At") {
 			v.Seen = append(v.Seen, observe.Node{Of: "At", Value: at})
 		}
@@ -35,7 +45,46 @@ func (m *dated) Call(how, _ string, _ []string) observe.Obs {
 			v.Said = &at
 		}
 	}
+	if m.beside != "" {
+		return gives(v, scalar(m.beside))
+	}
 	return gives(v)
+}
+
+// A clock may tell two calls the same time, as one that ticks seldom does and a
+// finer one never: what is compared, and what is said, is the same with each.
+func TestACoarseClockTellsNothingElse(t *testing.T) {
+	defer func(d time.Duration) { timeStep = d }(timeStep)
+	timeStep = 0
+	f := textFunc()
+	f.Varies = "f.go:1: F uses time.Now"
+	older := func(start int) int { return 2 * start }
+	// The two sides are started at once: the same time is told of every second
+	// start, of most, of every one or of none.
+	clocks := []func(start int) int{
+		func(start int) int { return 2*start + 1 },
+		func(start int) int { return 2*start + start%2 },
+		func(start int) int { return 2*start + 1/(1+start%5) },
+		older,
+	}
+	for name, tt := range map[string]struct {
+		n, beside string
+		want      Status
+	}{"what a method shows differs": {"2", "1", Differs}, "what is given differs": {"1", "2", Differs}, "nothing does": {"1", "1", Same}} {
+		said := ""
+		for i, newer := range clocks {
+			old, now := 0, 0
+			got := Run(f, &dated{at: &old, n: "1", beside: "1", tells: older}, &dated{at: &now, n: tt.n, beside: tt.beside, tells: newer}, opt)
+			var out bytes.Buffer
+			Report{What: "p", Old: "v1", New: "v2", Results: []Result{got}}.Write(&out)
+			if said == "" {
+				said = out.String()
+			}
+			if got.Status != tt.want || out.String() != said {
+				t.Errorf("%s, with the clock %d: %s\nand with one that never tells the same time: %s", name, i, out.String(), said)
+			}
+		}
+	}
 }
 
 func TestWhatAMethodShowsOtherwiseEachTimeDecidesNothing(t *testing.T) {
