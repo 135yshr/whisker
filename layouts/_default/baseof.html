@@ -11,10 +11,13 @@
   <link rel="icon" href="{{ "favicon.svg" | relURL }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ "css/style.css" | relURL }}">
   {{ block "head" . }}{{ end }}
-  {{ partial "analytics.html" . }}
+  {{- /* The playground keeps the code a visitor writes in its URL, so it loads
+         no analytics: Privacy policy, "The playground". */ -}}
+  {{ $measured := ne .Layout "playground" }}
+  {{ if $measured }}{{ partial "analytics.html" . }}{{ end }}
 </head>
 <body>
-  {{ if and hugo.IsProduction site.Params.gtmID }}{{ partial "consent-banner.html" . }}{{ end }}
+  {{ if and $measured hugo.IsProduction site.Params.gtmID }}{{ partial "consent-banner.html" . }}{{ end }}
   {{ partial "header.html" . }}
   <main>
     {{ block "main" . }}{{ end }}

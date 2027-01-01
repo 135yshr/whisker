@@ -4,13 +4,13 @@ description: "What this site measures, what is sent to Google Analytics and only
 url: /privacy/
 ---
 
-_Last updated: 2 December 2026_
+_Last updated: 1 January 2027_
 
 This page explains what information whisker.oreha.dev collects and sends to others. The site is run by Whisker's maintainers ([135yshr/whisker](https://github.com/135yshr/whisker) on GitHub).
 
 ## Google Analytics, only with your consent
 
-The site uses [Google Analytics](https://marketingplatform.google.com/about/analytics/), loaded through Google Tag Manager, to see which pages are read and where visitors come from. That tells us which documentation to improve.
+The site uses [Google Analytics](https://marketingplatform.google.com/about/analytics/), loaded through Google Tag Manager, on every page but the [playground](#the-playground), to see which pages are read and where visitors come from. That tells us which documentation to improve.
 
 **Nothing is sent to Google until you choose Accept in the cookie banner.** Until then, Google Tag Manager and Google Analytics are not loaded at all. If your browser sends Do Not Track, they are never loaded and you are not asked.
 
@@ -29,11 +29,11 @@ Google may process this data in the United States and other countries. How Googl
 
 ## Changing your choice
 
-Choose **Cookie settings** at the bottom of any page to reopen the banner. Choosing **Reject** stops measurement and deletes the `_ga` cookies. Turning on Do Not Track in your browser does the same on your next page view, and records a rejection. Your choice is stored in your browser's local storage under `whisker_consent`, so the site does not ask again. An acceptance lapses after 13 months, and you are asked again. A rejection is also kept for 400 days in a first-party cookie of the same name, so it still applies if local storage cannot be written. Neither leaves your browser for anywhere but this site.
+Choose **Cookie settings** at the bottom of any page but the playground to reopen the banner. Choosing **Reject** stops measurement and deletes the `_ga` cookies. Turning on Do Not Track in your browser does the same on your next page view, and records a rejection. Your choice is stored in your browser's local storage under `whisker_consent`, so the site does not ask again. An acceptance lapses after 13 months, and you are asked again. A rejection is also kept for 400 days in a first-party cookie of the same name, so it still applies if local storage cannot be written. Neither leaves your browser for anywhere but this site.
 
 ## The playground
 
-The [playground](/playground/) runs Whisker in your browser with WebAssembly. The code you write there is not sent anywhere.
+The [playground](/playground/) runs Whisker in your browser with WebAssembly. The code you write there is not sent anywhere. **Copy link** puts the code in the link itself, after the `#`, so whoever you give the link to can read it. The playground loads neither Google Tag Manager nor Google Analytics, whatever you chose in the banner, so that link is not measured there.
 
 ## Hosting
 
