@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"cmp"
 	goast "go/ast"
 	"go/constant"
 	"go/parser"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +61,9 @@ func (s *Seeds) spend(file string, n int) bool {
 	return true
 }
 
+// spent reports whether the file may be made into no more.
+func (s *Seeds) spent(file string) bool { return s.built[file] >= maxBuilt }
+
 // table adds the rows of file to those of name, as far as it may.
 func (s *Seeds) table(name, file string, rows []seedRow) {
 	n := min(len(rows), maxRows-s.listed[file])
@@ -84,10 +89,37 @@ type seedRow struct {
 }
 
 // seedScope is where an expression is written: the file, and what the local
-// names there were given.
+// names there were given before it.
 type seedScope struct {
-	file   string
-	locals map[string]goast.Expr
+	file string
+	// names are what each was given, all through the declaration, and at how
+	// many of these came before.
+	names map[string][]seedGiven
+	at    int
+}
+
+// seedGiven is what a name was given, the nth of its declaration, which means
+// what it did in scope.
+type seedGiven struct {
+	nth   int
+	expr  goast.Expr
+	scope *seedScope
+}
+
+// given is what name was given last before s, and nil where that is not known.
+func (s *seedScope) given(name string) (goast.Expr, *seedScope) {
+	all := s.names[name]
+	n, _ := slices.BinarySearchFunc(all, s.at, func(g seedGiven, at int) int { return cmp.Compare(g.nth, at) })
+	if n == 0 {
+		return nil, nil
+	}
+	return all[n-1].expr, all[n-1].scope
+}
+
+// give has name be given e from here on, and is the scope of what follows.
+func (s *seedScope) give(name string, e goast.Expr) *seedScope {
+	s.names[name] = append(s.names[name], seedGiven{s.at, e, s})
+	return &seedScope{file: s.file, names: s.names, at: s.at + 1}
 }
 
 // Seeds reads the test files and the README of the package.
@@ -125,12 +157,7 @@ func (v *GoVersion) Seeds() *Seeds {
 
 // readme reads the Go code blocks of text.
 func (s *Seeds) readme(text, name string) {
-	parts := strings.Split(text, "```")
-	for i := 1; i < len(parts); i += 2 {
-		info, code, _ := strings.Cut(parts[i], "\n")
-		if lang := strings.TrimSpace(info); lang != "go" && lang != "golang" {
-			continue
-		}
+	for _, code := range goBlocks(text) {
 		for _, source := range []string{code, "package p\n" + code, "package p\nfunc _() {\n" + code + "\n}"} {
 			if f, err := parser.ParseFile(gotoken.NewFileSet(), name, source, parser.SkipObjectResolution); err == nil {
 				s.file(f, name)
@@ -140,50 +167,86 @@ func (s *Seeds) readme(text, name string) {
 	}
 }
 
+// fenceOf is the mark that starts or ends a code block on line, three or more of
+// ` or ~, and what follows it, or "".
+func fenceOf(line string) (mark, rest string) {
+	line = strings.TrimSpace(line)
+	rest = strings.TrimLeft(line, "`")
+	if rest == line {
+		rest = strings.TrimLeft(line, "~")
+	}
+	if mark = line[:len(line)-len(rest)]; len(mark) < 3 {
+		return "", ""
+	}
+	return mark, strings.TrimSpace(rest)
+}
+
+// goBlocks are the code blocks of Go in the Markdown text.
+func goBlocks(text string) (out []string) {
+	var open, lang string
+	var code strings.Builder
+	for line := range strings.Lines(text) {
+		mark, rest := fenceOf(line)
+		switch {
+		case open == "":
+			// What follows ` in a line with more of them is code in the text.
+			if mark != "" && (mark[0] == '~' || !strings.Contains(rest, "`")) {
+				open = mark
+				lang, _, _ = strings.Cut(rest, " ")
+				code.Reset()
+			}
+		case mark != "" && mark[0] == open[0] && len(mark) >= len(open) && rest == "":
+			if lang == "go" || lang == "golang" {
+				out = append(out, code.String())
+			}
+			open = ""
+		default:
+			code.WriteString(line)
+		}
+	}
+	return out
+}
+
 // file takes what one file calls and lists.
 func (s *Seeds) file(f *goast.File, file string) {
 	for _, d := range f.Decls {
-		scope := &seedScope{file: file, locals: map[string]goast.Expr{}}
-		// The names given once are read through, and one given again is, in
-		// a call, what it was given last before it.
-		latest := map[string]goast.Expr{}
+		scope := &seedScope{file: file, names: map[string][]seedGiven{}}
 		given := func(names []*goast.Ident, values []goast.Expr) {
 			if len(names) != len(values) {
 				return
 			}
 			for i, n := range names {
-				latest[n.Name] = values[i]
-				if _, again := scope.locals[n.Name]; again {
-					scope.locals[n.Name] = nil
-				} else {
-					scope.locals[n.Name] = values[i]
-				}
+				scope = scope.give(n.Name, values[i])
 			}
 		}
 		var called []string
 		var rows []seedRow
-		goast.Inspect(d, func(n goast.Node) bool {
+		var visit func(n goast.Node) bool
+		// before visits what is written where the names are not given yet.
+		before := func(of []goast.Expr) {
+			for _, e := range of {
+				goast.Inspect(e, visit)
+			}
+		}
+		visit = func(n goast.Node) bool {
 			switch n := n.(type) {
 			case *goast.AssignStmt:
+				before(n.Lhs)
+				before(n.Rhs)
 				if len(n.Lhs) >= 1 && len(n.Rhs) == 1 {
 					if id, ok := n.Lhs[0].(*goast.Ident); ok {
 						given([]*goast.Ident{id}, n.Rhs)
 					}
 				}
+				return false
 			case *goast.ValueSpec:
+				before(n.Values)
 				given(n.Names, n.Values)
+				return false
 			case *goast.BasicLit:
 				s.literals = append(s.literals, seedExpr{n, scope})
 			case *goast.CallExpr:
-				args := slices.Clone(n.Args)
-				for i, a := range args {
-					if id, ok := a.(*goast.Ident); ok {
-						if v, known := scope.locals[id.Name]; known && v == nil {
-							args[i] = latest[id.Name]
-						}
-					}
-				}
-				call := seedCall{args: args, scope: scope}
+				call := seedCall{args: n.Args, scope: scope}
 				callee := n.Fun
 				if i, ok := callee.(*goast.IndexExpr); ok {
 					callee = i.X
@@ -197,7 +260,7 @@ func (s *Seeds) file(f *goast.File, file string) {
 				}
 				// json.Unmarshal calls the UnmarshalJSON of what it is given.
 				if from, ok := call.on.(*goast.Ident); ok && from.Name == "json" && name == "Unmarshal" && len(n.Args) == 2 {
-					s.calls["UnmarshalJSON"] = append(s.calls["UnmarshalJSON"], seedCall{on: n.Args[1], args: args[:1], scope: scope})
+					s.calls["UnmarshalJSON"] = append(s.calls["UnmarshalJSON"], seedCall{on: n.Args[1], args: n.Args[:1], scope: scope})
 				}
 				if name != "" {
 					s.calls[name] = append(s.calls[name], call)
@@ -229,7 +292,8 @@ func (s *Seeds) file(f *goast.File, file string) {
 				}
 			}
 			return true
-		})
+		}
+		goast.Inspect(d, visit)
 		// A table of the file is used by the functions of the file.
 		if len(rows) > 0 {
 			slices.Sort(called)
@@ -359,6 +423,9 @@ func (s *Seeds) For(call GoCall, label string) []compare.Seed {
 	}
 	// Calls of the function with what is written there.
 	for _, c := range s.calls[name] {
+		if s.spent(c.scope.file) {
+			continue
+		}
 		args := empty()
 		if len(receiver) > 0 {
 			if c.on == nil {
@@ -388,6 +455,9 @@ func (s *Seeds) For(call GoCall, label string) []compare.Seed {
 	// Rows of the tables of what calls it: their values go to the receiver and
 	// the parameters by their type, in order.
 	for _, row := range s.rows[name] {
+		if s.spent(row.scope.file) {
+			continue // no value of it is made any more
+		}
 		args := empty()
 		used := 0
 		if maker != "" {
@@ -485,14 +555,18 @@ func fits(e goast.Expr, t suggest.Type) bool {
 	return false
 }
 
-// through follows the names given once to what they were given.
+// through follows a name to what it was given.
 func (s *seedScope) through(e goast.Expr) (goast.Expr, *seedScope) {
 	for range 4 {
 		id, ok := e.(*goast.Ident)
-		if !ok || s.locals[id.Name] == nil {
+		if !ok {
 			break
 		}
-		e = s.locals[id.Name]
+		to, scope := s.given(id.Name)
+		if to == nil {
+			break
+		}
+		e, s = to, scope
 	}
 	return e, s
 }
@@ -533,11 +607,11 @@ func (s *Seeds) constantOf(e goast.Expr, scope *seedScope, depth int) (constant.
 		c := constant.MakeFromLiteral(e.Value, e.Kind, 0)
 		return c, c.Kind() != constant.Unknown
 	case *goast.Ident:
-		switch {
-		case e.Name == "true" || e.Name == "false":
+		if e.Name == "true" || e.Name == "false" {
 			return constant.MakeBool(e.Name == "true"), true
-		case scope.locals[e.Name] != nil:
-			return s.constantOf(scope.locals[e.Name], scope, depth+1)
+		}
+		if to, inner := scope.given(e.Name); to != nil {
+			return s.constantOf(to, inner, depth+1)
 		}
 		return named(e.Name)
 	case *goast.SelectorExpr:
@@ -732,8 +806,13 @@ func (s *Seeds) shaped(e goast.Expr, scope *seedScope, sh *compare.Shape, depth 
 			return nil, false
 		}
 		items := make([]rt.Value, 0, min(len(lit.Elts), maxBuilt-s.built[scope.file]))
-		for _, elt := range lit.Elts {
+		for i, elt := range lit.Elts {
 			if kv, ok := elt.(*goast.KeyValueExpr); ok {
+				// A recipe has an item for each place, in order.
+				at, ok := s.constantOf(kv.Key, scope, 0)
+				if !ok || at.Kind() != constant.Int || at.ExactString() != strconv.Itoa(i) {
+					return nil, false
+				}
 				elt = kv.Value
 			}
 			v, ok := s.shaped(elt, scope, sh.Elem, depth+1)
