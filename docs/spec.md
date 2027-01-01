@@ -1360,7 +1360,7 @@ fn shadow() Int {
 
 total := 0
 each([1, 2, 3], fn(i) {
-  total = total + i // error: total is already bound; use total := ...
+  total = total + i // error: Variable total is already bound and cannot be reassigned
 })
 ```
 

@@ -63,6 +63,11 @@ var pages = []string{
 	"content/learn/tour.md",
 }
 
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
+}
+
 // Every example parses: a fragment may use names it does not declare, but not
 // syntax the language does not have. One that shows what is refused says so in
 // a "// error: message" comment, and the compiler refuses it with that message.
@@ -80,12 +85,14 @@ func TestExamplesParse(t *testing.T) {
 					continue
 				}
 				c := compiler.New(slog.New(slog.DiscardHandler))
-				if _, err := c.CompileToGo(b.source, "main.wsk"); err == nil || !strings.Contains(err.Error(), said) {
+				_, err := c.CompileToGo(b.source, "main.wsk")
+				// The lines after the first quote the source, comment and all.
+				if err == nil || !strings.Contains(firstLine(err.Error()), said) {
 					t.Errorf("%s:%d: shows the error %q, but compiling gives: %v", page, b.line, said, err)
 				}
 				continue
 			}
-			if !ok || !strings.Contains(errs[0].Error(), said) {
+			if !ok || !strings.Contains(firstLine(errs[0].Error()), said) {
 				t.Errorf("%s:%d: %v", page, b.line, errs[0])
 			}
 		}
