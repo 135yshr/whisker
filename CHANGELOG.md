@@ -1,3 +1,8 @@
+# [v0.158.8](https://github.com/135yshr/whisker/compare/v0.158.7...v0.158.8) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`59a6472`](https://github.com/135yshr/whisker/commit/59a6472)  fix: say what is there in errors, help and version, and write test programs that are never busy (#378) (Issues: [`#378`](https://github.com/135yshr/whisker/issues/378))
+
 # [v0.158.7](https://github.com/135yshr/whisker/compare/v0.158.6...v0.158.7) (2027-01-01)
 
 ## 🐛 Bug Fixes
