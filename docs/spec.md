@@ -1387,7 +1387,7 @@ label := "tama"
 print(greet()) // tama
 
 fn early() String { later }
-print(early()) // error: later is used before it is bound
+print(early()) // a defect: later is used before it is bound
 later := "too late"
 ```
 

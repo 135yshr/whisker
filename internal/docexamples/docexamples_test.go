@@ -65,7 +65,8 @@ var pages = []string{
 
 // Every example parses: a fragment may use names it does not declare, but not
 // syntax the language does not have. One that shows what is refused says so in
-// a "// error: message" comment, and is refused with that message.
+// a "// error: message" comment: the compiler refuses it, and where it is the
+// parser that does, with that message.
 func TestExamplesParse(t *testing.T) {
 	t.Parallel()
 	n := 0
@@ -73,10 +74,17 @@ func TestExamplesParse(t *testing.T) {
 		for _, b := range blocks(t, filepath.Join("..", "..", page)) {
 			n++
 			_, errs := whisker.Parse(b.source, "main.wsk")
+			_, said, ok := strings.Cut(b.source, "// error: ")
 			if len(errs) == 0 {
+				if !ok {
+					continue
+				}
+				c := compiler.New(slog.New(slog.DiscardHandler))
+				if _, err := c.CompileToGo(b.source, "main.wsk"); err == nil {
+					t.Errorf("%s:%d: compiles, though it shows an error", page, b.line)
+				}
 				continue
 			}
-			_, said, ok := strings.Cut(b.source, "// error: ")
 			said, _, _ = strings.Cut(said, "\n")
 			if !ok || !strings.Contains(errs[0].Error(), said) {
 				t.Errorf("%s:%d: %v", page, b.line, errs[0])
@@ -89,7 +97,8 @@ func TestExamplesParse(t *testing.T) {
 }
 
 // Each example a newcomer is led through is a whole program, and compiles. One
-// that declares a test is a test file.
+// that declares a test, or names itself one on its first
+// line, is a test file.
 func TestLearningExamplesCompile(t *testing.T) {
 	t.Parallel()
 	for _, page := range []string{"README.md", "content/learn/getting-started.md", "content/learn/tour.md"} {
@@ -98,7 +107,8 @@ func TestLearningExamplesCompile(t *testing.T) {
 				t.Parallel()
 				c := compiler.New(slog.New(slog.DiscardHandler))
 				var err error
-				if strings.Contains(b.source, "test(\"") {
+				first, _, _ := strings.Cut(b.source, "\n")
+				if strings.Contains(b.source, "test(\"") || strings.HasSuffix(first, "_test.wsk") {
 					_, err = c.CompileTestToGo(b.source, "main_test.wsk")
 				} else {
 					_, err = c.CompileToGo(b.source, "main.wsk")

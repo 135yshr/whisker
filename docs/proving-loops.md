@@ -23,7 +23,7 @@ Where `split` runs out of steps, as it can in a large definition, take the `if` 
 | `-- whisker: termination <definition>` | its `termination_by` and `decreasing_by` | under the body of that definition |
 | `-- whisker: proof <theorem>` | the tactics of that theorem | after its `:= by` |
 
-A loop with a condition alone, such as `for n > 1 { ... }`, is written with no termination proof: give one in a `termination` part.
+A loop with a condition alone, such as `for n > 1 { ... }`, is written with no termination proof: give one in a `termination` part. One that holds a loop, or is inside one, is written as a `Run` instead and takes none: state `Run.Ends` of it, as above.
 
 The lemmas section holds theorems only: a `def` among them, as any other declaration, is refused.
 

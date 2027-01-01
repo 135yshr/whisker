@@ -70,7 +70,7 @@ called and keeps whatever it printed.
 | `each(list, fn)` | Call `fn` on every element, in order, for what it does; it has side effects, and gives back `()` |
 | `flatMap(list, fn)` | Map, then join: `fn` answers a list for each element and the lists are concatenated; a defect for anything else |
 | `keys(dict)` | The keys of a dict, sorted; a defect for anything else |
-| `sort(list)` | A copy in ascending order of a list of numbers, `String`s or `Rune`s; a defect when the elements are not all of one of those kinds |
+| `sort(list)` | A copy in ascending order of a list of `Int`s and `Float`s (which may be mixed), of `UInt`s, of `String`s or of `Rune`s; a defect for any other list |
 | `reverse(list)` | A copy in the opposite order |
 | `partition(results)` | A `List[Result[T, E]]` split into a tuple `(List[T], List[E])`: every `Ok` value and every `Err` error, each in the order it came; a defect for an element that is not a `Result` |
 
