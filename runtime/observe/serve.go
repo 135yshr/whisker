@@ -284,16 +284,10 @@ func call(t Target, tokens []string, e *encoder) (o Obs, recv reflect.Value) {
 			o = Obs{Kind: Failed, Text: errorText(err), Is: which(err, e.errs)}
 		}
 		results = results[:n-1]
-		if o.Kind == Failed {
-			for _, r := range results {
-				o.Values = append(o.Values, e.encode(r))
-			}
-			return o, recv
-		}
 	}
 	// A function with nothing to give is called for what it does to what it is
 	// given: that is its result.
-	if len(results) == 0 {
+	if len(results) == 0 && o.Kind == OK {
 		results, o.Nothing = operands, true
 		if len(t.Reads) > 0 {
 			recv = operands[0]
@@ -311,13 +305,29 @@ func call(t Target, tokens []string, e *encoder) (o Obs, recv reflect.Value) {
 	return o, recv
 }
 
-// mayChange reports whether a call may change what v leads to.
+// mayChange reports whether a call may change what v leads to, where that can be
+// read: what a struct keeps to itself is not.
 func mayChange(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Slice, reflect.Map:
 		return !v.IsNil()
 	case reflect.Interface:
 		return !v.IsNil() && mayChange(v.Elem())
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() && mayChange(v.Field(i)) {
+				return true
+			}
+		}
+	case reflect.Array:
+		switch v.Type().Elem().Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface, reflect.Struct, reflect.Array:
+			for i := range v.Len() {
+				if mayChange(v.Index(i)) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }

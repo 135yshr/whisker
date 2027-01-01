@@ -40,7 +40,9 @@ func (w *Written) Next() (wrote string, says []byte, err error) {
 	for atStart := true; ; {
 		part, err := w.r.ReadSlice('\n')
 		more := errors.Is(err, bufio.ErrBufferFull)
+		keep := func() { kept.Write(part[:min(len(part), maxStream+1-kept.Len())]) }
 		if err != nil && !more {
+			keep() // what ends with no line of its own
 			return kept.String(), nil, err
 		}
 		if own, ok := bytes.CutPrefix(part, w.mark); ok && atStart {
@@ -58,7 +60,7 @@ func (w *Written) Next() (wrote string, says []byte, err error) {
 		atStart = !more
 		size += len(part)
 		sum.Write(part)
-		kept.Write(part[:min(len(part), maxStream+1-kept.Len())])
+		keep()
 	}
 	// Serve ends the line before its own.
 	size--

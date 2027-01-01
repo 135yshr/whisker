@@ -564,7 +564,8 @@ which are written in numbers and texts, as `color.RGBA` is for `color.Color`. A 
 that satisfies its constraint; one whose constraint asks for methods is not
 tried. A method is not called on nil. Where a parameter cannot be made, the
 report names it and says why. The receiver, and each pointer, slice or map
-given, is looked at after the call, and what is left in it is compared too.
+given, in an exported field of a struct or in an array too, is looked at after the
+call, one that returned an error as well, and what is left in it is compared too.
 A method that differs only in that its receiver cannot be made in one version is
 told under the function that makes it. `-show 3` shows up to 3 inputs for each
 way of differing; kinds are told apart also by the shape of the input and of the
@@ -585,7 +586,9 @@ compared. An interrupt writes what was found before it.
 How much state is reached by earlier calls is limited. Each function starts in a
 program that has called nothing and is called there with its inputs one after
 another, so what a package keeps in a variable builds up over them; a receiver
-is made anew for each input, with at most 3 calls before the one compared. A
+is made anew for each input, with at most 3 calls before the one compared. A call
+of such a function that has to be made again, as with more steps where one version
+did not end, is made again in both versions, as the first of a new program. A
 difference that needs a longer history, a particular one, or calls of several
 functions in turn is not found.
 

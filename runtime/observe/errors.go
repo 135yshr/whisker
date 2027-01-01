@@ -49,13 +49,16 @@ func which(err error, own Own) (names []string) {
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
-		key := t.PkgPath() + "." + t.Name()
+		declared, args, generic := strings.Cut(strings.TrimSuffix(t.Name(), "]"), "[")
+		key := t.PkgPath() + "." + declared
 		if name, ok := own.Errors.Types[key]; ok {
 			names = append(names, name)
 		}
 		// A type with no name may have the methods of one of the module.
+		// One of a generic type is judged for type arguments that have no
+		// method, as those of the language have none.
 		open := own.Module == "" || t.PkgPath() != "" && t.PkgPath() != own.Module && !strings.HasPrefix(t.PkgPath(), own.Module+"/") ||
-			slices.Contains(own.Errors.Opened, key)
+			slices.Contains(own.Errors.Opened, key) && (!generic || predeclared(args))
 		is, _ := e.(interface{ Is(error) bool })
 		for _, s := range own.Errors.Sentinels {
 			if compares && reflect.TypeOf(s.Err) == reflect.TypeOf(e) && e == s.Err || open && is != nil && is.Is(s.Err) {
@@ -74,4 +77,18 @@ func which(err error, own Own) (names []string) {
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// predeclared reports whether args, as reflect writes the arguments of a type,
+// are all types of the language that hold nothing but themselves.
+func predeclared(args string) bool {
+	for arg := range strings.SplitSeq(args, ",") {
+		switch arg {
+		case "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+			"float32", "float64", "complex64", "complex128":
+		default:
+			return false
+		}
+	}
+	return true
 }

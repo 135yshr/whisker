@@ -21,6 +21,10 @@ const (
 	// maxDepth is how deep a result is read, and maxNodes how much of it.
 	maxDepth = 32
 	maxNodes = 10_000
+	// maxKeyed is how much is read of all the keys of maps, to put those in
+	// order, and maxWithin how many keys inside one another.
+	maxKeyed  = 50 * maxNodes
+	maxWithin = 8
 	// maxWritten is how many bytes a result may be written as.
 	maxWritten = 64 << 10
 )
@@ -40,6 +44,10 @@ type encoder struct {
 	depth, nodes int
 	// path are the pointers, maps and slices being read.
 	path map[uintptr]bool
+	// keyed is how many nodes were read of keys, and within how many keys this
+	// one is read inside of: each is read with a depth of its own.
+	keyed  *int
+	within int
 	// own is the path of the module compared, looks the methods by their type
 	// that may be called on a value of it to see what it holds, and args what
 	// the call was given.
@@ -61,7 +69,10 @@ func (e *encoder) encode(v reflect.Value) Node {
 	e.depth++
 	e.nodes++
 	defer func() { e.depth-- }()
-	if e.depth > maxDepth || e.nodes > maxNodes {
+	if e.within > 0 {
+		*e.keyed++
+	}
+	if e.depth > maxDepth || e.nodes > maxNodes || e.within > 0 && *e.keyed > maxKeyed {
 		return Node{Kind: Opaque, Type: v.Type().String()}
 	}
 	if text, ok := stdText(v); ok {
@@ -158,15 +169,29 @@ func (e *encoder) encode(v reflect.Value) Node {
 			key, value reflect.Value
 		}
 		var entries []entry
+		if e.keyed == nil {
+			e.keyed = new(int)
+		}
+		if e.within == maxWithin {
+			return Node{Kind: Opaque, Type: v.Type().String()}
+		}
 		for it := v.MapRange(); it.Next(); {
-			k := (&encoder{said: e.said, say: e.say, unplaced: e.unplaced, asking: e.asking, path: map[uintptr]bool{}, own: e.own}).encode(it.Key())
+			k := (&encoder{said: e.said, say: e.say, unplaced: e.unplaced, asking: e.asking, path: e.path, keyed: e.keyed, within: e.within + 1, own: e.own}).encode(it.Key())
+			if *e.keyed > maxKeyed {
+				return Node{Kind: Opaque, Type: v.Type().String()}
+			}
 			text, _ := json.Marshal(k)
 			entries = append(entries, entry{string(text), it.Key(), it.Value()})
 		}
 		slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(a.written, b.written) })
 		out := Node{Kind: Map, Empty: v.IsNil()}
-		for _, en := range entries {
+		for i, en := range entries {
 			out.Parts = append(out.Parts, Node{Kind: List, Parts: []Node{e.encode(en.key), e.encode(en.value)}})
+			// Two keys that are written alike have no order, and what they
+			// lead to is then told only where it is the same.
+			if i > 0 && en.written == entries[i-1].written && !reflect.DeepEqual(out.Parts[i], out.Parts[i-1]) {
+				return Node{Kind: Opaque, Type: v.Type().String()}
+			}
 		}
 		return out
 	case reflect.Struct:

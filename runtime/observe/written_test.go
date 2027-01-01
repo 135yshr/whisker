@@ -38,6 +38,12 @@ func TestWhatACallWrites(t *testing.T) {
 			t.Errorf("%s: %v after the end", name, err)
 		}
 	}
+	// What a program that ended wrote last is kept, and no more than of a call.
+	for wrote, kept := range map[string]int{"fatal message": 13, "two\nlines": 9, long: maxStream + 1} {
+		if got, _, err := NewWritten(strings.NewReader(wrote), mark).Next(); got != wrote[:kept] || !errors.Is(err, io.EOF) {
+			t.Errorf("%d bytes at the end, want %d: %v", len(got), kept, err)
+		}
+	}
 }
 
 // Of a long text the start is kept, and all of it tells two apart.

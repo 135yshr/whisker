@@ -83,6 +83,11 @@ func Both(xs []*hidden, y *hidden) int { return len(xs) + y.n }
 type Box[T any] struct{ x T }
 
 func (b *Box[T]) Len() int { return 0 }
+
+type Fail[T any] struct{ X T }
+
+func (Fail[T]) Error() string { return "fail" }
+func (Fail[T]) Unwrap() error { return nil }
 `
 	newer := strings.NewReplacer(
 		"	A = iota\n", "	Z = iota\n	A = iota\n",
@@ -98,6 +103,9 @@ func (i Inner) Value() int { return i.N }
 func (i Inner) Twice() int { return i.N * 2 }
 `
 	was, now := twoVersions(t, older, newer, [2]string{dep, strings.Replace(dep, "return i.N }", "return i.N + 1 }", 1)})
+	if names := SharedErrors(was, now); names.types["example.com/lib.Fail"] != "lib.Fail" || !slices.Contains(names.opened, "example.com/lib.Fail") {
+		t.Errorf("an error of a generic type: %v, %v", names.types, names.opened)
+	}
 
 	p := &planner{older: was, newer: now, making: map[string]bool{}, used: map[string]Used{}, refused: map[string]string{}}
 	if p.unchanged("T.Add") || !p.unchanged("T.Inc") {
