@@ -50,8 +50,11 @@
     program stops with exit status 3 and a report of where and with which
     values. whisker test also tries the contract of each pure function on
     generated inputs, and whisker verify asks the z3 solver whether any input
-    breaks it. whisker export lean writes the function and its contract as
-    Lean 4 for a proof by hand.
+    breaks the contract of a pure function; not every function can be proved.
+    whisker check is the gate for CI: with -since it also refuses a contract
+    that was removed or loosened. whisker export lean writes the function and
+    its contract as Lean 4, and whisker prove has an AI write the proofs,
+    which Lean checks.
 - question: Should I use a contract or a Result to reject bad input?
   answer: >-
     Use a Result for anything that depends on the outside world: a number a

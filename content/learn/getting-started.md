@@ -27,6 +27,8 @@ Check the install with:
 whisker version
 ```
 
+To prove contracts with `whisker verify` or `whisker check` you also need the [z3](https://github.com/Z3Prover/z3) solver, version 4.13.3 or a later 4.13, on your `PATH`: `pip install z3-solver==4.13.3.0` (in a virtual environment where the system Python refuses it). Other versions are refused. Running, building, testing and formatting do not need it.
+
 ## Your first program
 
 Save this as `hello.wsk`:

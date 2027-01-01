@@ -344,7 +344,7 @@ fn parse(s String) Result[Int, ParseError] {
   }
 }
 
-fn describe(s String) String {
+fn explain(s String) String {
   match parse(s) {
     Ok(n) => "number " + toString(n),
     Err(Empty) => "empty",
@@ -352,9 +352,9 @@ fn describe(s String) String {
   }
 }
 
-print(describe("7"))
-print(describe(""))
-print(describe("x"))
+print(explain("7"))
+print(explain(""))
+print(explain("x"))
 ```
 
 `?` stops at the first failure. To see all of them, map over the inputs and `partition` the results into a tuple of the values and the errors:
@@ -402,6 +402,19 @@ main.wsk:10:7: contract violated: clamp requires lo <= hi
 
 The position is whose mistake it is: the call for a `requires`, the function for an `ensures`. The values are the ones the clause mentions. A test looks at a violation with `assertViolates(fn() { ... })`, which passes when the call breaks a contract and gives back the report.
 
+A struct can have `requires` clauses too, after its body. They hold of every value of the type: the constructor and a record update check them.
+
+```whisker
+type Range struct { lo Int, hi Int }
+  requires lo <= hi
+
+r := Range(1, 5)
+print(r.lo, r.hi)
+print({ r | hi: 0 })
+```
+
+It prints `1 5`, and the update then stops the program, as `hi` would be below `lo`.
+
 ### Contracts or errors
 
 A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. Any of those can be wrong even when the program is correct, so each has to be a value the program can handle. Check it where it comes in and give an `Err`, and let the contract protect what is behind the check:
@@ -423,9 +436,11 @@ print(unwrapOr(clampInput(1, 5, 2), -1))
 
 Validate at the entrance, protect the inside with contracts.
 
-A contract is also something the tools can use. `whisker test` tries the contract of each pure function in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown` or `skipped` for each function. It reads integers, floats, bools and strings, lists, tuples and dicts, and structs and sum types, `Option` and `Result` among them; what it skips is listed under [Verify](/doc/spec/#verify) in the specification. z3 has to be installed. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem to prove there.
+A contract is also something the tools can use. `whisker test` tries the contract of each pure function in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown`, `undecided` or `skipped` for each function. It reads integers, floats, bools and strings, lists, tuples and dicts, and structs and sum types, `Option` and `Result` among them; what it skips is listed under [Verify](/doc/spec/#verify) in the specification. A function that is `skipped` or `unknown` and has an `ensures` is also run on generated inputs, and an input that breaks the contract is reported as a `counterexample`. The contract of an `effect fn` is never proved, only checked when it runs. z3 4.13.3 or a later 4.13 has to be installed.
 
-A function named `propXxx` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing input to a small input. The [Quick Reference](/doc/reference/#tests) has the details.
+`whisker check` is the one command for CI or an AI agent's hook: it runs `verify -strict`, with `-since <rev>` also refuses a contract that was removed or loosened since that git revision, and checks committed Lean proofs. The [guardrails guide](/doc/guardrails/) shows how to use it. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem, and `whisker prove` has an AI write the proofs, which Lean checks.
+
+A function named `propXxx` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing input to a small input, and `whisker verify` proves it for every input where it can. The [Quick Reference](/doc/reference/#tests) has the details.
 
 ## Imports
 

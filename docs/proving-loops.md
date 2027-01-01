@@ -1,6 +1,6 @@
 # Proving loops
 
-`export lean` writes each loop of a function as a definition of its own, `f.loop1`, `f.loop2` and so on, which calls itself. A contract about a function with a loop is proved by first proving something about each loop. This page is how, for a person writing a proof file and for an AI agent; `whisker prove` gives its AI the same advice.
+Whisker has no loops of its own, but a contract may call Go that has them. `export lean` writes each loop of such a Go function as a definition of its own, `f.loop1`, `f.loop2` and so on, which calls itself (one whose body always returns does not). A contract about a function with a loop is proved by first proving something about each loop. This page is how, for a person writing a proof file and for an AI agent; `whisker prove` gives its AI the same advice.
 
 A definition of the type `Whisker.Run a` may not end. The goal `Run.Ends x P` says that `x` ends, does not stop on a defect, and gives a value `P` holds of.
 
@@ -22,6 +22,8 @@ Where `split` runs out of steps, as it can in a large definition, take the `if` 
 | `-- whisker: lemmas` | helper theorems | ahead of the theorems |
 | `-- whisker: termination <definition>` | its `termination_by` and `decreasing_by` | under the body of that definition |
 | `-- whisker: proof <theorem>` | the tactics of that theorem | after its `:= by` |
+
+A loop with a condition alone, such as `for n > 1 { ... }`, is written with no termination proof: give one in a `termination` part.
 
 The lemmas section holds theorems only: a `def` among them, as any other declaration, is refused.
 
@@ -85,7 +87,7 @@ Whisker's Lean library has these, in the namespace `Whisker`.
 | joining parts back | `strings.Join_Split`, `strings.Join_SplitN` |
 | parsing a number | `strconv.Atoi_ok`, `strconv.ParseInt_ok` |
 
-The `utf8`, `strings` and `strconv` lemmas are in `Whisker.Std`, and `Run.Ends.loop` in `Whisker.Run`; a file that calls what they are about imports them.
+The `utf8`, `strings` and `strconv` lemmas are in `Whisker.Std`, and the `Run` lemmas in `Whisker.Run`; a file that calls what they are about imports them.
 
 ## Traps
 
