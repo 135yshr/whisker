@@ -14,7 +14,7 @@ import (
 
 // asTold is, for each name that is gone or foreign, a program written as its
 // message says to write it. A message that sends a reader to a removed type or
-// construct has no such program, and a new message has to bring one.
+// construct has no such program, and a new message needs one too.
 var asTold = map[string]string{
 	"int":         "a Option[Int] := parseInt(\"1\")\nb Int := truncate(1.5)\n",
 	"float":       "a Option[Float] := parseFloat(\"1.5\")\nb Float := toFloat(1)\n",
