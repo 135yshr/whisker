@@ -581,7 +581,8 @@ itself, with what it leaves in its receiver.
 
 A run of a whole package is bounded: once 10 minutes have passed (or what
 `-timeout` says), no further function is run, and each one left is told as not
-compared. An interrupt writes what was found before it.
+compared. An interrupt writes what was found before it, and which function was being
+compared.
 
 How much state is reached by earlier calls is limited. Each function starts in a
 program that has called nothing and is called there with its inputs one after

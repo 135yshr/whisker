@@ -206,8 +206,13 @@ func compareVersions(out, notes io.Writer, args []string) (differs bool, err err
 	if len(run) > 0 {
 		sofar := &partial{report: result, run: run}
 		// An interrupt still says what was found before it.
-		drop := cleanup.Add(func() { sofar.write(out, "the run was interrupted before it was reached") })
-		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count, Show: a.show}, a.timeout, sofar.add, progress(notes))
+		drop := cleanup.Add(func() { sofar.write(out) })
+		show := progress(notes)
+		at := func(i, n int, key string) {
+			sofar.start(i + 1)
+			show(i, n, key)
+		}
+		results, err := runCompared(older.version, newer.version, run, compare.Options{Seed: seed, Count: a.count, Show: a.show}, a.timeout, sofar.add, at)
 		drop()
 		if err != nil {
 			return false, err
@@ -414,23 +419,37 @@ func underMaker(results []compare.Result, run []compared) []compare.Result {
 	for _, r := range results {
 		differs[r.Key] = r.Status == compare.Differs
 	}
+	// under is the function each is said under.
+	under := map[string]string{}
+	for _, r := range results {
+		if m := madeBy(r, makers[r.Key], differs); m != "" {
+			under[r.Key] = m
+		}
+	}
+	// That one may be said under another itself. Of those that lead back to one
+	// another the first stays.
+	last := func(key string) string {
+		for range under {
+			m, ok := under[key]
+			if !ok {
+				break
+			}
+			key = m
+		}
+		return key
+	}
 	folded := map[string][]string{}
 	results = slices.DeleteFunc(results, func(r compare.Result) bool {
-		if r.Status != compare.Differs || len(r.Kinds) == 0 || r.MoreKinds > 0 {
+		if _, ok := under[r.Key]; !ok {
 			return false
 		}
-		for _, k := range r.Kinds {
-			if k.Old != observe.Unmade && k.New != observe.Unmade {
-				return false
-			}
+		m := last(under[r.Key])
+		if _, circles := under[m]; circles || m == r.Key {
+			delete(under, r.Key)
+			return false
 		}
-		for _, m := range makers[r.Key] {
-			if m != r.Key && differs[m] {
-				folded[m] = append(folded[m], r.Key)
-				return true
-			}
-		}
-		return false
+		folded[m] = append(folded[m], r.Key)
+		return true
 	})
 	for i := range results {
 		if under := folded[results[i].Key]; len(under) > 0 {
@@ -440,12 +459,39 @@ func underMaker(results []compare.Result, run []compared) []compare.Result {
 	return results
 }
 
+// madeBy is the one of makers that differs, where r differs only in that no value
+// could be made for it on one side, or "".
+func madeBy(r compare.Result, makers []string, differs map[string]bool) string {
+	if r.Status != compare.Differs || len(r.Kinds) == 0 || r.MoreKinds > 0 {
+		return ""
+	}
+	for _, k := range r.Kinds {
+		if k.Old != observe.Unmade && k.New != observe.Unmade {
+			return ""
+		}
+	}
+	for _, m := range makers {
+		if m != r.Key && differs[m] {
+			return m
+		}
+	}
+	return ""
+}
+
 // partial is a report while its functions are being run.
 type partial struct {
 	mu     sync.Mutex
 	report compare.Report
 	run    []compared
 	done   []compare.Result
+	// started is how many of run were begun.
+	started int
+}
+
+func (p *partial) start(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.started = n
 }
 
 func (p *partial) add(r compare.Result) {
@@ -454,16 +500,21 @@ func (p *partial) add(r compare.Result) {
 	p.done = append(p.done, r)
 }
 
-// write writes the report of what was run, the rest not compared for why.
-func (p *partial) write(w io.Writer, why string) {
+// write writes the report of what was found as the run is interrupted, and
+// nothing where nothing was.
+func (p *partial) write(w io.Writer) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.done) == 0 {
+	if len(p.done)+len(p.report.Results)+len(p.report.OldOnly)+len(p.report.NewOnly) == 0 {
 		return
 	}
 	out := p.report
 	out.Results = slices.Concat(out.Results, p.done)
-	for _, c := range p.run[len(p.done):] {
+	for i, c := range p.run[len(p.done):] {
+		why := "the run was interrupted before it was reached"
+		if len(p.done)+i < p.started {
+			why = "the run was interrupted while it was compared"
+		}
 		out.Results = append(out.Results, compare.Result{Key: c.f.Key, Status: compare.NotCompared, Why: why})
 	}
 	out.Results = underMaker(out.Results, p.run)
