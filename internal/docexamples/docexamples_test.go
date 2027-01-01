@@ -65,8 +65,7 @@ var pages = []string{
 
 // Every example parses: a fragment may use names it does not declare, but not
 // syntax the language does not have. One that shows what is refused says so in
-// a "// error: message" comment: the compiler refuses it, and where it is the
-// parser that does, with that message.
+// a "// error: message" comment, and the compiler refuses it with that message.
 func TestExamplesParse(t *testing.T) {
 	t.Parallel()
 	n := 0
@@ -75,17 +74,17 @@ func TestExamplesParse(t *testing.T) {
 			n++
 			_, errs := whisker.Parse(b.source, "main.wsk")
 			_, said, ok := strings.Cut(b.source, "// error: ")
+			said, _, _ = strings.Cut(said, "\n")
 			if len(errs) == 0 {
 				if !ok {
 					continue
 				}
 				c := compiler.New(slog.New(slog.DiscardHandler))
-				if _, err := c.CompileToGo(b.source, "main.wsk"); err == nil {
-					t.Errorf("%s:%d: compiles, though it shows an error", page, b.line)
+				if _, err := c.CompileToGo(b.source, "main.wsk"); err == nil || !strings.Contains(err.Error(), said) {
+					t.Errorf("%s:%d: shows the error %q, but compiling gives: %v", page, b.line, said, err)
 				}
 				continue
 			}
-			said, _, _ = strings.Cut(said, "\n")
 			if !ok || !strings.Contains(errs[0].Error(), said) {
 				t.Errorf("%s:%d: %v", page, b.line, errs[0])
 			}
