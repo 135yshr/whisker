@@ -1,3 +1,8 @@
+# [v0.158.5](https://github.com/135yshr/whisker/compare/v0.158.4...v0.158.5) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`e705e22`](https://github.com/135yshr/whisker/commit/e705e22)  fix: load no analytics on the playground, whose URL holds the visitor&#x27;s code (#375) (Issues: [`#375`](https://github.com/135yshr/whisker/issues/375))
+
 # [v0.158.4](https://github.com/135yshr/whisker/compare/v0.158.3...v0.158.4) (2027-01-01)
 
 # [v0.158.3](https://github.com/135yshr/whisker/compare/v0.158.2...v0.158.3) (2027-01-01)
