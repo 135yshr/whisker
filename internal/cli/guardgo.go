@@ -667,7 +667,8 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		}
 	}
 	named := goNames(own, all)
-	if len(reads) == 0 && len(named) == 0 {
+	typed := goTypeNames(own, all)
+	if len(reads) == 0 && len(named) == 0 && len(typed) == 0 {
 		return nil, nil
 	}
 	imports := map[string]string{}
@@ -687,7 +688,26 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 		return isFunc || isMethod || isRun || ok && imports[pkg.Name] != ""
 	}
 	maps.DeleteFunc(named, func(m *ast.MemberExpr, _ []string) bool { return !isGo(m) })
-	if len(reads) == 0 && len(named) == 0 {
+	// A type named in no signature is written as a member, as in a conversion:
+	// calc.Size(x).
+	for m, by := range named {
+		pkg, ok := m.Object.(*ast.Ident)
+		if !ok || imports[pkg.Name] == "" {
+			continue
+		}
+		if member, merr := oldGP.Member(imports[pkg.Name], m.Member); merr == nil && member.Kind == types.GoTypeMember {
+			t := goTypeName{pkg.Name, m.Member}
+			u := typed[t]
+			for _, what := range by {
+				if !slices.Contains(u.by, what) {
+					u.by = append(u.by, what)
+				}
+			}
+			typed[t] = u
+		}
+	}
+	maps.DeleteFunc(typed, func(t goTypeName, _ goTypeUse) bool { return imports[t.pkg] == "" })
+	if len(reads) == 0 && len(named) == 0 && len(typed) == 0 {
 		return nil, nil
 	}
 	newGP, releaseNew, err := compiler.New(nil).GoPackages(all, f.path)
@@ -755,6 +775,17 @@ func (g *goSince) guardGo(f goFile) ([]string, error) {
 	for _, name := range slices.Sorted(maps.Keys(users)) {
 		by := slices.Sorted(slices.Values(users[name]))
 		lines = append(lines, fmt.Sprintf("%s: Go %s changed since %s, which is used by %s", f.name, name, g.since, shortList(by)))
+	}
+	// A contract whose clauses read the same is about other values once a type
+	// it names is another: an alias of another type, or a type defined anew.
+	byName := func(a, b goTypeName) int {
+		return strings.Compare(a.pkg+"."+a.name, b.pkg+"."+b.name)
+	}
+	for _, t := range slices.SortedFunc(maps.Keys(typed), byName) {
+		if diff := compiler.GoTypeDiff(oldGP, newGP, imports[t.pkg], t.name, typed[t].input); diff != "" {
+			by := slices.Sorted(slices.Values(typed[t].by))
+			lines = append(lines, fmt.Sprintf("%s: Go type %s.%s changed since %s (%s), which is used by %s", f.name, t.pkg, t.name, g.since, diff, shortList(by)))
+		}
 	}
 	return lines, nil
 }

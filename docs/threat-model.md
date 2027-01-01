@@ -114,10 +114,12 @@ it, not that it is what was wanted.
   contract written on a function that had none, a function or a type that a
   property uses and that its test file does not declare, a field added to a type
   that a clause compares with `!=`, a variant added to a type that a clause
-  answers with a `_` arm for or makes from its value (`levelFrom`), a Go variable or the fields of a Go type that
-  a clause uses, nor a Go alias that now stands for another type (`uint` made
-  `int`) where the clauses that name it are as they were, nor a change outside the module of a Go function that a contract
-  of an `effect fn` calls. When a file is named and its test file is not, a
+  answers with a `_` arm for or makes from its value (`levelFrom`), a field
+  added to a Go type, a Go variable that a clause uses, a Go type that no
+  signature or clause names and that only a Go function's result is of, nor a
+  change outside the module of a Go function that a contract
+  of an `effect fn` calls, or of a Go type that a signature or a clause names
+  where no `.go` file, `go.mod` or `go.sum` of the module changed. When a file is named and its test file is not, a
   contract or a property removed from the test file is not reported either. A
   person reviews those.
 - **A file or checkout you do not trust.** `run`, `test` and `build` of a

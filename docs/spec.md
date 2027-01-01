@@ -4669,11 +4669,17 @@ too), the clauses of a type, an invariant of a Go loop, or a property.
 | a pure Go function of the module that a clause calls, or one it calls or a constant or a package variable it reads; a Go constant or sentinel error that a clause names; a Go function of any module that is [only run](#go-that-is-only-run) and that a clause calls, or a function, a package variable, a constant or a type of a module that it reaches | `main.wsk: Go calc.Small changed since HEAD, which is used by the contract of clamp` |
 | the order or the type of the parameters, the type parameters, or the type of the result, of a function with a contract | `main.wsk: f: parameters reordered: x, y, now y, x, which its contract is about` |
 | the type of a parameter, of the result, or of a field a clause names, or a type inside one: a variant or a field removed (`==` no longer compares it), a field of another type | `main.wsk: Kind changed, which is used by the contract of width` |
+| a Go type that a signature names (the type of a parameter or of the result, also inside a type of Whisker's), that a clause names (a conversion `calc.Size(x)` too), or that a property takes: an alias of another type, a defined type with another underlying type, a field removed, moved or of another type, a pointer for a value, a method added to an interface that a parameter is of | `main.wsk: Go type calc.Size changed since HEAD (uint is now int), which is used by the contract of f` |
 | a `requires` added to the type of a parameter, or to a type inside it | `main.wsk: Range: requires added: lo <= hi, which may leave fewer inputs to the contract of width` |
 
 A function declared inside another can use the names around it, so what each name
 its contract uses is, where the function is declared, is compared: a change to it
 is reported, and so is the function moved to where the name is another.
+
+A Go type is compared where the Go of the module changed, by the values it holds:
+an alias is followed to what it stands for, and a field or a method added (but for a method of an
+interface a parameter is of), an unexported field renamed, or
+`int` written as `int64` or `uint` as `uint64`, is no change.
 
 A comment, the layout, a requirement ID, a parameter that no clause names, and a
 field or a variant added to a type are not reported (a field added can make a
