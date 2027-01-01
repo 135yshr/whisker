@@ -3,7 +3,6 @@ package compiler
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -50,7 +49,7 @@ func (c *Compiler) readGoSite(prog *ast.Program, srcPath string) (goEnv, *buildS
 	if err != nil {
 		return goEnv{}, nil, none, err
 	}
-	cleanup := func() { os.RemoveAll(site.dir) }
+	cleanup := site.remove
 
 	var wrote bytes.Buffer
 	c.goStderr = &wrote

@@ -182,7 +182,7 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		g.CountSteps()
 		return g.Generate(p)

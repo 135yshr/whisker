@@ -50,6 +50,14 @@ func MkdirTemp(pattern string) (dir string, remove func(), err error) {
 	return dir, func() { undo(); drop() }, nil
 }
 
+// Held is how many undos were added and not dropped: what is done with leaves
+// none behind it, which a test counts.
+func Held() int {
+	mu.Lock()
+	defer mu.Unlock()
+	return len(undos)
+}
+
 // run undoes all that was added and not dropped, the last first.
 func run() {
 	// The lock is kept: nothing is added while the program ends.

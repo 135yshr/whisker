@@ -37,6 +37,8 @@ func goImportPaths(prog *ast.Program) []string {
 // has to be fetched is only reachable once the directory is a module.
 type buildSite struct {
 	dir string
+	// remove removes it.
+	remove func()
 	// srcPath is the .wsk file being built. The Go module it sits in, if any,
 	// is looked for from its directory.
 	srcPath string
@@ -81,13 +83,11 @@ func startsPlainly(effects *goeffect.Analyzer, path string) bool {
 
 // newBuildSite makes a temporary build directory.
 func newBuildSite(pattern, srcPath string) (*buildSite, error) {
-	// The one who releases the site removes it; an interrupt does where none
-	// gets to.
-	dir, _, err := cleanup.MkdirTemp(pattern)
+	dir, remove, err := cleanup.MkdirTemp(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
-	return &buildSite{dir: dir, srcPath: srcPath}, nil
+	return &buildSite{dir: dir, remove: remove, srcPath: srcPath}, nil
 }
 
 // goEnv gives the generator a way to read the names of the Go packages the

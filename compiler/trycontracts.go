@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -59,7 +58,7 @@ func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, see
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}}
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		g.SetInputSolver(c.inputSolver(p))

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -52,7 +51,7 @@ func (c *Compiler) TryProperties(srcPath string, source, test []byte, fns []stri
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	typeInfo, goSrc, err := c.check(prog, site, checker.WithTestFile())
 	if err != nil {
 		return nil, err
@@ -126,7 +125,7 @@ func (c *Compiler) runProperty(srcPath string, source, test []byte, fn string, e
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	typeInfo, goSrc, err := c.check(prog, site, checker.WithTestFile())
 	if err != nil {
 		return "", err

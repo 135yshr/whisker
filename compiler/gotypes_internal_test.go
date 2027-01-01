@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -339,7 +340,7 @@ func TestPinnedPackageTypesAreReadableBeforeTheCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	env, err := c.goEnv(prog, site)
 	if err != nil {
 		t.Fatal(err)
@@ -488,5 +489,28 @@ func TestGoPackagesMemberNone(t *testing.T) {
 	}
 	if len(me.Candidates) != 0 || me.Written != "nope" || me.Path != "example.com/p" {
 		t.Errorf("got %+v, want no candidates for nope", me)
+	}
+}
+
+// A build directory that is removed is no longer one an interrupt removes.
+func TestABuildDirectoryRemovedLeavesNothingToUndo(t *testing.T) {
+	before := cleanup.Held()
+	site, err := newBuildSite("whisker-site-*", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.remove()
+	c := whiskerCompiler()
+	prog, err := c.parse("import go \"strings\"\n", "p.wsk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, done, err := c.GoPackages(prog, "p.wsk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if left := cleanup.Held() - before; left != 0 {
+		t.Errorf("%d removals are still held", left)
 	}
 }

@@ -545,7 +545,7 @@ func (c *Compiler) TrySuggestions(s Suggestions) (*ContractTrials, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, Skipped: map[string]bool{}}
 	var mentions map[string]checker.Mentions
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
