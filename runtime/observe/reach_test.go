@@ -69,6 +69,14 @@ func TestMapKeysThatLeadOnAreRead(t *testing.T) {
 	twins := func() string {
 		return read(map[*keyed]int{{Name: "a"}: 1, {Name: "a"}: 2, {Name: "a"}: 3, {Name: "a"}: 4})
 	}
+	// Where they lead to the same, whether each is to be asked what it says or not.
+	same := map[*keyed]secret{{Name: "a"}: {1}, {Name: "a"}: {1}}
+	for _, say := range []bool{false, true} {
+		e := &encoder{path: map[uintptr]bool{}, say: say, said: map[string]bool{"github.com/135yshr/whisker/runtime/observe.secret": true}}
+		if n := e.encode(reflect.ValueOf(same)); n.Kind != Map {
+			t.Errorf("asked %v: %+v", say, n)
+		}
+	}
 	first := twins()
 	for range 20 {
 		if got := twins(); got != first {

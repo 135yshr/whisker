@@ -189,7 +189,7 @@ func (e *encoder) encode(v reflect.Value) Node {
 			out.Parts = append(out.Parts, Node{Kind: List, Parts: []Node{e.encode(en.key), e.encode(en.value)}})
 			// Two keys that are written alike have no order, and what they
 			// lead to is then told only where it is the same.
-			if i > 0 && en.written == entries[i-1].written && !reflect.DeepEqual(out.Parts[i], out.Parts[i-1]) {
+			if i > 0 && en.written == entries[i-1].written && !sameWritten(out.Parts[i], out.Parts[i-1]) {
 				return Node{Kind: Opaque, Type: v.Type().String()}
 			}
 		}
@@ -212,6 +212,13 @@ func (e *encoder) encode(v reflect.Value) Node {
 		return out
 	}
 	return Node{Kind: Opaque, Type: v.Type().String()}
+}
+
+// sameWritten reports whether a and b are written alike.
+func sameWritten(a, b Node) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && string(x) == string(y)
 }
 
 // hasText reports whether a value of the type t of the standard library is
