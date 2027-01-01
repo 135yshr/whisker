@@ -35,8 +35,9 @@ error: check refused this change
 ## What Whisker is
 
 - **Functions are pure unless you say otherwise.** A function only computes a value. One that prints, reads a file or calls the network is written `effect fn`, and a pure function may not call it.
-- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not look at an `effect fn`, and a pure function it cannot translate (one that calls `toString` or `sort`, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract. A contract over a Go library that Whisker cannot translate is run on up to 10,000 generated inputs instead: `check` fails when one breaks it or too few could be run, and otherwise passes and says that the contract is not proved.
+- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not prove the contract of an `effect fn`, and a pure function it cannot translate (one that calls `sort`, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract. A contract over a Go library that Whisker cannot translate is run on up to 10,000 generated inputs instead: `check` fails when one breaks it or too few could be run, and otherwise passes and says that the contract is not proved.
 - **It is Go underneath.** A program compiles to one native binary, and `import go "net/http"` brings in any Go package.
+- **A program can be several files.** `import "money"` reads `money.wsk` beside the file.
 - **One command does the rest.** `whisker` runs, builds, tests, formats and lints a program.
 
 Because a contract is short to read, Whisker suits code written by an AI agent: a person reviews the `requires` and `ensures` lines, and the machine checks the rest. A function body that breaks its contract fails the proof. The proof reads the contract as it is now, though, so deleting an `ensures` passes it; `whisker check -since <rev>` also compares the contracts with that git revision and refuses one that was removed or loosened. [Guardrails](https://whisker.oreha.dev/doc/guardrails/) explains how, and [`.claude/guardrail`](.claude/guardrail) is the guardrail this repository uses on itself.
@@ -91,6 +92,7 @@ whisker run hello.wsk
 | `whisker verify [files...]` | Prove the contracts of pure functions with z3 |
 | `whisker guard -since <rev>` | Report contracts, effects and the Go the proofs read loosened since a git revision |
 | `whisker check [-since <rev>]` | `verify -strict`, with `-since` also `guard`, and `prove -check` of each committed proof file: the one command for CI or an agent hook |
+| `whisker suggest <package> [func...]` | Write candidate contracts for a Go package and try them on generated inputs; nothing is proved |
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file.wsk> -o <dir>` | Write the file as a Go package that a Go service imports, its contracts checked on every call |
 | `whisker prove <file.wsk>` | Have an AI prove those contracts in Lean 4, every proof checked by Lean |
@@ -160,7 +162,7 @@ scripts/build-wasm.sh   # cmd/playground into static/playground
 hugo server
 ```
 
-Neither output is committed. The deploy workflow regenerates both on every push and publishes the site with GitHub Pages.
+Neither output is committed. The deploy workflow regenerates both and, on a push to `main`, publishes the site with GitHub Pages.
 
 ### Examples
 

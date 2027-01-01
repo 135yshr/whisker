@@ -6,8 +6,7 @@ need no `import`; Whisker has no packages of its own, and a Go package is
 imported by its path, as `import go "os"`. An `import` without `go` is of
 [another file](spec.md#importing-another-file) of the program.
 
-`()` prints as `()`, and an error prints its message, such as
-`error: division by zero`.
+`()` prints as `()`, and an error held from Go prints as its text.
 
 ## Built-in Functions (no `import` required)
 
@@ -59,7 +58,7 @@ called and keeps whatever it printed.
 | `get(dict, key)` | The value under `key` as an `Option`: `Some(value)`, or `None` when the key is not there; indexing a key that is not there is a defect |
 | `put(dict, key, value)` | A new dict with `value` under `key`, in place of the value that was there |
 | `remove(dict, key)` | A new dict without `key`; the same entries when the key is not there |
-| `unwrapOr(opt, default)` | The value of `Some(value)`, or `default` for `None`; a defect for anything that is not an `Option` |
+| `unwrapOr(opt, default)` | The value of `Some(value)` or `Ok(value)`, or `default` for `None` and `Err`; a defect for anything that is not an `Option` or a `Result` |
 | `tail(list)` | Everything after the first element; `[]` when there is nothing after it |
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
@@ -71,11 +70,15 @@ called and keeps whatever it printed.
 | `each(list, fn)` | Call `fn` on every element, in order, for what it does; it has side effects, and gives back `()` |
 | `flatMap(list, fn)` | Map, then join: `fn` answers a list for each element and the lists are concatenated; a defect for anything else |
 | `keys(dict)` | The keys of a dict, sorted; a defect for anything else |
-| `sort(list)` | A copy in ascending order; a defect when the elements are not all one comparable kind |
+| `sort(list)` | A copy in ascending order of a list of `Int`s and `Float`s (which may be mixed), of `UInt`s, of `String`s or of `Rune`s; a defect for any other list |
 | `reverse(list)` | A copy in the opposite order |
 | `partition(results)` | A `List[Result[T, E]]` split into a tuple `(List[T], List[E])`: every `Ok` value and every `Err` error, each in the order it came; a defect for an element that is not a `Result` |
 
 None of them changes the list it is given.
+
+Where this page calls a wrong kind of argument a defect, that is for a value
+whose type is known only when the program runs, such as a `Dynamic`. Where the
+compiler knows the type, the wrong kind is a compile error.
 
 ```whisker
 nums := [1, 2, 3, 4, 5]
@@ -231,7 +234,7 @@ print(toInt(7u), toInt(18446744073709551615u))   // Some(7) None
 | `assert(cond [, msg])` | Fails unless `cond` holds |
 | `assertEq(got, want [, msg])` | Fails unless `got` and `want` print the same (it compares printed forms, so `assertEq([1], "[1]")` holds) |
 | `assertNot(cond [, msg])` | Fails if `cond` holds |
-| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` runs to the end or fails with an ordinary error |
+| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` returns without breaking a contract, even when what it returns is an `Err` |
 | `seed(values...)` | One entry of a fuzz corpus, or one example of a `prop` function |
 | `test(name, body)` | A test, in a test file (see [Tests as values](#tests-as-values)) |
 | `describe(name, tests)` | A group of tests, in a test file |
@@ -291,8 +294,8 @@ A failure names where it happened, from the value that was decoded: `.name` for
 a field, `[i]` for a list element counted from 0, and `the top` for the value
 itself, as in `at .users[2].age: expected Int, found String`. A value that is
 missing is `at .name: missing field`, a JSON `null` is written `null`, and a
-value of the wrong kind to be read as a field or a list is `expected Dict,
-found List`.
+value of the wrong kind says both kinds: reading a field of a list is `expected
+Dict, found List`, and reading a dict as a list is `expected List, found Dict`.
 
 ### The decoders for a type
 
@@ -465,7 +468,7 @@ The rules:
 
 A `prop` function runs on 100 generated inputs, and an assertion that fails, an
 unhandled `?` or a defect fails it. Every parameter needs a type annotation (`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`,
-`Unit`, `List`, `Dict`, `Option`, `Result`, a tuple, or a record, sum type or
+`Unit`, `List`, `Dict[V]`, `Option`, `Result`, a tuple, or a record, sum type or
 new type the program declares, made of these) and there must be at least one. A
 record is generated field by field, a sum a variant and then its values (the
 variants that do not hold the type itself and those with fewer values first, so
@@ -536,7 +539,7 @@ print(rand.intN(1) == 0)           // true
 Go's own capitalised spelling, `strings.ToUpper`, is a compile error that names
 `strings.toUpper`. A Go function whose last result is an `error` gives a
 `Result[T, error]`, to handle with `?` or `match` like any other: its `Err` is the
-Go error, which reads as its text, `err.Error()`, wherever a `String` goes, and
+Go error, which reads as its text, `err.error()`, wherever a `String` goes, and
 is compared with a sentinel error by identity (`e == pkg.errX` is `errors.Is`,
 following the wrapping of the standard library's errors only);
 a function that returns only an `error` gives a `Result[Unit, error]`.

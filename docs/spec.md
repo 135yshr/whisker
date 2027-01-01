@@ -36,8 +36,8 @@ Source code is UTF-8 encoded text in `.wsk` files. Newlines terminate
 statements; semicolons are not used. A line that begins with `|>` continues the
 expression on the line above (see [Pipe Expression](#pipe-expression)). Line
 breaks inside parentheses are skipped: in a tuple, in grouping, in the arguments
-of a call and on the left of a binding (`(\n  a,\n  b\n) := p`). The
-compiler reads one `.wsk` file at a time.
+of a call and on the left of a binding (`(\n  a,\n  b\n) := p`). A program is
+one `.wsk` file and the files it [imports](#importing-another-file).
 
 A line may end with a line feed or with a carriage return and a line feed, and
 the two read the same: a string that runs over two lines holds a line feed
@@ -97,8 +97,10 @@ everywhere else:
 ### Predeclared Identifiers
 
 These names are bound before the program starts. They are not reserved: a
-program may bind any of them again, and the new binding hides the predeclared
-one for the rest of its scope.
+program may bind a lower-case one again, and the new binding hides the
+predeclared one for the rest of its scope. A type or a constructor cannot be
+the name of a binding or a function, which is `camelCase`, but `type` may
+declare it again.
 
 | Kind | Names |
 |------|-------|
@@ -386,7 +388,7 @@ whose type is known and is not a function cannot be called.
 ### Tuple Types
 
 ```ebnf
-TupleLit      = "(" Expr "," Expr { "," Expr } [ "," ] ")" .
+TupleLit      = "(" Expr "," Expr { "," Expr } ")" .
 TupleTypeExpr = "(" TypeExpr "," TypeExpr { "," TypeExpr } [ "," ] ")" .
 ```
 
@@ -445,7 +447,7 @@ fn describe(r Result[Int, ParseError]) String {
 }
 ```
 
-**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, error]`: its `Err` holds the Go error, which reads as its text, `err.Error()`, wherever a `String` goes (see [Errors held from Go](#errors-held-from-go)); a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
+**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, error]`: its `Err` holds the Go error, which reads as its text, `err.error()`, wherever a `String` goes (see [Errors held from Go](#errors-held-from-go)); a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
 
 **The `?` forms.** `?` takes the value out of a success and ends the function on a failure (see [Try](#try)). What it may be applied to depends on what the enclosing function returns:
 
@@ -482,8 +484,9 @@ An integer is an `Int`, a 64-bit signed number from `-9223372036854775808` to
 and no byte type. A code point is a [`Rune`](#runes), which is not an integer.
 
 ```whisker
-n := 42          // int
-c Count := n     // an alias of int is int
+type Count = Int
+n := 42          // Int
+c Count := n     // an alias of Int is Int
 ```
 
 An integer literal larger than `9223372036854775807` is a compile error:
@@ -702,8 +705,7 @@ a tab typed as it is and `\t` spell the same key.
 
 `()` is the unit value: what a call with nothing to say answers with (`print`, `each`, a function with no result type, a block that ends in a binding, an `if` without an `else`). It is the only value of the type `Unit`. There is no `nil`: writing it is a compile error that points at `None` (an `Option`, for a missing value) and `()`.
 
-`print(())` prints `()`, and an error prints its message, such as
-`error: division by zero`. A struct prints as `Point{x: 1, y: 2}`, a new type
+`print(())` prints `()`, and an error held from Go prints as its text. A struct prints as `Point{x: 1, y: 2}`, a new type
 as `UserId{value: 42}`, and a variant of a sum type the way it is written,
 `Circle(1.5)`.
 
@@ -720,7 +722,8 @@ binary_op  = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">="
   (there is no [truthiness](#truthiness)).
 - Arithmetic (`+`, `-`, `*`, `/`, `%`) needs operands of the same type (see
   [Integers](#integers)). `+` also joins strings.
-- Ordering (`<`, `>`, `<=`, `>=`) works on numbers of the same type.
+- Ordering (`<`, `>`, `<=`, `>=`) works on two numbers of the same type, or two
+  [`Rune`s](#runes).
 - Equality (`==`, `!=`) needs operands of the same type: `1 == "one"` is an
   error. There is one exception: any two values of [new types](#type-declarations) may be compared:
   two of the same type compare their underlying values, and two of different
@@ -743,7 +746,7 @@ print(Temperature(72) == Humidity(72))         // false
 ### Call Expression
 
 ```ebnf
-CallExpr = Expr "(" [ Expr { "," Expr } ] ")" .
+CallExpr = Expr "(" [ Expr { "," Expr } [ "," ] ] ")" .
 ```
 
 A call applies a function, a lambda, a built-in, or a type's
@@ -769,7 +772,7 @@ A pipe's left side is one of the arguments counted.
 itself, and can be bound, piped into, or passed along like any other value. A
 built-in named rather than called is the built-in itself; the number of
 arguments it takes travels with it, so one called through a binding with the
-wrong number answers with an error:
+wrong number ends with a defect:
 
 ```whisker
 fn double(n Int) Int { n * 2 }
@@ -780,7 +783,7 @@ print(map([1, 2, 3], double))   // [2, 4, 6]
 f := upper
 print(f("hi"))                  // HI
 g := lower
-print(g())                    // a defect: lower takes 1 argument, got 0
+print(g())                    // a defect: lower requires 1 argument(s), got 0
 ```
 
 **What a built-in passes to a function.** A built-in that calls the function it
@@ -859,7 +862,7 @@ any call in a function with a contract.
 ### Lambda Expression
 
 ```ebnf
-LambdaExpr = "fn" "(" [ ParamList ] ")" Block .
+LambdaExpr = [ "effect" ] "fn" "(" [ ParamList ] ")" Block .
 ```
 
 A lambda is `fn` without a name, and declares no result type: its result type
@@ -1070,7 +1073,7 @@ Which form is meant is read from what follows the `?` on the same line: a name o
 
 ```whisker
 fn halve(a Int, b Int) Result[Int, String] {
-  divide(a, b)? / 2 // divide fails: halve fails with the same Err
+  Ok(divide(a, b)? / 2) // divide fails: halve fails with the same Err
 }
 ```
 
@@ -1095,7 +1098,7 @@ When `half(n)` fails, `plusOne` gives that `Err`; the branch that is not taken n
 MatchExpr = "match" Expr "{" { MatchArm } "}" .
 MatchArm  = Pattern [ "if" Expr ] "=>" ( Expr | Block ) [ "," ] .
 Pattern   = CtorPattern | TuplePattern | ListPattern | LitPattern | RangePattern | "_" .
-CtorPattern  = Constructor "(" [ SubPattern { "," SubPattern } ] ")" .
+CtorPattern  = Constructor "(" [ SubPattern { "," SubPattern } [ "," ] ] ")" .
 SubPattern   = identifier | Pattern .   (* a lower-case identifier binds the field *)
 TuplePattern = "(" SubPattern "," SubPattern { "," SubPattern } [ "," ] ")" .
 ListPattern  = "[" [ SubPattern { "," SubPattern } [ "," ] ] [ ".." ( identifier | "_" ) ] "]" .
@@ -1126,9 +1129,8 @@ match found {
 A `{` after `=>` opens a block, unless what follows it is a dict literal: `{}`,
 or a string and a colon, `{ "a": 1 }`. Those two shapes are dicts, so a dict in
 an arm stays possible; a [record update](#record-update) in an arm is written in
-parentheses, `=> ({ u | age: 2 })`; a dict whose first key is not a string literal is written
-in a block (`{ d := { k: 1 }; d }`) or bound first. A block arm is worth its
-last expression.
+parentheses, `=> ({ u | age: 2 })`. The keys of a dict literal are string literals,
+here as everywhere.
 
 When a `match` is the last expression of a function body (or of a branch of an
 `if` that is), each arm is in tail position: a call an arm ends in to the
@@ -1145,10 +1147,12 @@ fn count(n Int, acc Int) Int {
 ```
 
 A literal pattern is a *primary* expression: a literal, a name, a `-` followed
-by a number, a parenthesized expression, or one of these followed by a member,
-call or index. It is not an arbitrary binary expression: write `(k * 2) => ...`,
-not `k * 2 => ...`. A name in a literal pattern is compared with the subject,
-not bound to it. A range pattern `lo..hi` is inclusive, and its bounds are
+by a number, or one of these followed by a member, call or index. It is not an
+arbitrary expression: neither `k * 2 => ...` nor `(k * 2) => ...` is accepted,
+since parentheses make a [tuple pattern](#tuple-patterns). Bind the value first
+(`double := k * 2`, then `double => ...`). A name in a literal pattern is
+compared with the subject, not bound to it. A range pattern `lo..hi` is
+inclusive, and its bounds are
 worked out when the `match` runs, so they may be negative or names; a bound or
 subject that is not a number never matches. A `UInt` subject matches `UInt`
 bounds only, compared exactly; an `Int` bound never matches it. `_` matches anything.
@@ -1173,8 +1177,6 @@ declaration order, against the pattern in its position. Inside the parentheses
 a lower-case name *binds* the field: taking the value apart is what the
 parentheses are for. `_` ignores a field, a literal compares it (`true` and
 `false` are literals here, as everywhere), and constructor patterns nest.
-
-A tuple is covered once every combination of its elements is, and the error names the missing one: leave the `(Err(_), Err(_))` arm out of the `match` above and it does not compile (`match does not cover (Err(_), Err(_)); add an arm for it or a _ arm`). An arm of a tuple pattern that earlier arms already cover is `unreachable-arm` too.
 
 ```whisker
 type Option struct {
@@ -1273,6 +1275,8 @@ fn both(a Result[Int, String], b Result[Int, String]) String {
 ```
 
 A tuple pattern on a value known not to be a tuple, or a tuple of another size, is a compile error. A self tail call in the arm of a tuple pattern is still a loop.
+
+A tuple is covered once every combination of its elements is, and the error names the missing one: leave the `(Err(_), Err(_))` arm out of the `match` above and it does not compile (`match does not cover (Err(_), Err(_)); add an arm for it or a _ arm`). An arm of a tuple pattern that earlier arms already cover is `unreachable-arm` too.
 
 #### Exhaustiveness
 
@@ -1383,7 +1387,7 @@ label := "tama"
 print(greet()) // tama
 
 fn early() String { later }
-print(early()) // error: later is used before it is bound
+print(early()) // a defect: later is used before it is bound
 later := "too late"
 ```
 
@@ -1396,8 +1400,8 @@ refused before the program runs.
 ```ebnf
 FuncStmt  = [ "effect" ] "fn" identifier [ TypeParams ] "(" [ ParamList ] ")" [ ResultType ]
             { Contract } Block .
-Contract  = ( "requires" | "ensures" ) Expr .
-ParamList = Param { "," Param } .
+Contract  = ( "requires" | "ensures" ) [ string_lit ":" ] Expr .
+ParamList = Param { "," Param } [ "," ] .
 Param     = identifier [ TypeExpr ] .
 Block     = "{" { Stmt } "}" .
 ```
@@ -1416,9 +1420,9 @@ lines qualifies. The last statement may be an `if` with an `else`, or a
 `match`, whose branches give the value; an early exit is written as
 `if c { a } else { rest }`. A body that ends in anything else (a
 binding, a function) has no value to return, and is refused with `does not
-return on all paths`. A function without a result type returns nothing,
-whatever its body ends with, and one declared `Unit` has no value to give
-either.
+return on all paths`. A function without a result type, or declared `Unit`,
+has no value to give: a value left at the end of its body is never used, which
+is a compile error (write `_ := ...` to discard it).
 
 ```whisker
 effect fn shout(name String) String {
@@ -1526,14 +1530,14 @@ run(inc, 1)                    // a pure function where an effect one is wanted:
 
 fn twice(f fn(Int) Int, x Int) Int { f(f(x)) }
 // twice(fn(x int) { print(x) }, 1)
-//   error: expected fn(int) int but got effect fn(int) (the function has side effects, ...)
+//   error: Argument 1: expected fn(Int) Int but got effect fn(Int) Unit (the function has side effects, ...)
 ```
 
 Naming a function with effects is not calling it, so a pure function may take
 one as a value and hand it on; it may not call it.
 
-`map`, `filter`, `fold` and `flatMap` take the effect of the function they are
-given. With a pure function the call is pure. With a function that has side
+`map`, `filter`, `find`, `fold` and `flatMap` take the effect of the function
+they are given. With a pure function the call is pure. With a function that has side
 effects the call has side effects itself, so it is allowed in an effect context
 and an error in a pure body (`function f is pure, so it cannot call map with a
 function that has side effects`). `each` is for effects and takes either.
@@ -1738,9 +1742,6 @@ main.wsk:8:7: contract violated: firstNote requires len(tags) == 0
 A value longer than 80 characters is cut there, a string that was cut is closed
 with its quote, and `…` ends it. Only as much of a long value is written out as
 the line needs. The `values` field holds the whole value, as it is.
-
-A clause that is itself an error (a function it called failed and the clause
-used `?`) is an ordinary error, passed on as it is.
 
 ##### Clauses of a type
 
@@ -2031,7 +2032,7 @@ The last line is not an error to handle. It calls `percent` the way its
 `requires` says no caller will, so it ends the program with status 3:
 
 ```text
-main.wsk:23:7: contract violated: percent requires whole > 0
+main.wsk:25:7: contract violated: percent requires whole > 0
   whole = 0
 ```
 
@@ -2040,8 +2041,8 @@ main.wsk:23:7: contract violated: percent requires whole > 0
 A test of a contract has to see the violation happen, and this is the one place
 a defect is looked at. `assertViolates(fn)` calls `fn()` and passes when the
 call breaks a contract, answering with the report as a value whose five fields
-can be read. It fails when `fn` runs to the end, and when it fails with an
-ordinary error, since an error is not what was asked for.
+can be read. It fails when `fn` returns without breaking a contract, also when
+what it returns is an `Err`, since an error is not what was asked for.
 
 ```whisker
 rejectsInvertedRange := test("clamp rejects an inverted range", fn() {
@@ -2053,8 +2054,8 @@ rejectsInvertedRange := test("clamp rejects an inverted range", fn() {
 
 An `assertViolates` that fails is an ordinary assertion failure, like a failed
 `assert` or `assertEq`: it fails the test it is in, and nothing handles it.
-Its message says the error it met once: `error: assertViolates expected the
-function to break a contract, but it failed with an error: no luck`.
+Its message is `error: assertViolates expected the function to break a
+contract, but it ran to the end`.
 
 `assertViolates` is a built-in like `assert` and works wherever a program is
 written, not only in a test file, but a program that wants to carry on after a
@@ -2137,7 +2138,7 @@ Three tools use contracts:
   properties](#proving-properties).
   A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
-  a type in lower case, such as `fn(int) int` and `List[int]`.
+  a type as Whisker writes it, such as `fn(Int) Int` and `List[Int]`.
 
   A function that can stop is written as a function into `Except Whisker.Defect
   T`, so that a theorem proved about it also says it does not stop. The places
@@ -2300,8 +2301,8 @@ Three tools use contracts:
 
   The list builtins are written as their counterparts of Lean's core.
   `len(xs)` of a list is its length, `(xs.length : Int)`, as of a string; a
-  theorem does not bound the length of a list, so `len(xs) + 1` gives `.error
-  .overflow` of a list of 2^63 - 1 elements. `toBytes(s)` is the bytes of `s`,
+  theorem assumes only that a list is shorter than 2^63 (above), so `len(xs) + 1`
+  gives `.error .overflow` of a list of 2^63 - 1 elements. `toBytes(s)` is the bytes of `s`,
   each an `Int` from 0 to 255 as the program has it, `List.map (fun (b :
   UInt8) => (b.toNat : Int)) s`. `map(xs, f)` and `parMap(xs, f)` are
   `List.map f xs`, given the type of the list (`(List.map (fun (x : Int) => 0)
@@ -3168,6 +3169,9 @@ error: whisker's Lean library needs Lean 4.37.1 up to, but not including, 4.38.0
 To check a file `export lean` wrote with Lean by hand, put the library on
 Lean's path: `lake build` in `lean/` of Whisker's source builds it in
 `lean/.lake/build/lib/lean`, or use the folder `prove` names when it builds it.
+`whisker lean path [-lean path]` builds the library as `prove` does and prints
+that folder alone, so that `LEAN_PATH=$(whisker lean path) lean out.lean` checks
+an exported file.
 
 The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination
@@ -3689,24 +3693,6 @@ the checker lets through where it does not know the type of the value (as of
 translated where its type is known (as a result, an argument, or the first
 argument of `put`, which takes it from the value put) and refused elsewhere,
 since the checker does not know what it holds.
-
-A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
-parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
-`match` on string literals are translated, and a counterexample shows a string
-quoted, as `status = "ab"`. A program's strings are bytes, and so are the
-solver's: each character it has is one byte, 0 to 255. Equality, concatenation
-and length mean what they mean in the program, and a proof is about every
-string, valid UTF-8 or not. A string literal is its UTF-8 bytes, so `len("é")`
-is 2. `len(s)` is the number of bytes, and, as the length of a list is, it is
-taken to be at most 2^62. `toBytes(s)` is the list of the bytes of `s`, as long
-as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
-== []` is proved. The solver is told what each of the first four bytes is, so a
-string of up to four bytes has its bytes known; for a longer one, a
-counterexample that rests on its bytes is not reported unless the bytes the
-solver gave are the string's, and is `unknown` when they are not. `toBytes` in a function given to `map`, `filter` or `fold` is told to the solver where the function is translated, not for each element, so a counterexample of a function that has one is `unknown`. A counterexample that holds a string that is not valid UTF-8
-shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
-given those bytes. The checker allows no ordering (`<`) on strings, so none is
-translated.
 
 A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
 own inside the list, one field per element, and a list pattern takes it apart
@@ -4720,7 +4706,7 @@ branch taken, and a branch is a block worth its last expression. Both branches
 are then needed.
 
 The condition is written without parentheses and must be a `Bool`: `if 5 { … }`
-is refused with `Condition must be Bool, got Int`. A condition whose type is
+is refused with `Condition must be bool, got Int`. A condition whose type is
 known only at run time is checked then, and is a defect if it is not a `Bool`
 (see [Truthiness](#truthiness)).
 
@@ -5349,7 +5335,7 @@ file.
 
 A Go function whose last result is an `error` gives a `Result[T, error]`. Its
 `Err` holds the Go error itself, of the type written `error`, which is read as
-its message, `err.Error()`: it goes wherever a `String` goes, so `"failed: " +
+its message, `err.error()`: it goes wherever a `String` goes, so `"failed: " +
 e`, `print(e)` and a function that takes a `String` all take it as its text.
 What `+` makes of it is a `String`, text with no Go error behind it.
 A sentinel error of your module, `pkg.errX` (see [Sentinel errors and what
@@ -7249,7 +7235,7 @@ fn describe(r Result[Int, String]) String {
 }
 ```
 
-**Names a program may declare.** The two types are held under internal names (`__Option` and `__Result`, with `__Some`, `__None`, `__Ok` and `__Err`) that a program cannot write: a name that starts with `__` is refused. They are shown as `Option`, `Some`, `None`, `Result`, `Ok` and `Err`. A program may therefore declare a type called `Option` or `Result`, or variants called `Some`, `None`, `Ok` and `Err`, without touching the built-in ones: its own `Option` and the built-in one are two different types, and `head` answers the built-in `Option` whatever the program declares. Inside such a program the program's own names are what `Option` and `Some` mean; a built-in is reached through a function that returns one (`head`, `find`, `get`, `parseInt`).
+**Names a program may declare.** The two types are held under internal names (`__Option` and `__Result`, with `__Some`, `__None`, `__Ok` and `__Err`) which a program cannot declare: declaring a type or a variant whose name starts with `__` is refused. They are shown as `Option`, `Some`, `None`, `Result`, `Ok` and `Err`. A program may therefore declare a type called `Option` or `Result`, or variants called `Some`, `None`, `Ok` and `Err`, without touching the built-in ones: its own `Option` and the built-in one are two different types, and `head` answers the built-in `Option` whatever the program declares. Inside such a program the program's own names are what `Option` and `Some` mean; a built-in is reached through a function that returns one (`head`, `find`, `get`, `parseInt`).
 
 ### Expression Statement
 
@@ -7507,7 +7493,7 @@ There is no built-in type of error. An error is a value of a type the program, o
 
 A type of the program's own is the usual `e`: a type with a variant for each way the call can fail, each carrying what a handler needs to know. A message is a `String`.
 
-What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, error]` whose `Err` is the Go error, read as `err.Error()` (a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
+What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, error]` whose `Err` is the Go error, read as `err.error()` (a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
 
 ### Declaring errors
 
@@ -7594,18 +7580,18 @@ There is none. A condition is a `Bool`: the condition of `if`, the guard of a
 that one is not, the program is rejected, so write the comparison out
 (`n != 0`, `len(s) > 0`). Where the type is not known until the program runs
 (an unannotated lambda parameter, say), the value is checked when it is used,
-and one that is not a `Bool` is a defect: `error: condition must be Bool, got Int`.
+and one that is not a `Bool` is a defect: `error: condition must be bool, got Int`.
 `&&` and `||` always give a `Bool`.
 
-The assertions `assert` and `assertNot` are the one
-place a value stands for a condition without being a `Bool`: they pass for any
-value except `false`, `()`, zero, `""`, an empty list or dict
-(and the reverse).
+The assertions `assert` and `assertNot` are no exception:
+they take a `Bool` too (`assert expects a bool condition, got Int`, and, where
+the type is not known until the program runs, the defect above).
 
 ## Program Structure
 
-A Whisker program is a single `.wsk` file holding a sequence of top-level
-statements: imports, type declarations, functions, bindings,
+A Whisker program is a `.wsk` file, with the files it
+[imports](#importing-another-file), the first of which holds a sequence of top-level
+statements (an imported file only declares): imports, type declarations, functions, bindings,
 expression statements, [models of Go interfaces](#a-model-of-a-go-interface) and
 [invariants of Go loops](#an-invariant-of-a-go-loop), which say something to
 `whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements
