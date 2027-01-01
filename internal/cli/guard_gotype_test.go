@@ -42,6 +42,7 @@ func TestGuardComparesTheGoTypesAContractIsAbout(t *testing.T) {
 			"type I interface{ A() int; B() int }",
 			"fn f(r calc.I) Int\n  ensures result == 0\n{ 0 }\n", "method B is added"},
 		{"an unexported field renamed", "type P struct{ N int; a int }", "type P struct{ N int; b int }", field, ""},
+		{"blank fields", "type P struct{ _ int; N int; _ int }", "type P struct{ _ int; N int; _ int }\n\nfunc Z() {}", field, ""},
 		{"int made int64", "type Size = int", "type Size = int64", result, ""},
 		{"an alias of an alias", "type Size = uint", "type base = uint\ntype Size = base", result, ""},
 		{"byte made uint8", "type Size = byte", "type Size = uint8", result, ""},

@@ -164,11 +164,14 @@ func (c *goTypeCompare) structDiff(was, now *gotypes.Struct) string {
 	last := -1
 	for i := range was.NumFields() {
 		f := was.Field(i)
+		if f.Name() == "_" {
+			continue // no value of it is compared, and there can be many
+		}
 		j, ok := at[f.Name()]
 		if !ok && !f.Exported() {
 			// The next one there that is new.
 			for k := last + 1; k < now.NumFields() && !ok; k++ {
-				if g := now.Field(k); !g.Exported() && !had[g.Name()] {
+				if g := now.Field(k); !g.Exported() && g.Name() != "_" && !had[g.Name()] {
 					j, ok = k, true
 				}
 			}
