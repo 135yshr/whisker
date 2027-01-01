@@ -1,3 +1,8 @@
+# [v0.158.7](https://github.com/135yshr/whisker/compare/v0.158.6...v0.158.7) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`a31d575`](https://github.com/135yshr/whisker/commit/a31d575)  fix: keep the site within the width of a phone, and check it in Deploy (#377) (Issues: [`#377`](https://github.com/135yshr/whisker/issues/377))
+
 # [v0.158.6](https://github.com/135yshr/whisker/compare/v0.158.5...v0.158.6) (2027-01-01)
 
 # [v0.158.5](https://github.com/135yshr/whisker/compare/v0.158.4...v0.158.5) (2027-01-01)
