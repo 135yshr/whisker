@@ -531,6 +531,47 @@ func goNames(own, all *ast.Program) map[*ast.MemberExpr][]string {
 	return uses
 }
 
+// goTypeName is a type of a Go package as a program writes it: pkg.name.
+type goTypeName struct{ pkg, name string }
+
+// goTypeNames are the Go types that the values each promise of own is about can
+// be of, a file of the program all, by the promise: those written in its
+// signature and in what it says, and in the declarations of Whisker's that
+// these use, directly or through others. Of a property only the parameters say
+// which values it is asked of; the Go it names besides is what it tests.
+func goTypeNames(own, all *ast.Program) map[goTypeName][]string {
+	defs := topNamesOf(all)
+	written := func(node any) []goTypeName {
+		var out []goTypeName
+		scope.EachNode(reflect.ValueOf(node), func(t *ast.NamedType) bool {
+			if t.Pkg != "" {
+				out = append(out, goTypeName{t.Pkg, t.Name})
+			}
+			return true
+		})
+		return out
+	}
+	uses := map[goTypeName][]string{}
+	for _, p := range promisesOf(own, own) {
+		says, others := p.says, p.others
+		if p.property {
+			says, others = nil, nil
+		}
+		nodes := slices.Concat(says, p.inputs, others)
+		by, top, _ := captured(freeKeys(nodes, p.own), p.was)
+		found := append(written(nodes), written(by)...)
+		for name := range defs.reachedFrom(top, nil) {
+			found = append(found, written(defs.defs[name])...)
+		}
+		for _, t := range found {
+			if !slices.Contains(uses[t], p.what) {
+				uses[t] = append(uses[t], p.what)
+			}
+		}
+	}
+	return uses
+}
+
 // changedGo names the first Go function, of was and those it calls, that does
 // not do now what it did, "" when none: a change of its comments, or of where
 // it is written, is none.
