@@ -209,12 +209,12 @@ func TestASlowerFunctionIsNotOneThatDoesNotEnd(t *testing.T) {
 // A call that neither side ends is made again with more, and tells something only
 // where both end then.
 func TestBothSidesAreGivenMoreWhereNeitherEnds(t *testing.T) {
-	long := 0
+	var long atomic.Int64 // the two sides are called at once
 	slow := observe.Obs{Kind: observe.Slow, Steps: rttesting.TrialInputSteps}
 	then := func(o observe.Obs) Side {
 		return how(func(how string) observe.Obs {
 			if strings.Contains(how, observe.Long) {
-				long++
+				long.Add(1)
 				return o
 			}
 			return slow
@@ -223,7 +223,7 @@ func TestBothSidesAreGivenMoreWhereNeitherEnds(t *testing.T) {
 	for name, tt := range map[string]struct {
 		older, newer observe.Obs
 		want         Status
-		long         int
+		long         int64
 	}{
 		"both the same":     {gives(scalar("1")), gives(scalar("1")), Same, 0},
 		"both differ":       {gives(scalar("1")), gives(scalar("2")), Differs, 0},
@@ -231,10 +231,10 @@ func TestBothSidesAreGivenMoreWhereNeitherEnds(t *testing.T) {
 		"neither":           {slow, slow, NotCompared, 2 * maxPatience},
 		"one ends for good": {observe.Obs{Kind: observe.Crashed}, slow, NotCompared, 2 * maxPatience},
 	} {
-		long = 0
+		long.Store(0)
 		got := Run(textFunc(), then(tt.older), then(tt.newer), opt)
-		if got.Status != tt.want || tt.long > 0 && long != tt.long || long > 200 {
-			t.Errorf("%s: %d long calls, %+v", name, long, got)
+		if got.Status != tt.want || tt.long > 0 && long.Load() != tt.long || long.Load() > 200 {
+			t.Errorf("%s: %d long calls, %+v", name, long.Load(), got)
 		}
 	}
 }

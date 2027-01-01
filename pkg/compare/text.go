@@ -131,24 +131,30 @@ func given(a, b observe.Obs) (olderGave, newerGave string) {
 func telling(a, b []observe.Node) (x, y []observe.Node) {
 	x, y = slices.Clone(a), slices.Clone(b)
 	for i := range min(len(x), len(y)) {
-		l, r := &x[i], &y[i]
-		if l.Kind == observe.Held && r.Kind == observe.Held {
-			var keptL, keptR []observe.Node
-			if at := shownBy(*l, *r); len(at) > 0 {
-				seen := l.Seen[at[0]]
-				keptL = []observe.Node{seen}
-				keptR = []observe.Node{r.Seen[slices.IndexFunc(r.Seen, func(n observe.Node) bool { return n.Of == seen.Of })]}
-			}
-			// What the two say of themselves tells it, where that differs.
-			if l.Said != nil && r.Said != nil && *l.Said != *r.Said {
-				keptL, keptR = nil, nil
-			}
-			l.Seen, r.Seen = keptL, keptR
-			continue
-		}
-		l.Parts, r.Parts = telling(l.Parts, r.Parts)
+		tellingNode(&x[i], &y[i])
 	}
 	return x, y
+}
+
+func tellingNode(l, r *observe.Node) {
+	if l.Kind != observe.Held || r.Kind != observe.Held {
+		l.Parts, r.Parts = slices.Clone(l.Parts), slices.Clone(r.Parts)
+		for _, at := range partners(*l, *r) {
+			tellingNode(&l.Parts[at[0]], &r.Parts[at[1]])
+		}
+		return
+	}
+	var keptL, keptR []observe.Node
+	if at := shownBy(*l, *r); len(at) > 0 {
+		seen := l.Seen[at[0]]
+		keptL = []observe.Node{seen}
+		keptR = []observe.Node{r.Seen[slices.IndexFunc(r.Seen, func(n observe.Node) bool { return n.Of == seen.Of })]}
+	}
+	// What the two say of themselves tells it, where that differs.
+	if l.Said != nil && r.Said != nil && *l.Said != *r.Said {
+		keptL, keptR = nil, nil
+	}
+	l.Seen, r.Seen = keptL, keptR
 }
 
 // leaving is what o left of what it was given that it may change.

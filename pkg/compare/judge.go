@@ -104,23 +104,15 @@ func (c comparison) judge(a, b observe.Obs) (said verdict, notes []string) {
 // themselves whose digests do not show them equal, and whose String may be
 // asked.
 func sayWanted(a, b observe.Obs) bool {
-	var wanted func(x, y []observe.Node) bool
-	wanted = func(x, y []observe.Node) bool {
-		for i := range min(len(x), len(y)) {
-			l, r := x[i], y[i]
-			if l.Kind == observe.Held && r.Kind == observe.Held {
-				if l.Sayable && r.Sayable && l.Said == nil && l.Seen == nil && !alike(l, r) {
-					return true
-				}
-				continue
-			}
-			if wanted(l.Parts, r.Parts) {
-				return true
-			}
+	var wanted func(l, r observe.Node) bool
+	wanted = func(l, r observe.Node) bool {
+		if l.Kind == observe.Held && r.Kind == observe.Held {
+			return l.Sayable && r.Sayable && l.Said == nil && l.Seen == nil && !alike(l, r)
 		}
-		return false
+		return slices.ContainsFunc(partners(l, r), func(at [2]int) bool { return wanted(l.Parts[at[0]], r.Parts[at[1]]) })
 	}
-	return wanted(a.Values, b.Values) || wanted(a.After, b.After)
+	// What a call gives, and what it leaves, is as a value made of them.
+	return wanted(observe.Node{Parts: a.Values}, observe.Node{Parts: b.Values}) || wanted(observe.Node{Parts: a.After}, observe.Node{Parts: b.After})
 }
 
 // shownBy are the places in a.Seen of the methods that give something else on

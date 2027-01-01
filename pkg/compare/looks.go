@@ -26,14 +26,38 @@ func matched(a, b observe.Obs) (older, newer observe.Obs) {
 func matchedHeld(a, b []observe.Node) (older, newer []observe.Node) {
 	a, b = slices.Clone(a), slices.Clone(b)
 	for i := range min(len(a), len(b)) {
-		l, r := &a[i], &b[i]
-		if l.Kind == observe.Held && r.Kind == observe.Held {
-			l.Seen, r.Seen = common(l.Seen, r.Seen), common(r.Seen, l.Seen)
-			continue
-		}
-		l.Parts, r.Parts = matchedHeld(l.Parts, r.Parts)
+		matchedNode(&a[i], &b[i])
 	}
 	return a, b
+}
+
+func matchedNode(l, r *observe.Node) {
+	if l.Kind == observe.Held && r.Kind == observe.Held {
+		l.Seen, r.Seen = common(l.Seen, r.Seen), common(r.Seen, l.Seen)
+		return
+	}
+	l.Parts, r.Parts = slices.Clone(l.Parts), slices.Clone(r.Parts)
+	for _, at := range partners(*l, *r) {
+		matchedNode(&l.Parts[at[0]], &r.Parts[at[1]])
+	}
+}
+
+// partners are the places of the parts of a and of b that are compared with each
+// other: fields by their names, since one side may have more or another order,
+// and all else by its place.
+func partners(a, b observe.Node) (out [][2]int) {
+	if a.Kind == observe.Struct && b.Kind == observe.Struct {
+		for i, name := range a.Names {
+			if j := slices.Index(b.Names, name); j >= 0 {
+				out = append(out, [2]int{i, j})
+			}
+		}
+		return out
+	}
+	for i := range min(len(a.Parts), len(b.Parts)) {
+		out = append(out, [2]int{i, i})
+	}
+	return out
 }
 
 // reads are the nodes of after that methods gave, each with the further ones of

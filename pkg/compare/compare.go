@@ -287,6 +287,18 @@ type comparison struct {
 	// gone says that a call that is told as one that ran out of steps ended its
 	// program, which starts anew.
 	gone *bool
+	// kept is what the last call of both did with what the function keeps.
+	kept *leftover
+}
+
+// leftover is what the last call of both left of the calls before it, for a
+// function that keeps something for later ones, on which the two sides are to
+// have made the same calls.
+type leftover struct {
+	// fresh says that both programs were started again for the call, which is the
+	// first they made, and stale that they are to be before the next: one of them
+	// was ended in the middle of a call, at a place that tells nothing.
+	fresh, stale bool
 }
 
 // Run compares the two sides of f.
@@ -301,7 +313,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}, new(bool)}
+	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}, new(bool), &leftover{}}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -325,7 +337,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		calls = append(calls, tokens)
 		gone := len(c.dropped.methods)
 		a, b, steps := c.both(tokens)
-		if len(c.dropped.methods) != gone {
+		if len(c.dropped.methods) != gone || c.kept.fresh {
 			// Both programs were started again for the call.
 			restarted, before, calls = true, nil, [][]string{tokens}
 		}
@@ -400,6 +412,10 @@ func Run(f Func, older, newer Side, opt Options) Result {
 			if len(kept) < rerun {
 				kept = append(kept, past{restarted, args, tokens, a, b})
 			}
+			if c.kept.stale {
+				c.restart()
+				calls, anew = nil, true
+			}
 			restarted = anew
 		}
 		// Each side has the steps a trial has.
@@ -417,8 +433,8 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if why := c.unsteady(kept); why != "" {
 		return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady(why), Halts: out.Halts}
 	}
-	var unsure int
-	out.Kinds, out.MoreKinds, out.Carried, unsure = c.show(kinds, in.Gens())
+	var unsure, lost int
+	out.Kinds, out.MoreKinds, out.Carried, unsure, lost = c.show(kinds, in.Gens())
 	if out.Carried != nil {
 		out.Differing -= out.Carried.Count
 	}
@@ -430,6 +446,12 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		if out.Differing == 0 && out.Carried == nil {
 			return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady("it does not give the same each time: made again after the same calls, an input that differed gives something else"), Halts: out.Halts}
 		}
+	}
+	if lost > 0 && len(out.Kinds) > 0 {
+		out.Differing -= lost
+		out.Compared -= lost
+		out.Undecided += lost
+		notes["some inputs differ once, and not each time they are asked again, so nothing is said of them"] = true
 	}
 	if out.Differing > 0 && len(out.Kinds) == 0 {
 		return Result{Key: f.Key, Status: NotCompared, Why: c.notSteady("it does not give the same each time: no difference showed again"), Halts: out.Halts}
@@ -462,21 +484,41 @@ func ends(kind string) bool {
 	return kind == observe.Crashed || kind == observe.TooMuch || kind == observe.Stopped
 }
 
-// both makes one call on each side, and answers what each did and the steps
+// both makes one call on each side (see ask), and notes what is left of the calls
+// before it.
+func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
+	*c.kept = leftover{}
+	a, b, steps = c.ask(tokens)
+	if c.f.Keeps != "" && (a.Kind == observe.Slow || b.Kind == observe.Slow) {
+		c.kept.stale = true
+	}
+	return a, b, steps
+}
+
+// ask makes one call on each side, and answers what each did and the steps
 // each made at first. Where one side alone runs out of steps or of stack, it is
 // called again with more: only a call that still does not end differs from one
 // that does. Where both run out of steps, both are called again with more, and what
 // they did stands only where neither runs out again: how near the longer limit each
 // comes tells nothing of what it does. Where values that keep their state to themselves differ, both are
-// called again to ask what they say.
-func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
+// called again to ask what they say. Of a function that keeps something for a later
+// call, a call made again is the first of a program, on both sides: the one before
+// it, which one side alone made, or made in part, is no part of what it gives.
+func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	a, b = c.each("", tokens)
 	steps = [2]int64{a.Steps, b.Steps}
 	more := ""
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
+	anew := func() {
+		if c.f.Keeps != "" {
+			c.restart()
+			c.kept.fresh = true
+		}
+	}
 	switch {
 	case a.Kind == observe.Slow && b.Kind == observe.Slow:
 		if input := strings.Join(tokens, "\t"); c.patience.with(input) {
+			anew()
 			x, y := c.each(observe.Long, tokens)
 			switch slow := x.Kind == observe.Slow || y.Kind == observe.Slow; {
 			case !slow:
@@ -490,6 +532,15 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 				c.patience.lost++
 			}
 		}
+	case out(a) != out(b) && c.f.Keeps != "":
+		anew()
+		x, y := c.each(observe.Long, tokens)
+		if out(a) {
+			a, b = c.unlessTooMuch(x, a, b), y
+		} else {
+			a, b = x, c.unlessTooMuch(y, b, a)
+		}
+		more = observe.Long
 	case out(a) && !out(b):
 		a, more = c.longer(c.older, a, b, tokens), observe.Long
 	case out(b) && !out(a):
@@ -497,11 +548,27 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	}
 	if sayWanted(a, b) {
 		// What the calls gave stands where asking fails.
-		x, y := c.each(more+observe.Say, tokens)
-		if x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running {
+		said := func() (x, y observe.Obs, ok bool) {
+			x, y = c.each(more+observe.Say, tokens)
+			*c.gone = *c.gone || ends(x.Kind) || ends(y.Kind)
+			return x, y, x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running
+		}
+		x, y, ok := said()
+		if ok && c.f.Keeps != "" && (!again(a, x) || !again(b, y)) {
+			// The call gives something else the second time. Where that is not
+			// what differs, what the value says is asked of the first call.
+			if verdict, _ := c.judge(a, b); verdict == differs {
+				ok = false
+			} else {
+				anew()
+				if x, y, ok = said(); !ok {
+					*c.kept = leftover{stale: true}
+				}
+			}
+		}
+		if ok {
 			a, b = x, y
 		}
-		*c.gone = *c.gone || ends(x.Kind) || ends(y.Kind)
 	}
 	if len(a.Spoiled) > 0 || len(b.Spoiled) > 0 {
 		// Asking a method did not end, or left something running: it is not
@@ -510,7 +577,7 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		both := slices.Concat(a.Spoiled, b.Spoiled)
 		slices.Sort(both)
 		c.dropped.add(slices.Compact(both))
-		return c.both(tokens)
+		return c.ask(tokens)
 	}
 	a, b = matched(a, b)
 	if c.f.Keeps != "" {
@@ -529,7 +596,10 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 // tells, and the other did not. One that asks for more memory than such a call may
 // before it runs out again does not end either, where the other did.
 func (c comparison) longer(side Side, o, other observe.Obs, tokens []string) observe.Obs {
-	again := side.Call(observe.Long+c.how(), c.f.Key, tokens)
+	return c.unlessTooMuch(side.Call(observe.Long+c.how(), c.f.Key, tokens), o, other)
+}
+
+func (c comparison) unlessTooMuch(again, o, other observe.Obs) observe.Obs {
 	if again.Kind != observe.TooMuch || ends(other.Kind) {
 		return again
 	}
@@ -617,8 +687,10 @@ func (c comparison) unsteady(kept []past) string {
 
 // show makes the input of each of a few kinds small, and sees that the two
 // sides differ on it each time it is the only call of a program. carried are
-// those that do not differ so on any input tried.
-func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int, carried *Carried, unsure int) {
+// those that do not differ so on any input tried, unsure counts those of which
+// that is not seen again either, and lost those that differed alone, and not
+// each time.
+func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []Kind, more int, carried *Carried, unsure, lost int) {
 	keys := make([]kindKey, 0, len(kinds))
 	for k := range kinds {
 		keys = append(keys, k)
@@ -653,7 +725,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 	keys = slices.Concat(firsts, rest)
 	for n, key := range keys {
 		if len(out) == maxKinds {
-			return out, len(keys) - n, carried, unsure
+			return out, len(keys) - n, carried, unsure, lost
 		}
 		still := func(args []rt.Value) bool {
 			a, b, _ := c.both(encode(args))
@@ -706,6 +778,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		if !ok {
 			small = start
 			if a, b, ok = c.alone(key, small, times); !ok {
+				lost += at.count
 				continue
 			}
 		}
@@ -723,7 +796,7 @@ func (c comparison) show(kinds map[kindKey]*found, gens []rttesting.Gen) (out []
 		}
 		out = append(out, k)
 	}
-	return out, 0, carried, unsure
+	return out, 0, carried, unsure, lost
 }
 
 // fits reports whether each value of args is one the Go parameter it is for
