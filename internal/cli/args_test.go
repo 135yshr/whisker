@@ -86,3 +86,13 @@ func TestHelpTopic(t *testing.T) {
 		}
 	}
 }
+
+// An empty argument, as an unset "$VAR" gives, is not left out for the next one.
+func TestEmptyFileRefused(t *testing.T) {
+	if _, _, err := parseBuildArgs([]string{"", "a.wsk"}); err == nil {
+		t.Error("build took an empty file name")
+	}
+	if _, err := parseFileArg("transpile", []string{"", "a.wsk"}); err == nil {
+		t.Error("transpile took an empty file name")
+	}
+}

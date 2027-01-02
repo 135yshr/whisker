@@ -125,6 +125,8 @@ func parseBuildArgs(args []string) (file, output string, err error) {
 			continue
 		}
 		switch {
+		case args[i] == "":
+			return "", "", errors.New("error: build was given an empty file name")
 		case strings.HasPrefix(args[i], "-"):
 			return "", "", fmt.Errorf("error: Unknown flag for build: %s", args[i])
 		case file != "":
@@ -144,6 +146,8 @@ func parseFileArg(command string, args []string) (string, error) {
 	file := ""
 	for _, a := range args {
 		switch {
+		case a == "":
+			return "", fmt.Errorf("error: %s was given an empty file name", command)
 		case strings.HasPrefix(a, "-"):
 			return "", fmt.Errorf("error: Unknown flag for %s: %s", command, a)
 		case file != "":

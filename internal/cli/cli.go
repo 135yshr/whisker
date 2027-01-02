@@ -83,7 +83,7 @@ func Main(b BuildInfo) {
 			report(errOut, err)
 			os.Exit(1)
 		}
-		if topic == "" {
+		if len(args) == 1 {
 			printUsage()
 		} else {
 			printSubcommandHelp(topic)
