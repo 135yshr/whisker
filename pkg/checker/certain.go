@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -72,7 +73,7 @@ func (c *Checker) noMember(e *ast.MemberExpr, t types.Type, called bool) {
 	}
 	if b, ok := builtins.Lookup(name); ok && !b.Const && c.reachesBuiltin(name) && takesFirst(name, t) {
 		more := ""
-		if b.Arity > 1 {
+		if b.Arity > 1 || name == "parallel" {
 			more = ", …"
 		}
 		hint = fmt.Sprintf("; write %s(%s%s)", name, recv, more)
@@ -209,14 +210,10 @@ var builtinParams = func() map[string][]param {
 			ps = append(ps, decoderArgument)
 		}
 		m[name] = ps
-		if n > 1 {
-			var fs []param
-			for range n {
-				fs = append(fs, fn0Arg)
-			}
-			m[fmt.Sprintf("par%d", n)] = fs
-		}
 	}
+	// parallel takes any number of them, each held to what this one is (see
+	// checkBuiltinArgs).
+	m["parallel"] = []param{fn0Arg}
 	return m
 }()
 
@@ -320,6 +317,9 @@ func (c *Checker) checkBuiltinArgs(name string, args []ast.Expr) {
 	ps := builtinParams[name]
 	if name == "exit" && len(args) == 0 {
 		return
+	}
+	if name == "parallel" && len(args) >= builtins.MinParallel {
+		ps = slices.Repeat(ps, len(args))
 	}
 	if len(args) != len(ps) {
 		return

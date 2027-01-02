@@ -10,10 +10,10 @@ import (
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// ParDefect is a par3 whose second function divides by zero and whose third
+// ParDefect is a parallel whose second function divides by zero and whose third
 // breaks a contract: the one reported is the second's, as the compiled program
 // reports it.
-const ParDefect = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := 0\nprint(par3(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
+const ParDefect = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := 0\nprint(parallel(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
 
 // Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestParReportsTheDefectOfTheLeftmostFunctionInThePlayground(t *testing.T) {
@@ -21,12 +21,12 @@ func TestParReportsTheDefectOfTheLeftmostFunctionInThePlayground(t *testing.T) {
 	if !f.Defect {
 		t.Fatalf("not a defect: %+v", f)
 	}
-	if want := "playground.wsk:7:33: error: Division by zero"; f.Message != want {
+	if want := "playground.wsk:7:37: error: Division by zero"; f.Message != want {
 		t.Errorf("message = %q, want %q, as the compiled program reports it", f.Message, want)
 	}
 }
 
-// The playground answers par2 to par8 with the tuple the compiled program does.
+// The playground answers parallel with the tuple the compiled program does.
 func TestParPrintsInThePlaygroundWhatTheCompiledProgramPrints(t *testing.T) {
 	t.Parallel()
 	src, err := os.ReadFile("../../testdata/whisker/par.wsk")

@@ -75,7 +75,7 @@ func TestComparingAValueTooDeepIsADefect(t *testing.T) {
 	}
 }
 
-// A recursion through parMap or par2 is stopped as any other is: it does not
+// A recursion through parMap or parallel is stopped as any other is: it does not
 // start a goroutine, and so a stack, for every level.
 func TestARecursionThroughAParallelCallIsADefect(t *testing.T) {
 	t.Parallel()
@@ -88,7 +88,7 @@ func TestARecursionThroughAParallelCallIsADefect(t *testing.T) {
 }
 fn both(n Int) Int {
   if n == 0 { 0 } else {
-    (a, b) := par2(fn() { both(n - 1) }, fn() { 0 })
+    (a, b) := parallel(fn() { both(n - 1) }, fn() { 0 })
     a + b
   }
 }
@@ -120,7 +120,7 @@ func TestTheLineOfADeepRecursionThatCallsInParallelIsTheSame(t *testing.T) {
 			got := runBinary(t, `fn b(n Int) Int { 1 + c(n) }
 fn c(n Int) Int { 1 + a(n + 1) }
 fn a(n Int) Int {
-  (x, y) := par2(fn() { 1 }, fn() { 2 })
+  (x, y) := parallel(fn() { 1 }, fn() { 2 })
   b(n) + x + y
 }
 fn pad(k Int) Int { if k == 0 { a(0) } else { 1 + pad(k - 1) } }

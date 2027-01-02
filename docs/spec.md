@@ -825,7 +825,7 @@ on the way is not named, unless that one is itself a recursion some 100,000
 calls deep. So is comparing or writing out values nested that deep. This
 is so on amd64 and arm64; on other processors Go itself ends the program, as it
 does for a recursion inside a Go function a program calls, and in the trials
-`verify` makes of a contract. A recursion through `parMap` or `par2` to `par8`
+`verify` makes of a contract. A recursion through `parMap` or `parallel`
 is stopped the same way: parallel calls one inside another share the program's
 goroutines, and one that finds fewer than two free runs on its caller's stack.
 A recursion that branches into parallel calls can fill a stack on each core
@@ -1570,13 +1570,13 @@ parameter has no type takes the element's, so calling it is an effect of the
 lambda. What `append`, `put`, `unwrapOr` and `fold` give back has the effects of
 everything that goes into it.
 
-`parMap`, `par2`, `par3`, `par4`, `par5`, `par6`, `par7` and `par8` are the
+`parMap` and `parallel` are the
 exception: they run the functions they are given on several goroutines, where
 effects would happen in no fixed order, so they take only functions shown to be
-pure (`parMap` its last argument, the others every argument). A function with
+pure (`parMap` its last argument, `parallel` every argument). A function with
 effects is an error wherever the call is, the top level included (`parMap takes
 only a pure function, and show has side effects; use map for a function that has
-side effects`; for `par2` to `par8` the message names the builtin and says to
+side effects`; for `parallel` the message names the builtin and says to
 call the functions one after another instead), and so is a function whose type
 is not known, even without `-strict`. What they take is checked as `-strict`
 checks it, with or without the flag: a function that calls a value whose type is
@@ -1587,9 +1587,9 @@ declared pure, and through what a function returns and the elements of a list.
 A function type written without `effect` that is given such a function, or a
 value of unknown type that could be one (a parameter, a binding, a field, the
 element type of a `List`, a function's result), has side effects too, so what is
-read back from it is refused (`par2 takes only a pure function, and g has side
+read back from it is refused (`parallel takes only a pure function, and g has side
 effects`). Since this is checked where they are called, they can only be called:
-bound to a name or handed to a function, they are an error (`par2 can only be
+bound to a name or handed to a function, they are an error (`parallel can only be
 called, not used as a value`).
 
 Not every value has a type that says what is in it: a dict written out, a list
@@ -7312,7 +7312,7 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `each(list, fn)` | call `fn` on each element for its effects |
 | `range(start, end)` | the integers from `start` up to, but not including, `end` |
 | `keys(dict)` | the keys of a dict, sorted |
-| `parMap(list, fn)`, `par2(f1, f2)` ... `par8(f1, ..., f8)` | `map` on several cores; two to eight functions run at once, as a tuple |
+| `parMap(list, fn)`, `parallel(f1, f2, ...)` | `map` on several cores; two or more functions run at once, as a tuple |
 | `sort(list)`, `reverse(list)` | a sorted copy; a reversed copy |
 | `partition(results)` | a list of `Result`s split into `(values, errors)`, each in order |
 | `upper(s)`, `lower(s)`, `trim(s)` | change case; strip whitespace |

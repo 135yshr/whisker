@@ -180,16 +180,18 @@ func TestPurityIsReadOffTheTable(t *testing.T) {
 	}
 }
 
-func TestParBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
+func TestParallelIsInTheTableAndTheParNamesAreNot(t *testing.T) {
 	t.Parallel()
+	b, ok := builtins.Lookup("parallel")
+	if !ok {
+		t.Fatal("parallel is not in the table")
+	}
+	if b.Arity != builtins.Variadic || b.Go != "rt.Parallel" || b.Purity != builtins.Pure {
+		t.Errorf("parallel = arity %d, go %q, purity %v; want variadic, go rt.Parallel, pure", b.Arity, b.Go, b.Purity)
+	}
 	for n := 2; n <= 8; n++ {
-		name := "par" + string(rune('0'+n))
-		b, ok := builtins.Lookup(name)
-		if !ok {
-			t.Fatalf("%s is not in the table", name)
-		}
-		if b.Arity != n || b.Go != "rt.Par"+string(rune('0'+n)) || b.Purity != builtins.Pure {
-			t.Errorf("%s = arity %d, go %q, purity %v; want arity %d, go rt.Par%d, pure", name, b.Arity, b.Go, b.Purity, n, n)
+		if name := "par" + string(rune('0'+n)); builtins.Known(name) {
+			t.Errorf("%s is still in the table", name)
 		}
 	}
 }

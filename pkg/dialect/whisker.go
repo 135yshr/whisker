@@ -32,6 +32,15 @@ var Whisker = &Dialect{
 		"to_bytes": "write toBytes(s)",
 		"to_runes": "write toRunes(s)",
 		"round":    "rounding is Go's: import go \"math\" and write math.round(x)",
+		// par2 to par8 were one builtin for each count of functions, which
+		// parallel takes any number of.
+		"par2": parRetired,
+		"par3": parRetired,
+		"par4": parRetired,
+		"par5": parRetired,
+		"par6": parRetired,
+		"par7": parRetired,
+		"par8": parRetired,
 	},
 	Foreign: map[string]string{
 		"length":    "len gives how many elements there are",
@@ -147,3 +156,6 @@ var Whisker = &Dialect{
 		token.DOT:      ".",
 	},
 }
+
+// parRetired is what is said of each of par2 to par8.
+const parRetired = "write parallel(f1, f2, …), which takes two or more functions"

@@ -40,7 +40,7 @@ func takeWorkers(n int) (got int, outermost bool) {
 	}
 }
 
-// parRun is what parMap and par2 to par8 share: it answers call(0) to
+// parRun is what parMap and parallel share: it answers call(0) to
 // call(n-1), in that order, worked out by up to GOMAXPROCS goroutines, each
 // result written to its own index. The calls are pure.
 //
@@ -127,47 +127,39 @@ func parRun(n int, call func(i int) Value) []Value {
 	return result
 }
 
-// Par2 to Par8 (par2 .. par8) run up to eight functions of no arguments at
-// once where there are goroutines free for them (see working), and
-// answer their results as a tuple, in the order the functions are given. Each
-// result keeps its own type; a Result a function answers is an element of the
-// tuple like any other. A defect in one is the leftmost one's, at its own
-// position, on every run (see parRun). The functions are pure: the checker
-// accepts nothing else.
-func Par2(a, b Value) Value { return par("par2", a, b) }
-
-func Par3(a, b, c Value) Value { return par("par3", a, b, c) }
-
-func Par4(a, b, c, d Value) Value { return par("par4", a, b, c, d) }
-
-func Par5(a, b, c, d, e Value) Value { return par("par5", a, b, c, d, e) }
-
-func Par6(a, b, c, d, e, f Value) Value { return par("par6", a, b, c, d, e, f) }
-
-func Par7(a, b, c, d, e, f, g Value) Value { return par("par7", a, b, c, d, e, f, g) }
-
-func Par8(a, b, c, d, e, f, g, h Value) Value { return par("par8", a, b, c, d, e, f, g, h) }
-
-func par(word string, fs ...Value) Value {
-	fns := requireFuncs(word, fs)
-	return NewTuple(parRun(len(fns), func(i int) Value { return callWithArity(word, fns[i]) })...)
+// Parallel (parallel) runs the functions of no arguments it is given at once
+// where there are goroutines free for them (see working), and answers their
+// results as a tuple, in the order the functions are given. Each result keeps
+// its own type; a Result a function answers is an element of the tuple like any
+// other. A defect in one is the leftmost one's, at its own position, on every
+// run (see parRun). The functions are pure: the checker accepts nothing else.
+func Parallel(fs ...Value) Value {
+	fns := requireParallel(fs)
+	return NewTuple(parRun(len(fns), func(i int) Value { return callWithArity("parallel", fns[i]) })...)
 }
 
-// ParInOrder is par2 to par8 one function after another, on the calling
+// ParallelInOrder is parallel one function after another, on the calling
 // goroutine, left to right: the same answer, and the same defect at the same
-// position. The interpreter runs the par builtins with it; word names the
-// builtin in a message.
-func ParInOrder(word string, fs ...Value) Value {
-	fns := requireFuncs(word, fs)
+// position. The interpreter runs parallel with it.
+func ParallelInOrder(fs ...Value) Value {
+	fns := requireParallel(fs)
 	result := make([]Value, len(fns))
 	for i, f := range fns {
-		result[i] = callWithArity(word, f)
+		result[i] = callWithArity("parallel", f)
 	}
 	return NewTuple(result...)
 }
 
-// requireFuncs checks every argument before any function runs, so that a call
-// that is wrong at its last argument does not run the first.
+// requireParallel checks the count and every argument before any function runs,
+// so that a call that is wrong at its last argument does not run the first.
+func requireParallel(fs []Value) []*Func {
+	if len(fs) < 2 {
+		Defectf("error: parallel requires at least 2 argument(s), got %d", len(fs))
+	}
+	return requireFuncs("parallel", fs)
+}
+
+// requireFuncs is every argument as a function.
 func requireFuncs(word string, fs []Value) []*Func {
 	fns := make([]*Func, len(fs))
 	for i, v := range fs {

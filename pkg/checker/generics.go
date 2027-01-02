@@ -239,6 +239,23 @@ func (c *Checker) genericCallee(e *ast.CallExpr) (types.FuncType, bool, bool) {
 	return types.FuncType{}, false, false
 }
 
+// parallelResult is what a call of parallel answers: the tuple of what its
+// functions answer, each with its own type. It is not one of genericBuiltins:
+// there is no one signature for every count, and one made for each call would
+// be instantiated once per argument, which is the square of the arguments.
+func (c *Checker) parallelResult(args []ast.Expr) types.Type {
+	elems := make([]types.Type, len(args))
+	for i, a := range args {
+		elems[i] = types.AnyType{}
+		if t := c.typeOf(a); t != nil {
+			if ft, ok := types.Unwrap(t).(types.FuncType); ok && ft.Return != nil {
+				elems[i] = ft.Return
+			}
+		}
+	}
+	return types.TupleType{Elems: elems}
+}
+
 // constructorSig is the signature of the constructor of a generic struct or
 // variant: its fields in, the type instantiated at the parameters out.
 func (c *Checker) constructorSig(kt types.StructType) types.FuncType {
@@ -375,20 +392,6 @@ var genericBuiltins = func() map[string]types.FuncType {
 		"append":    sig(listA, listA, a),
 		"reverse":   sig(listA, listA),
 		"sort":      sig(listA, listA),
-	}
-	// par2 .. par8(f1 .. fn): each fi is a function of no arguments, and the
-	// answer is the tuple of what they answer, each with its own type.
-	names := []string{"A", "B", "C", "D", "E", "F", "G", "H"}
-	for n := 2; n <= 8; n++ {
-		vs := make([]types.TypeVar, n)
-		ps := make([]types.Type, n)
-		elems := make([]types.Type, n)
-		for i := range vs {
-			vs[i] = types.TypeVar{Name: names[i], ID: -(i + 1)}
-			ps[i] = fn(vs[i])
-			elems[i] = vs[i]
-		}
-		m["par"+string(rune('0'+n))] = types.FuncType{TypeParams: vs, Params: ps, Return: types.TupleType{Elems: elems}}
 	}
 	maps.Copy(m, decoderBuiltins)
 	return m
