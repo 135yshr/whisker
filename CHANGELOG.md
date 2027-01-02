@@ -1,3 +1,8 @@
+# [v0.158.10](https://github.com/135yshr/whisker/compare/v0.158.9...v0.158.10) (2027-01-02)
+
+## 🐛 Bug Fixes
+- [`ae5b83b`](https://github.com/135yshr/whisker/commit/ae5b83b)  fix: refuse flags and arguments that whisker test and other commands do not know (#381) (Issues: [`#381`](https://github.com/135yshr/whisker/issues/381))
+
 # [v0.158.9](https://github.com/135yshr/whisker/compare/v0.158.8...v0.158.9) (2027-01-01)
 
 ## 🐛 Bug Fixes
