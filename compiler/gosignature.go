@@ -82,7 +82,8 @@ func (w typeWriter) typ(t gotypes.Type) string {
 			f := t.Field(i)
 			field := f.Name() + " " + w.typ(f.Type())
 			if f.Embedded() {
-				field = w.typ(f.Type())
+				// Its name is that of the alias it is written by, where it is one.
+				field = "+" + field
 			}
 			if !f.Exported() && f.Pkg() != nil {
 				field = f.Pkg().Path() + "." + field
@@ -102,6 +103,7 @@ func (w typeWriter) typ(t gotypes.Type) string {
 			}
 			terms = append(terms, tilde+w.typ(term.Type()))
 		}
+		slices.Sort(terms)
 		return strings.Join(terms, " | ")
 	case *gotypes.Interface:
 		return w.iface(t)
@@ -119,8 +121,14 @@ func (w typeWriter) iface(t *gotypes.Interface) string {
 		}
 		parts = append(parts, name+w.signature(m.Signature()))
 	}
+	// One may be reached by very many ways, and adds the same each time.
+	seen := map[*gotypes.Interface]bool{}
 	var embeds func(t *gotypes.Interface)
 	embeds = func(t *gotypes.Interface) {
+		if seen[t] {
+			return
+		}
+		seen[t] = true
 		for e := range t.EmbeddedTypes() {
 			switch i, ok := e.Underlying().(*gotypes.Interface); {
 			case !ok, gotypes.Identical(e, gotypes.Universe.Lookup("comparable").Type()):
