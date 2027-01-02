@@ -1,3 +1,8 @@
+# [v0.159.0](https://github.com/135yshr/whisker/compare/v0.158.10...v0.159.0) (2027-01-02)
+
+## ✨ New Features
+- [`6ffcad8`](https://github.com/135yshr/whisker/commit/6ffcad8)  feat: replace par2 to par8 with parallel, which takes two or more functions (#382) (Issues: [`#382`](https://github.com/135yshr/whisker/issues/382))
+
 # [v0.158.10](https://github.com/135yshr/whisker/compare/v0.158.9...v0.158.10) (2027-01-02)
 
 ## 🐛 Bug Fixes
