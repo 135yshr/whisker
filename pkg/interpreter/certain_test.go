@@ -182,13 +182,21 @@ func TestCheckRefusesAMemberOrAnIndexThatIsNotThere(t *testing.T) {
 	}
 }
 
-func TestCheckRefusesWhatParStopsOn(t *testing.T) {
+func TestCheckRefusesWhatParallelStopsOn(t *testing.T) {
 	t.Parallel()
-	for n := 2; n <= 8; n++ {
-		for _, bad := range []string{"1", "fn(a) { a }"} {
-			src := fmt.Sprintf("print(toString(par%d(%s%s)))\n", n, bad, strings.Repeat(", fn() { 1 }", n-1))
-			if _, errs := checker.New().Check(parseForTest(t, src)); len(errs) != 1 {
-				t.Errorf("par%d(%s): want one error, got %v", n, bad, errs)
+	for _, n := range []int{2, 3, 8, 9} {
+		rest := strings.Repeat(", fn() { 1 }", n-1)
+		for _, bad := range []string{"fn() { 1 }", "1", "fn(a) { a }"} {
+			src := fmt.Sprintf("print(toString(parallel(%s%s)))\n", bad, rest)
+			_, errs := checker.New().Check(parseForTest(t, src))
+			if bad == "fn() { 1 }" {
+				if len(errs) != 0 {
+					t.Errorf("parallel of %d: want no error, got %v", n, errs)
+				}
+				continue
+			}
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "parallel takes a function of 0 arguments") {
+				t.Errorf("parallel of %d, %s first: got %v", n, bad, errs)
 			}
 		}
 	}
