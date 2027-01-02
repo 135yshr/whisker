@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // A solver that cannot be started says why: the run error is named when the
@@ -48,9 +50,7 @@ func TestAskOnceNamesTheExitOfASolverThatSaidNothing(t *testing.T) {
 		t.Skip("the solver that stands in is a shell script")
 	}
 	z3 := filepath.Join(t.TempDir(), "z3")
-	if err := os.WriteFile(z3, []byte("#!/bin/sh\ncat >/dev/null\nexit 3\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, "#!/bin/sh\ncat >/dev/null\nexit 3\n")
 	_, _, err := askOnce(context.Background(), z3, "(check-sat)\n", Limit{})
 	if err == nil || !strings.Contains(err.Error(), "error: z3 ended without an answer") || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("got %v, want the exit named", err)
@@ -66,9 +66,7 @@ func TestAskOnceStartsASolverThatWasBusy(t *testing.T) {
 		t.Skip("the solver that stands in is a shell script")
 	}
 	z3 := filepath.Join(t.TempDir(), "z3")
-	if err := os.WriteFile(z3, []byte("#!/bin/sh\ncat >/dev/null\necho unsat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, "#!/bin/sh\ncat >/dev/null\necho unsat\n")
 	busy, err := os.OpenFile(z3, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

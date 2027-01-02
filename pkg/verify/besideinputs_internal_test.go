@@ -15,7 +15,7 @@ import (
 // An input tried beside the solver is the answer when it breaks the obligation,
 // and a proof is when the solver has one, whichever ends first.
 func TestWhichEndsFirstChangesNothing(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	head := byteAtDecl + "\n(declare-const s String)\n"
 	o := Obligation{head: head, goal: "true", Script: finish(head, "true")}
 	const (
@@ -50,7 +50,7 @@ esac`)
 // The short strings are given as many steps where JSON is read, and values of its
 // types are tried after them, as where it is not.
 func TestTheShortStringsHaveTheirStepsWhereJSONIsRead(t *testing.T) {
-	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
+	t.Parallel()
 	head := byteAtDecl + "\n(declare-const s String)\n"
 	o := Obligation{head: head, goal: "true", Script: finish(head, "true")}
 	z3 := fakeSolver(t, `case "$1 $script" in

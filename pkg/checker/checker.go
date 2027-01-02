@@ -260,8 +260,8 @@ type Checker struct {
 	// called holds the names that stand where a function is called: the
 	// function of a call, or a bare name a pipe hands its value to.
 	called map[*ast.Ident]bool
-	// parCalled is set, without -strict, once a call of parMap or par2 ..
-	// par8 is met: what they take is then checked strictly (see parpass.go).
+	// parCalled is set, without -strict, once a call of parMap or
+	// parallel is met: what they take is then checked strictly (see parpass.go).
 	parCalled bool
 	// par is set in that strict check, and holds what it has found.
 	par *parPass
@@ -542,6 +542,9 @@ func (c *Checker) checkBuiltinArity(ident *ast.Ident, got int) {
 	if want, wrong := builtins.Wrong(ident.Name, got); wrong {
 		c.addError(ident.Token.Pos, "%s requires %d argument(s), got %d", ident.Name, want, got)
 	}
+	if ident.Name == "parallel" && got < builtins.MinParallel {
+		c.addError(ident.Token.Pos, "%s requires at least %d argument(s), got %d", ident.Name, builtins.MinParallel, got)
+	}
 }
 
 // pipedArgs counts the arguments a call is handed that are not written in it:
@@ -722,33 +725,31 @@ func editDistance(a, b string) int {
 	return rows[len(x)][len(y)]
 }
 
-// removedHint answers, for a name that stood for a builtin until #253 and is
-// now nothing, what to write instead, in Whisker's own words: fail, try and
-// is_error. Each is the name of
-// nothing now, so a program that defines its own is unaffected; the hint is
-// only for the one that did not. Empty for any other name, and for a word
-// that never was a builtin (try, for one).
+// removedBuiltins says, for each name that stood for a builtin until #253 and
+// is now nothing, what to write instead, in Whisker's own words. Each is held
+// to what it says by hints_internal_test.go.
+var removedBuiltins = map[string]string{
+	"int":      "int(v) is gone: write parseInt(s) to read text (an Option[Int]), or truncate(x) to turn a Float into an Int",
+	"float":    "float(v) is gone: write parseFloat(s) to read text (an Option[Float]), or toFloat(n) to turn an Int into a Float",
+	"string":   "string(v) is gone: write toString(v)",
+	"reduce":   "reduce is now fold: write fold(list, init, fn)",
+	"err":      `err is gone: write Err("...") with Result[T, String], or declare your own error type`,
+	"fail":     "fail is gone: give the function a Result[T, E] as its result type, and Err(...) where it fails",
+	"recover":  "recover is gone: use unwrapOr(x, fallback), or match on Ok/Err",
+	"try":      "try is gone: a call that may fail gives a Result, so take it apart with ? or match on Ok and Err",
+	"is_error": "is_error is gone: a call that may fail gives a Result, so take it apart with ? or match on Ok and Err",
+}
+
+// removedHint answers, for a name that was a builtin or a numeric type, what
+// to write instead. Each is the name of nothing now, so a program that defines
+// its own is unaffected; the hint is only for the one that did not. Empty for
+// any other name, and for a word that never was a builtin.
 func (c *Checker) removedHint(name string) string {
 	if hint := removedNumericHint(name); hint != "" {
 		return hint
 	}
-	switch name {
-	case "int":
-		return "; int(v) is gone: write parseInt(s) to read text (a Result[Int, Error]), or truncate(x) to turn a Float into an Int"
-	case "float":
-		return "; float(v) is gone: write parseFloat(s) to read text (a Result[Float, Error]), or toFloat(n) to turn an Int into a Float"
-	case "string":
-		return "; string(v) is gone: write toString(v)"
-	case "reduce":
-		return "; reduce is now fold: write fold(list, init, fn)"
-	case "err":
-		return fmt.Sprintf("; err is gone: write Err(\"...\") with Result[T, %s], or declare your own error type", c.typeName(types.StringType{}))
-	case "fail":
-		return "; fail is gone: write `return Err(...)` with Result[T, E] to fail the function"
-	case "recover":
-		return "; recover is gone: use unwrapOr(x, fallback), or match on Ok/Err"
-	case "try", "is_error":
-		return fmt.Sprintf("; %s is gone: a call that may fail gives a Result, so take it apart with ? or %s on Ok and Err", name, "match")
+	if hint, ok := removedBuiltins[name]; ok {
+		return "; " + hint
 	}
 	return ""
 }
@@ -1890,7 +1891,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.called[right] = true
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
-			if ps := builtinParams[right.Name]; len(ps) == 1 && c.reachesBuiltin(right.Name) {
+			// parallel has one row for all it takes, and a name alone piped into
+			// hands it too few, which is said already.
+			if ps := builtinParams[right.Name]; len(ps) == 1 && right.Name != "parallel" && c.reachesBuiltin(right.Name) {
 				if ps[0] != checkedElsewhere {
 					c.checkBuiltinArg(right.Name, ps[0], e.Left, leftType)
 				} else if want, ok := builtinTakes(right.Name, leftType); !ok {
@@ -2396,6 +2399,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			}
 			if gc != nil {
 				return c.keptEffects(ident.Name, gc.inst.Return, args)
+			}
+			if ident.Name == "parallel" && len(args) >= builtins.MinParallel {
+				return c.keptEffects(ident.Name, c.parallelResult(args), args)
 			}
 			switch ident.Name {
 			case "toFloat":

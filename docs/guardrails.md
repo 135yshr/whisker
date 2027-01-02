@@ -32,7 +32,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 
 | Command | What it checks | Refuses |
 |---|---|---|
-| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value that is not read |
+| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a function whose `requires` no input meets, or a type whose clauses no value meets; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved (but for one over [Go that is only run](spec.md#go-that-is-only-run) or some [read Go it cannot prove](spec.md#go-that-is-only-run), which is tried on generated inputs and reported as `not proved`); a pure function that calls a value of unknown type or a method of a Go value that is not read |
 | `whisker guard -since <rev> [-steps n] [-timeout d] [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a `requires` added to a function that had a contract, unless z3 proves it asks no more; something a clause uses changed (a function, a binding, a type, a Go function), or the order or types of the parameters it is about (see [What a promise rests on](spec.md#what-a-promise-rests-on)); a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
 | `whisker check [-since <rev>] [-steps n] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
 
@@ -147,15 +147,24 @@ For a change, a person reads:
 A pure function may call a Go function of the program's own module when Whisker
 reads all of it (no writes to slices or maps from outside or that are shared, no range over a map, floating point, a package variable that something writes or an exported one that holds a slice, a map or a pointer, calls
 outside the module or a dot import, a `strings.Builder` or `bytes.Buffer` used as anything but the function's own, among other things: the list is in the
-[language specification](spec.md#go-functions-that-are-pure)). That is a
-guardrail on the Go too: a change to the Go that makes a function unreadable,
-by appending to a slice it was handed or assigning a table it looks up for example, makes the Whisker that calls it from a pure `fn`
-fail to compile, and the error shows the Go file, the line and the reason. Go
-functions outside the module (a package under a `go.mod` of its own included),
-and the standard library but for `strings`, `unicode` and `unicode/utf8`, which
-verify has models of, can only be called from an `effect fn`; of `regexp`, Go
-that matches with a constant pattern is read too (see the
-[spec](spec.md#regexp)), and of `encoding/json`, `Marshal`, `MarshalIndent`,
+[language specification](spec.md#go-functions-that-are-pure)). A contract over
+such a function is proved where verify can (some of what is read is tried on
+generated inputs instead, as the spec says). A Go function that is not read, of this module or of
+any other, may still be called from a pure `fn` when it is shown to [do nothing
+but give a result](spec.md#go-that-is-only-run): its contracts are tried on
+generated inputs and reported as `not proved`, and `check` passes them, counting
+them in its last line. That is a guardrail on the Go too. A change that gives
+such a function a side effect, by assigning a table it looks up for example
+(ranging over a map counts as one, since its order differs from run to run),
+makes the Whisker that calls it from a pure `fn` fail to compile, and the error
+shows the Go file, the line and the reason. A change that only makes it
+unreadable, by using floating point for example, turns `proved` into `not
+proved`, which `check -since` refuses.
+
+Of the standard library, a pure `fn` calls only `strings`, `unicode` and
+`unicode/utf8` directly, which verify has models of. In the module's Go, more is
+read: of `regexp`, Go that matches with a constant pattern (see the
+[spec](spec.md#regexp)), of `encoding/json`, `Marshal`, `MarshalIndent`,
 `Unmarshal` and `Valid` of the types the spec lists (see
 [`encoding/json`](spec.md#encodingjson)), and of `time`, its calendar (see
 [Rules about dates and times](#rules-about-dates-and-times)). `whisker
@@ -187,8 +196,8 @@ theorem covers. A counterexample names the Go file and line: of a division by
 zero, a negative shift count or a reachable `panic`, of a Whisker number too big
 for a narrower Go parameter, or, for a broken `ensures`, of the Go `return` the
 input went through. A Go change that breaks the theorem then fails `check` with
-that line; one that makes the function unreadable fails it with the construct,
-as above.
+that line; one that makes the function unreadable or gives it a side effect is
+met as above.
 
 The proof is of what Whisker takes the Go to do, so `verify` checks that against
 Go itself, twice:
@@ -257,17 +266,20 @@ The whole of it, for a Go module that has no Whisker yet:
 2. **Prove them.** `whisker verify -strict file.wsk` proves each one of the Go
    code itself, and lists under each the Go functions it read (`reads Go:
    password.NewPassword (password/password.go:12)`). A Go function that cannot be
-   read is a compile error with the Go file, the line and the reason: change
-   the Go so that it can be, or leave that rule to tests. A counterexample is
-   confirmed by a run of the Go before it is reported.
+   read, and is not shown to only give a result, is a compile error with the Go
+   file, the line and the reason: change the Go so that it can be read, or leave
+   that rule to tests. One that is only run is reported as `not proved`, after
+   being tried on generated inputs. A counterexample is confirmed by a run of
+   the Go before it is reported.
 3. **Review what is promised.** A person reads the contracts and the `reads
    Go` lines: what is promised, and of which Go.
 4. **Gate every change.** Run `whisker check -since origin/main ./...` in CI,
    and `whisker check -allow-empty -since HEAD ./...` as an agent hook (see
    [Setting it up](#setting-it-up)). Every theorem is proved again on each
    run, against the Go as it is, so a change to the Go alone is checked: one
-   that breaks a theorem is a counterexample at the Go line, and one that makes
-   a function unreadable a compile error. `guard` compares the `.wsk` files
+   that breaks a theorem is a counterexample, one that gives a function a side
+   effect a compile error, and one that only makes it unreadable leaves the
+   theorem `not proved`. `guard` compares the `.wsk` files
    with the revision, and also those whose module's Go changed, reading the
    Go of the revision too: a Go function the proofs read that is no longer
    pure, or that depends on a Go package it did not, is a line to review, as
@@ -769,7 +781,7 @@ person rather than merged.
 - **Bound a count by the length of the list.** A count over a list proves
   `result >= 0` only when it also promises `result <= len(dates)`; without that
   bound, the `+ 1` on a count it knows nothing more about can overflow, and
-  `verify` reports a counterexample. A date is tested against `0` first, so that
+  `verify` does not prove it: it reports the function as `unknown`. A date is tested against `0` first, so that
   `today - 7` is reached only where it cannot overflow:
 
   ```whisker
@@ -846,9 +858,11 @@ strings, rests on more than the Go you wrote:
 Something these packages do that is not modeled (`strings.NewReplacer`,
 `strings.Lines`, `unicode.SpecialCase`, a `strings.Builder` that is handed on,
 a pattern made as
-the program runs, `FindString`) cannot be read,
-so the function that calls it is not pure, and `whisker check` refuses the
-theorem.
+the program runs, `FindString`) cannot be read.
+A contract over Go that does one of these is `not proved`, tried on generated
+inputs, when the Go is shown to [only give a result](spec.md#go-that-is-only-run);
+otherwise the function that calls it is not pure, and `whisker check` refuses
+the theorem.
 
 ### Rules about dates and times
 
@@ -900,6 +914,9 @@ with their reason, as other unread Go is.
   its contract is checked only when it runs)`), and its last line counts them:
   `All checks passed, but 1 contract is not proved: ...`. Move what has to be
   proved into a pure function that the `effect fn` calls.
+- **A contract over Go that is only run is not proved.** It is tried on
+  generated inputs, and `check` passes it when none breaks it, naming it as `not
+  proved`.
 - **A first contract is not compared with none.** A `requires` written on a
   function that had no contract is not reported by `guard`: a person reads the
   clauses of new and changed functions.
@@ -949,8 +966,8 @@ with their reason, as other unread Go is.
   dict, comparing dicts or values that hold one, dicts inside the elements of
   lists, inside the values of other dicts or in a type that contains itself, a
   type with no finite value, and builtins other than
-  `len`, `map`, `parMap`, `filter`, `fold`, `get`, `put`, `remove`, `unwrapOr`,
-  the builtins of strings listed [above](#writing-rules-the-solver-can-prove),
+  `len`, `map`, `parMap`, `filter`, `fold`, `append`, `reverse`, `get`, `put`,
+  `remove`, `unwrapOr`, `toUInt`, `toInt`, the builtins of strings listed [above](#writing-rules-the-solver-can-prove),
   `runesToString`, `runeToInt` and `intToRune`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a

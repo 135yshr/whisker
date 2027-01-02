@@ -6,8 +6,7 @@ need no `import`; Whisker has no packages of its own, and a Go package is
 imported by its path, as `import go "os"`. An `import` without `go` is of
 [another file](spec.md#importing-another-file) of the program.
 
-`()` prints as `()`, and an error prints its message, such as
-`error: division by zero`.
+`()` prints as `()`, and an error held from Go prints as its text.
 
 ## Built-in Functions (no `import` required)
 
@@ -59,23 +58,27 @@ called and keeps whatever it printed.
 | `get(dict, key)` | The value under `key` as an `Option`: `Some(value)`, or `None` when the key is not there; indexing a key that is not there is a defect |
 | `put(dict, key, value)` | A new dict with `value` under `key`, in place of the value that was there |
 | `remove(dict, key)` | A new dict without `key`; the same entries when the key is not there |
-| `unwrapOr(opt, default)` | The value of `Some(value)`, or `default` for `None`; a defect for anything that is not an `Option` |
+| `unwrapOr(opt, default)` | The value of `Some(value)` or `Ok(value)`, or `default` for `None` and `Err`; a defect for anything that is not an `Option` or a `Result` |
 | `tail(list)` | Everything after the first element; `[]` when there is nothing after it |
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
 | `parMap(list, fn)` | What `map` answers, worked out on several cores; `fn` must be a pure function (see below) |
-| `par2(f1, f2)` … `par8(f1, …, f8)` | Run two to eight functions of no arguments at once and answer a tuple of their results, in the order given; each must be a pure function (see below) |
+| `parallel(f1, f2, …)` | Run two or more functions of no arguments at once and answer a tuple of their results, in the order given; each must be a pure function (see below) |
 | `filter(list, fn)` | The elements for which `fn` answers `true`; `fn` answers a `Bool`, and any other answer is a defect |
 | `fold(list, init, fn)` | Fold the list into one value, from `init`; `fn` takes the accumulator and the element |
 | `range(start, end)` | The integers from `start` up to, but not including, `end`; `[]` when `end` is not above `start`; a defect when either is not an `Int` |
 | `each(list, fn)` | Call `fn` on every element, in order, for what it does; it has side effects, and gives back `()` |
 | `flatMap(list, fn)` | Map, then join: `fn` answers a list for each element and the lists are concatenated; a defect for anything else |
 | `keys(dict)` | The keys of a dict, sorted; a defect for anything else |
-| `sort(list)` | A copy in ascending order; a defect when the elements are not all one comparable kind |
+| `sort(list)` | A copy in ascending order of a list of `Int`s and `Float`s (which may be mixed), of `UInt`s, of `String`s or of `Rune`s; a defect for any other list |
 | `reverse(list)` | A copy in the opposite order |
 | `partition(results)` | A `List[Result[T, E]]` split into a tuple `(List[T], List[E])`: every `Ok` value and every `Err` error, each in the order it came; a defect for an element that is not a `Result` |
 
 None of them changes the list it is given.
+
+Where this page calls a wrong kind of argument a defect, that is for a value
+whose type is known only when the program runs, such as a `Dynamic`. Where the
+compiler knows the type, the wrong kind is a compile error.
 
 ```whisker
 nums := [1, 2, 3, 4, 5]
@@ -98,7 +101,7 @@ element and in order; only how long it takes is different. A compiled program
 shares the elements among as many goroutines as `GOMAXPROCS` says, the number of
 cores unless the environment sets it; the playground works them out one after
 another. Those goroutines are shared by all the parallel calls of the program: a
-`parMap` or a `par2` that finds fewer than two of them free, as one inside
+`parMap` or a `parallel` that finds fewer than two of them free, as one inside
 another may, works on the goroutine it is called from. It pays off when `fn` does real work for each element. For a short list
 or a cheap function, starting the goroutines costs more than it saves, and `map`
 is faster.
@@ -118,30 +121,60 @@ raises a defect for several elements, the one reported is the defect of the
 first of them in the list, at the same position on every run: the one `map`
 would have reported.
 
-`par2(f1, f2)` to `par8(f1, …, f8)` run a few different jobs at once, where
-`parMap` runs one job over many elements. Each argument is a function of no
-arguments; the answer is a tuple of what they answer, in the order the functions
-are given, and each element has the type its own function answers:
+`parallel(f1, f2, …)` runs different jobs at once, where `parMap` runs one job
+over many elements. Each argument is a function of no arguments, and there are
+two or more of them; the answer is a tuple of what they answer, in the order the
+functions are given, and each element has the type its own function answers:
 
 ```whisker
-(name, age) := par2(fn() { "tama" }, fn() { 3 })
+(name, age) := parallel(fn() { "tama" }, fn() { 3 })
 print(name, age + 1)   // tama 4
 ```
 
-A compiled program runs them on goroutines, at most `GOMAXPROCS` at a time; the
-playground runs them one after another, left to right, and answers the same. As
-with `parMap`, every argument must be a function the checker can show is pure:
-one with side effects, an `effect fn` given by name, or a function whose type is
-not known is a compile error that names the builtin and the argument, wherever
-the call is. They are checked as `whisker verify -strict` checks them, with or
+Use it when there are a few heavy computations that do not depend on each
+other, and all of their results are wanted before going on, such as two
+different totals worked out from the same data:
+
+```whisker
+fn total(ns List[Int]) Int { fold(ns, 0, fn(acc, n) { acc + n }) }
+
+fn largest(ns List[Int]) Int { fold(ns, 0, fn(acc, n) { if n > acc { n } else { acc } }) }
+
+sales := range(1, 100001)
+(sum, top) := parallel(fn() { total(sales) }, fn() { largest(sales) })
+print(sum, top)   // 5000050000 100000
+```
+
+It does not fit:
+
+- work with side effects, such as a call of an API or of a database: such a
+  function cannot be passed;
+- light work, which can take longer than calling the functions one after
+  another;
+- jobs where one uses the result of another: call them one after another.
+
+For the same work on each element of a list, where the data says how many
+there are, use `parMap`. For different work, as many as are written in the
+code, with results that may differ in type, use `parallel`.
+
+A compiled program runs the functions on goroutines, at most `GOMAXPROCS` at a
+time; the playground runs them one after another, left to right, and answers
+the same. As with `parMap`, every argument must be a function the checker can
+show is pure: one with side effects, an `effect fn` given by name, or a function
+whose type is not known is a compile error that names the argument, wherever the
+call is. They are checked as `whisker verify -strict` checks them, with or
 without the flag: a function that calls a value whose type is not known or a
 method of a Go value is refused too, whether it does so itself or through the
 functions, bindings, parameters, fields and branches it reaches it by. They are
-checked where they are called, so `parMap` and `par2` to `par8` can only be
-called: bound to a name or handed to a function, they are a compile error. A
-`Result` that a function answers is an element of the tuple, not a defect. When several functions raise a defect, the one reported is the
-leftmost function's, at its own position, on every run: the one the functions
-would have reported if they were called one after another.
+checked where they are called, so `parMap` and `parallel` can only be called:
+bound to a name or handed to a function, they are a compile error. A `Result`
+that a function answers is an element of the tuple, not a defect. When several
+functions raise a defect, the one reported is the leftmost function's, at its
+own position, on every run: the one the functions would have reported if they
+were called one after another.
+
+`parallel` replaces `par2` to `par8`, which took that many functions each:
+write `parallel` with the same arguments.
 
 A list holding more than one kind of value has no order: there is no answer to
 whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than invent one.
@@ -231,7 +264,7 @@ print(toInt(7u), toInt(18446744073709551615u))   // Some(7) None
 | `assert(cond [, msg])` | Fails unless `cond` holds |
 | `assertEq(got, want [, msg])` | Fails unless `got` and `want` print the same (it compares printed forms, so `assertEq([1], "[1]")` holds) |
 | `assertNot(cond [, msg])` | Fails if `cond` holds |
-| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` runs to the end or fails with an ordinary error |
+| `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` returns without breaking a contract, even when what it returns is an `Err` |
 | `seed(values...)` | One entry of a fuzz corpus, or one example of a `prop` function |
 | `test(name, body)` | A test, in a test file (see [Tests as values](#tests-as-values)) |
 | `describe(name, tests)` | A group of tests, in a test file |
@@ -291,8 +324,8 @@ A failure names where it happened, from the value that was decoded: `.name` for
 a field, `[i]` for a list element counted from 0, and `the top` for the value
 itself, as in `at .users[2].age: expected Int, found String`. A value that is
 missing is `at .name: missing field`, a JSON `null` is written `null`, and a
-value of the wrong kind to be read as a field or a list is `expected Dict,
-found List`.
+value of the wrong kind says both kinds: reading a field of a list is `expected
+Dict, found List`, and reading a dict as a list is `expected List, found Dict`.
 
 ### The decoders for a type
 
@@ -328,6 +361,20 @@ written without parentheses, and calling one is a compile error.
 | `decodeSucceed(x)` | `T -> Decoder[T]` | read nothing and give `x` |
 | `decodeFail(msg)` | `String -> Decoder[T]` | always fail, with `msg` and the place |
 | `decodeOneOf(ds)` | `List[Decoder[T]] -> Decoder[T]` | the first decoder that reads; when none does, every failure, in order |
+
+`decodeSucceed` and `decodeFail` are for `decodeAndThen`, to choose what comes
+after a value has been read, such as a version number that is not known:
+
+```whisker
+fn versionName(n Int) Decoder[String] {
+  if n == 1 { decodeSucceed("v1") } else { decodeFail("unknown version " + toString(n)) }
+}
+
+version := decodeAndThen(versionName, asInt)
+print(decode(version, 1))                   // Ok(v1)
+print(decode(version, 2))                   // Err(at the top: unknown version 2)
+print(decodeSucceed(7) |> decode("anything")) // Ok(7)
+```
 
 When `decodeOneOf` finds no decoder to read a value, its message lists each
 failure: `none of 2 decoders matched: (1) at .id: expected Int, found String;
@@ -465,7 +512,7 @@ The rules:
 
 A `prop` function runs on 100 generated inputs, and an assertion that fails, an
 unhandled `?` or a defect fails it. Every parameter needs a type annotation (`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`,
-`Unit`, `List`, `Dict`, `Option`, `Result`, a tuple, or a record, sum type or
+`Unit`, `List`, `Dict[V]`, `Option`, `Result`, a tuple, or a record, sum type or
 new type the program declares, made of these) and there must be at least one. A
 record is generated field by field, a sum a variant and then its values (the
 variants that do not hold the type itself and those with fewer values first, so
@@ -536,7 +583,7 @@ print(rand.intN(1) == 0)           // true
 Go's own capitalised spelling, `strings.ToUpper`, is a compile error that names
 `strings.toUpper`. A Go function whose last result is an `error` gives a
 `Result[T, error]`, to handle with `?` or `match` like any other: its `Err` is the
-Go error, which reads as its text, `err.Error()`, wherever a `String` goes, and
+Go error, which reads as its text, `err.error()`, wherever a `String` goes, and
 is compared with a sentinel error by identity (`e == pkg.errX` is `errors.Is`,
 following the wrapping of the standard library's errors only);
 a function that returns only an `error` gives a `Result[Unit, error]`.

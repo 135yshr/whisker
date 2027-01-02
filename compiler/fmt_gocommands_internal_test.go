@@ -9,32 +9,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // withEnv is the process's environment with kv set: a later setting of a name
 // is the one a command started in it sees.
 func withEnv(kv ...string) []string {
 	return append(os.Environ(), kv...)
-}
-
-// writeScript writes an executable script to path. A file this process has
-// just written cannot always be run at once: a command another test starts at
-// the same moment is forked with the file still open for writing, and until
-// that child execs, running the file fails with "text file busy". So the
-// script is written aside and copied into place by another process, whose
-// descriptor no fork of this one holds.
-func writeScript(t *testing.T, path, text string) {
-	t.Helper()
-	aside := filepath.Join(t.TempDir(), filepath.Base(path))
-	if err := os.WriteFile(aside, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("cp", aside, path).CombinedOutput(); err != nil {
-		t.Fatalf("copying the script into place: %v\n%s", err, out)
-	}
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // fmtCompiler is a compiler whose commands start in env and whose screen is
@@ -58,7 +40,7 @@ func TestFmtStartsGoCommandsOfflineAndQuietly(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	script := "#!/bin/sh\necho \"$1 $2|$GOPROXY|$GOTOOLCHAIN|$GOFLAGS\" >> " + log + "\necho 'noise from go' >&2\nexit 0\n"
-	writeScript(t, filepath.Join(dir, "go"), script)
+	exectest.Write(t, filepath.Join(dir, "go"), script)
 	c, screen := fmtCompiler(withEnv(
 		"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GOFLAGS=-modcacherw",

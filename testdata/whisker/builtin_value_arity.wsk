@@ -3,7 +3,7 @@
 // failure, not a quiet error for whoever first names that builtin.
 //
 // assert, assertEq and assertNot are left out. They need the testing package,
-// which is only imported under `whisker test` (#151). parMap and par2 .. par8
+// which is only imported under `whisker test` (#151). parMap and parallel
 // are left out too: they can only be called, and par.wsk and parmap.wsk call
 // each of them.
 print(print)

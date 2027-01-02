@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/exectest"
 )
 
 // offlineGo skips a test that runs Go commands when go is not installed. Its
@@ -110,10 +112,7 @@ func TestCheckWithoutGoImportsRunsNoGoCommand(t *testing.T) {
 	needZ3(t)
 	bin := t.TempDir()
 	mark := filepath.Join(bin, "go-was-run")
-	writeGuardFile(t, bin, "go", "#!/bin/sh\ntouch "+mark+"\nexit 1\n")
-	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, filepath.Join(bin, "go"), "#!/bin/sh\ntouch "+mark+"\nexit 1\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)

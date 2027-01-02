@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -363,9 +364,7 @@ func TestAnInterruptedCaseLosesNoCounterexample(t *testing.T) {
 	steps := limit.Share(inductionShare).steps("")
 	z3 := filepath.Join(t.TempDir(), "z3")
 	stand := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rlimit=%d\\ *) kill -KILL $$;; esac\nexec '%s' \"$@\"\n", steps, strings.ReplaceAll(solver, "'", `'\''`))
-	if err := os.WriteFile(z3, []byte(stand), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exectest.Write(t, z3, stand)
 	for _, c := range []struct {
 		ensures string
 		want    Status

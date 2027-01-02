@@ -2,12 +2,12 @@ package verify_test
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/exectest"
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
@@ -33,9 +33,7 @@ func TestFindSolverHoldsZ3ToItsVersions(t *testing.T) {
 		t.Run(tc.says, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "z3")
-			if err := os.WriteFile(path, []byte("#!/bin/sh\necho '"+tc.says+"'\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exectest.Write(t, path, "#!/bin/sh\necho '"+tc.says+"'\n")
 			t.Setenv("PATH", dir)
 			got, err := verify.FindSolver()
 			if tc.ok {

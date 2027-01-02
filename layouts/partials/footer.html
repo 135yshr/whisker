@@ -15,6 +15,7 @@
         <ul>
           <li><a href="{{ "learn/getting-started/" | relURL }}">Getting Started</a></li>
           <li><a href="{{ "learn/tour/" | relURL }}">A Tour of Whisker</a></li>
+          <li><a href="{{ "learn/tools/" | relURL }}">Tools</a></li>
           <li><a href="{{ "playground/" | relURL }}">Playground</a></li>
         </ul>
       </div>
@@ -46,7 +47,7 @@
         <a href="{{ "index.xml" | relURL }}">RSS</a>
         <span aria-hidden="true">·</span>
         <a href="{{ "privacy/" | relURL }}">Privacy</a>
-        {{- if and hugo.IsProduction site.Params.gtmID }}
+        {{- if and (ne .Layout "playground") hugo.IsProduction site.Params.gtmID }}
         <span aria-hidden="true">·</span>
         <button type="button" id="whisker-consent-settings" class="footer-link-button" hidden>Cookie settings</button>
         {{- end }}

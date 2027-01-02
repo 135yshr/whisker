@@ -747,7 +747,7 @@ func (c *Checker) checkPassedToBuiltin(fn *ast.Ident, name string, got types.Typ
 // it. The generic signature takes the type of a parameter from the first
 // argument that has it, which says nothing of the effects of a later one.
 func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) types.Type {
-	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
+	if want, wrong := builtins.Wrong(name, len(args)); name != "parallel" && (wrong || want <= 0) {
 		return result
 	}
 	// What is made of a value that may hold a function with effects, and of
@@ -831,18 +831,15 @@ func (c *Checker) trimDecoderHint(builtin string, arg ast.Expr) {
 }
 
 // parWords are the builtins that run functions on several goroutines: parMap,
-// whose function is the last argument, and par2 to par8, whose arguments are
-// all functions.
-var parWords = map[string]bool{
-	"parMap": true, "par2": true, "par3": true, "par4": true,
-	"par5": true, "par6": true, "par7": true, "par8": true,
-}
+// whose function is the last argument, and parallel, whose arguments are all
+// functions.
+var parWords = map[string]bool{"parMap": true, "parallel": true}
 
-// checkParMapArg refuses a function given to parMap, or to par2 .. par8, that
+// checkParMapArg refuses a function given to parMap, or to parallel, that
 // is not shown to be pure. They run it on several goroutines, where an effect
 // would happen in no fixed order, so the refusal is an error wherever the call
 // is, and a function of unknown type is refused always, not only under strict.
-// parMap's function is its last argument; every argument of par2 .. par8 is
+// parMap's function is its last argument; every argument of parallel is
 // one, and each is checked. It is checked as -strict checks it: without
 // -strict the call is only noted, and checked once the program is, strictly
 // (see parpass.go).
@@ -877,7 +874,7 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
 	}
 }
 
-// checkParallelRef refuses parMap and par2 .. par8 named other than where they
+// checkParallelRef refuses parMap and parallel named other than where they
 // are called. Each takes only pure functions, and that is checked at the call
 // that hands them over; held as a value and called through a binding or a
 // parameter, the function would reach it unchecked.

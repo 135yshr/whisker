@@ -73,6 +73,20 @@ jobs:
           for page in index.html doc/spec/index.html doc/reference/index.html doc/stdlib/index.html playground/index.html playground/whisker.wasm; do
             test -s "public/${page}" || { echo "missing public/${page}"; exit 1; }
           done
+          # The playground's URL holds the visitor's code, and the privacy
+          # policy says it loads no analytics; other pages do.
+          grep -q 'js/consent' public/index.html || { echo "public/index.html does not load js/consent.js"; exit 1; }
+          if grep -qE 'js/consent|googletagmanager|whisker-consent-banner' public/playground/index.html; then
+            echo "the playground loads analytics"; exit 1
+          fi
+
+      - name: Check the layout on a phone
+        env:
+          NODE_PATH: ${{ runner.temp }}/layout/node_modules
+          CHROME_CHANNEL: chrome
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/layout" --no-save --no-audit --no-fund playwright-core@1.63.0
+          node scripts/check-layout.js public
 
       - name: Upload artifact
         if: github.event_name != 'pull_request'

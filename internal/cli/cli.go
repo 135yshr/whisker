@@ -11,8 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/diag"
@@ -78,44 +78,57 @@ func Main(b BuildInfo) {
 
 	switch args[0] {
 	case "help":
-		if len(args) >= 2 {
-			printSubcommandHelp(args[1])
-		} else {
+		topic, err := helpTopic(args[1:])
+		if err != nil {
+			report(errOut, err)
+			os.Exit(1)
+		}
+		if len(args) == 1 {
 			printUsage()
+		} else {
+			printSubcommandHelp(topic)
 		}
 	case "version":
-		fmt.Printf("%s version %s (commit: %s, built: %s)\n", dialect.Whisker.Name, version, commit, date)
+		if len(args) > 1 {
+			fmt.Fprintf(errOut, "error: version takes no argument, got %q\n", args[1])
+			os.Exit(1)
+		}
+		built, _ := debug.ReadBuildInfo()
+		v := described(BuildInfo{Version: version, Commit: commit, Date: date}, built)
+		fmt.Printf("%s version %s (commit: %s, built: %s)\n", dialect.Whisker.Name, v.Version, v.Commit, v.Date)
 	case "run":
 		if len(args) < 2 {
 			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
 			os.Exit(1)
 		}
-		runProgram(c, args[1])
-	case "build":
-		if len(args) < 2 {
-			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
+		if strings.HasPrefix(args[1], "-") {
+			fmt.Fprintf(errOut, "error: Unknown flag for run: %s\n", args[1])
 			os.Exit(1)
 		}
-		output := ""
-		if len(args) >= 4 && args[2] == "-o" {
-			output = args[3]
+		runProgram(c, args[1])
+	case "build":
+		file, output, err := parseBuildArgs(args[1:])
+		if err != nil {
+			report(errOut, err)
+			os.Exit(1)
 		}
-		if err := c.Build(args[1], output); err != nil {
+		if err := c.Build(file, output); err != nil {
 			report(errOut, err)
 			os.Exit(1)
 		}
 		fmt.Fprintln(outOut, "Build complete!")
 	case "transpile":
-		if len(args) < 2 {
-			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
-			os.Exit(1)
-		}
-		source, err := os.ReadFile(args[1])
+		file, err := parseFileArg("transpile", args[1:])
 		if err != nil {
-			cannotRead(errOut, args[1], err)
+			report(errOut, err)
 			os.Exit(1)
 		}
-		code, err := c.CompileToGo(string(source), args[1])
+		source, err := os.ReadFile(file)
+		if err != nil {
+			cannotRead(errOut, file, err)
+			os.Exit(1)
+		}
+		code, err := c.CompileToGo(string(source), file)
 		if err != nil {
 			report(errOut, err)
 			os.Exit(1)
@@ -201,83 +214,25 @@ func splitAtRunTarget(args []string) (ours, theirs []string) {
 }
 
 func runTestCommand(c *compiler.Compiler, args []string) {
-	var files []string
-	fuzz := false
-	fuzzTime := ""
-	mutate := false
-	cover := false
-	coverProfile := ""
-	propSeed, propCount := "", ""
-	seedGiven, countGiven := false, false
-
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "-seed" || args[i] == "-prop-count":
-			if i+1 >= len(args) {
-				fmt.Fprintf(errOut, "error: %s needs a value\n", args[i])
-				os.Exit(1)
-			}
-			i++
-			if args[i-1] == "-seed" {
-				propSeed, seedGiven = args[i], true
-			} else {
-				propCount, countGiven = args[i], true
-			}
-		case strings.HasPrefix(args[i], "-seed="):
-			propSeed, seedGiven = strings.TrimPrefix(args[i], "-seed="), true
-		case strings.HasPrefix(args[i], "-prop-count="):
-			propCount, countGiven = strings.TrimPrefix(args[i], "-prop-count="), true
-		case args[i] == "-fuzz":
-			fuzz = true
-		case args[i] == "-fuzztime":
-			if i+1 < len(args) {
-				i++
-				fuzzTime = args[i]
-			}
-		case args[i] == "-mutate":
-			mutate = true
-		case args[i] == "-cover":
-			cover = true
-		case strings.HasPrefix(args[i], "-coverprofile="):
-			coverProfile = strings.TrimPrefix(args[i], "-coverprofile=")
-			cover = true
-		case args[i] == "-coverprofile":
-			if i+1 < len(args) {
-				i++
-				coverProfile = args[i]
-				cover = true
-			}
-		default:
-			if args[i] != "" && args[i][0] != '-' {
-				files = append(files, args[i])
-			}
-		}
+	parsed, err := parseTestArgs(args)
+	if err != nil {
+		report(errOut, err)
+		os.Exit(1)
 	}
-
-	if cover {
+	files, coverProfile := parsed.files, parsed.coverProfile
+	if parsed.cover {
 		c.EnableCoverage(coverProfile)
 	}
-
-	if countGiven {
-		n, err := strconv.Atoi(propCount)
-		if err != nil || n < 1 {
-			fmt.Fprintf(errOut, "error: -prop-count must be 1 or more, got %q\n", propCount)
-			os.Exit(1)
-		}
-		c.SetPropCount(n)
+	if parsed.count != nil {
+		c.SetPropCount(*parsed.count)
 	}
-	if seedGiven {
-		n, err := strconv.ParseUint(propSeed, 10, 64)
-		if err != nil {
-			fmt.Fprintf(errOut, "error: -seed must be a non-negative whole number, got %q\n", propSeed)
-			os.Exit(1)
-		}
-		c.SetPropSeed(n)
+	if parsed.seed != nil {
+		c.SetPropSeed(*parsed.seed)
 	}
 
 	var modules moduleNotes
 	c.OnGoModules(func(read []compiler.GoModule) { modules.say(errOut, read) })
-	if fuzz {
+	if parsed.fuzz {
 		if len(files) == 0 {
 			var err error
 			files, err = discoverFuzzFiles(".")
@@ -299,7 +254,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 		for _, f := range files {
 			fmt.Fprintf(os.Stdout, "=== Fuzzing %s ===\n", f)
-			if err := c.RunFuzz(f, fuzzTime); err != nil {
+			if err := c.RunFuzz(f, parsed.fuzzTime); err != nil {
 				report(errOut, err)
 				os.Exit(1)
 			}
@@ -307,7 +262,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		return
 	}
 
-	if mutate {
+	if parsed.mutate {
 		runMutateCommand(c, files)
 		return
 	}
@@ -806,6 +761,8 @@ Only a function that takes values Whisker can make and that has no side effects,
 as check judges it, is run. Run it in a module that requires the package.
 
 Flags:
+  -code            Show the code of the claims that held too, not only of those to
+                   be looked at; it takes the names of functions
   -write file.wsk  Write the claims to a new file, never over one
   -seed n          Make other inputs, the same ones each time for one seed
   -prop-count n    Try each claim on n inputs (default 10000)
@@ -848,7 +805,9 @@ Examples:
 		"test": `Usage: whisker test [flags] [files/patterns...]
 
 Run test files. Without arguments, discovers and runs all *_test.wsk files
-in the current directory.
+in the current directory. With -fuzz, the files discovered are fuzz*.wsk instead,
+here and by the patterns below; name a _test.wsk file to fuzz the fuzzXxx
+functions in it.
 
 Patterns:
   ./...                  Recursively find all *_test.wsk in current directory
@@ -918,8 +877,8 @@ the same clauses (each operator's words are listed in docs/spec.md); an ensures 
 with a requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
 
 The output goes to standard output, or to the file given with -o. A function that
-cannot be written (it uses len or keys of a dict, or a type that contains itself, or
-has a parameter with no type) is reported on standard error as "skipped: f (reason)". So is
+cannot be written (it uses len or keys of a dict, or a type that contains itself,
+for instance) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
@@ -944,9 +903,11 @@ contains, split, join and replace are the Lean models of strings.ToUpper,
 strings.ToLower, strings.TrimSpace, strings.Contains, strings.Split, strings.Join and
 strings.ReplaceAll, and indexOf, slice and pad those of the runtime's own functions,
 which count runes (rt.IndexOf, rt.Slice, rt.Pad); replace with nothing to search for
-and pad wider than 2^20 give .error .panic, as the program stops there. Any other
-builtin is not written yet, and a function that calls one is skipped, the builtin
-named.
+and pad wider than 2^20 give .error .panic, as the program stops there. toString (of
+an Int, a UInt, a Bool, a String or a Rune), parseInt, toUInt, toInt, toRunes,
+runesToString, runeToInt, intToRune and the get, put and remove of a Dict are written
+too. Any other builtin, such as sort, append or parseFloat, is not written yet, and a
+function that calls one is skipped, the builtin named.
 
 A call of a function of strings, unicode or unicode/utf8 that verify models, from Go
 or from Whisker, is a call of its Lean model (strings.Index s sub) in Whisker's Lean
@@ -964,14 +925,14 @@ A Dict is Whisker.Dict of the library: get, put, remove, a literal and d[k], .er
 .index where the key is not there. A Dict has no == there, so what compares one is
 skipped, as are len and keys of one, a Dict that goes to Go or comes from it, and an
 expression whose type the checker does not know where Lean needs it.
-A type that contains itself, or holds a Float, a Rune or a function, is not
+A type that contains itself, or holds a Float or a function, is not
 written yet, and a function that uses one is skipped, with the type and field named.
 
 A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index
 and then carrying its termination proof (a loop whose body always returns is not
 recursive and needs none): a search gives what its body returns, a fold the
-variables it assigns. A range over the runes of a string, which verify reads, is not
-written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
+variables it assigns. A range over the runes of a string is a range over []rune(s).
+s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
 an index out of range gives .error .index. A Go slice or array is a List, and a
 map[string]T an Option of its entries sorted by key; a write to a nil map gives
 .error .nil.
@@ -1171,7 +1132,8 @@ if around the assertions. Properties of foo_test.wsk are read with foo.wsk when
 the test file is among the files (./... and directories include it; "verify
 foo.wsk" reads foo.wsk alone). A property is reported by name, "proved:
 property propX"; one with no assertion an input reaches is unknown. With
--strict, a property that is not proved, skipped ones too, exits 1. An unknown
+-strict, a property that is unknown or skipped exits 1 (one reported not proved,
+as below, does not). An unknown
 property is run on generated inputs, as a function that is not proved is below,
 unless -no-try is given; there, unlike for a function, an input on which a callee
 breaks its ensures fails the property. whisker test still runs a proved property.
@@ -1191,8 +1153,12 @@ Each function is reported as one of:
                                       by -timeout or by the system, or a run of the
                                       program before its own: nothing is known
                                       of f, so run it again; the exit status is 1
+  not proved: f (reason)              it calls Go that is not read, which only a
+                                      run can try, and no generated input broke
+                                      it; no effect on the exit status, even with
+                                      -strict (with -no-try it is skipped)
   skipped: f (reason)                 outside what is translated, such as a call of
-                                      toString or sort, a list of floats, the
+                                      sort or parseFloat, a list of floats, the
                                       length of a dict, or recursion other than
                                       on a part a pattern took off a parameter or
                                       by a measure verify finds, as an integer
@@ -1222,7 +1188,8 @@ A function that is skipped or unknown and has an ensures is then run, built as
 whisker run builds it but with none of its top level's effects. An input the
 solver found and could not confirm is run first; then 100 generated inputs
 (edges first) are tried, as whisker test tries a contract, with WHISKER_PROP_COUNT
-inputs when it is set. Each function is tried in a run of its own, which ends after
+inputs when it is set. A function that calls Go that is not read is tried on at
+least 10,000, whatever WHISKER_PROP_COUNT says. Each function is tried in a run of its own, which ends after
 a number of steps, calls and turns of loops, not after a time. An input on
 which a function it calls breaks that function's ensures is dropped, as the
 proof takes what a callee promises on trust. A run that breaks the contract,
@@ -1315,7 +1282,9 @@ The one gate to put in CI or an agent hook. It runs three steps on the same file
 and always runs each, so every problem is shown and not only the first:
   1. verify -strict: each pure function must be proved, one with no contract too
      (for its divisions and the requires of what it calls), and no function with
-     a contract may be skipped or count as a purity failure (see whisker verify).
+     a contract may be skipped or count as a purity failure (see whisker verify),
+     except that one calling Go that is not read passes when generated inputs do
+     not break it, and is counted in the last line as not proved.
      A function that is not proved is tried on generated inputs, and one an input
      breaks is reported with it. z3 4.13.3 or a later 4.13 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
@@ -1343,7 +1312,7 @@ Flags:
   -steps <n>             As in verify: how much z3 may do on each question
                          (default: 50M on integers and Bools alone, 25M on the
                          rest, and 12M for a contract that fails nothing where not
-                         decided, as verify -h says)
+                         decided, as whisker help verify says)
   -timeout <duration>    As in verify: the time z3 may run on each question
                          (default: 30m)
   -no-try                Pass -no-try to verify: a function that is not proved is not run
@@ -1373,7 +1342,7 @@ Rules:
   unused-var             Declared variables must be used
   unreachable-arm        A match arm the arms before it already cover
   empty-block            Function/if bodies must not be empty
-  shadows-builtin        A binding must not take a builtin's name
+  shadows-builtin        A binding must not take the name of a builtin, or of a declared type
   shadows-outer          A := must not hide a name of an outer block in the function
 
 Examples:

@@ -370,7 +370,7 @@ fn twice(a Int, b Int) Result[Int, String] {
 
 print(unwrapOr(twice(8, 2), -1)) // 8
 print(twice(8, 0)?) // nothing handles it, so the program ends with
-// main.wsk:3:7: error: division by zero
+// main.wsk:3:1: error: division by zero
 ```
 
 `x ? f` turns the failure into the error the function gives: `f` is a function literal, a function name or a constructor. For an `Option`, which holds no error, `f` takes no arguments. The forms, by what the enclosing function returns:
@@ -736,8 +736,11 @@ of such a theorem written by an older version is written again with `whisker pro
 a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,
 and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (`i` is an `Int`: the
 checker refuses a `UInt` one); `toRunes`, `runesToString`, `runeToInt` and `intToRune` are the library's
-`utf8.runes`, `utf8.encodeRunes`, `Int32.toInt` and `rt.IntToRune`; any other builtin is not
-written yet, and a function that calls one is skipped, with the builtin named. A struct
+`utf8.runes`, `utf8.encodeRunes`, `Int32.toInt` and `rt.IntToRune`. The builtins of strings (`upper`,
+`split`, `slice` and the rest, see `export lean` under [Command Line](#command-line)), `parseInt`, `toUInt`,
+`toInt`, `toString` of an `Int`, a `UInt`, a `Bool`, a `String` or a `Rune`, and `get`, `put` and `remove`
+are written too. Any other builtin is not written yet, and a function that calls one is skipped, with the
+builtin named. A struct
 of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
 a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
 of the file's with `Ok` and `Err`; each derives `DecidableEq` (one that holds a `Dict` does not), so `==` compares field by field, and a theorem
@@ -860,7 +863,7 @@ comment at their end. The names that start with `test`, `prop`, `fuzz` or
 having side effects, so a pure helper needs another name. Functions named `propXxx` are properties: `whisker test`
 runs each on 100 generated inputs (`-prop-count <n>`; `-seed <n>` fixes the
 inputs) and shrinks a failing input. Their parameters need type annotations:
-`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`, `Unit`, `List`, `Dict`,
+`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`, `Unit`, `List`, `Dict[V]`,
 `Option`, `Result`, a tuple, or a record or sum type the program declares made
 of these. `whisker verify` proves a property for every input, where it can (see
 the spec, "Proving properties"). A record is generated field by field and a sum a variant, then its
@@ -869,7 +872,8 @@ failing input is written as the program writes it, `o = Order(0, [])`. The same
 types are generated to try the contract of a function in the file under test,
 and a function whose parameters cannot be generated is reported as `SKIP:
 contract of f - cannot generate a value of type ...`. A function named
-`testXxx` is a compile error.
+`testXxx`, in a test file or in the file it tests, is a compile error under
+`whisker test`.
 
 ```whisker
 adds := test("1 と 2 を足すと 3", fn() {
@@ -911,7 +915,7 @@ After a mistake the parser cannot read past, it gives up that statement, so one 
 | `whisker run <file.wsk> [args...]` | Run a program |
 | `whisker build <file.wsk> [-o name]` | Build a binary |
 | `whisker transpile <file.wsk>` | Show the generated Go |
-| `whisker test [files...]` | Run `_test.wsk` files |
+| `whisker test [flags] [files/patterns...]` | Run `_test.wsk` files; with none named, those of the current directory. `-seed <n>` and `-prop-count <n>` set the inputs of properties, `-fuzz` runs the fuzz tests (`-fuzztime <duration>`, default `10s`), `-mutate` runs mutation tests, `-cover` reports statement coverage and `-coverprofile=<file>` writes it to a file |
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
 | `whisker verify [-strict] [-steps n] [-timeout d] [-seed n] [-no-try] [files/patterns...]` | Prove the contracts of pure functions, and the `propXxx` properties (those of `foo_test.wsk` with `foo.wsk`), with z3. z3 gives up on a question after `-steps` steps of its own (default `50M` on integers and `Bool`s alone, and `25M` on the rest; `12M` for a contract over [newly read Go or a converting builtin](spec.md#how-much-z3-is-given)), so the answer does not depend on how busy the machine is; one stopped before that, after `-timeout` (default `30m`), leaves the function `undecided` (see [the specification](spec.md#how-much-z3-is-given)). A run of the program is ended by [steps](spec.md#how-much-a-run-is-given) too. A branch of an `if`, or an arm of a `match` with a guard, that no input meeting the `requires` reaches is named (`unreachable: a.wsk:3: else if x > 20 (no input reaches it)`); with `-strict` it makes the exit status 1. Arms without a guard, and the branches of a function written inside another, are not asked about; see [the specification](spec.md#branches-no-input-reaches). A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does. A call of a Go function of the module that is read completely is expanded into what it does, and the report lists the Go functions read (`reads Go: calc.Max (calc/calc.go:4)`). Each such Go function is run compiled on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED` (seed 1 when neither is given, so that each run tries the same), and compared with its model (a function that takes a [modeled interface](#models-of-go-interfaces) is not compared so); a counterexample through Go is reported only when a run in Go breaks on it |
@@ -926,3 +930,6 @@ After a mistake the parser cannot read past, it gives up that statement, so one 
 | `whisker lean path [-lean path]` | Build Whisker's Lean library with your Lean, when it is not built yet (as `prove` does), and print the folder Lean finds it in, on standard output and nothing else, for `LEAN_PATH=$(whisker lean path) lean out.lean`. Notes go to standard error. With no `lean` on the `PATH`, or a Lean outside 4.37.1 up to 4.38.0, it exits 1 and names the supported range |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |
+| `whisker help [command]` | Help for a command |
+
+`--verbose` (`-v`), before the command or the file, turns on debug logging.

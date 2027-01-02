@@ -1,3 +1,39 @@
+# [v0.159.0](https://github.com/135yshr/whisker/compare/v0.158.10...v0.159.0) (2027-01-02)
+
+## ✨ New Features
+- [`6ffcad8`](https://github.com/135yshr/whisker/commit/6ffcad8)  feat: replace par2 to par8 with parallel, which takes two or more functions (#382) (Issues: [`#382`](https://github.com/135yshr/whisker/issues/382))
+
+# [v0.158.10](https://github.com/135yshr/whisker/compare/v0.158.9...v0.158.10) (2027-01-02)
+
+## 🐛 Bug Fixes
+- [`ae5b83b`](https://github.com/135yshr/whisker/commit/ae5b83b)  fix: refuse flags and arguments that whisker test and other commands do not know (#381) (Issues: [`#381`](https://github.com/135yshr/whisker/issues/381))
+
+# [v0.158.9](https://github.com/135yshr/whisker/compare/v0.158.8...v0.158.9) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`9b619ae`](https://github.com/135yshr/whisker/commit/9b619ae)  fix: guard reports a Go type that changes under an unchanged contract (#380) (Issues: [`#380`](https://github.com/135yshr/whisker/issues/380) [`#354`](https://github.com/135yshr/whisker/issues/354))
+
+# [v0.158.8](https://github.com/135yshr/whisker/compare/v0.158.7...v0.158.8) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`59a6472`](https://github.com/135yshr/whisker/commit/59a6472)  fix: say what is there in errors, help and version, and write test programs that are never busy (#378) (Issues: [`#378`](https://github.com/135yshr/whisker/issues/378))
+
+# [v0.158.7](https://github.com/135yshr/whisker/compare/v0.158.6...v0.158.7) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`a31d575`](https://github.com/135yshr/whisker/commit/a31d575)  fix: keep the site within the width of a phone, and check it in Deploy (#377) (Issues: [`#377`](https://github.com/135yshr/whisker/issues/377))
+
+# [v0.158.6](https://github.com/135yshr/whisker/compare/v0.158.5...v0.158.6) (2027-01-01)
+
+# [v0.158.5](https://github.com/135yshr/whisker/compare/v0.158.4...v0.158.5) (2027-01-01)
+
+## 🐛 Bug Fixes
+- [`e705e22`](https://github.com/135yshr/whisker/commit/e705e22)  fix: load no analytics on the playground, whose URL holds the visitor&#x27;s code (#375) (Issues: [`#375`](https://github.com/135yshr/whisker/issues/375))
+
+# [v0.158.4](https://github.com/135yshr/whisker/compare/v0.158.3...v0.158.4) (2027-01-01)
+
+# [v0.158.3](https://github.com/135yshr/whisker/compare/v0.158.2...v0.158.3) (2027-01-01)
+
 # [v0.158.2](https://github.com/135yshr/whisker/compare/v0.158.1...v0.158.2) (2026-12-31)
 
 ## 🐛 Bug Fixes
