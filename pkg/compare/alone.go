@@ -1,6 +1,8 @@
 package compare
 
 import (
+	"strings"
+
 	"github.com/135yshr/whisker/runtime/observe"
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -16,6 +18,7 @@ import (
 type Restarter interface{ Restart() }
 
 func (c comparison) restart() {
+	c.past.calls = nil
 	for _, s := range []Side{c.older, c.newer} {
 		if r, ok := s.(Restarter); ok {
 			r.Restart()
@@ -23,13 +26,58 @@ func (c comparison) restart() {
 	}
 }
 
+// called is a call both sides made.
+type called struct {
+	how    string
+	tokens []string
+}
+
+// history are the calls both programs made since they were started, and what it
+// has cost to make such calls again.
+type history struct {
+	calls []called
+	spent int
+}
+
+// maxSpent is how many calls are made again to bring programs to where they
+// were before those that are started anew are left as they are: a function whose
+// calls are made again often would else take the square of its inputs. One with
+// more steps counts as longCost.
+const maxSpent, longCost = 50_000, 1000
+
 // each makes one call on both sides at once.
 func (c comparison) each(how string, tokens []string) (a, b observe.Obs) {
 	how += c.how()
+	if c.f.Keeps != "" {
+		c.past.calls = append(c.past.calls, called{how, tokens})
+	}
+	return c.send(how, tokens)
+}
+
+func (c comparison) send(how string, tokens []string) (a, b observe.Obs) {
 	done := make(chan observe.Obs, 1)
 	go func() { done <- c.older.Call(how, c.f.Key, tokens) }()
 	b = c.newer.Call(how, c.f.Key, tokens)
 	return <-done, b
+}
+
+// after makes the call of tokens in programs started anew, that first make the
+// calls of earlier. Once that has cost maxSpent, the programs are started again
+// before the next input.
+func (c comparison) after(earlier []called, how string, tokens []string) (a, b observe.Obs) {
+	c.restart()
+	for _, e := range earlier {
+		c.past.calls = append(c.past.calls, e)
+		c.send(e.how, e.tokens)
+		c.past.spent++
+		if strings.Contains(e.how, observe.Long) {
+			c.past.spent += longCost
+		}
+	}
+	if c.past.spent > maxSpent {
+		c.kept.stale = true
+	}
+	return c.each(how, tokens)
 }
 
 // how is how every call is made. Only a function that uses what lasts in the

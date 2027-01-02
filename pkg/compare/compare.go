@@ -293,16 +293,19 @@ type comparison struct {
 	gone *bool
 	// kept is what the last call of both did with what the function keeps.
 	kept *leftover
+	// past are the calls both programs made since they were started, kept of a
+	// function that keeps something for later ones.
+	past *history
 }
 
 // leftover is what the last call of both left of the calls before it, for a
 // function that keeps something for later ones, on which the two sides are to
 // have made the same calls.
 type leftover struct {
-	// fresh says that both programs were started again for the call, which is the
-	// first they made, and stale that they are to be before the next: one of them
-	// was ended in the middle of a call, at a place that tells nothing.
-	fresh, stale bool
+	// stale says that both programs are to be started again before the next call:
+	// one of them was ended in the middle of a call, at a place that tells
+	// nothing.
+	stale bool
 }
 
 // Run compares the two sides of f.
@@ -317,7 +320,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 	if len(f.Params) == 0 {
 		count = 1 // there is one input
 	}
-	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}, new(bool), &leftover{}}
+	c := comparison{f, older, newer, &notAsked{}, &patience{ended: map[string]bool{}}, new(bool), &leftover{}, &history{}}
 	restarted := true
 	c.restart()
 	kinds := map[kindKey]*found{}
@@ -341,7 +344,7 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		calls = append(calls, tokens)
 		gone := len(c.dropped.methods)
 		a, b, steps := c.both(tokens)
-		if len(c.dropped.methods) != gone || c.kept.fresh {
+		if len(c.dropped.methods) != gone {
 			// Both programs were started again for the call.
 			restarted, before, calls = true, nil, [][]string{tokens}
 		}
@@ -377,6 +380,9 @@ func Run(f Func, older, newer Side, opt Options) Result {
 		switch verdict {
 		case undecided:
 			out.Undecided++
+			if f.Keeps != "" && a.Kind == observe.Slow && b.Kind == observe.Slow {
+				notes[neitherEnds] = true
+			}
 		case dropped:
 			run--
 		case same:
@@ -506,24 +512,29 @@ func (c comparison) both(tokens []string) (a, b observe.Obs, steps [2]int64) {
 // they did stands only where neither runs out again: how near the longer limit each
 // comes tells nothing of what it does. Where values that keep their state to themselves differ, both are
 // called again to ask what they say. Of a function that keeps something for a later
-// call, a call made again is the first of a program, on both sides: the one before
-// it, which one side alone made, or made in part, is no part of what it gives.
+// call, a call made again is made in new programs, after the same calls as at
+// first, on both sides: what a side does only after earlier calls is not lost,
+// and a call that one side alone made, or made in part, is no part of it.
 func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
+	before := len(c.past.calls)
 	a, b = c.each("", tokens)
 	steps = [2]int64{a.Steps, b.Steps}
 	more := ""
 	out := func(o observe.Obs) bool { return o.Kind == observe.Slow || o.Kind == observe.Crashed }
-	anew := func() {
-		if c.f.Keeps != "" {
-			c.restart()
-			c.kept.fresh = true
+	var earlier []called
+	if c.f.Keeps != "" {
+		earlier = slices.Clone(c.past.calls[:before])
+	}
+	long := func() (x, y observe.Obs) {
+		if c.f.Keeps == "" {
+			return c.each(observe.Long, tokens)
 		}
+		return c.after(earlier, observe.Long, tokens)
 	}
 	switch {
 	case a.Kind == observe.Slow && b.Kind == observe.Slow:
 		if input := strings.Join(tokens, "\t"); c.patience.with(input) {
-			anew()
-			x, y := c.each(observe.Long, tokens)
+			x, y := long()
 			a.Running, b.Running = a.Running || x.Running, b.Running || y.Running
 			switch slow := x.Kind == observe.Slow || y.Kind == observe.Slow; {
 			case !slow:
@@ -538,8 +549,7 @@ func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 			}
 		}
 	case out(a) != out(b) && c.f.Keeps != "":
-		anew()
-		x, y := c.each(observe.Long, tokens)
+		x, y := long()
 		if out(a) {
 			a, b = c.unlessTooMuch(x, a, b), y
 		} else {
@@ -553,23 +563,26 @@ func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 	}
 	if sayWanted(a, b, c.chancy()) {
 		// What the calls gave stands where asking fails.
-		said := func() (x, y observe.Obs, ok bool) {
-			x, y = c.each(more+observe.Say, tokens)
+		said := func(call func(string, []string) (observe.Obs, observe.Obs)) (x, y observe.Obs, ok bool) {
+			x, y = call(more+observe.Say, tokens)
 			*c.gone = *c.gone || ends(x.Kind) || ends(y.Kind)
 			// What a call leaves running is told though its answer is not taken.
 			a.Running, b.Running = a.Running || x.Running, b.Running || y.Running
 			return x, y, x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running
 		}
-		x, y, ok := said()
+		x, y, ok := said(c.each)
 		if ok && c.f.Keeps != "" && (!again(a, x) || !again(b, y)) {
 			// The call gives something else the second time. Where that is not
-			// what differs, what the value says is asked of the first call.
+			// what differs, what the value says is asked of the first call,
+			// made again after the same calls.
 			if verdict, _ := c.judge(a, b); verdict == differs {
 				ok = false
 			} else {
-				anew()
-				if x, y, ok = said(); !ok {
-					*c.kept = leftover{stale: true}
+				x, y, ok = said(func(how string, tokens []string) (observe.Obs, observe.Obs) {
+					return c.after(earlier, how, tokens)
+				})
+				if ok = ok && again(a, x) && again(b, y); !ok {
+					c.kept.stale = true
 				}
 			}
 		}

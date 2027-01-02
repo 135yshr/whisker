@@ -1,9 +1,11 @@
 package compare
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/runtime/observe"
 )
@@ -150,5 +152,64 @@ func TestAGoroutineLeftRunningByACallMadeAgainIsNotLost(t *testing.T) {
 	}
 	if got := Run(textFunc(), starts("#1"), starts("#2"), opt); got.Status != NotCompared || !strings.Contains(got.Why, "running") {
 		t.Errorf("%+v", got)
+	}
+}
+
+// fromTheThird is a side whose calls do what does says from the third call of a
+// program on, and give 1 before.
+func fromTheThird(does observe.Obs) *program {
+	return &program{does: func(_ string, n int, _ []string) observe.Obs {
+		if n >= 3 {
+			return does
+		}
+		return number(1)
+	}}
+}
+
+// What is seen only after earlier calls is not lost where the call is made again.
+func TestACallThatEndsOnlyAtFirstIsMadeAgainAfterTheSameCalls(t *testing.T) {
+	for _, kind := range []string{observe.Slow, observe.Crashed} {
+		got := Run(keepingFunc(), fromTheThird(number(1)), fromTheThird(observe.Obs{Kind: kind}), opt)
+		if got.Status != AfterOthers || got.Carried.Example.New != kind {
+			t.Errorf("one version does not end after earlier calls (%s): %+v", kind, got)
+		}
+	}
+	slow := observe.Obs{Kind: observe.Slow}
+	got := Run(keepingFunc(), fromTheThird(slow), fromTheThird(slow), opt)
+	if got.Status != Same || got.Undecided == 0 || !slices.Contains(got.Notes, neitherEnds) {
+		t.Errorf("neither version ends after earlier calls: %+v", got)
+	}
+}
+
+// A call that only the first of a program is long for ends when it has more
+// steps, and is the same.
+func TestTheFirstCallOfAProgramMayTakeLonger(t *testing.T) {
+	first := &program{does: func(how string, n int, _ []string) observe.Obs {
+		if n == 1 && !strings.Contains(how, observe.Long) {
+			return observe.Obs{Kind: observe.Slow}
+		}
+		return number(1)
+	}}
+	if got := Run(keepingFunc(), fromTheThird(number(1)), first, opt); got.Status != Same || got.Compared != opt.Count {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A function that may read the clock is told that what it keeps to itself is not
+// compared, whether the two happen to keep the same or not.
+func TestWhatIsKeptOfATimeIsToldNotToBeCompared(t *testing.T) {
+	f := textFunc()
+	f.Varies = "time.Now"
+	keeps := func(digest string) side {
+		return side(func([]string) observe.Obs {
+			return gives(observe.Node{Kind: observe.Held, Type: "lib.T", Value: digest, Layout: "a", Own: true})
+		})
+	}
+	defer func(was time.Duration) { timeStep = was }(timeStep)
+	timeStep = 0
+	for _, newer := range []string{"#1", "#2"} {
+		if got := Run(f, keeps("#1"), keeps(newer), opt); !slices.Contains(got.Notes, keptNotCompared) {
+			t.Errorf("%s: %+v", newer, got)
+		}
 	}
 }

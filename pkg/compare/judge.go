@@ -95,8 +95,24 @@ func (c comparison) judge(a, b observe.Obs) (said verdict, notes []string) {
 	if c.chancy() {
 		// Whether what two values keep to themselves differs is by chance then.
 		notes = slices.DeleteFunc(notes, func(n string) bool { return strings.Contains(n, holdsElse) || strings.Contains(n, keepsElse) })
+		if keptInside(a.Values) || keptInside(b.Values) || keptInside(a.After) || keptInside(b.After) {
+			notes = append(notes, keptNotCompared)
+		}
 	}
 	return said, notes
+}
+
+// neitherEnds and keptNotCompared are notes of a function.
+const (
+	neitherEnds     = "on some inputs neither version ends the call, so nothing is said of them"
+	keptNotCompared = "what it keeps to itself is not compared, as it may hold a time or a random number"
+)
+
+// keptInside reports whether some of nodes keeps something to itself.
+func keptInside(nodes []observe.Node) bool {
+	return slices.ContainsFunc(nodes, func(n observe.Node) bool {
+		return n.Kind == observe.Held || n.Hidden != "" || keptInside(n.Parts)
+	})
 }
 
 // holdsElse and keepsElse are in the notes of what differs only inside.

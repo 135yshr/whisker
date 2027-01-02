@@ -602,7 +602,12 @@ program that has called nothing and is called there with its inputs one after
 another, so what a package keeps in a variable builds up over them; a receiver
 is made anew for each input, with at most 3 calls before the one compared. A call
 of such a function that has to be made again, as with more steps where one version
-did not end, is made again in both versions, as the first of a new program. A
+did not end, is made again in both versions, in new programs after the same calls,
+so that a version that does not end only after earlier calls is still told, as a
+difference after other calls. Where neither ends, the input is counted among those
+nothing is said of, and the report says so. A function whose calls are made again
+very often is then called on in new programs, which hold less of what the calls
+before kept. A
 difference that needs a longer history, a particular one, or calls of several
 functions in turn is not found.
 
