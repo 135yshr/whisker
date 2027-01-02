@@ -39,7 +39,7 @@ type history struct {
 	spent int
 }
 
-// maxSpent is how many calls are made again to bring programs to where they
+// maxSpent is how many calls are made again to put programs back where they
 // were before those that are started anew are left as they are: a function whose
 // calls are made again often would else take the square of its inputs. One with
 // more steps counts as longCost.
