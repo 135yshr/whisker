@@ -25,6 +25,10 @@ import (
 // handed; `assert` takes a condition and an optional message.
 const Variadic = -1
 
+// MinParallel is the fewest functions parallel takes: one alone has nothing to
+// run beside it.
+const MinParallel = 2
+
 // Purity says whether a builtin has side effects: a pure function may call
 // only the builtins rated Pure.
 type Purity int
@@ -68,15 +72,6 @@ func constant(name, goName string, v rt.Value, p Purity) Builtin {
 func nary(name, goName string, arity int, run func(a []rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: arity, Go: goName, Purity: p,
 		Run: func(a ...rt.Value) rt.Value { return run(a) }}
-}
-
-// parN is par2 to par8: n functions of no arguments, answered as a tuple. The
-// interpreter runs them in order; the count is checked against the real Go
-// signature of rt.ParN by testdata/builtin_value_arity, like every other.
-func parN(n int) Builtin {
-	name := "par" + string(rune('0'+n))
-	return Builtin{Name: name, Arity: n, Go: "rt.Par" + string(rune('0'+n)), Purity: Pure,
-		Run: func(a ...rt.Value) rt.Value { return rt.ParInOrder(name, a...) }}
 }
 
 func variadic(name, goName string, fn func(...rt.Value) rt.Value, p Purity) Builtin {
@@ -181,10 +176,11 @@ var table = index(
 	// parMap is map on several goroutines. Compiled code calls ParMap; the
 	// interpreter runs it in order, for the same answer and the same defect.
 	binary("parMap", "rt.ParMap", rt.ParMapInOrder, Pure),
-	// par2 to par8 run that many functions of no arguments at once and answer
-	// their results as a tuple. Compiled code calls Par2 to Par8; the
-	// interpreter runs them left to right (ParInOrder).
-	parN(2), parN(3), parN(4), parN(5), parN(6), parN(7), parN(8),
+	// parallel runs the functions of no arguments it is given at once, two or
+	// more of them, and answers their results as a tuple. Compiled code calls
+	// Parallel; the interpreter runs them left to right (ParallelInOrder). The
+	// checker counts them (MinParallel).
+	variadic("parallel", "rt.Parallel", rt.ParallelInOrder, Pure),
 	binary("filter", "rt.Filter", rt.Filter, Pure),
 	binary("contains", "rt.Contains", rt.Contains, Pure),
 	binary("indexOf", "rt.IndexOf", rt.IndexOf, Pure),

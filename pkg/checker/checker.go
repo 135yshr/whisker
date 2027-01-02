@@ -260,8 +260,8 @@ type Checker struct {
 	// called holds the names that stand where a function is called: the
 	// function of a call, or a bare name a pipe hands its value to.
 	called map[*ast.Ident]bool
-	// parCalled is set, without -strict, once a call of parMap or par2 ..
-	// par8 is met: what they take is then checked strictly (see parpass.go).
+	// parCalled is set, without -strict, once a call of parMap or
+	// parallel is met: what they take is then checked strictly (see parpass.go).
 	parCalled bool
 	// par is set in that strict check, and holds what it has found.
 	par *parPass
@@ -541,6 +541,9 @@ func (c *Checker) checkBuiltinArity(ident *ast.Ident, got int) {
 	}
 	if want, wrong := builtins.Wrong(ident.Name, got); wrong {
 		c.addError(ident.Token.Pos, "%s requires %d argument(s), got %d", ident.Name, want, got)
+	}
+	if ident.Name == "parallel" && got < builtins.MinParallel {
+		c.addError(ident.Token.Pos, "%s requires at least %d argument(s), got %d", ident.Name, builtins.MinParallel, got)
 	}
 }
 
@@ -2394,6 +2397,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			}
 			if gc != nil {
 				return c.keptEffects(ident.Name, gc.inst.Return, args)
+			}
+			if ident.Name == "parallel" && len(args) >= builtins.MinParallel {
+				return c.keptEffects(ident.Name, c.parallelResult(args), args)
 			}
 			switch ident.Name {
 			case "toFloat":

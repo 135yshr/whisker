@@ -63,7 +63,7 @@ called and keeps whatever it printed.
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
 | `parMap(list, fn)` | What `map` answers, worked out on several cores; `fn` must be a pure function (see below) |
-| `par2(f1, f2)` … `par8(f1, …, f8)` | Run two to eight functions of no arguments at once and answer a tuple of their results, in the order given; each must be a pure function (see below) |
+| `parallel(f1, f2, …)` | Run two or more functions of no arguments at once and answer a tuple of their results, in the order given; each must be a pure function (see below) |
 | `filter(list, fn)` | The elements for which `fn` answers `true`; `fn` answers a `Bool`, and any other answer is a defect |
 | `fold(list, init, fn)` | Fold the list into one value, from `init`; `fn` takes the accumulator and the element |
 | `range(start, end)` | The integers from `start` up to, but not including, `end`; `[]` when `end` is not above `start`; a defect when either is not an `Int` |
@@ -101,7 +101,7 @@ element and in order; only how long it takes is different. A compiled program
 shares the elements among as many goroutines as `GOMAXPROCS` says, the number of
 cores unless the environment sets it; the playground works them out one after
 another. Those goroutines are shared by all the parallel calls of the program: a
-`parMap` or a `par2` that finds fewer than two of them free, as one inside
+`parMap` or a `parallel` that finds fewer than two of them free, as one inside
 another may, works on the goroutine it is called from. It pays off when `fn` does real work for each element. For a short list
 or a cheap function, starting the goroutines costs more than it saves, and `map`
 is faster.
@@ -121,30 +121,60 @@ raises a defect for several elements, the one reported is the defect of the
 first of them in the list, at the same position on every run: the one `map`
 would have reported.
 
-`par2(f1, f2)` to `par8(f1, …, f8)` run a few different jobs at once, where
-`parMap` runs one job over many elements. Each argument is a function of no
-arguments; the answer is a tuple of what they answer, in the order the functions
-are given, and each element has the type its own function answers:
+`parallel(f1, f2, …)` runs different jobs at once, where `parMap` runs one job
+over many elements. Each argument is a function of no arguments, and there are
+two or more of them; the answer is a tuple of what they answer, in the order the
+functions are given, and each element has the type its own function answers:
 
 ```whisker
-(name, age) := par2(fn() { "tama" }, fn() { 3 })
+(name, age) := parallel(fn() { "tama" }, fn() { 3 })
 print(name, age + 1)   // tama 4
 ```
 
-A compiled program runs them on goroutines, at most `GOMAXPROCS` at a time; the
-playground runs them one after another, left to right, and answers the same. As
-with `parMap`, every argument must be a function the checker can show is pure:
-one with side effects, an `effect fn` given by name, or a function whose type is
-not known is a compile error that names the builtin and the argument, wherever
-the call is. They are checked as `whisker verify -strict` checks them, with or
+Use it when there are a few heavy computations that do not depend on each
+other, and all of their results are wanted before going on, such as two
+different totals worked out from the same data:
+
+```whisker
+fn total(ns List[Int]) Int { fold(ns, 0, fn(acc, n) { acc + n }) }
+
+fn largest(ns List[Int]) Int { fold(ns, 0, fn(acc, n) { if n > acc { n } else { acc } }) }
+
+sales := range(1, 100001)
+(sum, top) := parallel(fn() { total(sales) }, fn() { largest(sales) })
+print(sum, top)   // 5000050000 100000
+```
+
+It does not fit:
+
+- work with side effects, such as a call of an API or of a database: such a
+  function cannot be passed;
+- light work, which can take longer than calling the functions one after
+  another;
+- jobs where one uses the result of another: call them one after another.
+
+For the same work on each element of a list, where the data says how many
+there are, use `parMap`. For different work, as many as are written in the
+code, with results that may differ in type, use `parallel`.
+
+A compiled program runs the functions on goroutines, at most `GOMAXPROCS` at a
+time; the playground runs them one after another, left to right, and answers
+the same. As with `parMap`, every argument must be a function the checker can
+show is pure: one with side effects, an `effect fn` given by name, or a function
+whose type is not known is a compile error that names the argument, wherever the
+call is. They are checked as `whisker verify -strict` checks them, with or
 without the flag: a function that calls a value whose type is not known or a
 method of a Go value is refused too, whether it does so itself or through the
 functions, bindings, parameters, fields and branches it reaches it by. They are
-checked where they are called, so `parMap` and `par2` to `par8` can only be
-called: bound to a name or handed to a function, they are a compile error. A
-`Result` that a function answers is an element of the tuple, not a defect. When several functions raise a defect, the one reported is the
-leftmost function's, at its own position, on every run: the one the functions
-would have reported if they were called one after another.
+checked where they are called, so `parMap` and `parallel` can only be called:
+bound to a name or handed to a function, they are a compile error. A `Result`
+that a function answers is an element of the tuple, not a defect. When several
+functions raise a defect, the one reported is the leftmost function's, at its
+own position, on every run: the one the functions would have reported if they
+were called one after another.
+
+`parallel` replaces `par2` to `par8`, which took that many functions each:
+write `parallel` with the same arguments.
 
 A list holding more than one kind of value has no order: there is no answer to
 whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than invent one.

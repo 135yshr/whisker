@@ -6,21 +6,21 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// The functions given to parMap and par2 .. par8 are checked as verify -strict
+// The functions given to parMap and parallel are checked as verify -strict
 // checks them, with or without -strict: what cannot be shown to have no side
 // effects counts as having them (see effects.go). Without -strict the checker
 // lets a pure function call a value of unknown type or a method of a Go value,
 // and the type of the function says nothing of it; a function that reaches
-// par2 through a name, a parameter, a binding or a field would then be taken
+// parallel through a name, a parameter, a binding or a field would then be taken
 // as pure. So a program that calls one of them is checked once more, strictly,
-// and only what that check says of the calls of parMap and par2 .. par8 is
+// and only what that check says of the calls of parMap and parallel is
 // kept.
 //
 // Two things a strict check would refuse, and this one has to see through:
 //
 //   - a named function declared pure whose body calls what cannot be shown
 //     pure. Strictly it is an error in the function; here the function is
-//     taken as having effects, so that what calls it, or hands it to par2,
+//     taken as having effects, so that what calls it, or hands it to parallel,
 //     has them too;
 //   - a function that cannot be shown pure put where a function type is
 //     written without the effect marker: a parameter, a binding, a field, a
@@ -31,7 +31,7 @@ import (
 // Each is found as the check goes, and may be used above where it is found, so
 // the check is run again until it finds nothing new.
 
-// parPass is what the strict check of the calls of parMap and par2 .. par8
+// parPass is what the strict check of the calls of parMap and parallel
 // has found so far.
 type parPass struct {
 	// doubted are the named functions declared pure that call what cannot be
@@ -40,7 +40,7 @@ type parPass struct {
 	// tainted are the function types written without the effect marker that
 	// were given a function that cannot be shown to have none.
 	tainted map[*ast.FuncTypeExpr]bool
-	// errs are the errors about the calls of parMap and par2 .. par8.
+	// errs are the errors about the calls of parMap and parallel.
 	errs []*TypeError
 }
 
@@ -48,7 +48,7 @@ type parPass struct {
 func (p *parPass) found() int { return len(p.doubted) + len(p.tainted) }
 
 // checkParStrictly checks prog again, strictly, as many times as it takes, and
-// adds what the last check said of the calls of parMap and par2 .. par8.
+// adds what the last check said of the calls of parMap and parallel.
 func (c *Checker) checkParStrictly(prog *ast.Program) {
 	pass := &parPass{doubted: map[*ast.FuncStmt]bool{}, tainted: map[*ast.FuncTypeExpr]bool{}}
 	for {
@@ -70,7 +70,7 @@ func (c *Checker) checkParStrictly(prog *ast.Program) {
 	}
 }
 
-// parError reports a call of parMap or par2 .. par8 that takes a function not
+// parError reports a call of parMap or parallel that takes a function not
 // shown to be pure. In the strict check it is kept for the program's own check.
 func (c *Checker) parError(pos token.Position, format string, args ...any) {
 	before := len(c.errors)
@@ -80,7 +80,7 @@ func (c *Checker) parError(pos token.Position, format string, args ...any) {
 	}
 }
 
-// doubt notes, in the strict check of the calls of parMap and par2 .. par8, a
+// doubt notes, in the strict check of the calls of parMap and parallel, a
 // named function declared pure that does something with effects.
 func (c *Checker) doubt(f *fnContext) {
 	if c.par != nil && f.decl != nil {
@@ -94,7 +94,7 @@ func (c *Checker) doubted(fn *ast.FuncStmt) bool {
 	return c.par != nil && c.par.doubted[fn]
 }
 
-// taint notes, in the strict check of the calls of parMap and par2 .. par8, a
+// taint notes, in the strict check of the calls of parMap and parallel, a
 // function type written without the effect marker that was given a function
 // that cannot be shown to have none.
 func (c *Checker) taint(want types.Type) {

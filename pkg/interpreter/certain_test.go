@@ -134,10 +134,11 @@ func TestCheckRefusesWhatABuiltinStopsOn(t *testing.T) {
 		uses[fmt.Sprintf("decodeMap%d", n)] = []string{
 			fmt.Sprintf("decode(decodeMap%d(%%s%s), 1)", n, ", asInt"+ds),
 		}
-		// A function of no known type is refused as one that may have side
-		// effects, so there is nothing to compare parN with: see below.
-		uses[fmt.Sprintf("par%d", n)] = nil
 	}
+	// A function of no known type is refused as one that may have side effects,
+	// so there is nothing to compare parallel with: see par_test.go of the
+	// checker.
+	uses["parallel"] = nil
 	for _, name := range builtins.Names() {
 		if b, _ := builtins.Lookup(name); b.Const {
 			continue
