@@ -126,6 +126,8 @@ func TestParallelCountsAndTheRetiredNames(t *testing.T) {
 			want: "parallel requires at least 2 argument(s), got 1"},
 		{name: "one function piped", wsk: "f := fn() { 1 }\nprint(f |> parallel)\n",
 			want: "parallel"},
+		{name: "a value that is no function piped alone is said once", wsk: "print(3 |> parallel)\n",
+			want: "1:12: error: parallel requires at least 2 argument(s), got 1"},
 		{name: "one piped and one written", wsk: "f := fn() { 1 }\nx (Int, String) := f |> parallel(fn() { \"a\" })\nprint(x)\n"},
 		{name: "a name of its own called parallel", wsk: "parallel := fn(a) { a }\nprint(parallel(1))\n"},
 	}

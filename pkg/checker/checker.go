@@ -1891,7 +1891,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.called[right] = true
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
-			if ps := builtinParams[right.Name]; len(ps) == 1 && c.reachesBuiltin(right.Name) {
+			// parallel has one row for all it takes, and a name alone piped into
+			// hands it too few, which is said already.
+			if ps := builtinParams[right.Name]; len(ps) == 1 && right.Name != "parallel" && c.reachesBuiltin(right.Name) {
 				if ps[0] != checkedElsewhere {
 					c.checkBuiltinArg(right.Name, ps[0], e.Left, leftType)
 				} else if want, ok := builtinTakes(right.Name, leftType); !ok {
