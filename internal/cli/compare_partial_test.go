@@ -19,7 +19,13 @@ func TestCompareWritesWhatItFoundSoFar(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("written with nothing run:\n%s", out.String())
 	}
+	// One that is being compared is told, though nothing else is.
 	p.start(1)
+	p.write(&out)
+	if want := "A: not compared: the run was interrupted while it was compared"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q in:\n%s", want, out.String())
+	}
+	out.Reset()
 	p.add(compare.Result{Key: "A", Status: compare.Same, Compared: 3})
 	p.start(2)
 	p.write(&out)

@@ -505,7 +505,7 @@ func (p *partial) add(r compare.Result) {
 func (p *partial) write(w io.Writer) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.done)+len(p.report.Results)+len(p.report.OldOnly)+len(p.report.NewOnly) == 0 {
+	if p.started == 0 && len(p.done)+len(p.report.Results)+len(p.report.OldOnly)+len(p.report.NewOnly) == 0 {
 		return
 	}
 	out := p.report
