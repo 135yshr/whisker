@@ -34,6 +34,7 @@ func TestArgsRefused(t *testing.T) {
 	test := func(args []string) error { _, err := parseTestArgs(args); return err }
 	build := func(args []string) error { _, _, err := parseBuildArgs(args); return err }
 	transpile := func(args []string) error { _, err := parseFileArg("transpile", args); return err }
+	compare := func(args []string) error { _, err := parseCompareArgs(args); return err }
 	for _, c := range []struct {
 		parse func([]string) error
 		line  string
@@ -56,6 +57,9 @@ func TestArgsRefused(t *testing.T) {
 		{build, "a.wsk b.wsk", "build takes one file"},
 		{transpile, "-o x a.wsk", "Unknown flag for transpile: -o"},
 		{transpile, "a.wsk b.wsk", "transpile takes one file"},
+		{compare, "example.com/lib v1.0.0 v1.1.0 -nope", "Unknown flag for compare: -nope"},
+		{compare, "example.com/lib v1.0.0 v1.1.0 -seed", "-seed needs a value"},
+		{compare, "example.com/lib v1.0.0", "compare takes"},
 	} {
 		if err := c.parse(strings.Fields(c.line)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: error %v, want %q", c.line, err, c.want)
