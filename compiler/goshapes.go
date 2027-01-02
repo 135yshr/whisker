@@ -805,8 +805,11 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 				if !gotypes.Implements(n, iface) {
 					typ, expr = "*"+tn, "func(v lib."+tn+") *lib."+tn+" { return &v }"
 				}
-				out.Makers = append(out.Makers, compare.Maker{Name: compare.AsMaker + typ, Params: []*compare.Shape{shape}})
-				p.used[compare.AsMaker+typ] = Used{Name: compare.AsMaker + typ, Expr: expr}
+				// The wrapper is compiled with both versions.
+				if p.newerMeets(tn, typ != tn, iface) {
+					out.Makers = append(out.Makers, compare.Maker{Name: compare.AsMaker + typ, Params: []*compare.Shape{shape}})
+					p.used[compare.AsMaker+typ] = Used{Name: compare.AsMaker + typ, Expr: expr}
+				}
 			}
 			for _, m := range shape.Makers {
 				// What it gives has the methods, as itself or by its pointer.
@@ -820,6 +823,37 @@ func (p *planner) ofInterface(t gotypes.Type, iface *gotypes.Interface, depth in
 		return out, ""
 	}
 	return nil, "no value of the interface " + name + " is made"
+}
+
+// newerMeets reports whether the newer version has a type name that meets iface
+// as the older one does: by itself, or by its pointer where pointer is set. The
+// types iface names are those of the older version, so each method is compared
+// as it is written.
+func (p *planner) newerMeets(name string, pointer bool, iface *gotypes.Interface) bool {
+	obj, ok := p.newer.types.Scope().Lookup(name).(*gotypes.TypeName)
+	if !ok || obj.IsAlias() {
+		return false
+	}
+	n, ok := obj.Type().(*gotypes.Named)
+	if !ok || n.TypeParams().Len() > 0 {
+		return false
+	}
+	var t gotypes.Type = n
+	if pointer {
+		t = gotypes.NewPointer(n)
+	}
+	has := gotypes.NewMethodSet(t)
+	for m := range iface.Methods() {
+		found := has.Lookup(p.newer.types, m.Name())
+		if found == nil {
+			return false
+		}
+		w := typeWriter{}
+		if fn, ok := found.Obj().(*gotypes.Func); !ok || w.signature(fn.Signature()) != w.signature(m.Signature()) {
+			return false
+		}
+	}
+	return true
 }
 
 // instance is a generic type or function with type arguments.

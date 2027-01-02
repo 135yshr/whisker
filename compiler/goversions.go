@@ -237,6 +237,13 @@ func Looks(older, newer *GoVersion) map[string][]string {
 // package that the type embeds, as key names it, is kept where it is of the
 // standard library, and of another module where all it runs is the same in both.
 func lookedThrough(older, newer *GoVersion, key string, m *gotypes.Func) bool {
+	// What is called by key in the newer version is to be the method the older
+	// one has, not one that hides it there. The Error of an embedded error is of
+	// no package, and runs whatever is held.
+	other := newer.object(key)
+	if m.Pkg() == nil || other == nil || declaredAt(m) != declaredAt(other) {
+		return false
+	}
 	if m.Pkg() != older.types {
 		if older.g.effects.IsStd(m.Pkg().Path()) {
 			return true
@@ -255,6 +262,24 @@ func lookedThrough(older, newer *GoVersion, key string, m *gotypes.Func) bool {
 	key = n.Obj().Name() + "." + m.Name()
 	does := older.does(key)
 	return does != "" && does == newer.does(key) && !older.waits(key)
+}
+
+// declaredAt names the method m by where it is declared: the package, the type or
+// interface that has it, and its name.
+func declaredAt(m *gotypes.Func) string {
+	recv := gotypes.Unalias(m.Signature().Recv().Type())
+	if p, ok := recv.(*gotypes.Pointer); ok {
+		recv = gotypes.Unalias(p.Elem())
+	}
+	in := "interface"
+	if n, ok := recv.(*gotypes.Named); ok {
+		in = n.Obj().Name()
+	}
+	path := ""
+	if m.Pkg() != nil {
+		path = m.Pkg().Path()
+	}
+	return path + "." + in + "." + m.Name()
 }
 
 // Observed is a function a program of Build calls: its key, and the key of the

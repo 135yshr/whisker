@@ -11,6 +11,7 @@ import (
 
 	"github.com/135yshr/whisker/internal/goproxytest"
 	"github.com/135yshr/whisker/internal/short"
+	"github.com/135yshr/whisker/pkg/compare"
 	"github.com/135yshr/whisker/runtime/observe"
 )
 
@@ -175,5 +176,61 @@ func TestACallToAProgramThatNeverStartsIsEndedInTime(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the call is not ended")
+	}
+}
+
+// A value made to meet an interface is made by code both versions compile, and a
+// method is called to look into a value only where both run the same one.
+func TestAValueOfAnInterfaceIsMadeOfWhatBothVersionsHave(t *testing.T) {
+	const older = `package lib
+
+import "bytes"
+
+type Gone struct{ N int }
+
+func (g Gone) M() int { return g.N }
+
+type Moved struct{ N int }
+
+func (m Moved) M() int { return m.N }
+
+type Kept struct{ N int }
+
+func (k Kept) M() int { return k.N }
+
+func F(x interface{ M() int }) int { return x.M() }
+
+type Buffered struct{ bytes.Buffer }
+
+func New(s string) *Buffered {
+	b := &Buffered{}
+	b.WriteString(s)
+	return b
+}
+`
+	newer := strings.NewReplacer(
+		"type Gone struct{ N int }\n\nfunc (g Gone) M() int { return g.N }\n\n", "",
+		"func (m Moved) M()", "func (m *Moved) M()",
+	).Replace(older) + "\nfunc (b *Buffered) Len() int { return 100 + b.Buffer.Len() }\n"
+	was, now := twoVersions(t, older, newer, [2]string{})
+	call, why := Plan(was, now, "F")
+	if why != "" {
+		t.Fatalf("F: %s", why)
+	}
+	var made []string
+	for _, u := range call.Observed.Uses {
+		made = append(made, u.Name)
+	}
+	if want := []string{compare.AsMaker + "Kept"}; !slices.Equal(made, want) {
+		t.Errorf("F is given %q, want %q", made, want)
+	}
+	for _, v := range []*GoVersion{was, now} {
+		if _, err := v.Build([]Observed{call.Observed}, nil, nil, ErrorNames{}); err != nil {
+			t.Error(err)
+		}
+	}
+	looks := Looks(was, now)["example.com/lib.Buffered"]
+	if slices.Contains(looks, "Len") || !slices.Contains(looks, "Cap") {
+		t.Errorf("looks of Buffered: %v", looks)
 	}
 }
