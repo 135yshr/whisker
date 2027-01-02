@@ -135,3 +135,20 @@ func TestWhatIsGivenIsShownBeforeWhatIsLeft(t *testing.T) {
 		t.Errorf("%+v", got.Kinds)
 	}
 }
+
+// A goroutine left running by a call made again is one the function started.
+func TestAGoroutineLeftRunningByACallMadeAgainIsNotLost(t *testing.T) {
+	starts := func(digest string) *program {
+		return &program{does: func(how string, _ int, _ []string) observe.Obs {
+			o := gives(observe.Node{Kind: observe.Held, Type: "lib.T", Value: digest, Layout: "a", Sayable: true})
+			if strings.Contains(how, observe.Say) {
+				said := "x"
+				o.Values[0].Said, o.Running = &said, true
+			}
+			return o
+		}}
+	}
+	if got := Run(textFunc(), starts("#1"), starts("#2"), opt); got.Status != NotCompared || !strings.Contains(got.Why, "running") {
+		t.Errorf("%+v", got)
+	}
+}

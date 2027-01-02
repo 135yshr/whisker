@@ -524,6 +524,7 @@ func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		if input := strings.Join(tokens, "\t"); c.patience.with(input) {
 			anew()
 			x, y := c.each(observe.Long, tokens)
+			a.Running, b.Running = a.Running || x.Running, b.Running || y.Running
 			switch slow := x.Kind == observe.Slow || y.Kind == observe.Slow; {
 			case !slow:
 				c.patience.ended[input] = true
@@ -555,6 +556,8 @@ func (c comparison) ask(tokens []string) (a, b observe.Obs, steps [2]int64) {
 		said := func() (x, y observe.Obs, ok bool) {
 			x, y = c.each(more+observe.Say, tokens)
 			*c.gone = *c.gone || ends(x.Kind) || ends(y.Kind)
+			// What a call leaves running is told though its answer is not taken.
+			a.Running, b.Running = a.Running || x.Running, b.Running || y.Running
 			return x, y, x.Kind == a.Kind && y.Kind == b.Kind && !x.Running && !y.Running
 		}
 		x, y, ok := said()
