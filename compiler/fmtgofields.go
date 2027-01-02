@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -65,7 +64,7 @@ func (c *Compiler) rewriteGoFieldIndexes(source, filename string) string {
 	if err != nil {
 		return source
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	// The imports do not change with a rewrite, so the packages are read once.
 	env, err := c.goEnv(prog, site)
 	if err != nil {

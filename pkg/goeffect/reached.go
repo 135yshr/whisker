@@ -64,6 +64,9 @@ type typesWritten struct {
 	named []*types.Named
 	// structs are those with no name that embed a field.
 	structs []*types.Struct
+	// structsOf is, for each of structs, the other package a type of which was
+	// found to be made of it, or nil.
+	structsOf []*types.Package
 	// keys are the key types of its maps, and args what it gives the type
 	// parameters of generic types and functions.
 	keys, args []types.Type
@@ -84,6 +87,8 @@ func (p *pkg) wrote() *typesWritten {
 		}
 		return append(list, t)
 	}
+	// of is the other package whose type look is in, or nil.
+	var of *types.Package
 	var look func(typ types.Type)
 	look = func(typ types.Type) {
 		if typ == nil || seen[typ] {
@@ -96,7 +101,12 @@ func (p *pkg) wrote() *typesWritten {
 				t.args = add(t.args, arg)
 				look(arg)
 			}
+			outer := of
+			if u.Obj().Pkg() != p.types {
+				of = u.Obj().Pkg()
+			}
 			look(u.Underlying())
+			of = outer
 		case *types.Pointer:
 			look(u.Elem())
 		case *types.Slice:
@@ -116,7 +126,7 @@ func (p *pkg) wrote() *typesWritten {
 				look(f.Type())
 			}
 			if embeds {
-				t.structs = append(t.structs, u)
+				t.structs, t.structsOf = append(t.structs, u), append(t.structsOf, of)
 			}
 		case *types.Tuple:
 			for v := range u.Variables() {
@@ -315,6 +325,17 @@ func walkTypes(t types.Type, visit func(types.Type) bool) {
 type stdUsed struct {
 	at string
 	t  *types.Named
+	// of is the variable of the standard library that holds it, where the type
+	// is not written.
+	of string
+}
+
+// name is how it is shown.
+func (s stdUsed) name() string {
+	if s.of != "" {
+		return s.of
+	}
+	return "a " + types.TypeString(s.t, (*types.Package).Name)
 }
 
 // usesStd notes the types of the standard library that e is a value of, or leads
@@ -339,7 +360,7 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 		w.stdsSeen = map[types.Type]bool{}
 	}
 	w.stdsSeen[t] = true
-	walkTypes(t, func(t types.Type) bool {
+	w.walkValue(t, func(t types.Type) bool {
 		if _, isFunc := t.(*types.Signature); isFunc {
 			return false // what it gives is a value where it is called
 		}
@@ -348,10 +369,39 @@ func (w *walk) stdsOf(p *pkg, e ast.Expr, t types.Type) {
 		}
 		if n, ok := types.Unalias(t).(*types.Named); ok && w.isStd(n.Obj().Pkg()) &&
 			!slices.ContainsFunc(w.stds, func(s stdUsed) bool { return types.Identical(s.t, n) }) {
-			w.stds = append(w.stds, stdUsed{p.at(e.Pos()), n})
+			w.stds = append(w.stds, stdUsed{at: p.at(e.Pos()), t: n})
 		}
 		return true
 	})
+}
+
+// walkValue is walkTypes of the type of a value, and of the fields that a struct
+// of the packages embeds: a method of one that is generic, called of the struct,
+// is given a pointer to it where the source names only the struct.
+func (w *walk) walkValue(t types.Type, visit func(types.Type) bool) {
+	seen := map[*types.Named]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		walkTypes(t, func(t types.Type) bool {
+			if !visit(t) {
+				return false
+			}
+			n, ok := types.Unalias(t).(*types.Named)
+			if !ok || seen[n] || w.isStd(n.Obj().Pkg()) {
+				return true
+			}
+			seen[n] = true
+			if st, ok := n.Underlying().(*types.Struct); ok {
+				for f := range st.Fields() {
+					if f.Embedded() {
+						walk(f.Type())
+					}
+				}
+			}
+			return true
+		})
+	}
+	walk(t)
 }
 
 // behind looks at the methods that a call through an interface may be of, where

@@ -221,7 +221,7 @@ func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *bui
 		if siteErr != nil {
 			return "", siteErr
 		}
-		defer os.RemoveAll(own.dir)
+		defer own.remove()
 		site = own
 	}
 
@@ -350,7 +350,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	tmpDir := site.dir
 
 	c.sources = nil // of what was built before
@@ -526,7 +526,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	tmpDir := site.dir
 
 	goCode, err := c.compileTestFiles(companion, fileAt(srcPath, source), site)
@@ -602,7 +602,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	tmpDir := site.dir
 
 	helpers, fuzzTests, fuzzNames, err := c.compileFuzzToGo(fileAt(srcPath, source), site)
@@ -730,7 +730,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	tmpDir := site.dir
 	typeInfo, goSrc, err := c.check(combinedProg, site, checker.WithTestFile())
 	if err != nil {

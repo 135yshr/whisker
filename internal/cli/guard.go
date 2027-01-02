@@ -880,6 +880,22 @@ func guardGoImports(p *ast.Program) []string {
 	return paths
 }
 
+// guardGoSpecs answers the Go packages the program imports, in order, each with
+// the version it names after an @.
+func guardGoSpecs(p *ast.Program) []string {
+	var specs []string
+	for _, s := range p.Stmts {
+		if f, ok := s.(*ast.FetchStmt); ok && f.Go {
+			spec := f.Path
+			if f.Version != "" {
+				spec += "@" + f.Version
+			}
+			specs = append(specs, spec)
+		}
+	}
+	return specs
+}
+
 // guardRename is what became of a function with a contract that is gone.
 type guardRename struct {
 	to       string // the new function that took its place

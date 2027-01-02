@@ -14,6 +14,10 @@ import (
 const runner = `type runner interface{ Run() error }
 `
 
+const boxed = `type box[T any] struct{ v T }
+func (b *box[T]) held() any { return &b.v }
+`
+
 const generic = `import "os"
 type I[T any] interface{ Do(T) }
 type A struct{}
@@ -47,14 +51,26 @@ func F(n int) bool { var t T; var r runner = &t.in.c; return r.Run() == nil }`, 
 		"what a type embeds": {`import "os/exec"
 ` + runner + `type T struct{ exec.Cmd }
 func F(n int) bool { var r runner = &T{}; return r.Run() == nil }`, "exec.Cmd.Run"},
+		"an argument of a generic type that is embedded": {`import "os/exec"
+` + runner + boxed + `type T struct{ box[exec.Cmd] }
+func F(n int) bool { var t T; return t.held().(runner).Run() == nil }`, "exec.Cmd"},
+		"one embedded by its pointer, deeper": {`import "os/exec"
+` + runner + boxed + `type mid struct{ *box[exec.Cmd] }
+type T struct{ *mid }
+func F(n int) bool { return run(new(T)) }
+func run(t *T) bool { return t.held().(runner).Run() == nil }`, "exec.Cmd"},
+		"one embedded in what an interface holds": {`import "os/exec"
+` + runner + boxed + `type T struct{ box[exec.Cmd] }
+func F(n int) bool { var h interface{ held() any } = new(T); return h.held().(runner).Run() == nil }`, "exec.Cmd"},
+		"one embedded in a struct with no name": {`import "os/exec"
+` + runner + boxed + `type mid struct{ box[exec.Cmd] }
+func F(n int) bool { var t struct{ mid }; return t.held().(runner).Run() == nil }`, "exec.Cmd"},
 		"a package variable": {`import "os/exec"
 ` + runner + `var r runner = &exec.Cmd{Path: "x"}
 func F(n int) bool { return r.Run() == nil }`, "exec.Cmd"},
 		"an error": {`import "os/exec"
-type evil struct{}
-func (evil) Error() string { return "" }
 func say(err error) string { return err.Error() }
-func F(n int) string { return say(&exec.Error{Err: evil{}}) }`, "exec.Error"},
+func F(n int) string { return say(&exec.ExitError{}) }`, "Error"},
 		"a method that is not known, of a package that is": {`import "time"
 type closer interface{ Stop() bool }
 func F(n int) bool { var c closer = &time.Timer{}; return c.Stop() }`, "time.Timer.Stop"},
@@ -77,6 +93,9 @@ func F(n int) bool { call(n); return true }`, "os.WriteFile"},
 			a := analyzer(t, map[string]string{"p": c.src})
 			if _, effect := a.Func("m/p", "F"); effect == nil || !strings.Contains(effect.What, c.says) {
 				t.Errorf("Func answers %v", effect)
+			}
+			if extent, _, effect := a.Reach("m/p", "m/p", "F"); extent != goeffect.Outside {
+				t.Errorf("Reach answers %v, %v", extent, effect)
 			}
 		})
 	}

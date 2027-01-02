@@ -5143,7 +5143,7 @@ levels down. A pointer to a plain number or text
 (`*int`, `*string`, a named kind such as `*time.Duration`) is a value of its own,
 not the number or text it points at: it is typed `*Int`, `*UInt`, `*Float`,
 `*String` or `*Bool`, is held as the pointer, and shows as its Go type and a digest
-of what it points at now, `<*int #f487350360a9832c>`. A nil one is
+of what it points at now, `<*int #4ef287e9ee41185a>`. A nil one is
 `()`, so `p == ()` asks. `p.deref()` reads what it points at now, every time, as
 the type it points at (`Int`, `UInt`, `Float`, `String` or `Bool`); on a nil `p`
 it is a defect. `p + 1` and an `Int` binding given `p`

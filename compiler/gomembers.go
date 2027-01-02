@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -36,6 +37,8 @@ func goImportPaths(prog *ast.Program) []string {
 // has to be fetched is only reachable once the directory is a module.
 type buildSite struct {
 	dir string
+	// remove removes it.
+	remove func()
 	// srcPath is the .wsk file being built. The Go module it sits in, if any,
 	// is looked for from its directory.
 	srcPath string
@@ -61,14 +64,9 @@ type buildSite struct {
 	file *userModule
 }
 
-// startsPlainly reports whether the package path, of a module, does nothing
-// when the program starts but give its variables their values.
-func (s *buildSite) startsPlainly(path string) bool {
-	return startsPlainly(s.effects, path)
-}
-
-// startEffect is what the package path is known to do when the program starts
-// but that, or nil where it was not judged.
+// startEffect is what the package path, of a module, is known to do when the
+// program starts but give its variables their values, or nil where it was not
+// judged.
 func (s *buildSite) startEffect(path string) *goeffect.Effect {
 	if s.effects == nil || s.effects.IsStd(path) {
 		return nil
@@ -76,19 +74,20 @@ func (s *buildSite) startEffect(path string) *goeffect.Effect {
 	return s.effects.Init(path)
 }
 
-// startsPlainly is that judgement, of effects, which is nil where nothing was
-// judged: nothing is then known to start so.
+// startsPlainly reports whether the package path is judged to do only that, by
+// effects, which is nil where nothing was judged: nothing is then known to start
+// so.
 func startsPlainly(effects *goeffect.Analyzer, path string) bool {
 	return effects != nil && !effects.IsStd(path) && effects.Init(path) == nil
 }
 
 // newBuildSite makes a temporary build directory.
 func newBuildSite(pattern, srcPath string) (*buildSite, error) {
-	dir, err := os.MkdirTemp("", pattern)
+	dir, remove, err := cleanup.MkdirTemp(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
-	return &buildSite{dir: dir, srcPath: srcPath}, nil
+	return &buildSite{dir: dir, remove: remove, srcPath: srcPath}, nil
 }
 
 // goEnv gives the generator a way to read the names of the Go packages the
@@ -396,11 +395,11 @@ func (c *Compiler) pinnedReplaces(um *userModule, modRoot string) ([]string, err
 	}
 	slices.Sort(specs)
 	slices.Sort(paths)
-	dir, err := os.MkdirTemp("", "whisker-pins-*")
+	dir, remove, err := cleanup.MkdirTemp("whisker-pins-*")
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	var content strings.Builder
 	fmt.Fprintf(&content, "module whisker_pins\n\ngo %s\n", goVersionFor(modRoot))
 	um.writeReplaces(&content, could)

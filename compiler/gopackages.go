@@ -3,7 +3,6 @@ package compiler
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -31,18 +30,26 @@ func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackag
 // readGoPackages is GoPackages with the names the generator reads too, for
 // what checks a program as GoPackages' callers do and then writes its Go.
 func (c *Compiler) readGoPackages(prog *ast.Program, srcPath string) (goEnv, func(), error) {
+	env, _, cleanup, err := c.readGoSite(prog, srcPath)
+	return env, cleanup, err
+}
+
+// readGoSite is readGoPackages with the directory they were read in, which
+// lasts until cleanup, for what builds a program of its own there. It is nil
+// for a program that imports no Go.
+func (c *Compiler) readGoSite(prog *ast.Program, srcPath string) (goEnv, *buildSite, func(), error) {
 	none := func() {}
 	if len(goImportPaths(prog)) == 0 {
-		return goEnv{}, none, nil
+		return goEnv{}, nil, none, nil
 	}
 	if err := c.recordGoPins(prog); err != nil {
-		return goEnv{}, none, err
+		return goEnv{}, nil, none, err
 	}
 	site, err := newBuildSite("whisker-check-*", srcPath)
 	if err != nil {
-		return goEnv{}, none, err
+		return goEnv{}, nil, none, err
 	}
-	cleanup := func() { os.RemoveAll(site.dir) }
+	cleanup := site.remove
 
 	var wrote bytes.Buffer
 	c.goStderr = &wrote
@@ -53,7 +60,7 @@ func (c *Compiler) readGoPackages(prog *ast.Program, srcPath string) (goEnv, fun
 		if detail := strings.TrimSpace(wrote.String()); detail != "" {
 			err = fmt.Errorf("%w\n%s", err, detail)
 		}
-		return goEnv{}, none, err
+		return goEnv{}, nil, none, err
 	}
 	// Every imported package is read and compiled now, as a build compiles
 	// it: one that does not compile fails the check even when the program
@@ -61,9 +68,9 @@ func (c *Compiler) readGoPackages(prog *ast.Program, srcPath string) (goEnv, fun
 	if pkgs, ok := env.pkgs.(*goPackages); ok {
 		if err := pkgs.readAll(goImportPaths(prog)); err != nil {
 			cleanup()
-			return goEnv{}, none, err
+			return goEnv{}, nil, none, err
 		}
 		pkgs.buildDir, pkgs.goCmd = site.dir, c.goCommand
 	}
-	return env, cleanup, nil
+	return env, site, cleanup, nil
 }

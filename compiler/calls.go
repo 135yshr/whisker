@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -16,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -31,7 +31,9 @@ type Calls struct {
 	// NotServed says, of each function asked for that the program cannot
 	// call, why.
 	NotServed map[string]string
-	dir, bin  string
+	bin       string
+	// remove removes the directory the program is in.
+	remove func()
 }
 
 // CallOutcome is what one call came to: Status is one of the answers of
@@ -85,7 +87,7 @@ func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []str
 	if err != nil {
 		return nil, err
 	}
-	calls := &Calls{dir: site.dir}
+	calls := &Calls{remove: site.remove}
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		code, notServed, genErr := g.GenerateCalls(p, fns)
 		calls.NotServed = notServed
@@ -108,7 +110,7 @@ func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []str
 
 // Close removes the program.
 func (cs *Calls) Close() {
-	os.RemoveAll(cs.dir)
+	cs.remove()
 }
 
 // callsPerRun is how many calls a run of the program is given at least, and
@@ -180,11 +182,11 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		}
 		in.WriteString("\n")
 	}
-	home, err := os.MkdirTemp("", "whisker-calls-run-*")
+	home, remove, err := cleanup.MkdirTemp("whisker-calls-run-*")
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create a directory to run in: %w", err)
 	}
-	defer os.RemoveAll(home)
+	defer remove()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cs.bin)

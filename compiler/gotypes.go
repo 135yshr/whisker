@@ -127,6 +127,16 @@ func (g *goPackages) judge(path, name string) (j *goeffect.Judgment, effect *goe
 	return j, effect, true
 }
 
+// reach is what goeffect.Analyzer.Reach says of a function: whether a call of it
+// stays in the memory of the program, and otherwise what does not.
+func (g *goPackages) reach(path, name string) (within bool, j *goeffect.Judgment, effect *goeffect.Effect) {
+	if g.effects == nil || g.effects.IsStd(path) {
+		return false, nil, &goeffect.Effect{What: "it is not a function of a module that is read"}
+	}
+	extent, j, effect := g.effects.Reach(path, path, name)
+	return extent != goeffect.Outside, j, effect
+}
+
 // LoopScope implements types.GoLoops: the variables in scope where the loop
 // starts, as the reader read the function, each of the type a Whisker value of
 // it has.

@@ -93,6 +93,7 @@ var allowedFiles = map[string]string{
 // used so.
 var allowedWords = []struct{ dir, word, why string }{
 	{"pkg/goeffect/", "clip", "slices.Clip of Go"},
+	{"pkg/goeffect/", "peek", "Peek of a reader of Go"},
 	{"pkg/lexer/", "peek", "looks at the next rune"},
 	{"pkg/whisker/", "peek", "looks at the next token"},
 	{"runtime/rt/", "landed", "a write landed on a copy"},

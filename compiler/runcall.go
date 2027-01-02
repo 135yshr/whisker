@@ -17,9 +17,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/goeffect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -180,7 +182,7 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
 		g.CountSteps()
 		return g.Generate(p)
@@ -237,23 +239,8 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	if err := c.finishBuildDir(site, buildFile{"main.go", goCode}); err != nil {
 		return "", err
 	}
-	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
-	if err != nil {
-		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
-	}
-	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
-	if site.userPath != whiskerModulePath {
-		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
-	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, site.startsPlainly)
-	if err != nil {
+	if err := c.refuseInitCode(site); err != nil {
 		return "", err
-	}
-	if found != nil {
-		if effect := site.startEffect(found.Pkg); effect != nil {
-			found.Why = effect.Error()
-		}
-		return "", found
 	}
 	path := filepath.Join(site.dir, goenv.Exe(bin))
 	args := []string{"build", "-o", path}
@@ -267,10 +254,44 @@ func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (strin
 	build := c.goCommand(site.dir, append(args, ".")...)
 	var buildOut bytes.Buffer
 	build.Stderr = &buildOut
-	if err = build.Run(); err != nil {
+	if err := build.Run(); err != nil {
 		return "", site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
 	}
 	return path, nil
+}
+
+// refuseInitCode answers a *goreader.InitCode where the program of site links a
+// package that does more than give its variables their values when it starts.
+func (c *Compiler) refuseInitCode(site *buildSite) error {
+	return c.refuseInitCodeBut(site, site.startEffect)
+}
+
+// refuseInitCodeBut is refuseInitCode where effect says what of the
+// initialization code of a package of a module is not to be run, or nil.
+func (c *Compiler) refuseInitCodeBut(site *buildSite, effect func(path string) *goeffect.Effect) error {
+	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
+	if err != nil {
+		return fmt.Errorf("error: Cannot read the build module: %w", err)
+	}
+	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
+	if site.userPath != whiskerModulePath {
+		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
+	}
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted, func(path string) bool {
+		return site.effects != nil && !site.effects.IsStd(path) && effect(path) == nil
+	})
+	if err != nil {
+		return err
+	}
+	if found != nil {
+		if site.effects != nil && !site.effects.IsStd(found.Pkg) {
+			if why := effect(found.Pkg); why != nil {
+				found.Why = why.Error()
+			}
+		}
+		return found
+	}
+	return nil
 }
 
 // countUserSteps has the build of site count the steps of the user's Go (see
@@ -327,11 +348,11 @@ type noRunDir struct{ error }
 func runAlone(bin string, env []string, stdout, stderr *bytes.Buffer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), runTime)
 	defer cancel()
-	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
+	home, remove, err := cleanup.MkdirTemp("whisker-confirm-run-*")
 	if err != nil {
 		return &noRunDir{fmt.Errorf("error: Cannot create a directory to run in: %w", err)}
 	}
-	defer os.RemoveAll(home)
+	defer remove()
 	run := exec.CommandContext(ctx, bin)
 	run.Dir, run.Env = home, append(append(goreader.RunEnv(home), rt.EnvLabels+"=1"), env...)
 	run.Stdout, run.Stderr = stdout, stderr

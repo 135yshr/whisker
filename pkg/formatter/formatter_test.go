@@ -595,3 +595,16 @@ f(1, 2)
 		t.Errorf("formatting is not stable:\n%s", again)
 	}
 }
+
+func TestALineThatOpensWithMinusDoesNotCarryATypeClauseOn(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		"type P struct { x Int }\n  requires x > 0\n-if true {\n1\n} else {\n2\n}\n": "type P struct { x Int }\n  requires x > 0\n- if true {\n  1\n} else {\n  2\n}\n",
+		"type P struct { x Int }\n  requires x > 0\n|> f(fn(a) {\na\n})\n":           "type P struct { x Int }\n  requires x > 0\n  |> f(fn(a) {\n    a\n  })\n",
+	} {
+		got := format(t, src)
+		if got != want {
+			t.Errorf("%q: got %q, want %q", src, got, want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
+	"go/version"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +25,13 @@ import (
 // name for memory of one type than a reference to it or to what holds it, so a
 // write and a root whose types do not meet are of different memory.
 type walk struct {
-	a *Analyzer
-	p *pkg
+	// made says that the caller makes what is given (see Analyzer.Generic).
+	made bool
+	// given, where it is set, is told of each value that is given to something,
+	// and nothing else is done with it.
+	given func(p *pkg, pos token.Pos, to, from types.Type)
+	a     *Analyzer
+	p     *pkg
 	// starting says that what runs when a program starts is judged, which may
 	// change package variables.
 	starting bool
@@ -69,6 +75,8 @@ type walk struct {
 	// swaps is where sort orders a slice it is handed in an interface, whose
 	// elements it gives other values whatever their methods leave as they are.
 	swaps *Effect
+	// unsafe is the first use of package unsafe, where it is allowed (see Reach).
+	unsafe *Effect
 	// recompiles is where an interface is called by the name of a method that
 	// changes a regexp.Regexp, which the other methods leave as it is.
 	recompiles *Effect
@@ -175,6 +183,8 @@ func (w *walk) source() string {
 			}
 			if o := t.Obj(); o.Pkg() != nil && !w.isStd(o.Pkg()) {
 				parts[fmt.Sprintf("type %s %s", types.TypeString(t, qualified), types.TypeString(t.Underlying(), qualified))] = true
+				// What an assertion on a value of it finds.
+				parts[fmt.Sprintf("methods %s\n%s", types.TypeString(t, qualified), methodsOf(t, qualified))] = true
 				typed(t.Underlying())
 			}
 		case *types.Pointer:
@@ -199,6 +209,15 @@ func (w *walk) source() string {
 			typed(t.Results())
 		}
 	}
+	// mentioned takes in the types of the expressions within n.
+	mentioned := func(p *pkg, n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok {
+				typed(p.info.TypeOf(e))
+			}
+			return true
+		})
+	}
 	written := func(p *pkg, nodes ...ast.Node) {
 		var b strings.Builder
 		b.WriteString(p.path + "\n")
@@ -213,6 +232,7 @@ func (w *walk) source() string {
 				bare.Doc, bare.Comment = nil, nil
 				n = &bare
 			}
+			b.WriteString(p.versionAt(n.Pos()))
 			if err := printer.Fprint(&b, p.fset, n); err != nil {
 				fmt.Fprintf(&b, "not printed: %v", err)
 			}
@@ -235,13 +255,14 @@ func (w *walk) source() string {
 			inits[i] = d
 		}
 		written(p, inits...) // in the order they run
+		for _, d := range inits {
+			mentioned(p, d)
+		}
 	}
 	for _, it := range w.visited {
 		written(it.p, it.node)
+		mentioned(it.p, it.node)
 		ast.Inspect(it.node, func(n ast.Node) bool {
-			if e, ok := n.(ast.Expr); ok {
-				typed(it.p.info.TypeOf(e))
-			}
 			id, ok := n.(*ast.Ident)
 			if !ok {
 				return true
@@ -256,6 +277,7 @@ func (w *walk) source() string {
 				if isPackageVar(o) {
 					if p := w.a.pkgs[o.Pkg().Path()]; p != nil && p.values[o] != nil {
 						written(p, p.values[o])
+						mentioned(p, p.values[o])
 					}
 				}
 			case *types.TypeName:
@@ -271,13 +293,61 @@ func (w *walk) source() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// methodsOf writes the methods of a value of t and of a pointer to one, by
+// their names and types, which of the two each is of included.
+func methodsOf(t *types.Named, qualified types.Qualifier) string {
+	list := func(vars *types.Tuple) string {
+		var out []string
+		for v := range vars.Variables() {
+			out = append(out, types.TypeString(v.Type(), qualified))
+		}
+		return "(" + strings.Join(out, ", ") + ")"
+	}
+	var b strings.Builder
+	values := types.NewMethodSet(t)
+	for sel := range types.NewMethodSet(types.NewPointer(t)).Methods() {
+		fn := sel.Obj().(*types.Func)
+		sig := fn.Type().(*types.Signature)
+		of := "pointer"
+		if values.Lookup(fn.Pkg(), fn.Name()) != nil {
+			of = "value"
+		}
+		fmt.Fprintf(&b, "%s %s %s %v %s\n", of, fn.Id(), list(sig.Params()), sig.Variadic(), list(sig.Results()))
+	}
+	return b.String()
+}
+
+// versionAt says what the version of Go of the file that pos is in changes of
+// how its code runs: the one a build constraint names, and whether a loop has
+// one variable for all its turns, as before Go 1.22.
+func (p *pkg) versionAt(pos token.Pos) string {
+	for _, f := range p.files {
+		if pos < f.FileStart || pos >= f.FileEnd {
+			continue
+		}
+		named := p.info.FileVersions[f]
+		effective := named
+		if effective == "" && p.language != "" {
+			effective = "go" + p.language
+		}
+		shared := version.IsValid(effective) && version.Compare(effective, "go1.22") < 0
+		return fmt.Sprintf("go %q %v\n", named, shared)
+	}
+	return ""
+}
+
 // taken notes a parameter of type t: what it leads to is the caller's.
 func (w *walk) taken(t types.Type, what string) {
 	if shared := copied(t); shared != nil {
 		w.fail("", "%s a copy of a %s, which shares memory with the caller's", what, types.TypeString(shared, (*types.Package).Name))
 		return
 	}
-	if foreign := foreignType(t); foreign != "" {
+	seen := t
+	if w.made {
+		// Its type parameters are given types with no method.
+		seen = withoutParams(t)
+	}
+	if foreign := foreignType(seen); foreign != "" {
 		w.fail("", "%s a value of %s, and what that does is not known", what, foreign)
 		return
 	}

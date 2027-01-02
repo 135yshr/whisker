@@ -20,6 +20,12 @@ var std = importer.ForCompiler(token.NewFileSet(), "source", nil)
 // the package after m/ and its source.
 func analyzer(t *testing.T, files map[string]string) *goeffect.Analyzer {
 	t.Helper()
+	return analyzerOf(t, "", files)
+}
+
+// analyzerOf is analyzer with packages of a module that says moduleVersion.
+func analyzerOf(t *testing.T, moduleVersion string, files map[string]string) *goeffect.Analyzer {
+	t.Helper()
 	dir := t.TempDir()
 	pkgs := map[string]goeffect.Package{}
 	for name, src := range files {
@@ -27,10 +33,16 @@ func analyzer(t *testing.T, files map[string]string) *goeffect.Analyzer {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(d, "f.go"), []byte("package "+name+"\n"+src), 0o644); err != nil {
+		// A build constraint goes above the package clause.
+		tag := ""
+		if strings.HasPrefix(src, "//go:build ") {
+			tag, src, _ = strings.Cut(src, "\n")
+			tag += "\n\n"
+		}
+		if err := os.WriteFile(filepath.Join(d, "f.go"), []byte(tag+"package "+name+"\n"+src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		pkgs["m/"+name] = goeffect.Package{Dir: d, Files: []string{"f.go"}, Shown: name}
+		pkgs["m/"+name] = goeffect.Package{Dir: d, Files: []string{"f.go"}, Shown: name, GoVersion: moduleVersion}
 	}
 	return goeffect.New(goeffect.Config{
 		Packages: func() (map[string]goeffect.Package, error) { return pkgs, nil },
@@ -719,6 +731,81 @@ func add[T ~int](p *T) { *p++ }
 		a := analyzer(t, map[string]string{"p": src})
 		if effect := a.Text("m/p", "T"); (effect == nil) != c.pure {
 			t.Errorf("var %s: %s\n%v", c.decl, c.body, effect)
+		}
+	}
+}
+
+// A method a type gains is one an assertion on a value of it may now find, and
+// the version of Go a file is of says what its loops mean: each changes what
+// the same source does.
+func TestSourceFollowsMethodSetsAndGoVersions(t *testing.T) {
+	const lib = `type T struct{ n int }
+func F(n int) bool { var v any = T{n}; _, ok := v.(interface{ Foo() }); return ok }`
+	const loop = `func F(n int) int { var fs []func() int; for i := 0; i < n; i++ { fs = append(fs, func() int { return i }) }; s := 0; for _, f := range fs { s += f() }; return s }`
+	digest := func(version, src string) string {
+		j, eff := analyzerOf(t, version, map[string]string{"lib": src}).Func("m/lib", "F")
+		if eff != nil {
+			t.Fatalf("%v in\n%s", eff, src)
+		}
+		return j.Source
+	}
+	for name, pair := range map[string][2]string{
+		"a method added":                {digest("1.21", lib), digest("1.21", lib+"\nfunc (T) Foo() {}")},
+		"a method of the pointer added": {digest("1.21", lib), digest("1.21", lib+"\nfunc (*T) Foo() {}")},
+		"a method's type changed":       {digest("1.21", lib+"\nfunc (T) Foo() {}"), digest("1.21", lib+"\nfunc (T) Foo(int) {}")},
+		"a file that names a later Go":  {digest("1.21", loop), digest("1.21", "//go:build go1.22\n"+loop)},
+		"a module that says a later Go": {digest("1.21", loop), digest("1.22", loop)},
+	} {
+		if pair[0] == pair[1] {
+			t.Errorf("%s: the same source", name)
+		}
+	}
+	if digest("1.21", lib+"\nfunc (T) Foo(a int) {}") != digest("1.21", lib+"\nfunc (T) Foo(b int) {}") {
+		t.Error("the name of a parameter of a method that is not reached changes the source")
+	}
+}
+
+// TestWhatACallerThatMakesTheArgumentsMayAsk holds Generic, whose caller gives
+// no value and no type argument that runs code of its own.
+func TestWhatACallerThatMakesTheArgumentsMayAsk(t *testing.T) {
+	t.Parallel()
+	a := analyzerOf(t, "1.22", map[string]string{"p": `import ("context"; "io")
+func Last[T any](s []T) int { return len(s) - 1 }
+type Box[T comparable] struct{ items []T }
+func (b *Box[T]) Has(v T) bool { for _, x := range b.items { if x == v { return true } }; return false }
+func Count(s []string, keep func(string) bool) int { n := 0; for _, x := range s { if keep(x) { n++ } }; return n }
+func Kind(v any) bool { _, ok := v.([]any); return ok }
+func Read(ctx context.Context, r io.Reader) int { var b [4]byte; if r == nil { return 0 }; return len(b) }
+type Asks interface{ Ask() int }
+func Method[T Asks](v T) int { return v.Ask() }
+func Own(v Asks) int { return v.Ask() }
+func Send(c chan int) int { return len(c) }
+func Gives(f func() Asks) int { return f().Ask() }
+func Prints[T any](v T) { println(v) }
+type List []List
+type Dict map[string]Dict
+type Link *Link
+type Tree[T any] []Tree[T]
+func Lists(v List) int { return len(v) }
+func Dicts(v Dict) int { return len(v) }
+func Links(v Link) bool { return v == nil }
+func Trees[T any](v Tree[T]) int { return len(v) }
+func Nested(v [][]any) int { return len(v) }
+`})
+	for _, name := range []string{"Last", "Box.Has", "Count", "Kind", "Read", "Nested", "Lists", "Dicts", "Links", "Trees"} {
+		if _, effect := a.Generic("m/p", name); effect != nil {
+			t.Errorf("%s: %s", name, effect.Error())
+		}
+	}
+	for _, name := range []string{"Method", "Own", "Send", "Gives", "Prints"} {
+		if _, effect := a.Generic("m/p", name); effect == nil {
+			t.Errorf("%s: judged to have no effect", name)
+		}
+	}
+	// What asks of a function that anyone may call is what it was.
+	for _, name := range []string{"Last", "Count", "Kind"} {
+		if _, effect := a.Func("m/p", name); effect == nil {
+			t.Errorf("Func %s: judged to have no effect", name)
 		}
 	}
 }

@@ -426,6 +426,241 @@ check` try without breaking them, and the others as comments. Those inputs are
 made from the seed `check` uses, whatever `-seed` says. It never writes over a
 file.
 
+## Before upgrading a dependency
+
+A new version of a library can give other results without saying so.
+`whisker compare` runs the exported functions of two versions on the same
+inputs and shows where they differ. It needs no contract and no z3, and may be
+run in any directory:
+
+```bash
+whisker compare golang.org/x/mod/semver v0.20.0 v0.30.0             # every function
+whisker compare golang.org/x/mod/semver v0.20.0 latest Canonical    # this one alone
+```
+
+Each function is one of these:
+
+- **differs**: how many of the inputs give something else, and for each way
+  they do (other values, an error, a panic or no end in one version alone, and
+  so on) the smallest input found with what each version gives. A function that
+  may reach outside the program in one version alone differs too, and is not run.
+- **differs only after earlier calls**: some inputs give something else, but none
+  of those tried does as the only call of a program. What a function keeps
+  from call to call, such as a cache, does this. It is told only where the same
+  calls made again give the same again, twice; else nothing is said of those
+  inputs.
+- **same on N inputs**: none of those inputs showed a difference. This does not
+  say that there is none.
+- **the same code**: the Go a call runs, and the other modules it is built with,
+  are the same in both, so it is not run.
+- **not compared**, with why: it may reach outside the program (with the function
+  and the line that may), it leaves a goroutine running, it takes a value that
+  cannot be made, its type changed, it does not give the same each time, or
+  nothing it gives can be told apart.
+
+Functions that one version alone has are listed. The exit status is 0 when no
+difference was found, 1 when some function differs, be it only after earlier
+calls, and 2 when nothing could be
+compared, as when the functions you name are in one version alone. Where one
+version alone does not end some call within its time (as a deadlock does) or
+asks for more memory than it may, nothing is said of that input, the report says
+which version and how, and if no difference was found the exit status is 2, not
+0. A difference is not a bug by itself: an upgrade is meant to change
+some things, and you decide which of these you expected.
+
+Unlike `check` and `suggest`, `compare` also runs functions that have side
+effects, where these stay in the memory of the program: a package variable that
+is written, a cache, a lock or an atomic, a pooled buffer, `recover`, goroutines
+that end, an argument that is changed, and initialization code that fills
+tables. It does so in a program made for this alone and thrown away. What may
+reach a file, the network or a process, what reads standard input, what waits
+for a time, what may end the program, and what cannot be told is not run. One
+package that does so as the program starts keeps every function that would link
+it from being run. A time in the local zone is one in UTC.
+
+Some of what a function reaches is given to it, or taken from it, by `compare`:
+
+- **The environment** is one of its own, the same for both versions and on every
+  machine: `HOME=/home/user`, `LANG=C.UTF-8`, `TERM=xterm` and a few more. No
+  variable of yours is in it. A function may read and set them.
+- **What it writes** to standard output and to standard error is a part of what
+  a call does: a call that writes something else differs, and the report shows
+  what. Addresses are left out, and so are times of the clock where the function
+  may read it. What a package writes as the program starts is not compared.
+- **The clock and random numbers** may be read. A function that gives something
+  else each time is then not compared, and the report says where it may read
+  one. A difference of any other is shown only where each version gave the same
+  20 times over, and a note says so. One thing can still mislead: a function that
+  tells how long it took, in units coarse enough to be the same each time, differs
+  where one version is slower.
+
+Assembly for amd64, 386 and arm64 is run where nothing in it calls the system or
+other code, and a function tied by `go:linkname` where it is one of the runtime
+known to stay in memory. A function that uses `unsafe` to read or make a value is
+run too (see [what that risks](threat-model.md#what-compare-runs)). Where the
+program then ends in one version alone, that is noted and not counted as a
+difference.
+
+Each function starts in a program that has called nothing. What it gives for its
+first 100 inputs is asked again of another program, and one that gives something
+else then, as where it depends on the order of a map or of goroutines, is not
+compared. What the methods of a value show, and what a value of the library keeps
+to itself, as when it was made, are left out of this: the first has its own test,
+below, and the second is not compared. Each difference shown was seen 5 times (3 where a call does not end, and
+20 where the clock or a random number may be read),
+each time as the only call of a new program of each version.
+
+Values are compared, not their text: a number that is not a number is the same
+as itself, and the exported fields of a struct are compared one by one (a field
+that one version alone has is noted and left out). Of what a function gives as
+an `error` it is compared that there is one, and which of the exported error
+variables `errors.Is` says it is, and which exported error types are in its
+chain. Those asked of are the ones both versions have, of the package and of
+what it imports. An error that says other words and is the same in this is not a
+difference. What a function gives beside the error is compared too; a type of
+the library that has an `Error` method is a value like any other. What a value keeps to itself is not
+compared for its own sake: where two values of a type of the library hold
+different things inside, the exported methods of the type that give something
+and take nothing, or plain values, are called on both (those that may be run and
+whose code is the same in both versions, at most 8, in the order of their
+names), and the values differ where one of them shows it
+(`a *Eag whose Low() gives "a"`) or their `String` says other things. A method
+that changed shows nothing here: it is compared by itself.
+Where none does, as when one version remembers what the other works out again,
+it is noted and not counted. A value of a type of the standard library or of
+another module that keeps its state to itself is the same where both lay it out
+alike and it holds the same, and otherwise is compared by what its `String`
+says, where that is shown to have no side effect. A `*strings.Reader`, a
+`*bytes.Reader`, a `*bytes.Buffer` and a `*strings.Builder` are compared by what
+they hold that is left to read.
+
+What is seen and not counted as a difference is noted: another message of an
+error or a panic, nil where the other version gives an empty slice or map, 0
+where it gives -0, fields kept to themselves beside exported ones that differ,
+two values that say the same and hold something else, and, in what a function
+that uses the memory of the program gives, the address of a variable or a
+function, a stack, and the line of the code it says it is at. A `time.Time`, a
+`*url.URL` and the other values of the standard library that write themselves as
+text are shown and compared by that text.
+
+The results of a call are read before any method is asked about them. A method
+asked afterwards, `String` among them, is believed only where asking it again
+gives the same: one that follows the order of a map, panics on one side alone,
+does not end within a second or leaves a goroutine running is left out, and
+decides nothing. So is one that shows something else when the whole call is made
+again in a new program, as one that tells when the value was made: this is asked
+where a function first differs. An address that such a method gives is left out
+of what it says. After a call that asked for more than 64 MiB of memory no method is
+asked, since how long one takes on so much is for the machine to say. After one that does not end or leaves something running, both
+programs are started again and no more is asked for that function. A method that
+starts a goroutine or sends or receives on a channel is not asked at all, nor
+called before or after the function compared.
+
+The names of parameters, results and type parameters are not part of a
+function's type: one whose types are unchanged is compared.
+
+What a function is given is made by the type of each parameter. Numbers, texts
+and `Bool`s are generated; a slice, an array, a map or a pointer holds values
+made the same way; an empty interface is given plain values, lists and maps of
+them; `error`, `io.Reader`, `io.Writer` and `fmt.Stringer` are given values of
+the standard library's kind, as `time.Time`, `*url.URL`, `*regexp.Regexp` and
+`*big.Int` are; a parameter that repeats (`...T`) is given none, one or a few; a function parameter is given a function with no side effects
+that decides what it gives by what it is given. A value of a type of the library
+is made by the library's own functions (up to 3 of them), and field by field
+where all its fields are exported, which gives values no function of the library
+may make: the report shows how each was made, so you can tell whether a program
+of yours could have. The zero value of an exported type that keeps its state to
+itself is tried too, since a caller can write it. An interface of the standard
+library that the above does not name is also given that package's own types
+which are written in numbers and texts, as `color.RGBA` is for `color.Color`. A type parameter is given a type such as `string` or `int`
+that satisfies its constraint; one whose constraint asks for methods is not
+tried. A method is not called on nil. Where a parameter cannot be made, the
+report names it and says why. The receiver, and each pointer, slice or map
+given, in an exported field of a struct or in an array too, is looked at after the
+call, one that returned an error as well, and what is left in it is compared too.
+A method that differs only in that its receiver cannot be made in one version is
+told under the function that makes it. `-show 3` shows up to 3 inputs for each
+way of differing; kinds are told apart also by the shape of the input and of the
+result, so that the ones shown first differ from one another. Where only what a
+call leaves in what it was given differs, that is shown last.
+
+A method of a pointer may be called after up to 3 calls of other methods of its
+receiver that change it, the same calls in both versions and only of methods
+whose code is the same in both, written as a chain:
+`NewList().Add("a").Join()`. A method that gives nothing is followed by the
+methods that take nothing and give something (`after which Len() gives 1`), of
+those whose code is the same in both. A method whose code changed is compared by
+itself, with what it leaves in its receiver.
+
+A run of a whole package is bounded: once 10 minutes have passed (or what
+`-timeout` says), no further function is run, and each one left is told as not
+compared. An interrupt writes what was found before it, and which function was being
+compared.
+
+How much state is reached by earlier calls is limited. Each function starts in a
+program that has called nothing and is called there with its inputs one after
+another, so what a package keeps in a variable builds up over them; a receiver
+is made anew for each input, with at most 3 calls before the one compared. A call
+of such a function that has to be made again, as with more steps where one version
+did not end, is made again in both versions, in new programs after the same calls,
+so that a version that does not end only after earlier calls is still told, as a
+difference after other calls. Where neither ends, the input is counted among those
+nothing is said of, and the report says so. A function whose calls are made again
+very often is then called on in new programs, which hold less of what the calls
+before kept. A
+difference that needs a longer history, a particular one, or calls of several
+functions in turn is not found.
+
+**The tests and documents of the module are read for inputs**, of both
+versions: what its `_test.go` files call the function with, the rows of their
+table tests, and the Go blocks of its README. They are parsed, and never run. What a test
+gives `json.Unmarshal` is given to the `UnmarshalJSON` it calls.
+A fix usually comes with a test of the case it fixes, so this finds differences
+that no generated input reaches, and it says more of what the authors meant to
+change than of what they changed by mistake. About a third of the inputs are
+these as they are written (while there are unused ones), a third are these
+changed (a piece deleted, put in, moved or repeated, two joined, a number next
+to another), and a third are generated. An input shown says where it comes from,
+as `[from the module's tests (parse_test.go) at v1.2.0]` or `[changed from one
+in the module's README.md at v1.1.0]`; one that says nothing was generated.
+
+The inputs are built as those of [`suggest`](#candidate-contracts-for-a-go-library),
+on the texts and numbers both versions name, with numbers of every size
+and runes that are no character, which Go takes as any other. Also tried are
+numbers at and past the widths they are read into (in texts and as `*big.Int`),
+small negative ones that round to zero, the texts that the source of one version
+names and the other does not, times in zones of their own, and texts of many
+lines of which a few are changed. A number
+parameter is also given the package's constants of its type, alone and OR'd
+together; a text is now and then made of the characters the code compares with,
+one after another; and now and then values are set by one another, as an index
+within a text, one text cut from another, numbers near one another, a repeated
+item, or positions that rise from one item of a list to the next. Each function is
+run on 10,000 of them (`-prop-count`), and the same command gives the same
+output (`-seed` makes other inputs). A function has the steps a trial of
+`suggest` has, so one that takes long is run on fewer. A call that runs out of
+them, or of stack, in one version alone is made again with 20 times as many
+steps and 8 times the stack: a slower function is not one that does not end. One that
+asks for more memory than a call may before it is out of these is told as one that
+does not end within them, as a loop without end that makes values is, though
+a much slower one could too.
+One that neither version ends is made again with 20 times the steps too, up to 3
+that still do not end, and counts where both end then.
+Only the Go of the library counts steps: what goes on elsewhere for 10 seconds is
+left aside, and so is a call that asks for more than 2 GiB of memory in all, be it
+that it lets go of most of it at once: that is the same on every machine, as how much
+it holds at a time is not. The 10 seconds are not, so where they ended a call the
+report gives no counts (`differs on some inputs`), shows no input that differed
+only after it unless there is none before, and calls the first that
+one version alone did not end again, alone and after the calls before it: the report
+says where it did not end only after those, or ended this time. Near that limit the answer can
+still differ from one machine to another. A function is run no more once 3 calls took
+those 10 seconds, and once a minute went by so in all, a call has 1 second. An interrupt removes what the command made.
+
+Each version is read on its own, at the versions of other modules that it asks
+for itself: the `go.mod` of your module is not read, so what your build would
+choose for those may differ.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the

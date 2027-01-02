@@ -510,6 +510,64 @@ func TestGuardWritesNoGoModThroughALinkOfTheRevision(t *testing.T) {
 	}
 }
 
+// pinnedFrom is what reading the old side of a program that imports a pinned
+// module says, where dir's revision had no go.mod and now has one with mod.
+func pinnedFrom(t *testing.T, dir, mod string) error {
+	t.Helper()
+	t.Setenv("GOPROXY", goproxytest.Serve(t, map[string]map[string]string{"example.com/app/sub@v1.0.0": {
+		"go.mod": "module example.com/app/sub\n\ngo 1.21\n\nrequire example.com/out v1.0.0\n",
+		"s.go":   "package sub\n\nimport \"example.com/out\"\n\nfunc One() int { return out.One() }\n",
+	}, "example.com/out@v1.0.0": {
+		"go.mod": "module example.com/out\n\ngo 1.21\n",
+		"o.go":   "package out\n\nfunc One() int { return 1 }\n",
+	}}))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n"+mod)
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { g.release() }()
+	_, err = g.lendGoMod("main.wsk", filepath.Join(dir, "main.wsk"), []string{"example.com/app/calc", "example.com/app/sub@v1.0.0"})
+	return err
+}
+
+// What is fetched for a go.mod lent is not written to a go.sum that the
+// revision holds as a symbolic link: it may lead out of the tree.
+func TestGuardWritesNoGoSumThroughALinkOfTheRevision(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	outside := t.TempDir()
+	writeGuardFile(t, outside, "sums", "")
+	dir := guardRepo(t, map[string]string{"calc/c.go": "package calc\n"})
+	if err := os.Symlink(filepath.Join(outside, "sums"), filepath.Join(dir, "go.sum")); err != nil {
+		t.Skip("no symbolic link: ", err)
+	}
+	gitRun(t, dir, "add", "go.sum")
+	gitRun(t, dir, "commit", "-q", "-m", "a link")
+	err := pinnedFrom(t, dir, "\nrequire example.com/app/sub v1.0.0\n")
+	if err == nil || !strings.Contains(err.Error(), "go.sum is a symbolic link") {
+		t.Errorf("error %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "sums")); err != nil || len(got) > 0 {
+		t.Errorf("written outside the tree: %q, %v", got, err)
+	}
+}
+
+// A replace by a directory outside the repository is found while the version of
+// a pinned module is asked for, not only after.
+func TestGuardFetchesAPinnedModuleBesideAReplaceOutside(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	dir := guardRepo(t, map[string]string{"calc/c.go": "package calc\n"})
+	out := filepath.Join(filepath.Dir(dir), "out")
+	writeGuardFile(t, out, "go.mod", "module example.com/out\n\ngo 1.21\n")
+	writeGuardFile(t, out, "o.go", "package out\n\nfunc One() int { return 2 }\n")
+	if err := pinnedFrom(t, dir, "\nrequire example.com/app/sub v1.0.0\n\nreplace example.com/out => ../out\n"); err != nil {
+		t.Error(err)
+	}
+}
+
 // A module below the go.mod's own, required by it, is not the copy: a revision
 // that had no go.mod read its latest version, and still does, with a go.mod
 // lent for the copy or without.
@@ -639,5 +697,127 @@ func TestGuardLendsTheDirectoryOfTheLongestModule(t *testing.T) {
 	}
 	if _, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true); err != nil {
 		t.Errorf("the revision was not read with the directory: %v", err)
+	}
+}
+
+// Packages of one module below the go.mod's own, one of which names a version
+// with an @, are read at that version from a revision that had no go.mod: the
+// latest is not required beside it.
+func TestGuardRequiresOneVersionOfAModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	sub := map[string]string{
+		"go.mod":     "module example.com/app/sub\n\ngo 1.21\n",
+		"alpha/a.go": "package alpha\n\nfunc One() int { return 1 }\n",
+		"beta/b.go":  "package beta\n\nfunc Two() int { return 2 }\n",
+	}
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": sub,
+		"example.com/app/sub@v1.2.0": sub,
+	}, "example.com/app/sub v1.0.0",
+		"import go \"example.com/app/sub/alpha@<v1.2.0\"\nimport go \"example.com/app/sub/beta\"\nimport go \"example.com/app/calc\"\n\nprint(alpha.one() + beta.two() + calc.two())\n",
+		"example.com/app/sub v1.0.0")
+}
+
+// A package that names a version is found in the module that has it, which may
+// be a longer one than the go.mod there is now requires.
+func TestGuardFindsThePinnedPackageInItsOwnModule(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": {
+			"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+			"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+		},
+		"example.com/app/sub/lib@v1.2.0": {
+			"go.mod": "module example.com/app/sub/lib\n\ngo 1.21\n",
+			"l.go":   "package lib\n\nfunc Two() int { return 2 }\n",
+		},
+	}, "example.com/app/sub v1.0.0",
+		"import go \"example.com/app/sub/lib@v1.2.0\"\nimport go \"example.com/app/calc\"\n\nprint(lib.two() + calc.two())\n",
+		"example.com/app/sub/lib v1.2.0")
+}
+
+// A package that names a version is read at it, though it is of a module below
+// the go.mod's own.
+func TestGuardReadsAPinnedModuleBelowTheOwnOne(t *testing.T) {
+	// Not parallel: it sets the environment the Go commands run with.
+	sub := map[string]string{
+		"go.mod": "module example.com/app/sub\n\ngo 1.21\n",
+		"s.go":   "package sub\n\nfunc One() int { return 1 }\n",
+	}
+	readAt(t, map[string]map[string]string{
+		"example.com/app/sub@v1.0.0": sub,
+		"example.com/app/sub@v1.2.0": sub,
+	}, "example.com/app/sub v1.2.0",
+		"import go \"example.com/app/sub@v1.0.0\"\nimport go \"example.com/app/calc\"\n\nprint(sub.one() + calc.two())\n",
+		"example.com/app/sub v1.0.0")
+}
+
+// readAt reads the old side of a program of imports from a revision that had no
+// go.mod, where the one there is now requires required, and looks for want
+// among the modules read.
+func readAt(t *testing.T, modules map[string]map[string]string, required, imports, want string) {
+	t.Helper()
+	t.Setenv("GOPROXY", goproxytest.Serve(t, modules))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := guardRepo(t, map[string]string{
+		"calc/c.go": "package calc\n\nfunc Two() int { return 2 }\n",
+		"main.wsk":  "print(1)\n",
+	})
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire "+required+"\n")
+	g, err := newGoSince(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { g.release() }()
+	defer g.letGo()
+	prog, errs := whisker.Parse(imports, "main.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	gp, err := g.goSides("main.wsk", filepath.Join(dir, "main.wsk"))(prog, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, m := range compiler.GoModulesRead(gp) {
+		said = append(said, m.Path+" "+m.Version)
+	}
+	if !slices.Contains(said, want) {
+		t.Errorf("read %q, want %q", said, want)
+	}
+}
+
+// A function that is run may do another thing though its own source is as it
+// was: a type it makes a value of gains a method, or its file names another
+// version of Go. guard reports each.
+func TestGuardReportsAGoFunctionWhoseMethodSetOrGoVersionChanged(t *testing.T) {
+	needZ3(t)
+	const assertM = "package lib\n\ntype T struct{ N int }\n\nfunc AssertM(n int) bool { var v any = T{n}; _, ok := v.(interface{ Foo() }); return ok }\n"
+	const loopVar = "package lib\n\nfunc LoopVar(n int) int {\n\tvar fs []func() int\n\tfor i := 0; i < 3; i++ {\n\t\tfs = append(fs, func() int { return i })\n\t}\n\ts := n\n\tfor _, f := range fs {\n\t\ts += f()\n\t}\n\treturn s\n}\n"
+	for name, c := range map[string]struct{ was, now, contract, want string }{
+		"a method added": {
+			assertM, assertM + "\nfunc (T) Foo() {}\n",
+			"fn found(n Int) Bool\n  ensures result == lib.assertM(n)\n{\n  lib.assertM(n)\n}\n", "Go lib.AssertM changed since HEAD",
+		},
+		"a file's Go version": {
+			loopVar, "//go:build go1.22\n\n" + loopVar,
+			"fn sum(n Int) Int\n  ensures result == lib.loopVar(n)\n{\n  lib.loopVar(n)\n}\n", "Go lib.LoopVar changed since HEAD",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			offlineGo(t)
+			dir := guardRepo(t, map[string]string{
+				"go.mod":     "module example.com/app\n\ngo 1.21\n",
+				"lib/lib.go": c.was,
+				"main.wsk":   "import go \"example.com/app/lib\"\n\n" + c.contract,
+			})
+			writeGuardFile(t, dir, "lib/lib.go", c.now)
+			out, errs, code := guardIn(t, dir, "-since", "HEAD", filepath.Join(dir, "main.wsk"))
+			if code != 1 || !strings.Contains(out+errs, c.want) {
+				t.Errorf("code %d\n%s%s", code, out, errs)
+			}
+		})
 	}
 }

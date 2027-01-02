@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/cleanup"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -89,6 +90,7 @@ func parseSuggestArgs(args []string) (suggestArgs, error) {
 }
 
 func runSuggestCommand(args []string) {
+	cleanup.OnInterrupt()
 	if err := suggestContracts(os.Stdout, errOut, "", args); err != nil {
 		report(errOut, err)
 		os.Exit(1)

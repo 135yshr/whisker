@@ -1,14 +1,15 @@
 package rt
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"hash"
 	"io"
 	"math/big"
+	"math/bits"
 	"reflect"
-	"strings"
 	"time"
 )
 
@@ -243,6 +244,8 @@ func (r *heldReader) pointer(rv reflect.Value) {
 			return
 		}
 		defer leave()
+		// A pointer to nil is not nil: that there is one is said, not where.
+		r.put("to", "")
 	}
 	r.read(rv.Elem())
 }
@@ -250,7 +253,8 @@ func (r *heldReader) pointer(rv reflect.Value) {
 func (r *heldReader) elements(rv reflect.Value) {
 	if rv.Kind() == reflect.Slice && rv.Len() > 0 { // a nil one holds what an empty one does
 		if rv.Type().Elem() == wordType {
-			r.put("number", string(numberOf(rv)))
+			digits, _ := numberOf(rv, 0, r.left)
+			r.put("number", string(digits))
 			return
 		}
 		if rv.Type().Elem().Kind() == reflect.Uint8 {
@@ -282,7 +286,15 @@ func (r *heldReader) fields(rv reflect.Value) {
 		if t == floatType && f.Kind() == reflect.Slice && f.Type().Elem() == wordType {
 			// Its digits begin at the first word, so where a word is wider
 			// more zeros are after them.
-			r.put("digits", strings.TrimRight(string(numberOf(f)), "\x00"))
+			low := 0
+			for low < f.Len() && f.Index(low).Uint() == 0 {
+				low++
+			}
+			digits, whole := numberOf(f, low, r.left)
+			if whole { // one that is not is longer than is read, and is cut
+				digits = bytes.TrimRight(digits, "\x00")
+			}
+			r.put("digits", string(digits))
 			continue
 		}
 		r.read(f)
@@ -335,12 +347,15 @@ func (r *heldReader) hasGuard(t reflect.Type) bool {
 	return false
 }
 
-// numberOf is the bytes of a number that a slice of words holds, the highest
-// first, whatever the width of a word is.
-func numberOf(rv reflect.Value) []byte {
-	words := make([]big.Word, rv.Len())
+// numberOf is the bytes of the number that the words of rv from low on hold,
+// the highest first, whatever the width of a word is. No more words are copied
+// than it takes to be longer than left, the bytes that may still be read: whole
+// says that these were all of them.
+func numberOf(rv reflect.Value, low, left int) (digits []byte, whole bool) {
+	n := rv.Len() - low
+	words := make([]big.Word, min(n, max(left, 0)/(bits.UintSize/8)+2))
 	for i := range words {
-		words[i] = big.Word(rv.Index(i).Uint())
+		words[i] = big.Word(rv.Index(rv.Len() - len(words) + i).Uint())
 	}
-	return new(big.Int).SetBits(words).Bytes()
+	return new(big.Int).SetBits(words).Bytes(), len(words) == n
 }

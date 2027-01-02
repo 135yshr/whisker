@@ -132,12 +132,83 @@ it, not that it is what was wanted.
   run). That such code ends is not shown: a run it keeps going is stopped at
   the 5 minute limit. `suggest` builds and runs, under the same rule, the
   exported functions of the package it is given that are taken to have no
-  side effects, with no contract of yours asking for them. The runs those make get an empty
+  side effects, with no contract of yours asking for them. `compare` runs more
+  (see [below](#what-compare-runs)). The runs those make get an empty
   directory and a small environment (`run` and `test` get yours), but they are **not a sandbox**: they can read and write any
   file the user can. A Whisker source tree at or above the working directory, or
   the executable, is linked as the runtime. `-no-try` leaves out the trial runs,
   not the comparison of Go with its model. `prove` also sends the source to an AI (`claude -p`
   unless `-ai` says otherwise). Run these only on code you trust.
+- <a id="what-compare-runs"></a>**What `compare` runs.** It runs the exported
+  functions of two versions of a package, and the initialization code of what
+  they link, whose side effects are taken to stay in the memory of the program:
+  writes to variables, caches, locks, pools, `recover` and goroutines included.
+  Nothing else runs such a function, and nothing is proved of one. The source is
+  gone over for all it may lead to: each function that is named counts as
+  called, a call through an interface as one of every type of the packages
+  linked that fits it and of each type of the standard library a value is used
+  of, and what the standard library may call of a value it is given as called.
+  What reaches a file, the network, a process, standard input, C or the end of
+  the program is refused, and so is what is not known: a function of the
+  standard library not on a list, a method not on it of one of its types that
+  may be called, and a finalizer. A template that runs counts as calling every method, so one that may be given a
+  template, whose `ParseFiles` reads files, is refused. Code that looks for a method
+  with `reflect`, by its name or its number, counts as calling every one too. And
+  `reflect` is taken to
+  reach the types of the exported fields of what is used, and, where code asks for
+  a method or for what a function takes or gives, those that any function of the
+  packages, or method of a type they use, takes or gives. That list is trusted, and
+  what is on it reads little from outside: the clock, random numbers, the time
+  zones of the machine, how many processors there are and how large a page is.
+  Of an error a function gives, `Error`, `Is`, `As` and `Unwrap` are called, or may
+  be by the standard library, so all four are gone over for every type of error it
+  may give; `Is` and `Unwrap` of a type with no name are not called. Time zones are looked for
+  where the machine has them as the program starts to be called, so a function that
+  sets `ZONEINFO` changes nothing by it; initialization code that sets it to a
+  file and then loads a zone could still have that file read. How the program was
+  built, which names a directory of yours, is refused.
+  The environment is one `compare` makes, with nothing of yours in it, so that a
+  secret held in a variable reaches neither the function nor the report. What
+  is written to standard output and standard error goes to `compare`, which tells
+  it from the answers of the program by a mark chosen anew for each run. What only
+  depends on how the program runs is on it: the
+  order of a map, the seed of `hash/maphash`, the stack, the line a call is made
+  from. A function that reads the clock or a random number could make a difference
+  of nothing: one is reported only where each version, alone in a new program,
+  gives the same 20 times over, which two versions that differ by the toss of a
+  coin do once in 4^20. A function that tells how long it took may still differ
+  for its speed. A mistake here runs code that can do what the user can. A function may
+  also use memory and time up to the limits given in the
+  [guide](guardrails.md#before-upgrading-a-dependency).
+- **`unsafe` in what `compare` runs.** Code that uses `unsafe` can do anything,
+  a call of the system included, and no reading of the source rules that out.
+  `compare` runs it all the same, as the rest of what it runs is guarded against
+  accidents and not against a library that means harm: libraries use it to read
+  a text as bytes, or a value as one of another type, and that stays in memory.
+  Refused are the ways it would reach further by design: a function read or
+  written through it, C and the calls of package `syscall`. What it
+  breaks is the memory of a program that is thrown away. Such a program may end
+  for no reason of the function that was called, so its end on one side alone is
+  noted and not counted as a difference. `check`, `verify`, `suggest` and
+  `guard` run no function that uses `unsafe`.
+- **Assembly and `go:linkname` in what `compare` runs.** All the assembly of a
+  package is gone over, its macros and headers included, and refused for one
+  instruction that calls the system, reads the clock, a random number or the
+  thread, calls or jumps to what a register or memory holds, or names what is of
+  another package, but for a few functions of the runtime that move, clear and
+  compare memory. An instruction written as numbers is refused where its bytes
+  could be one of those, or could be the start of one that goes on in what follows.
+  What is not plainly read is refused and not followed: a directive that is not
+  known, a quoted text that holds a quote or the start of a comment, and another
+  name given to an instruction that jumps or to a register the assembler has. A function of the package that the assembly names is
+  followed. Only amd64, 386 and arm64 are read. What an instruction does to memory
+  is not looked at, as with `unsafe`, and code that makes up an address to go to
+  by other means than a call or a jump, as by the stack, is not found: this too
+  guards against accidents. A `go:linkname` is followed to a short list of
+  functions of the runtime and `reflect` that stay in memory; any other function
+  or variable tied by one is refused where it is used, and a package that gives
+  its own code to another by one is refused whole. `check`, `verify`, `suggest`
+  and `guard` refuse all of these as before.
 - **A hole in Lean, or in the rules a proof is held to.** Lean is not a sandbox:
   it can run code while it reads a file. The rules refuse the words that do, and
   a test compares them with every keyword of the Lean versions supported. Lean

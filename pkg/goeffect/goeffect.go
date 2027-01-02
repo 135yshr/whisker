@@ -40,6 +40,12 @@ type Package struct {
 	// Std says that the package is of the standard library, and Cgo that some
 	// of Files import C.
 	Std, Cgo bool
+	// Assembly and Headers are the names of the assembly files the build
+	// assembles, and of the C headers beside them.
+	Assembly, Headers []string
+	// GoVersion is the version of Go the package's module says it is written
+	// in, as "1.21", and "" where it says none.
+	GoVersion string
 	// Shown is the directory a position in the package is shown under.
 	Shown string
 	Err   string
@@ -80,6 +86,14 @@ type Judgment struct {
 	// reached, comments left out, and of the types and the constants they
 	// name: two builds that answer one digest run the same code of modules.
 	Source string
+	// Unsafe is the first use of package unsafe, of what Reach answers for.
+	Unsafe *Effect
+	// Varies is where it reads the clock or a random number, of what Reach
+	// answers for, and Seeded where what the packages do as the program starts
+	// does: what it gives may then differ from one time to the next.
+	Varies, Seeded *Effect
+	// Prints says that it may write to a standard stream.
+	Prints bool
 }
 
 // Analyzer judges the functions of one build. It is not safe for use by more
@@ -90,6 +104,12 @@ type Analyzer struct {
 	err    error
 	pkgs   map[string]*pkg
 	judged map[string]result
+	// roots are what Reach found of the packages it was asked about.
+	roots map[*pkg]*within
+	// tied says that a package read has a linkname, for which loose, whose
+	// tying is set, is asked instead (see wide).
+	tied, tying bool
+	loose       *Analyzer
 }
 
 type result struct {
@@ -104,12 +124,14 @@ func New(cfg Config) *Analyzer {
 
 // pkg is a package read from its source.
 type pkg struct {
-	path  string
-	types *types.Package
-	fset  *token.FileSet
-	files []*ast.File
-	info  *types.Info
-	shown string
+	// language is Package.GoVersion.
+	language string
+	path     string
+	types    *types.Package
+	fset     *token.FileSet
+	files    []*ast.File
+	info     *types.Info
+	shown    string
 	// decls are the functions declared, and values where each package
 	// variable is given its value.
 	decls  map[*types.Func]*ast.FuncDecl
@@ -127,7 +149,13 @@ type pkg struct {
 	typed *typesWritten
 	// changed is what changedBy answered of each variable.
 	changed map[*types.Var]*Effect
-	err     error
+	// tied is its first linkname, and links what each that names another
+	// ties to.
+	tied  *Effect
+	links map[types.Object]string
+	// asm is what assembly answered.
+	asm *assembly
+	err error
 }
 
 func (p *pkg) at(pos token.Pos) string {
@@ -214,7 +242,9 @@ func (a *Analyzer) read(p *pkg) error {
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{},
+		FileVersions: map[*ast.File]string{},
 	}
+	p.language = info.GoVersion
 	conf := types.Config{Importer: a, Sizes: types.SizesFor("gc", a.cfg.GOARCH)}
 	tp, err := conf.Check(p.path, p.fset, p.files, p.info)
 	if err != nil {
@@ -224,7 +254,8 @@ func (a *Analyzer) read(p *pkg) error {
 	p.decls, p.values = map[*types.Func]*ast.FuncDecl{}, map[*types.Var]*ast.ValueSpec{}
 	p.written, p.byInit = map[*types.Var]*Effect{}, map[*types.Var]bool{}
 	for _, f := range p.files {
-		if at, ok := linked(f); ok {
+		if at, ok := linked(f); ok && !a.tying {
+			a.tied = true
 			return fmt.Errorf("%s: a //go:linkname ties it to code that is not read", p.at(at))
 		}
 		// Which variable a directive is of may be some lines below it.
@@ -261,6 +292,9 @@ func (a *Analyzer) read(p *pkg) error {
 				}
 			}
 		}
+	}
+	if a.tying {
+		return p.ties()
 	}
 	return nil
 }
@@ -522,13 +556,89 @@ func (a *Analyzer) Func(path, name string) (*Judgment, *Effect) {
 	key := path + "\x00" + name
 	r, ok := a.judged[key]
 	if !ok {
-		r.judgment, r.effect = a.judge(path, name)
+		r.judgment, r.effect = a.judge(path, name, false)
 		a.judged[key] = r
 	}
 	return r.judgment, r.effect
 }
 
-func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
+// Generic is Func for a caller that makes what the function is given itself,
+// as `whisker compare` does: a parameter whose type is a type parameter is
+// given a type with no method, where no constraint asks for one, and one of an
+// empty interface, of error, of context.Context, of an interface of the
+// standard library or of a function type a value that has no effect (see
+// madeHarmless). A call of it then runs no code of the caller's that the walk
+// does not reach.
+func (a *Analyzer) Generic(path, name string) (*Judgment, *Effect) {
+	key := path + "\x00" + name + "\x00generic"
+	r, ok := a.judged[key]
+	if !ok {
+		r.judgment, r.effect = a.judge(path, name, true)
+		a.judged[key] = r
+	}
+	return r.judgment, r.effect
+}
+
+// askForNoMethod reports whether no constraint of params asks for a method.
+func askForNoMethod(params *types.TypeParamList) bool {
+	for tp := range params.TypeParams() {
+		if iface, ok := tp.Constraint().Underlying().(*types.Interface); !ok || iface.NumMethods() > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// madeHarmless reports whether what a caller of Generic makes for a parameter
+// of the type t has no effect, whatever is done with it. It is so of the
+// slices, arrays, maps and pointers of such a value too, and not of a type made
+// of itself: what that holds at last is not told.
+func madeHarmless(t types.Type) bool { return harmless(t, map[string]bool{}) }
+
+// harmless is madeHarmless inside the types seen, by how each is written.
+func harmless(t types.Type, seen map[string]bool) bool {
+	switch n := types.Unalias(t).(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		if n.Obj().Pkg() == nil {
+			return true // error
+		}
+		written := types.TypeString(n, nil)
+		if seen[written] {
+			return false
+		}
+		seen[written] = true
+		switch n.Obj().Pkg().Path() + "." + n.Obj().Name() {
+		case "context.Context", "io.Reader", "io.Writer", "io.ByteReader", "io.ByteWriter", "io.RuneReader",
+			"io.RuneScanner", "io.ByteScanner", "io.ReadSeeker", "io.ReaderAt", "io.StringWriter", "fmt.Stringer":
+			return true
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return u.NumMethods() == 0 && u.IsMethodSet()
+	case *types.Signature:
+		for r := range u.Results().Variables() {
+			if _, basic := r.Type().Underlying().(*types.Basic); !basic && !isError(r.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Slice:
+		return harmless(u.Elem(), seen)
+	case *types.Array:
+		return harmless(u.Elem(), seen)
+	case *types.Pointer:
+		return harmless(u.Elem(), seen)
+	case *types.Map:
+		_, key := u.Key().Underlying().(*types.Basic)
+		return key && harmless(u.Elem(), seen)
+	}
+	return false
+}
+
+func (a *Analyzer) judge(path, name string, generic bool) (*Judgment, *Effect) {
 	p := a.load(path)
 	if p.err != nil {
 		return nil, &Effect{What: p.err.Error()}
@@ -538,11 +648,16 @@ func (a *Analyzer) judge(path, name string) (*Judgment, *Effect) {
 		return nil, &Effect{What: err.Error()}
 	}
 	w := newWalk(a, p)
+	w.made = generic
 	sig := fn.Type().(*types.Signature)
-	if sig.TypeParams().Len() > 0 {
+	if sig.TypeParams().Len() > 0 && (!generic || !askForNoMethod(sig.TypeParams())) {
 		return nil, &Effect{At: p.at(fn.Pos()), What: "it has type parameters"}
 	}
 	for v := range sig.Params().Variables() {
+		if w.made && madeHarmless(v.Type()) {
+			w.roots.add(v.Type())
+			continue
+		}
 		w.taken(v.Type(), "it takes")
 	}
 	if recv := sig.Recv(); recv != nil {

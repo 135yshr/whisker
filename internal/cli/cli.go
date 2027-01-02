@@ -148,6 +148,8 @@ func Main(b BuildInfo) {
 		runCheckCommand(args[1:])
 	case "suggest":
 		runSuggestCommand(args[1:])
+	case "compare":
+		runCompareCommand(args[1:])
 	case "export":
 		runExportCommand(args[1:])
 	case "prove":
@@ -685,6 +687,8 @@ Commands:
   guard -since <rev> [files]   Report declarations loosened since a git revision
   check [-since <rev>] [files] Run verify -strict, guard and prove -check: the CI gate
   suggest <package> [func...]  Try candidate contracts on a Go package
+  compare <package> <old> <new> [func...]
+                               Show where two versions of a Go package differ
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
@@ -714,6 +718,38 @@ func printSubcommandHelp(cmd string) {
 // no such command.
 func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
+		"compare": `Usage: whisker compare [-seed n] [-prop-count n] [-show n] [-timeout d] <package> <old> <new> [function...]
+
+Run the exported functions of two versions of a Go package's module on the same
+inputs, and show where the results differ, with the smallest input found for
+each way they do. No contract is written and z3 is not needed. Use it before
+upgrading a dependency. Nothing is proved: inputs that show no difference do not
+say that there is none.
+
+Only a function whose parameters can be made, by their types, and whose side
+effects are judged to stay in the memory of the program in both versions is run;
+the report names what could not be made, or what was seen. A function whose code
+is the same in both is not run. A method is named by its type and name, as
+Version.LessThan. The module's own tests and README are read, never run, for
+what to give a function, and an input taken from them says so.
+
+Flags:
+  -seed n          Make other inputs, the same ones each time for one seed
+  -prop-count n    Run each function on n inputs (default 10000)
+  -show n          Show up to n inputs for each way of differing (default 1)
+  -timeout d       Run no further function once d has passed, as 30m (default
+                   10m); those not reached are told as not compared
+
+An interrupt writes what was found before it.
+
+Exit status: 0 no difference was found, 1 some function differs, 2 nothing could
+be compared (as when the functions named are in one version alone), no difference
+was found and one version alone did not finish some call in its time or memory,
+or the command line asks for no comparison.
+
+Examples:
+  whisker compare golang.org/x/mod/semver v0.20.0 v0.30.0
+  whisker compare golang.org/x/mod/semver v0.20.0 latest Canonical`,
 		"suggest": `Usage: whisker suggest [-write file.wsk] [-code] [-seed n] [-prop-count n] <package> [function...]
 
 Write candidate contracts for the exported functions of a Go package, from their

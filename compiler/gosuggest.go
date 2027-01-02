@@ -29,20 +29,29 @@ import (
 // the checker judges a call of it (see types.GoPurity and types.GoEffects), or
 // that takes a value that cannot be made, has LeftOut set, and is never run.
 func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, error) {
-	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	prog := &ast.Program{Stmts: []ast.Stmt{&ast.FetchStmt{Path: importPath, Go: true}}}
 	env, release, err := c.readGoPackages(prog, srcPath)
 	defer release()
 	if err != nil {
-		return out, err
+		return suggest.Package{Path: importPath}, err
 	}
+	out, _, err := goFunctionsOf(env, importPath, false)
+	return out, err
+}
+
+// goFunctionsOf is GoFunctions of a package that was read, with the package
+// itself. With all, a function that takes nothing to generate is not left out:
+// it can be called once all the same, and nor is one whose effects stay in the
+// memory of the program (see goeffect.Analyzer.Reach).
+func goFunctionsOf(env goEnv, importPath string, all bool) (read suggest.Package, types *gotypes.Package, err error) {
+	out := suggest.Package{Path: importPath, Makers: map[string]suggest.Func{}}
 	g, ok := env.pkgs.(*goPackages)
 	if !ok {
-		return out, errNoGoPackages
+		return out, nil, errNoGoPackages
 	}
 	pkg, err := g.types(importPath)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	out.Name = pkg.Name()
 	effects := func(f *suggest.Func) {
@@ -52,6 +61,14 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 		// A member is written camelCase, so no program calls this one.
 		if strings.Contains(f.Name, "_") {
 			f.LeftOut = suggest.Unwritable
+			return
+		}
+		if all {
+			// compare runs what stays in the memory of a program it throws
+			// away; suggest does not.
+			if within, _, _ := g.reach(importPath, f.Key()); !within {
+				f.LeftOut = suggest.MayHaveEffects
+			}
 			return
 		}
 		if pure, _ := g.Pure(importPath, f.Key()); !pure {
@@ -109,15 +126,18 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	}
 	makers := map[string]*gotypes.Func{}
 	for _, tn := range named {
-		if maker, f := makerOf(tn, funcs, effects, pointed[tn]); maker != nil {
+		if maker, f := makerOf(tn, funcs, effects, pointed[tn] || !all && readAsItsValue(tn)); maker != nil {
 			makers[tn.Name()] = maker
 			out.Makers[tn.Name()] = f
 		}
 	}
 	for _, fn := range funcs {
 		f := describeGoFunc(pkg, fn, makers)
-		if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+		if f.LeftOut == "" && !all && !takesSomething(f, out.Makers) {
 			f.LeftOut = suggest.TakesNothing
+		}
+		if all && f.LeftOut == suggest.TakesNothing {
+			f.LeftOut = ""
 		}
 		effects(&f)
 		out.Funcs = append(out.Funcs, f)
@@ -131,10 +151,16 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 			}
 			f := describeGoFunc(pkg, fn, makers)
 			f.Recv = tn.Name()
-			if _, made := makers[f.Recv]; !made && f.LeftOut == "" {
+			// A claim reaches the method through the bridge, which reads such a
+			// value as the number or list it is: the method of a pointer is then
+			// not there to call. compare calls it in Go, which has the value.
+			maker, made := makers[f.Recv]
+			lost := made && !all && readAsItsValue(tn) && !givesPointer(maker) &&
+				gotypes.NewMethodSet(tn.Type()).Lookup(fn.Pkg(), fn.Name()) == nil
+			if (!made || lost) && f.LeftOut == "" {
 				f.LeftOut = suggest.NoMaker
 			}
-			if f.LeftOut == "" && !takesSomething(f, out.Makers) {
+			if f.LeftOut == "" && !all && !takesSomething(f, out.Makers) {
 				f.LeftOut = suggest.TakesNothing
 			}
 			effects(&f)
@@ -143,7 +169,7 @@ func (c *Compiler) GoFunctions(srcPath, importPath string) (suggest.Package, err
 	}
 	slices.SortStableFunc(out.Funcs, func(a, b suggest.Func) int { return strings.Compare(a.Key(), b.Key()) })
 	out.Literals = goLiterals(g, importPath)
-	return out, nil
+	return out, pkg, nil
 }
 
 // makerOf is the function of funcs a value of the type tn is made by, and
@@ -233,6 +259,24 @@ func heldByValue(tn *gotypes.TypeName) bool {
 	}
 	for f := range st.Fields() {
 		if f.Exported() {
+			return false
+		}
+	}
+	return true
+}
+
+// readAsItsValue reports whether the bridge reads a value of the type tn as the
+// number, text or list it holds and keeps nothing of the type: a type that is
+// one of those and has no method of its own that a value may call (see
+// worthKeeping in runtime/rt). A pointer to such a value is kept.
+func readAsItsValue(tn *gotypes.TypeName) bool {
+	switch tn.Type().Underlying().(type) {
+	case *gotypes.Basic, *gotypes.Slice, *gotypes.Array:
+	default:
+		return false
+	}
+	for m := range gotypes.NewMethodSet(tn.Type()).Methods() {
+		if m.Obj().Exported() {
 			return false
 		}
 	}
@@ -501,7 +545,7 @@ func (c *Compiler) TrySuggestions(s Suggestions) (*ContractTrials, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(site.dir)
+	defer site.remove()
 	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}, Interrupted: map[string]*verify.Interrupted{}, Skipped: map[string]bool{}}
 	var mentions map[string]checker.Mentions
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
@@ -559,12 +603,20 @@ var nearLimits = []int64{-1, 0, 1, 2, 7, 8, 15, 16, 31, 32, 63, 64, 100, 127, 12
 func suggestValues(given string, m checker.Mentions, literals []string) string {
 	var v rttesting.TrialValues
 	if given == "" || json.Unmarshal([]byte(given), &v) != nil {
-		strs := slices.DeleteFunc(slices.Clone(m.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
-		v = rttesting.TrialValues{Strings: strs, Runes: m.Runes, Ints: m.Ints}
+		v = rttesting.TrialValues{Strings: m.Strings, Runes: m.Runes, Ints: m.Ints}
 	}
+	return trialValuesText(InputValues(v, literals))
+}
+
+// InputValues are what the inputs of suggest and compare are built on: the
+// values named, of which the long strings are left out, the numbers near
+// limits, and literals to start a string with.
+func InputValues(named rttesting.TrialValues, literals []string) rttesting.TrialValues {
+	v := named
+	v.Strings = slices.DeleteFunc(slices.Clone(v.Strings), func(s string) bool { return len(s) > maxTrialString || strings.ContainsRune(s, 0) })
 	v.Ints = append(slices.Clone(v.Ints), nearLimits...)
 	slices.Sort(v.Ints)
 	v.Ints = slices.Compact(v.Ints)
 	v.Heads = literals
-	return trialValuesText(v)
+	return v
 }
